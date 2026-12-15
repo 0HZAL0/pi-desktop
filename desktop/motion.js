@@ -91,5 +91,10 @@ const motion = (() => {
       play(marker,[{translate:dx+'px 0',scale:(rect.width/target.offsetWidth)+' 1'},{translate:'0 0',scale:'1 1'}],205)
     }
   }
-  return {sync,home,layout,reveal,page,measure,selection}
+  async function afterClose(dialog,cleanup){
+    const exits=dialog.getAnimations().filter(a=>a.transitionProperty==='display'||a.transitionProperty==='overlay')
+    if(exits.length)await Promise.allSettled(exits.map(a=>a.finished))
+    if(!dialog.open)cleanup()
+  }
+  return {sync,home,layout,reveal,page,measure,selection,afterClose}
 })()

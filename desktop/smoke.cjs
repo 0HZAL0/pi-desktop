@@ -184,6 +184,31 @@ exports.check=async win=>{
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
+    const checkExit=async(selector,open)=>{
+      await js(open)
+      await wait(`$('${selector}')?.offsetHeight>0 && !document.getAnimations().length`)
+      const result=await js(`(async()=>{
+        const panel=$('${selector}'),w=panel.offsetWidth,h=panel.offsetHeight
+        if(panel.popover)panel.hidePopover()
+        else panel.close()
+        const immediate=panel.offsetHeight
+        let frames=0
+        while(panel.offsetHeight&&frames<120){
+          if(panel.offsetWidth!==w||panel.offsetHeight!==h)return 'layout changed'
+          frames++
+          await new Promise(requestAnimationFrame)
+        }
+        return panel.offsetHeight?'exit stalled':{immediate,frames}
+      })()`)
+      if(typeof result==='string'||(reduced?result.immediate:result.frames<2))
+        throw Error('Exit transition '+selector+' '+JSON.stringify(result))
+    }
+    await checkExit('dialog[open]','settings()')
+    await checkExit('dialog[open]',"manageLibrary('chat')")
+    await checkExit('#model-menu',"by('model').click()")
+    await checkExit('.provider-dialog',"(async()=>{settings();await manageProviders();by('provider-new').click();by('provider-add').click()})()")
+    await checkExit('dialog[open]','void 0')
+    console.log('PASS stable exit layout for settings, library, model menu, provider and model editors')
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
     win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
     await js(`window.tipFades=[]

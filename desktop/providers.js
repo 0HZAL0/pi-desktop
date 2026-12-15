@@ -112,6 +112,7 @@ async function manageProviders(){
   if(!refreshing)motion.page(returning?-1:1)
 }
 function providerDialog(title){
+  document.querySelectorAll('.provider-dialog:not([open])').forEach(node=>node.remove())
   const d=el('dialog','provider-dialog')
   d.ariaLabel=title
   const header=el('header',''),close=button('x','',()=>d.close())
@@ -119,7 +120,7 @@ function providerDialog(title){
   header.append(el('strong','',title),close)
   d.append(header)
   document.body.append(d)
-  d.onclose=()=>d.remove()
+  d.onclose=()=>motion.afterClose(d,()=>d.remove())
   return d
 }
 function chooseRemote(ids,existing,add){
@@ -365,7 +366,10 @@ function editProvider(item){
     remove.textContent='确认删除'
   }
   remove.onblur=()=>{delete remove.dataset.confirm;remove.textContent='删除提供商'}
-  modal.addEventListener('close',()=>{key.value='';panel.remove()},{once:true})
+  modal.addEventListener('close',()=>{
+    key.value=''
+    motion.afterClose(modal,()=>panel.remove())
+  },{once:true})
   render()
   resized()
   motion.page(1)

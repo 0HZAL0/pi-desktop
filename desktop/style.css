@@ -181,7 +181,8 @@ body:has(#model-menu:popover-open) #model svg{rotate:180deg}
   padding:6px;background:var(--card);color:var(--ink);border:1px solid var(--line);
   border-radius:14px;box-shadow:0 8px 30px #0002,0 2px 6px #0001;overflow:hidden;transform-origin:bottom right
 }
-#model-menu:popover-open{display:flex;flex-direction:column}
+#model-menu{flex-direction:column}
+#model-menu:popover-open{display:flex}
 #model-menu>label{display:flex;align-items:center;gap:8px;margin:0 6px;padding:9px 4px 11px;border-bottom:1px solid var(--line)}
 #model-menu svg{width:16px;height:16px;color:var(--soft)}
 #model-filter{flex:1;min-width:0;outline:none}
@@ -286,7 +287,9 @@ dialog:not(.library) :is(#library-tools,#library-status){display:none}
 .default-workspace,#library-status{color:var(--soft);font-size:12px}
 #library-status{border-top:1px solid var(--line);padding-top:var(--s3);line-height:1.6}
 .library #list p{text-align:center;margin:var(--s8) 0}
-dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:var(--s4)}
+/* The top layer retains display:flex through exit. Keep its layout until then. */
+dialog[aria-labelledby="heading"]{flex-direction:column;gap:var(--s4)}
+dialog[aria-labelledby="heading"][open]{display:flex}
 #filter{border:1px solid var(--line);border-radius:9px;padding:0 var(--s3);width:100%;height:40px;flex:none;outline-color:var(--accent)}
 #list{overflow:auto;min-height:0;scrollbar-gutter:stable;margin-inline:calc(-1 * var(--s2)) calc(-1 * (var(--s2) + var(--scrollbar)))}
 #list:empty{display:none}
@@ -311,7 +314,7 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 #list #update-frequency button span{flex:none}
 #list #update-frequency button+button::before{display:none}
 #update-frequency button:disabled{opacity:.5}
-.provider-panel,.provider-fields,.provider-dialog[open]{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.provider-panel,.provider-fields{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .provider-panel{padding:2px 8px}
 .fold-region{display:grid;grid-template-rows:1fr}
 .fold-region>div{overflow:clip;min-height:0}
@@ -343,7 +346,8 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 .segments::before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--count));transform:translateX(calc(100% * var(--drag-index,var(--index))));background:var(--card);border-radius:8px;box-shadow:0 1px 4px #0002;pointer-events:none}
 .segments button{position:relative;flex:1;justify-content:center;white-space:nowrap;font-size:13px;padding:7px 0;background:none;color:var(--soft)}
 .segments button[aria-pressed=true]{color:var(--ink);font-weight:600}
-.provider-dialog[open]{display:flex;flex-direction:column}
+.provider-dialog{gap:14px;flex-direction:column}
+.provider-dialog[open]{display:flex}
 .provider-dialog header,.provider-dialog footer{flex:none}
 .provider-dialog [aria-controls=model-advanced]{color:var(--soft);padding:5px 0;gap:5px}
 .provider-dialog [aria-controls=model-advanced] svg{width:15px;transition:rotate 205ms var(--settle)}
