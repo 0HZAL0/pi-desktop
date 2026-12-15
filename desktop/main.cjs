@@ -1,5 +1,6 @@
 const {app,BrowserWindow,ipcMain,shell,Menu}=require('electron')
 const pick=require('./picker.cjs')
+const search=require('./search.cjs')
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
@@ -144,6 +145,7 @@ function createRuntime(win,initialId){
   }
   const actions={
     info:()=>({library,user:os.userInfo().username,root}),
+    search:query=>search(data,library.chats,query),
     async startup(){
       if(initialId){
         const id=initialId

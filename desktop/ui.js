@@ -60,13 +60,28 @@ function dialog(title,rows,placeholder=''){
   by('heading').textContent=title
   const q=by('filter'),list=by('list')
   q.hidden=!placeholder;q.value='';q.placeholder=placeholder
+  let timer,revision=0
   function render(){
+    clearTimeout(timer)
+    const token=++revision
     list.replaceChildren()
-    const query=q.value.trim().toLowerCase()
+    const query=q.value.trim()
     list.scrollTop=0
-    if(dynamic&&!query)return
-    const results=dynamic?rows(query):rows.filter(([,label,desc])=>(label+' '+desc).toLowerCase().includes(query))
-    for(const [ico,label,desc,fn] of results){
+    if(dynamic){
+      if(!query)return
+      const update=rows(query,list)
+      const current=()=>modal.open&&q.oninput===render&&token===revision
+      timer=setTimeout(async()=>{
+        if(!current())return
+        try{
+          const hits=await call('search',query)
+          if(current())update(hits)
+        }catch{if(current())update(null)}
+      },120)
+      return
+    }
+    for(const [ico,label,desc,fn] of rows){
+      if(!(label+' '+desc).toLowerCase().includes(query.toLowerCase()))continue
       const row=el('div','row')
       const b=button(ico,label,()=>{if(fn!==manageFeatures)modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
@@ -188,23 +203,59 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   finally{opening=false;update();syncHistory()}
 }
 function searchChats(){
-  dialog('搜索会话',query=>{
-    const matches=[]
-    for(const c of visibleChats()){
-      const title=c.title.toLowerCase()
-      const project=projectName(c.folder)
-      let rank
-      if(title===query)rank=0
-      else if(title.startsWith(query))rank=1
-      else if(title.includes(query))rank=2
-      else if(project.toLowerCase().includes(query))rank=3
-      else if(c.folder.toLowerCase().includes(query))rank=4
-      else continue
-      const detail=project===folderName(c.folder)?c.folder:project+' · '+c.folder
-      matches.push({rank,row:[modes[c.mode][1],c.title,detail,()=>openChat(c.id)]})
+  dialog('搜索会话',searchResults,'搜索标题、会话内容、项目名或路径')
+}
+function searchResults(query,list){
+  const pattern=new RegExp(RegExp.escape(query),'giu')
+  function highlight(node,text){
+    let start=0
+    for(const match of text.matchAll(pattern)){
+      node.append(text.slice(start,match.index),el('mark','',match[0]))
+      start=match.index+match[0].length
     }
-    return matches.sort((a,b)=>a.rank-b.rank).map(m=>m.row)
-  },'输入会话标题、项目名或路径')
+    node.append(text.slice(start))
+    return node
+  }
+  const shown=new Map()
+  function add(c){
+    const row=el('div','row')
+    const b=button(modes[c.mode][1],'',()=>{modal.close();openChat(c.id)})
+    const title=highlight(el('span',''),c.title)
+    const project=projectName(c.folder)
+    const detail=project===folderName(c.folder)?c.folder:project+' · '+c.folder
+    title.append(highlight(el('em',''),detail))
+    b.append(title)
+    row.append(b)
+    list.append(row)
+    shown.set(c.id,title)
+    return title
+  }
+  const matches=[]
+  for(const c of visibleChats()){
+    const index=c.title.search(pattern)
+    let rank
+    if(index===0)rank=c.title.length===query.length?0:1
+    else if(index>0)rank=2
+    else if(projectName(c.folder).search(pattern)>=0)rank=3
+    else if(c.folder.search(pattern)>=0)rank=4
+    else continue
+    matches.push({rank,c})
+  }
+  for(const {c} of matches.sort((a,b)=>a.rank-b.rank))add(c)
+  const status=el('p','','正在搜索会话内容…')
+  list.append(status)
+  return hits=>{
+    if(!hits){status.textContent='无法搜索会话内容';return}
+    status.remove()
+    const snippets=new Map(hits)
+    for(const c of visibleChats()){
+      const text=snippets.get(c.id)
+      if(!text)continue
+      const title=shown.get(c.id)||add(c)
+      title.append(highlight(el('div','search-snippet'),text))
+    }
+    if(!shown.size)list.append(el('p','','暂无结果'))
+  }
 }
 function settings(){
   dialog('设置',[

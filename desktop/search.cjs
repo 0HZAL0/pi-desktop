@@ -1,0 +1,98 @@
+const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads')
+const fs=require('node:fs'),path=require('node:path')
+
+if(isMainThread){
+  let worker,serial=0,idle
+  const pending=new Map()
+  module.exports=function search(data,chats,query){
+    if(typeof query!=='string'||!query.trim())return []
+    clearTimeout(idle)
+    if(!worker){
+      const thread=worker=new Worker(__filename,{workerData:path.join(data,'sessions')})
+      thread.on('message',({id,hits})=>{
+        pending.get(id)?.resolve(hits)
+        pending.delete(id)
+        if(!pending.size)idle=setTimeout(()=>{worker=null;thread.terminate()},120000).unref()
+      })
+      function stopped(){
+        if(worker!==thread)return
+        clearTimeout(idle)
+        worker=null
+        for(const job of pending.values())job.reject(Error('无法搜索会话内容'))
+        pending.clear()
+      }
+      thread.on('error',stopped)
+      thread.on('exit',stopped)
+    }
+    const sessions=chats.filter(c=>!c.archivedAt).map(({id,folder})=>({id,folder}))
+    return new Promise((resolve,reject)=>{
+      const id=++serial
+      worker.postMessage({id,sessions,query})
+      pending.set(id,{resolve,reject})
+    })
+  }
+}else{
+  const {findMostRecentSession,loadEntriesFromFile}=require('../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js')
+  const {marked}=require('marked')
+  const cache=new Map()
+  let cachedChars=0
+  function plainText(tokens,separator=''){
+    return tokens.map(t=>{
+      if(t.type==='table')return plainText([...t.header,...t.rows.flat()],' ')
+      if(t.type==='list')return plainText(t.items,' ')
+      if(t.type==='html'||t.type==='image')return ''
+      if(t.type==='br'||t.type==='space')return ' '
+      if(t.tokens)return plainText(t.tokens,t.type==='blockquote'||t.type==='list_item'?' ':'')
+      return t.text||''
+    }).join(separator)
+  }
+  function messages({id,folder}){
+    const file=findMostRecentSession(path.join(workerData,id),folder)
+    if(!file)return []
+    const {mtimeMs,size}=fs.statSync(file)
+    const previous=cache.get(id)
+    if(previous?.file===file&&previous.mtimeMs===mtimeMs&&previous.size===size)return previous.texts
+    // Follow Pi's active branch backwards without opening or rewriting the session.
+    const entries=loadEntriesFromFile(file)
+    const byId=new Map(entries.map(e=>[e.id,e]))
+    const texts=[]
+    let chars=0
+    for(let e=entries.at(-1);e&&byId.delete(e.id);e=byId.get(e.parentId)){
+      if(e.type!=='message')continue
+      const m=e.message
+      if(m?.role!=='user'&&m?.role!=='assistant')continue
+      const text=typeof m.content==='string'?m.content:
+        m.content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
+      if(!text)continue
+      const body=m.role==='assistant'?plainText(marked.lexer(text),' '):text
+      const value=body.replace(/\s+/g,' ').trim()
+      texts.push(value)
+      chars+=value.length
+    }
+    cachedChars+=chars-(previous?.chars||0)
+    cache.set(id,{file,mtimeMs,size,texts,chars})
+    while(cachedChars>16*1024*1024){
+      const key=cache.keys().next().value
+      cachedChars-=cache.get(key).chars
+      cache.delete(key)
+    }
+    return texts
+  }
+  parentPort.on('message',({id,sessions,query})=>{
+    const pattern=new RegExp(RegExp.escape(query),'iu')
+    const hits=[]
+    for(const session of sessions){
+      try{
+        for(const text of messages(session)){
+          const match=pattern.exec(text)
+          if(!match)continue
+          const start=Math.max(0,match.index-28),end=match.index+match[0].length+54
+          const snippet=(start?'…':'')+text.slice(start,end)+(end<text.length?'…':'')
+          hits.push([session.id,snippet])
+          break
+        }
+      }catch{ /* A missing or damaged transcript must not block the other sessions. */ }
+    }
+    parentPort.postMessage({id,hits})
+  })
+}
