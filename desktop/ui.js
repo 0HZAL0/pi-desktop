@@ -37,7 +37,11 @@ function update(){
   input.style.height='auto'
   input.style.height=input.scrollHeight+'px'
   by('send').disabled=!busy&&(!ready||(!input.value.trim()&&!files.length))
-  by('send').replaceChildren(icon(busy?'square':'arrow-up'))
+  const glyph=busy?'square':'arrow-up'
+  if(by('send').dataset.glyph!==glyph){
+    by('send').dataset.glyph=glyph
+    by('send').replaceChildren(icon(glyph))
+  }
   by('send').title=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('mode').disabled=by('model').disabled=by('folder').disabled=!ready||busy
 }
@@ -52,7 +56,7 @@ function dialog(title,rows,search=false){
     for(const [ico,label,desc,fn,extra] of rows){
       if(!(label+' '+desc).toLowerCase().includes(q.value.toLowerCase()))continue
       const row=el('div','row')
-      const b=button(ico,label,()=>{modal.close();fn()})
+      const b=button(ico,label,()=>{if(fn!==manageFeatures)modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       row.append(b)
       if(extra)row.append(extra)
@@ -61,7 +65,9 @@ function dialog(title,rows,search=false){
     if(!list.children.length)list.append(el('p','','暂无结果'))
   }
   q.oninput=render
-  render();modal.showModal()
+  render()
+  if(modal.open){motion.page(-1);by('close').focus()}
+  else modal.showModal()
   if(search)q.focus()
 }
 by('close').onclick=()=>modal.close()
@@ -93,14 +99,19 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false){
   try{
     const result=await call('open',{id,mode,folder})
     ;({chat,models,model}=result)
-    if(!keep){input.value='';files=[];attachments()}
-    active(chat.title)
+    const returning=document.body.classList.contains('active')&&!chat.title
+    motion.layout(()=>{
+      if(!keep){input.value='';files=[];attachments()}
+      active(chat.title)
+    })
+    if(returning)motion.home()
     by('mode').replaceChildren(icon(modes[chat.mode][1]),el('span','',modes[chat.mode][0]),icon('chevron-down'))
     by('mode').title=modes[chat.mode][2]
     by('folder').hidden=!chat.mode
     by('folder').replaceChildren(icon('folder-open'),el('span','',chat.folder.split('\\').pop()||chat.folder))
     by('folder').title=chat.folder
     recent();showModel();render(result.messages)
+    if(chat.title)motion.reveal(feed,9,205)
     ready=true;input.focus()
   }catch(e){fail(e)}
   finally{opening=false;update()}
@@ -136,6 +147,7 @@ function settings(){
   ])
 }
 function applyFeatures(){
+  motion.sync()
   by('tips').hidden=!features.enabled('tips')
   by('recent').hidden=$('aside small').hidden=!features.enabled('recent')
   by('add').hidden=by('files').disabled=!features.enabled('attachments')
@@ -147,7 +159,7 @@ function manageFeatures(){
   by('back').hidden=by('feature-footer').hidden=false
   by('filter').hidden=true
   by('heading').textContent='插件与功能'
-  by('back').onclick=()=>{modal.close();settings()}
+  by('back').onclick=settings
   const list=by('list'), summary=by('feature-status')
   list.replaceChildren()
   const switches=new Map()
@@ -185,9 +197,12 @@ function manageFeatures(){
   }
   by('reset-features').onclick=()=>change(features.reset)
   refresh()
-  modal.showModal()
+  if(!modal.open)modal.showModal()
+  motion.page(1)
+  by('back').focus()
 }
 applyFeatures()
+motion.home(true)
 by('new').onclick=()=>openChat()
 by('projects').onclick=()=>projects(1)
 by('code').onclick=()=>projects(2)
@@ -196,7 +211,11 @@ by('mode').onclick=()=>dialog(chat.title?'选择模式并新建对话':'选择�
 by('search').onclick=()=>chats(true)
 by('chats').onclick=()=>chats(false)
 by('profile').onclick=settings
-by('show').onclick=by('hide').onclick=()=>document.body.classList.toggle('collapsed')
+by('show').onclick=by('hide').onclick=()=>{
+  const collapsed=document.body.classList.toggle('collapsed')
+  $('aside').inert=collapsed
+  if(document.activeElement!==input)by(collapsed?'show':'hide').focus({preventScroll:true})
+}
 by('model').onclick=()=>dialog('选择模型',[
  ...models.map(m=>[m.id===model?.id&&m.provider===model.provider?'check':'box',m.name||m.id,m.provider+' / '+m.id,async()=>{
    model=await call('model',m);showModel();input.focus()
@@ -253,11 +272,16 @@ async function finish(){
   finally{busy=false;update()}
 }
 window.pi.listen(e=>{
-  if(e.type==='failure'){busy=ready=false;update();fail(e.error);return}
+  if(e.type==='failure'){
+    if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
+    busy=ready=false;update();fail(e.error);return
+  }
   if(!busy)return
   if(e.type==='done')return finish()
   if(e.type==='tool')status.textContent='使用工具 · '+e.name
   if(e.type==='text'){
+    if(!stream&&e.delta)motion.reveal(live,5,155)
+    status.classList.remove('thinking')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     status.textContent=''
     stream+=e.delta;markdown(live,stream)
@@ -282,15 +306,21 @@ async function submit(){
         images.push({type:'image',mimeType:f.type,data})
       }else message+='\n\n附件 '+f.name+'\n'+await f.text()
     }
-    chat.title ||= title;active(chat.title)
-    stream='';live=el('div','answer');status=el('div','status','Pi 正在思考…')
-    article.append(el('div','question',[raw,...selected.map(f=>f.name)].join('\n')),live,status)
-    input.value='';files=[];attachments();bottom()
+    const first=!chat.title
+    chat.title ||= title
+    stream='';live=el('div','answer');status=el('div','status thinking','Pi 正在思考…')
+    const question=el('div','question',[raw,...selected.map(f=>f.name)].join('\n'))
+    motion.layout(()=>{
+      active(chat.title)
+      article.append(question,live,status)
+      input.value='';files=[];attachments();bottom()
+    })
+    motion.reveal(question,first?16:7,first?240:165)
     const r=await call('prompt',{message,images,title})
     if(r?.disposition==='handled')await finish()
   }catch(e){
     busy=false;input.value=raw;files=features.enabled('attachments')?selected:[];attachments();fail(e)
-    if(status)status.textContent='发送失败'
+    if(status){status.classList.remove('thinking');status.textContent='发送失败'}
   }
 }
 by('send').onclick=submit

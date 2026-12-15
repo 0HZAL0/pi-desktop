@@ -1,0 +1,59 @@
+// The live layout always owns the final position. Interrupting a move never
+// needs a timeout or a callback to restore focus, visibility or input.
+const motion = (() => {
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  const running=new Map()
+  const settle='cubic-bezier(.2,.78,.2,1)'
+  function sync(){
+    const on=features.enabled('motion')&&!reduced.matches
+    document.body.classList.toggle('motion',on)
+    if(!on){
+      for(const animation of running.values())animation.cancel()
+      running.clear()
+    }
+  }
+  reduced.addEventListener('change',sync)
+  sync()
+  function cancel(node){
+    running.get(node)?.cancel()
+    running.delete(node)
+  }
+  function play(node,frames,duration,delay=0){
+    if(!document.body.classList.contains('motion')||!node?.getClientRects().length)return
+    cancel(node)
+    const animation=node.animate(frames,{duration,delay,easing:settle,fill:'backwards'})
+    running.set(node,animation)
+    animation.onfinish=()=>{if(running.get(node)===animation)running.delete(node)}
+  }
+  function reveal(node,y=8,duration=185,delay=0){
+    play(node,[{opacity:0,translate:'0 '+y+'px'},{opacity:1,translate:'0 0'}],duration,delay)
+  }
+  function home(initial=false){
+    const find=id=>document.getElementById(id)
+    play(find('greeting-mark'),[
+      {opacity:0,rotate:'-26deg',scale:.76},
+      {opacity:1,rotate:'2deg',scale:1.035,offset:.72},
+      {opacity:1,rotate:'0deg',scale:1}
+    ],360)
+    reveal(find('greeting'),8,265,35)
+    if(initial)reveal(find('box'),12,285,65)
+    if(!find('tips').hidden){
+      Array.from(find('tips').children).forEach((node,i)=>reveal(node,6,190,115+i*24))
+    }
+  }
+  function layout(change){
+    if(!document.body.classList.contains('motion'))return change()
+    const box=document.getElementById('box')
+    const top=box.getBoundingClientRect().top
+    cancel(box)
+    change()
+    const dy=top-box.getBoundingClientRect().top
+    if(Math.abs(dy)>1)play(box,[{translate:'0 '+dy+'px'},{translate:'0 0'}],285)
+  }
+  function page(direction){
+    const list=document.getElementById('list')
+    list.scrollTop=0
+    play(list,[{opacity:.2,translate:(direction*18)+'px 0'},{opacity:1,translate:'0 0'}],195)
+  }
+  return {sync,home,layout,reveal,page}
+})()

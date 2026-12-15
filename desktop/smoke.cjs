@@ -30,6 +30,13 @@ exports.check=async win=>{
   }
   try{
     await wait('ready && model.provider==="fixture"')
+    const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
+    await wait("!document.getAnimations().length")
+    await js("by('hide').click()")
+    await wait("$('aside').inert && Math.abs($('aside').getBoundingClientRect().right)<1")
+    await js("by('show').click();by('hide').click();by('show').click()")
+    await wait("!$('aside').inert && $('aside').getBoundingClientRect().left===0 && !document.getAnimations().length")
     for(let i=0;i<5;i++){
       try{
         const preview=await win.webContents.capturePage()
@@ -55,6 +62,7 @@ exports.check=async win=>{
       fs.writeFileSync('features-preview.png',page.toPNG())
     }
     await js("by('list').querySelectorAll('[role=switch]').forEach(b=>b.click())")
+    await wait("!document.body.classList.contains('motion') && !document.getAnimations().length")
     await wait("by('tips').hidden && by('recent').hidden && by('add').hidden && document.body.classList.contains('hide-copy')")
     await js("addFiles([new File(['abc'],'file.txt')])")
     if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
@@ -68,8 +76,10 @@ exports.check=async win=>{
     await wait("by('heading').textContent==='设置' && !by('add').hidden && !by('recent').hidden && !by('tips').hidden")
     await js("by('close').click();by('model').click(); document.querySelector('#list button').click()")
     await wait("model.provider==='fixture' && !modal.open")
-    await js("input.value='test';submit()")
+    const moved=await js("input.value='test';submit();by('box').getAnimations().some(a=>a.effect.getKeyframes().some(k=>k.translate))")
+    if(moved===reduced)throw Error('Composer motion mismatch')
     await wait("!busy && article.innerText.includes('Hello Pi')")
+    await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
     await js('openChat()')
     await js("by('recent').firstChild.click()")
     await wait("ready && article.innerText.includes('Hello Pi')")
@@ -80,7 +90,7 @@ exports.check=async win=>{
     await js("openChat(null,1)")
     await wait("ready && chat.mode===1")
     await js("by('profile').click();by('close').click();by('search').click();by('close').click()")
-    console.log('PASS feature switches, persistence, reset, RPC stream, model, restore, abort')
+    console.log('PASS motion, sidebar, switches, persistence, reset, RPC stream, model, restore, abort. Reduced motion:',reduced)
     app.quit()
   }catch(e){
     console.error(e,await js("document.body.innerText.slice(-800)"))

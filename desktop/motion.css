@@ -1,0 +1,32 @@
+/* Idle screens stay still. The same switch governs native and scripted motion. */
+body:not(.motion) *,body:not(.motion) *::before,body:not(.motion) *::after,
+body:not(.motion) dialog::backdrop{transition:none!important;animation:none!important}
+.motion{--settle:cubic-bezier(.2,.78,.2,1)}
+.motion aside{transition:margin-left 235ms var(--settle)}
+.motion #box{transition:box-shadow 170ms,border-color 170ms}
+.motion #send,.motion #tips button,.motion #add{
+  transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle),border-color 160ms}
+.motion #tips button:hover{transform:translateY(-2px);border-color:var(--soft)}
+.motion #send:not(:disabled):active,.motion #tips button:active,.motion #add:active{
+  transform:scale(.95);transition-duration:65ms}
+.motion #send svg{animation:swap 155ms var(--settle)}
+@keyframes swap{from{opacity:.25;transform:translateY(3px) scale(.8)}}
+.motion .toggle::before{transition:transform 205ms cubic-bezier(.22,.94,.33,1.22)}
+.motion dialog{
+  opacity:0;transform:translateY(5px) scale(.985);
+  transition:opacity 110ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
+.motion dialog[open]{
+  opacity:1;transform:none;
+  transition:opacity 140ms,transform 195ms var(--settle)}
+.motion dialog:not([open]){pointer-events:none}
+.motion dialog::backdrop{
+  opacity:0;transition:opacity 125ms,display 125ms allow-discrete,overlay 125ms allow-discrete}
+.motion dialog[open]::backdrop{opacity:1}
+@starting-style{
+  .motion dialog[open]{opacity:0;transform:translateY(9px) scale(.975)}
+  .motion dialog[open]::backdrop{opacity:0}
+}
+.thinking::before{content:"";display:inline-block;vertical-align:middle;width:7px;height:7px;
+  margin:0 9px 2px 1px;border-radius:50%;background:var(--accent)}
+.motion .thinking::before{animation:breath 1.35s ease-in-out infinite}
+@keyframes breath{50%{opacity:.4;transform:scale(.72)}}

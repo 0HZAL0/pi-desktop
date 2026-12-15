@@ -8,7 +8,7 @@ button:hover,.selected{background:var(--hover)}
 button:disabled{cursor:default}
 svg{width:18px;height:18px;stroke-width:1.75;flex:none}
 header{height:49px;display:flex;align-items:center;justify-content:space-between;-webkit-app-region:drag;flex:none}
-aside{width:252px;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:4px 11px 10px}
+aside{--rail:252px;flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:4px 11px 10px}
 aside header{padding:0 3px 0 11px}
 aside strong{font: bold 30px var(--serif);letter-spacing:-1.5px}
 nav{margin-top:10px}
@@ -26,7 +26,8 @@ small{color:var(--soft);font-size:12px;margin:29px 11px 10px}
 main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
 main header{justify-content:flex-start;padding:0 155px 0 14px;gap:10px}
 #title{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.collapsed aside,#show,#feed,.active h1,.active #tips,[hidden]{display:none!important}
+.collapsed aside{margin-left:calc(-1 * var(--rail))}
+#show,#feed,.active h1,.active #tips,[hidden]{display:none!important}
 .collapsed #show{display:flex!important}
 #center,article{width:min(690px,calc(100% - 68px));margin:0 auto}
 #center{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%)}
@@ -95,4 +96,4 @@ dialog.managing{width:510px;padding:12px 20px 10px}
 #list p{color:var(--soft);padding:0 10px;line-height:1.7}
 ::-webkit-scrollbar{width:6px;height:6px}
 ::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
-@media(max-width:950px){aside{width:207px}#center,article{width:calc(100% - 38px)}#tips{gap:5px}#tips button{padding:7px 9px}}
+@media(max-width:950px){aside{--rail:207px}#center,article{width:calc(100% - 38px)}#tips{gap:5px}#tips button{padding:7px 9px}}
