@@ -211,6 +211,8 @@ dialog::backdrop{background:#16130d38}
 dialog.chat-search{margin-block:20vh auto;max-height:72vh}
 .chat-search mark{color:inherit;background:#f9d68d99;border-radius:3px}
 .dark .chat-search mark{background:#a56228aa;color:#fff4de}
+::highlight(search-hit){background-color:#f9d68d;color:#392913}
+.dark ::highlight(search-hit){background-color:#95511e;color:#fff4de}
 .search-snippet{font-size:13px;line-height:1.6;margin-top:6px;white-space:pre-wrap}
 dialog header{-webkit-app-region:no-drag;font-size:18px;gap:var(--s3);height:var(--control)}
 dialog header strong{flex:1}

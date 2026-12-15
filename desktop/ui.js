@@ -217,9 +217,15 @@ function searchResults(query,list){
     return node
   }
   const shown=new Map()
+  const hitsById=new Map()
   function add(c){
     const row=el('div','row')
-    const b=button(modes[c.mode][1],'',()=>{modal.close();openChat(c.id)})
+    const b=button(modes[c.mode][1],'',async()=>{
+      const hit=hitsById.get(c.id)
+      modal.close()
+      if(chat?.id!==c.id||!ready)await openChat(c.id)
+      if(ready&&chat.id===c.id)locateMessage(query,hit)
+    })
     const title=highlight(el('span',''),c.title)
     const project=projectName(c.folder)
     const detail=project===folderName(c.folder)?c.folder:project+' · '+c.folder
@@ -247,12 +253,12 @@ function searchResults(query,list){
   return hits=>{
     if(!hits){status.textContent='无法搜索会话内容';return}
     status.remove()
-    const snippets=new Map(hits)
+    for(const [id,hit] of hits)hitsById.set(id,hit)
     for(const c of visibleChats()){
-      const text=snippets.get(c.id)
-      if(!text)continue
+      const hit=hitsById.get(c.id)
+      if(!hit)continue
       const title=shown.get(c.id)||add(c)
-      title.append(highlight(el('div','search-snippet'),text))
+      title.append(highlight(el('div','search-snippet'),hit.snippet))
     }
     if(!shown.size)list.append(el('p','','暂无结果'))
   }
@@ -430,15 +436,70 @@ function markdown(n,t){
   }
 }
 function bottom(){feed.scrollTop=feed.scrollHeight}
+// Match across inline Markdown elements without modifying links, code or copy text.
+function messageRanges(message,pattern){
+  const nodes=[]
+  let text=''
+  function collect(node){
+    if(node.nodeType===Node.TEXT_NODE){
+      nodes.push({node,start:text.length})
+      text+=node.data
+    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'){
+      for(const child of node.childNodes)collect(child)
+      if(node.matches('br,p,li,pre,td,th,h1,h2,h3,h4,h5,h6'))text+=' '
+    }
+  }
+  collect(message)
+  const ranges=[]
+  let i=0
+  for(const match of text.matchAll(pattern)){
+    const end=match.index+match[0].length
+    while(nodes[i+1]?.start<=match.index)i++
+    const range=new Range()
+    range.setStart(nodes[i].node,match.index-nodes[i].start)
+    while(nodes[i+1]?.start<end)i++
+    range.setEnd(nodes[i].node,end-nodes[i].start)
+    ranges.push(range)
+  }
+  return ranges
+}
+function locateMessage(query,hit){
+  CSS.highlights.delete('search-hit')
+  const pattern=new RegExp(query.split(/\s+/).map(RegExp.escape).join('\\s+'),'giu')
+  const messages=Array.from(article.children).filter(n=>n.matches('.question,.answer')).reverse()
+  for(const message of messages){
+    if(hit&&message.dataset.messageKey!==hit.key)continue
+    const ranges=messageRanges(message,pattern)
+    if(!ranges.length)continue
+    const highlight=new Highlight()
+    for(const range of ranges)highlight.add(range)
+    CSS.highlights.set('search-hit',highlight)
+    const range=ranges[0],rect=range.getClientRects()[0]
+    if(!rect)return
+    const viewport=feed.getBoundingClientRect()
+    feed.scrollTop+=rect.top+rect.height/2-viewport.top-viewport.height/2
+    const scroll=range.startContainer.parentElement.closest('pre,table')
+    if(scroll)scroll.scrollLeft+=rect.left-scroll.getBoundingClientRect().left-scroll.clientWidth/2
+    return
+  }
+  if(hit)note('当前会话中未找到这条消息')
+  else bottom()
+}
 function render(messages,follow=true){
+  CSS.highlights.delete('search-hit')
   article.replaceChildren()
   for(const m of messages){
     const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
     const text=parts.filter(p=>p.type==='text').map(p=>p.text).join('\n')
-    if(m.role==='user')article.append(el('div','question',text+(parts.some(p=>p.type==='image')?'\n[图片]':'')))
+    if(m.role==='user'){
+      const question=el('div','question',text+(parts.some(p=>p.type==='image')?'\n[图片]':''))
+      question.dataset.messageKey=m.role+':'+m.timestamp
+      article.append(question)
+    }
     if(m.role!=='assistant')continue
     if(text){
       const n=el('div','answer')
+      n.dataset.messageKey=m.role+':'+m.timestamp
       markdown(n,text)
       const copy=button('copy','',async()=>{await call('copy',text);copy.replaceChildren(icon('check'));copy.ariaLabel='已复制'})
       copy.ariaLabel='复制回答'

@@ -647,7 +647,7 @@ exports.check=async win=>{
     await context('#project-groups .recent-row')
     await chooseMenu('创建聊天分支')
     await wait(`ready && chat.id!==${JSON.stringify(sourceId)} && chat.title==='新标题 · 分支' && article.innerText.includes('Hello Pi')`)
-    await js("input.value='仅分支：请检查项目里的搜索功能，确认搜索结果可以高亮关键词。保留 <b> 和 a+b。';submit()")
+    await js("input.value='仅分支：请检查项目里的搜索功能，确认搜索结果可以高亮关键词。保留 <b> 和 a+b。'+'\\n测试行'.repeat(55);submit()")
     await wait("!busy && article.querySelectorAll('.question').length===2 && $('#recent .recent-row button span').textContent==='新标题'")
     await js("by('search').click()")
     await filterChats('桌面项目')
@@ -663,12 +663,36 @@ exports.check=async win=>{
       const image=await win.webContents.capturePage({x:Math.floor(rect.x)-8,y:Math.floor(rect.y)-8,width:Math.ceil(rect.width)+16,height:Math.ceil(rect.height)+16})
       fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'search.png'),image.toPNG())
     }
+    await js("$('#list .row button').click()")
+    await wait(`(()=>{
+      const hits=CSS.highlights.get('search-hit')
+      if(hits?.size!==2||modal.open)return false
+      const rect=[...hits][0].getBoundingClientRect(),viewport=feed.getBoundingClientRect()
+      return [...hits].every(r=>r.toString()==='搜索') && rect.top>=viewport.top && rect.bottom<=viewport.bottom &&
+        feed.scrollHeight-feed.clientHeight-feed.scrollTop>300
+    })()`)
+    await js("by('search').click()")
+    await filterChats('hello pi')
+    await wait("by('list').querySelectorAll('.search-snippet mark').length===2")
+    await js("$('#list .row button').click()")
+    await wait(`(()=>{
+      const range=CSS.highlights.get('search-hit')?.values().next().value
+      return range?.toString()==='Hello Pi' && article.querySelectorAll('.answer')[1].contains(range.startContainer)
+    })()`)
+    await js(`openChat(${JSON.stringify(sourceId)})`)
+    await wait("ready && !CSS.highlights.has('search-hit')")
+    await js("by('search').click()")
+    await filterChats('仅分支')
+    await wait("$('.search-snippet mark')?.textContent==='仅分支'")
+    await js("$('#list .row button').click()")
+    await wait("ready && chat.title==='新标题 · 分支' && CSS.highlights.get('search-hit')?.values().next().value.toString()==='仅分支' && feed.scrollTop<100")
+    await js("by('search').click()")
     await filterChats('右键菜单测试')
     await wait("by('list').querySelectorAll('.search-snippet mark').length===2")
     await filterChats('新标题')
     await wait("$('#list .row span>mark')?.textContent==='新标题'")
     await js("by('list').querySelectorAll('.row button')[1].click()")
-    await wait("!modal.open && ready && chat.title==='新标题 · 分支'")
+    await wait("!modal.open && ready && chat.title==='新标题 · 分支' && !CSS.highlights.has('search-hit')")
     await js("$('.project-sessions .pin-action').focus()")
     await wait(`(()=>{
       const pin=$('.project-sessions .pin-action'),archive=$('.project-sessions .archive-action')

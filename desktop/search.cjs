@@ -66,7 +66,7 @@ if(isMainThread){
       if(!text)continue
       const body=m.role==='assistant'?plainText(marked.lexer(text),' '):text
       const value=body.replace(/\s+/g,' ').trim()
-      texts.push(value)
+      texts.push({text:value,key:m.role+':'+m.timestamp})
       chars+=value.length
     }
     cachedChars+=chars-(previous?.chars||0)
@@ -83,12 +83,12 @@ if(isMainThread){
     const hits=[]
     for(const session of sessions){
       try{
-        for(const text of messages(session)){
+        for(const {text,key} of messages(session)){
           const match=pattern.exec(text)
           if(!match)continue
           const start=Math.max(0,match.index-28),end=match.index+match[0].length+54
           const snippet=(start?'…':'')+text.slice(start,end)+(end<text.length?'…':'')
-          hits.push([session.id,snippet])
+          hits.push([session.id,{snippet,key}])
           break
         }
       }catch{ /* A missing or damaged transcript must not block the other sessions. */ }
