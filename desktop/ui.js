@@ -98,19 +98,20 @@ function sessionRow(c){
   row.append(b,archive)
   return row
 }
-const foldedProjects=new Set()
 function projectGroup(folder,chats){
   const group=el('div','project-group')
   const header=el('div','project-row')
   const list=el('div','project-sessions')
-  list.hidden=foldedProjects.has(folder)
+  list.hidden=info.library.projectMeta?.[folder]?.folded===true
   const folderIcon=()=>list.hidden?'folder':'folder-open'
-  const toggle=button(folderIcon(),projectName(folder),()=>{
-    if(list.hidden)foldedProjects.delete(folder)
-    else foldedProjects.add(folder)
+  const toggle=button(folderIcon(),projectName(folder),async()=>{
     list.hidden=!list.hidden
     toggle.firstElementChild.replaceWith(icon(folderIcon()))
     toggle.ariaExpanded=String(!list.hidden)
+    const meta=info.library.projectMeta??={}
+    meta[folder]={...meta[folder],folded:list.hidden}
+    try{await call('foldProject',{folder,folded:list.hidden})}
+    catch(e){await refreshLibrary();fail(e)}
   })
   toggle.className='project-toggle'
   header.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})

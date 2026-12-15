@@ -16,10 +16,9 @@ module.exports=async(win,dir)=>{
     const library=info.library
     const folders=[info.root,'D:/work/Pi Desktop','D:/work/很长的项目名称'+'示例'.repeat(12),'D:/work/文档']
     const chats=['侧栏布局调整','组件库整理','测试会话分组','新功能想法'].map((title,id)=>({id,title,folder:folders[[1,2,1,0][id]]}))
-    info.library={folders,chats}
+    info.library={folders,chats,projectMeta:{[folders[2]]:{folded:true}}}
     try{recent()}finally{info.library=library}
     const groups=document.querySelectorAll('.project-group')
-    groups[1].querySelector('button').click()
     if(groups.length!==3||document.querySelector('.project-toggle [data-lucide="chevron-down"]')||
       groups[0].querySelectorAll('.recent-row').length!==2||
       groups[0].lastChild.hidden||!groups[1].lastChild.hidden||!groups[2].querySelector('.project-empty')||
@@ -27,7 +26,7 @@ module.exports=async(win,dir)=>{
       throw Error('Project grouping or overflow')
   })()`)
   await shot('projects')
-  await js("document.querySelectorAll('.project-toggle')[1].click();recent()")
+  await js("recent()")
   await js(`for(const title of ['项目目录结构','界面设计调整','长对话标题'.repeat(8)]){
     by('recent').append(button(null,title,()=>{}))
   }

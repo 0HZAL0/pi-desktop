@@ -211,6 +211,10 @@ function createRuntime(win,initialId){
       if(typeof pinned!=='boolean')throw Error('无效的置顶状态')
       updateProject(folder,{pinnedAt:pinned?Date.now():null})
     },
+    foldProject({folder,folded}){
+      if(typeof folded!=='boolean')throw Error('无效的项目折叠状态')
+      updateProject(folder,{folded})
+    },
     async revealProject(folder){
       requireProject(folder)
       if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
@@ -311,7 +315,7 @@ else {
     if(test)await require('./smoke.cjs').setup(data)
     Menu.setApplicationMenu(null)
     const changes=new Set(['rename','pin','move','branch','folder','archive','remove','restore','purge','retention',
-      'renameProject','pinProject','archiveProject'])
+      'renameProject','pinProject','foldProject','archiveProject'])
     ipcMain.handle('pi',async(event,action,arg)=>{
       const win=BrowserWindow.fromWebContents(event.sender)
       const runtime=windows.get(win)
