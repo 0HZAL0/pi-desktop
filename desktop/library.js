@@ -55,7 +55,7 @@ function sessionAction(c,kind){
     window.addEventListener('resize',dismiss,options)
     window.addEventListener('blur',dismiss,{signal:controller.signal})
     document.addEventListener('scroll',dismiss,options)
-    parent?.addEventListener('close',dismiss,options)
+    parent?.addEventListener('close',()=>{if(!parent.open)dismiss()},options)
   })
   trigger.ariaLabel=label+'会话'
   trigger.setAttribute('aria-haspopup','dialog')
@@ -67,6 +67,11 @@ async function setArchived(id,archived){
 }
 async function refreshLibrary(){
   info=await call('info')
+  const current=info.library.chats.find(c=>c.id===chat?.id)
+  if(current&&chat.title!==current.title){
+    chat.title=current.title
+    by('title').textContent=current.title
+  }
   recent()
   if(modal.open&&modal.classList.contains('library'))renderLibrary()
 }

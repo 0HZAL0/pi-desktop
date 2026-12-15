@@ -151,6 +151,7 @@ exports.check=async win=>{
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
+    win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
     await js(`window.tipFades=[]
       document.addEventListener('transitionrun',e=>{
         if(e.target.id==='tooltip'&&e.propertyName==='opacity')
@@ -508,6 +509,73 @@ exports.check=async win=>{
     await js("$('#recent .delete-action').click()")
     await popAction('删除')
     await wait("info.library.trash.length===1 && !by('recent').children.length")
+    await js("input.value='右键菜单测试';submit()")
+    await wait("!busy && $('#recent .recent-row') && article.innerText.includes('Hello Pi')")
+    const sourceId=await js('chat.id')
+    async function context(selector='#recent .recent-row'){
+      const point=await js(`(()=>{
+        const r=$('${selector}').getBoundingClientRect()
+        return {x:Math.round(r.left+60),y:Math.round(r.top+16)}
+      })()`)
+      for(const type of ['mouseMove','mouseDown','mouseUp']){
+        win.webContents.sendInputEvent({...point,type,button:'right',clickCount:1})
+      }
+      await wait("$('#session-menu:popover-open')?.children.length===9 && !by('session-menu').getAnimations().length")
+      if(!await js(`(()=>{
+        const m=by('session-menu'),r=m.getBoundingClientRect()
+        return m.children[4].tagName==='HR' && m.children[6].tagName==='HR' &&
+          Math.abs(r.left-${point.x}-2)<1 && r.bottom<=innerHeight &&
+          (Math.abs(r.top-${point.y}-2)<1 || r.bottom<=${point.y})
+      })()`))throw Error('Session menu placement')
+    }
+    const chooseMenu=label=>js(`[...by('session-menu').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
+    await context()
+    if(process.env.PI_LAYOUT_DIR)fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'session-menu.png'),(await win.webContents.capturePage()).toPNG())
+    await chooseMenu('重命名')
+    await js("$('#session-menu input').value='新标题';$('#session-menu form').requestSubmit()")
+    await wait("chat.title==='新标题' && by('title').textContent==='新标题'")
+    await context()
+    await chooseMenu('置顶')
+    await wait("!!info.library.chats[0].pinnedAt")
+    await context()
+    await chooseMenu('移至项目')
+    await js("$('#session-menu button:last-child').click()")
+    await wait("ready && chat.folder===info.library.folders[1] && article.innerText.includes('右键菜单测试')")
+    await context('#project-groups .recent-row')
+    await chooseMenu('创建聊天分支')
+    await wait(`ready && chat.id!==${JSON.stringify(sourceId)} && chat.title==='新标题 · 分支' && article.innerText.includes('Hello Pi')`)
+    await js("input.value='仅分支';submit()")
+    await wait("!busy && article.querySelectorAll('.question').length===2 && $('#recent .recent-row button span').textContent==='新标题'")
+    await context()
+    await chooseMenu('归档')
+    await popAction('归档',false)
+    await context()
+    await chooseMenu('删除')
+    await popAction('删除',false)
+    await context()
+    await chooseMenu('在新窗口中打开')
+    const {BrowserWindow}=require('electron')
+    let other
+    for(let i=0;i<100;i++){
+      other=BrowserWindow.getAllWindows().find(w=>w!==win)
+      if(other&&await other.webContents.executeJavaScript("typeof ready!=='undefined' && ready"))break
+      await new Promise(r=>setTimeout(r,100))
+    }
+    if(!other||!await other.webContents.executeJavaScript(`chat.id===${JSON.stringify(sourceId)} && article.innerText.includes('Hello Pi') && !article.innerText.includes('仅分支')`))throw Error('Independent window history')
+    const branchId=await js('chat.id')
+    await js(`openChat(${JSON.stringify(sourceId)})`)
+    await js("input.value='保留草稿'")
+    await other.webContents.executeJavaScript("input.value='同步到原窗口';submit()")
+    await wait("ready && article.innerText.includes('同步到原窗口') && input.value==='保留草稿'")
+    other.close()
+    await js(`openChat(${JSON.stringify(branchId)})`)
+    await js("by('recent').style.paddingTop=(innerHeight-380)+'px';by('history-list').scrollTop=9999")
+    await new Promise(resolve=>setTimeout(resolve,150))
+    await context('#recent .recent-row:last-child')
+    await js("by('session-menu').hidePopover();by('recent').style.paddingTop=''")
+    await js("input.value='继续分支';submit()")
+    await wait("!busy && article.querySelectorAll('.question').length===3")
+    console.log('PASS session menu, rename, pin, move with history, branch isolation and new window')
     console.log('PASS archive, unarchive, search, project and session management, restore, retention and empty trash')
     console.log('PASS model memory, fallback, history, saved modes, new chat, project trust and cancellation')
     console.log('PASS delete, file selection, folder navigation and external link confirmation')

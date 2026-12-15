@@ -88,6 +88,9 @@ function visibleChats(){
 function sessionRow(c){
   const row=el('div','recent-row')
   const b=button(null,c.title,()=>openChat(c.id))
+  b.setAttribute('aria-haspopup','menu')
+  row.oncontextmenu=e=>showSessionMenu(e,row,c)
+  if(c.pinnedAt)b.prepend(icon('pin'))
   b.classList.toggle('selected',chat?.id===c.id)
   b.dataset.tip=c.title
   const archive=sessionAction(c,'archive')
@@ -118,8 +121,9 @@ function projectGroup(folder,chats){
   return group
 }
 function recent(){
+  by('session-menu')?.hidePopover()
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
-  const chats=visibleChats()
+  const chats=visibleChats().sort((a,b)=>(b.pinnedAt||0)-(a.pinnedAt||0))
   const groups=by('project-groups')
   const folders=info.library.folders.filter(folder=>folder!==info.root)
   const sessions=Map.groupBy(chats,c=>c.folder)
@@ -137,9 +141,16 @@ function active(title){
   by('title').textContent=title||''
   input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
+let pendingReload
+function syncHistory(){
+  if(!pendingReload||busy||opening)return
+  const id=pendingReload
+  pendingReload=null
+  if(chat?.id===id)return openChat(id,0,info.root,true,false)
+}
 async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
-  if(confirmation.open)return
+  if(confirmation.open&&!(keep&&!remember))return
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
@@ -160,7 +171,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     if(chat.title)motion.reveal(feed,9,205)
     ready=true;input.focus()
   }catch(e){if(chat)syncMode();fail(e)}
-  finally{opening=false;update()}
+  finally{opening=false;update();syncHistory()}
 }
 function searchChats(){
   dialog('搜索对话',visibleChats().map(c=>[
@@ -311,7 +322,7 @@ by('model').onclick=()=>dialog('选择模型',[
    opening=true;ready=false;update()
    try{model=await call('model',m);showModel();note();input.focus()}
    catch(e){fail(e)}
-   finally{opening=false;ready=true;update()}
+   finally{opening=false;ready=true;update();syncHistory()}
  }]),['settings','配置模型服务','登录或刷新模型',settings]
 ],true)
 function attachments(){
@@ -378,9 +389,17 @@ async function finish(){
     render(messages,follow)
     info=await call('info');recent()
   }
-  finally{busy=false;update()}
+  finally{busy=false;update();syncHistory()}
 }
-window.pi.listen(e=>{
+window.pi.listen(async e=>{
+  if(e.type==='library-changed'){
+    await refreshLibrary()
+    if(e.reload&&(opening||e.reload===chat?.id)){
+      pendingReload=e.reload
+      syncHistory()
+    }
+    return
+  }
   if(e.type==='trash-changed'){refreshLibrary();return}
   if(e.type==='failure'){
     if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
@@ -430,7 +449,7 @@ async function submit(){
     const r=await call('prompt',{message,images,title})
     if(r?.disposition==='handled')await finish()
   }catch(e){
-    busy=false;input.value=raw;files=features.enabled('attachments')?selected:[];attachments();fail(e)
+    busy=false;input.value=raw;files=features.enabled('attachments')?selected:[];attachments();fail(e);syncHistory()
     if(status){status.classList.remove('thinking');status.textContent='发送失败'}
   }
 }
@@ -448,7 +467,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if(modal.open||confirmation.open||by('popconfirm'))return
+  if(modal.open||confirmation.open||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
@@ -462,6 +481,7 @@ async function init(){
   by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+info.user
   by('greeting').dataset.tip=by('greeting').textContent
   const last=await call('startup')
+  if(last?.id)return openChat(last.id,0,info.root,false,false)
   if(last?.unavailable){
     await openChat(null,0,info.root,false,false)
     note('上次的工作目录不可用，已暂时切换至聊天模式')

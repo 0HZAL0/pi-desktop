@@ -38,7 +38,7 @@
   function schedule(node,delay){
     if(owner===node)return
     hide()
-    if(!node||document.getElementById('popconfirm'))return
+    if(!node||document.querySelector('#popconfirm,#session-menu'))return
     owner=node
     timer=setTimeout(show,delay)
   }

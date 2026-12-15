@@ -83,6 +83,30 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 #history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child){opacity:1;pointer-events:auto}
 #history-list .recent-row>button.delete-action:hover{color:var(--accent)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
+.recent-row.menu-open>button:first-child{background:var(--hover)}
+.recent-row>button:first-child svg{vertical-align:-3px;margin-right:7px;color:var(--accent)}
+#session-menu{
+  position:fixed;inset:auto;margin:0;width:208px;padding:5px;max-height:calc(100vh - 16px);
+  background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:13px;
+  box-shadow:0 8px 28px #0002,0 2px 6px #0001;font-size:14px;overflow-y:auto
+}
+#session-menu button{width:100%;padding:8px 10px;gap:11px;min-height:36px}
+#session-menu button:focus-visible{background:var(--hover);outline:none}
+#session-menu button:disabled{color:var(--soft);background:transparent}
+#session-menu svg{width:16px;height:16px}
+#session-menu span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#session-menu span+svg{margin-left:auto;color:var(--soft)}
+#session-menu hr{border:none;border-top:1px solid var(--line);margin:4px 6px}
+#session-menu .danger{color:#b74336}
+.dark #session-menu .danger{color:#ff9687}
+#session-menu .danger:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 10%,transparent)}
+#session-menu:has(form,em){width:282px}
+#session-menu em{display:block;font:12px/1.6 "Segoe UI",sans-serif;color:var(--soft);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+#session-menu form{display:flex;align-items:center;gap:4px}
+#session-menu form button{width:auto;color:var(--accent)}
+#session-menu input{min-width:0;flex:1;padding:8px;border-radius:8px;outline:1px solid var(--accent);outline-offset:-1px}
+.motion #session-menu:popover-open{transition:opacity 120ms ease-out,translate 140ms var(--settle)}
+@starting-style{.motion #session-menu:popover-open{opacity:0;translate:0 -3px}}
 button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 #popconfirm{
   position:fixed;inset:auto;margin:0;width:min(280px,100vw - 16px);padding:16px;
