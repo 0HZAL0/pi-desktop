@@ -204,6 +204,7 @@ function createRuntime(win,initialId){
   const actions={
     providers:()=>({items:providers.list(),showPi:!!library.showPi,catalog:catalog.records()}),
     catalogStatus:catalog.status,
+    catalogRecords:catalog.records,
     catalogSettings:catalog.configure,
     catalogUpdate:catalog.update,
     testProvider:providers.test,

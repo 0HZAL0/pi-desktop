@@ -411,6 +411,15 @@ dialog[aria-labelledby="heading"][open]{display:flex}
 .catalog-match small{flex:1;overflow-wrap:anywhere}
 .catalog-match button{padding:5px 6px;font-size:12px;gap:4px;color:var(--accent)}
 .catalog-match svg{width:13px;height:13px}
+.model-rule{display:flex;align-items:center;gap:var(--s2);background:var(--side);border-radius:11px;padding:9px 10px 9px 13px}
+.model-rule>div{display:grid;gap:3px;flex:1;min-width:0}
+#model-rule{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+#model-rematch{flex:none;color:var(--accent);gap:6px;padding:8px 9px;font-size:13px;font-weight:500}
+#model-rematch:enabled:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+#model-rematch:enabled:active{scale:.97;background:color-mix(in srgb,var(--accent) 16%,transparent)}
+#model-rematch:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#model-rematch svg{width:15px;height:15px}
+#model-rematch.turned svg{rotate:180deg}
 .catalog-heading{border-top:1px solid var(--line);padding-top:18px}
 
 .catalog-aliases .provider-line{padding:3px 0;border-bottom:1px solid var(--line)}

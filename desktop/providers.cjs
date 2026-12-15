@@ -74,6 +74,8 @@ function cleanModel(m){
     supportedLevels:m.supportedLevels,
     manual:Array.isArray(m.manual)?m.manual.filter(k=>['name','contextWindow','maxTokens','api','images','supportedLevels'].includes(k)):undefined,
     match:typeof m.match==='string'?m.match.slice(0,320):undefined,
+    rule:['alias','confirmed','exact','prefix','pending','fallback'].includes(m.rule)?m.rule:undefined,
+    matchedId:m.matchedId?modelId(m.matchedId):undefined,
     level:m.level==='minimal'?'low':levels.includes(m.level)?m.level:'off',api:['chat','responses'].includes(m.api)?m.api:''}
 }
 function apiFor(item,m){

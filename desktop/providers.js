@@ -266,6 +266,9 @@ function modelEditor(item,index,done){
     <div><button aria-expanded="false" aria-controls="model-advanced">高级参数</button>
       <div class="fold-region" id="model-advanced" inert><div>
       <div class="provider-fields">
+        <div class="model-rule">
+          <div><small>当前规则</small><span id="model-rule" role="status"></span></div>
+        </div>
         <div class="provider-line">
           <label>上下文长度<input id="context-window" type="number" min="1"></label>
           <label>最大输出<input id="max-tokens" type="number" min="1"></label>
@@ -307,20 +310,50 @@ function modelEditor(item,index,done){
   const manual=new Set(m.manual??(index<0?[]:Object.keys(controls).filter(k=>k!=='api'||m.api)))
   const row=el('div','provider-line catalog-match'),summary=el('small','')
   summary.setAttribute('role','status')
-  const rematch=button('refresh-cw','重新匹配',()=>apply(false))
+  const rule=by('model-rule')
+  const labels={exact:'模型 ID 精确匹配',prefix:'忽略厂商前缀',alias:'本地别名',confirmed:'已确认相似模型',
+    pending:'默认参数 · 候选待确认',fallback:'名称格式化 · 默认参数'}
+  const confirmed=()=>m.rule==='confirmed'||(!m.rule&&m.match?.includes('已确认'))
+  let revision=0
+  const rematch=button('refresh-cw','重新自动匹配',async()=>{
+    const request=++revision,key=id.value.trim()
+    if(timer)apply(false)
+    rematch.setAttribute('aria-busy','true')
+    rematch.classList.toggle('turned')
+    try{
+      const catalog=await call('catalogRecords')
+      if(!d.open||request!==revision||key!==id.value.trim())return
+      matchModel=createMatcher(catalog)
+      const candidate=matchModel(key,item.protocol)
+      apply(confirmed()&&(!m.matchedId||m.matchedId===candidate.matchedId))
+      motion.reveal(rule,3,155)
+    }catch(e){
+      if(d.open&&request===revision)status.textContent=providerError(e)
+    }finally{
+      if(request===revision)rematch.removeAttribute('aria-busy')
+    }
+  })
+  rematch.id='model-rematch'
+  rematch.dataset.tip='使用最新本地模型库，保留手动修改的参数'
+  rule.closest('.model-rule').append(rematch)
   const accept=button(null,'采用',()=>apply(true))
-  const reset=button(null,'恢复自动',()=>{manual.clear();apply(m.match?.includes('已确认'))})
+  const reset=button(null,'恢复自动',()=>{manual.clear();apply(!timer&&confirmed())})
   reset.dataset.tip='清除手动覆盖，重新填入模型库参数'
-  row.append(summary,accept,reset,rematch)
+  row.append(summary,accept,reset)
   id.parentElement.after(row)
   let timer,applying=false
   function describe(){
     const key=id.value.trim()
     row.hidden=!key
     const candidate=key&&matchModel(key,item.protocol)
-    accept.hidden=!candidate?.suggestion||m.match?.includes('已确认')
+    accept.hidden=!candidate?.suggestion||confirmed()
     reset.hidden=!manual.size
-    rematch.hidden=!accept.hidden
+    rematch.disabled=!key
+    const kind=m.rule||(confirmed()?'confirmed':m.match===candidate?.match?candidate?.rule:null)
+    const target=m.matchedId||candidate?.matchedId
+    const detail=target&&['prefix','alias','confirmed'].includes(kind)?' · '+target:''
+    const allManual=Object.keys(controls).every(k=>manual.has(k)||k==='api'&&api.hidden)
+    rule.textContent=!key?'等待输入模型 ID':allManual?'全部手动设置':(labels[kind]||'沿用已有配置')+detail
     summary.textContent=(m.match||'已有配置')+(manual.size?' · 手动 '+manual.size+' 项':'')
     summary.dataset.tip=[...manual].map(k=>({name:'显示名称',contextWindow:'上下文长度',maxTokens:'最大输出',images:'图片支持',supportedLevels:'思考强度',api:'接口类型'})[k]).join('、')
   }
@@ -332,6 +365,9 @@ function modelEditor(item,index,done){
     const record=matchModel(key,item.protocol,confirm)
     applying=true
     m.match=record.match
+    m.rule=record.rule
+    m.matchedId=record.matchedId
+    status.textContent=''
     for(const [k,control] of Object.entries(controls)){
       if(manual.has(k))continue
       if(k==='images'){
@@ -354,6 +390,10 @@ function modelEditor(item,index,done){
     })
   }
   id.oninput=()=>{
+    revision++
+    rematch.removeAttribute('aria-busy')
+    rematch.disabled=!id.value.trim()
+    accept.hidden=true
     clearTimeout(timer)
     timer=setTimeout(()=>apply(false),300)
   }
@@ -379,7 +419,7 @@ function modelEditor(item,index,done){
   save.className='primary'
   footer.append(button(null,'取消',()=>d.requestClose()),save)
   d.append(status,footer)
-  const snapshot=()=>JSON.stringify([id.value,name.value,context.value,max.value,m.images,m.api,m.match,[...manual],
+  const snapshot=()=>JSON.stringify([id.value,name.value,context.value,max.value,m.images,m.api,m.match,m.rule,m.matchedId,[...manual],
     ...Array.from(group.children,b=>b.ariaPressed)])
   const initial=snapshot()
   guardChanges(d,d,()=>snapshot()!==initial,()=>save.click(),'模型有未保存的更改。保存会更新模型列表，之后还需保存提供商。')
@@ -515,7 +555,7 @@ function editProvider(item){
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
     item.enabled,item.protocol,item.api,item.autoSuffix,
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
-      m.images!==false,m.api||'',m.supportedLevels,m.match,m.manual])
+      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual])
   ])
   const initial=snapshot()
   const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),

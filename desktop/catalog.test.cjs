@@ -36,6 +36,8 @@ test('exact, prefix, aliases, suggested matches and fallback',async t=>{
   for(const id of ['openai/GPT-6.3-Astra','astra-team','gpt-6.3-astra']){
     const m=match(id,'gpt')
     assert.equal(m.id,id)
+    assert.equal(m.rule,id==='astra-team'?'alias':id.includes('/')?'prefix':'exact')
+    assert.equal(m.matchedId,'gpt-6.3-astra')
     assert.equal(m.name,'GPT-6.3 Astra')
     assert.equal(m.contextWindow,1050000)
     assert.equal(m.maxTokens,128000)
@@ -44,7 +46,10 @@ test('exact, prefix, aliases, suggested matches and fallback',async t=>{
     assert.equal(m.api,'responses')
   }
   assert.equal(match('gpt-6.3-astra-2026-12-01','gpt').suggestion,'GPT-6.3 Astra')
+  assert.equal(match('proxy/gpt-6.3-astra','gpt').rule,'pending')
+  assert.equal(match('proxy/gpt-6.3-astra','gpt',true).rule,'confirmed')
   assert.equal(match('proxy/gpt-6.3-astra','gpt',true).contextWindow,1050000)
+  assert.equal(match('gpt-6.3-astra-mini','gpt').rule,'fallback')
   assert.equal(match('gpt-6.3-astra-mini','gpt').contextWindow,128000)
   assert.equal(match('gpt-6.3-astra-mini','gpt').suggestion,undefined)
   assert.equal(match('gpt-5','gpt').match,'本地规则 · 默认参数')
@@ -77,6 +82,18 @@ test('catalog preserves official priority, source labels, snapshots and compatib
     assert.equal(picked.source,m.source)
     assert.ok(picked.supportedLevels.length&&!picked.supportedLevels.includes('minimal'))
   }
+})
+test('confirmed match and target persist alongside manual overrides',async t=>{
+  const dir=temp(t),store=createProviders(dir)
+  const model=matcher(createCatalog(dir).records())('proxy/gpt-6.3-astra','gpt',true)
+  await store.save({name:'Demo',protocol:'gpt',enabled:true,url:'https://example.com',
+    models:[{...model,maxTokens:64000,manual:['maxTokens']}]})
+  const saved=createProviders(dir).list()[0].models[0]
+  assert.equal(saved.rule,'confirmed')
+  assert.equal(saved.matchedId,'gpt-6.3-astra')
+  assert.equal(saved.id,'proxy/gpt-6.3-astra')
+  assert.deepEqual(saved.manual,['maxTokens'])
+  assert.equal(saved.maxTokens,64000)
 })
 test('versioned cache, update scheduling, rollback protection and corrupt cache',async t=>{
   const dir=temp(t)
