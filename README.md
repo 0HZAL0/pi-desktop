@@ -2,6 +2,12 @@
 
 基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows x64 桌面客户端，支持流式对话、模型切换、本地项目、附件和会话恢复。
 
+## 界面预览
+
+| 浅色模式 | 深色模式 |
+| :---: | :---: |
+| [![Pi Desktop 浅色模式主页](docs/screenshots/home-light.png)](docs/screenshots/home-light.png) | [![Pi Desktop 深色模式主页](docs/screenshots/home-dark.png)](docs/screenshots/home-dark.png) |
+
 ## 快速开始
 
 安装 Git for Windows 和 Node.js 24.x（含 npm），然后在 PowerShell 中运行以下命令。
