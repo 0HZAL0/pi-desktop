@@ -4,7 +4,7 @@ const search=require('./search.cjs')
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
-const root=path.resolve(__dirname,'..')
+const appDir=path.resolve(__dirname,'..')
 const windowColors=dark=>dark
   ?{color:'#262624',symbolColor:'#eee'}
   :{color:'#faf9f5',symbolColor:'#444'}
@@ -12,7 +12,11 @@ const test=process.argv.includes('--smoke')
 app.setName('Pi Desktop')
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
 const data=app.getPath('userData'), index=path.join(data,'library.json')
+// Keep the installed application immutable and work in a user-owned directory.
+const root=app.isPackaged&&!test?path.join(data,'workspace'):appDir
+if(root!==appDir)fs.mkdirSync(root,{recursive:true})
 const library=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):{chats:[],folders:[root]}
+if(!library.folders.includes(root))library.folders.unshift(root)
 function save(){
   fs.writeFileSync(index+'.tmp',JSON.stringify(library))
   fs.renameSync(index+'.tmp',index)
@@ -90,8 +94,8 @@ function createRuntime(win,initialId){
     else if(chat.mode===1)args.push('--tools','read,grep,find,ls')
     else args.push('--tools','read,grep,find,ls,bash,edit,write')
     if(test)args.push('--provider','fixture','--model','fixture')
-    const bin=path.join(root,'node_modules/node-win-x64/bin')
-    const p=proc=spawn(path.join(bin,'node.exe'),[path.join(root,'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'),...args],{
+    const bin=path.join(appDir,'node_modules/node-win-x64/bin')
+    const p=proc=spawn(path.join(bin,'node.exe'),[path.join(appDir,'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'),...args],{
       cwd:chat.folder,windowsHide:true,env:{...process.env,PATH:bin+';'+process.env.PATH}
     })
     let buf='',err=''
@@ -310,7 +314,7 @@ function createRuntime(win,initialId){
     restore:trash.restore,
     purge:trash.purge,
     retention:trash.retention,
-    login:()=>{spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:root,windowsHide:true}).unref()},
+    login:()=>{spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:appDir,windowsHide:true}).unref()},
     copy:text=>require('electron').clipboard.writeText(text),
     async link(url){
       const u=new URL(url)
