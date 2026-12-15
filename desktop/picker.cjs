@@ -1,0 +1,111 @@
+const {app,WebContentsView,ipcMain}=require('electron')
+const fs=require('node:fs/promises'), path=require('node:path')
+const limit=5*1024*1024
+const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
+const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
+function mime(name){
+  return images[path.extname(name).toLowerCase()] || (text.test(name)?'text/plain':null)
+}
+function local(value){
+  if(typeof value!=='string'||!/^[a-z]:[\\/]/i.test(value)||value.slice(2).includes(':'))throw Error('请输入本机绝对路径')
+  return path.normalize(value)
+}
+async function browse(value,folderOnly){
+  const dir=local(value)
+  const items=await fs.readdir(dir,{withFileTypes:true})
+  const entries=[]
+  for(const item of items){
+    if(item.isDirectory())entries.push({name:item.name,dir:true})
+    else if(!folderOnly&&item.isFile()&&mime(item.name))entries.push({name:item.name,dir:false})
+  }
+  entries.sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
+  return {dir,parent:path.dirname(dir),entries}
+}
+async function readFiles(paths,remaining){
+  if(!Array.isArray(paths)||!paths.length)throw Error('请选择文件')
+  const files=[]
+  for(const value of paths){
+    const full=local(value),name=path.basename(full),type=mime(name)
+    if(!type||!(await fs.lstat(full)).isFile())throw Error('请选择支持的文件')
+    const file=await fs.open(full,'r')
+    try{
+      const {size}=await file.stat()
+      if(size>remaining)throw Error('附件总大小不能超过 5 MB')
+      const bytes=Buffer.alloc(size)
+      const read=await file.read(bytes,0,size,0)
+      if(read.bytesRead!==size)throw Error('文件内容已改变，请重新选择')
+      remaining-=size
+      files.push({name,type,bytes})
+    }finally{await file.close()}
+  }
+  return files
+}
+
+// Only the temporary, trusted picker can browse files or approve a URL.
+// The chat renderer never receives a general-purpose filesystem bridge.
+let active=null
+ipcMain.handle('picker',async(event,op,value)=>{
+  const session=active
+  if(!session||event.sender!==session.view.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('选择器已关闭')
+  const {config,finish}=session
+  try{
+    if(op==='init')return config
+    if(op==='cancel'){finish(null);return}
+    if(config.kind==='link'){
+      if(op==='accept')finish(true)
+      return
+    }
+    if(op==='browse')return await browse(value,config.kind==='folder')
+    if(op==='accept'){
+      if(config.kind==='folder'){
+        const folder=local(value)
+        if(!(await fs.stat(folder)).isDirectory())throw Error('请选择文件夹')
+        finish(folder)
+      }else finish(await readFiles(value,config.remaining))
+    }
+  }catch(e){
+    return {error:({ENOENT:'找不到文件或目录',ENOTDIR:'请输入文件夹路径',EACCES:'没有访问权限',EPERM:'没有访问权限',EBUSY:'文件正在使用中'})[e.code]||e.message}
+  }
+})
+module.exports=function pick(win,kind,{start,url,used=0}){
+  if(active)return Promise.resolve(null)
+  const config={kind,start,url,remaining:limit-Math.min(limit,Math.max(0,Number(used)||0)),
+    locations:['home','desktop','documents','downloads','pictures'].map(key=>app.getPath(key))}
+  const view=new WebContentsView({webPreferences:{
+    preload:path.join(__dirname,'picker-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,disableDialogs:true
+  }})
+  view.setBackgroundColor('#00000000')
+  const wc=view.webContents
+  wc.setWindowOpenHandler(()=>({action:'deny'}))
+  wc.on('will-navigate',e=>e.preventDefault())
+  const resize=()=>{
+    const [width,height]=win.getContentSize()
+    view.setBounds({x:0,y:0,width,height})
+  }
+  return new Promise((resolve,reject)=>{
+    function finish(result,error){
+      if(active?.view!==view)return
+      active=null
+      win.off('resize',resize)
+      win.off('closed',closed)
+      if(!win.isDestroyed()){
+        win.contentView.removeChildView(view)
+        win.webContents.focus()
+      }
+      if(!wc.isDestroyed())wc.close()
+      if(error)reject(error)
+      else resolve(result)
+    }
+    const closed=()=>finish(null)
+    active={view,config,finish}
+    win.once('closed',closed)
+    wc.once('destroyed',closed)
+    wc.once('render-process-gone',closed)
+    win.on('resize',resize)
+    resize()
+    win.contentView.addChildView(view)
+    wc.loadFile(path.join(__dirname,'picker.html')).then(()=>{
+      if(active?.view===view)wc.focus()
+    }).catch(error=>finish(null,error))
+  })
+}

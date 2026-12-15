@@ -34,7 +34,6 @@
       <textarea rows="2" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
       <div id="tools">
         <button id="add" title="添加文本文件或图片"><i data-lucide="plus"></i></button>
-        <input type="file" id="files" multiple hidden>
         <button id="mode"></button>
         <button id="folder"></button>
         <button id="model">正在连接 Pi</button>
@@ -58,28 +57,11 @@
     <button id="reset-features">恢复默认</button>
   </footer>
 </dialog>
-<dialog id="code-confirm" closedby="any" aria-labelledby="code-heading" aria-describedby="code-warning code-path">
-  <form method="dialog">
-    <header>
-      <span class="code-icon"><i data-lucide="square-terminal"></i></span>
-      <strong id="code-heading">进入编程模式？</strong>
-      <button value="cancel" aria-label="关闭"><i data-lucide="x"></i></button>
-    </header>
-    <p id="code-warning">Pi 可以直接读写文件、执行命令，<strong>权限不限于当前工作目录</strong>。请仅在信任项目和模型时继续。</p>
-    <div class="code-directory">
-      <i data-lucide="folder-open"></i>
-      <div>工作目录<bdi id="code-path"></bdi></div>
-    </div>
-    <footer>
-      <button id="code-cancel" value="cancel" autofocus>取消</button>
-      <button id="code-enter" value="enter">进入编程模式</button>
-    </footer>
-  </form>
-</dialog>
 <script src="../node_modules/lucide/dist/umd/lucide.min.js"></script>
 <script src="../node_modules/marked/lib/marked.umd.js"></script>
 <script src="../node_modules/dompurify/dist/purify.min.js"></script>
 <script src="features.js"></script>
 <script src="motion.js"></script>
+<script src="confirm.js"></script>
 <script src="ui.js"></script>
 </body></html>

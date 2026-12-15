@@ -1,0 +1,129 @@
+const get=id=>document.getElementById(id)
+const box=get('picker'),address=get('path'),find=get('find'),entries=get('entries')
+const accept=get('accept'),message=get('message')
+const selected=new Set()
+let config,folderOnly,current,loading=false,submitting=false,sequence=0
+document.body.classList.toggle('dark',localStorage.theme==='dark')
+document.body.classList.toggle('motion',features.enabled('motion')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+function row(name,icon,click){
+  const b=document.createElement('button')
+  const label=document.createElement('span')
+  label.textContent=name
+  b.title=name
+  b.append(lucide.createElement(lucide.icons[icon]),label)
+  b.onclick=click
+  return b
+}
+function update(error){
+  message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 5 MB')
+  message.classList.toggle('error',!!error)
+  accept.disabled=submitting||loading||(folderOnly?(!current||address.value!==current.dir):!selected.size)
+  get('up').disabled=!current||current.parent===current.dir||loading
+}
+function render(){
+  const frag=document.createDocumentFragment()
+  const q=find.value.toLowerCase()
+  for(const item of current?.entries||[]){
+    if(!item.name.toLowerCase().includes(q))continue
+    const full=current.dir.replace(/\\$/,'')+'\\'+item.name
+    if(item.dir){
+      const b=row(item.name,'Folder',()=>browse(full))
+      b.className='directory'
+      frag.append(b)
+    }else{
+      const b=row(item.name,/\.(png|jpe?g|gif|webp)$/i.test(item.name)?'Image':'FileText',()=>{
+        if(selected.has(full))selected.delete(full)
+        else selected.add(full)
+        mark()
+        update()
+      })
+      function mark(){
+        const chosen=selected.has(full)
+        b.setAttribute('aria-pressed',String(chosen))
+        b.querySelector('.check')?.remove()
+        if(chosen){
+          const check=lucide.createElement(lucide.icons.Check)
+          check.classList.add('check')
+          b.append(check)
+        }
+      }
+      mark()
+      frag.append(b)
+    }
+  }
+  if(!frag.childElementCount){
+    const p=document.createElement('p')
+    p.textContent=q?'没有匹配的项目':folderOnly?'没有子文件夹，可选择当前目录':'没有支持的文件或子文件夹'
+    frag.append(p)
+  }
+  entries.replaceChildren(frag)
+  entries.scrollTop=0
+}
+async function browse(dir){
+  if(submitting)return
+  const id=++sequence
+  loading=true
+  address.value=dir
+  entries.inert=true
+  update()
+  const result=await window.pick('browse',dir)
+  if(id!==sequence||!box.open)return
+  loading=false
+  entries.inert=false
+  if(result.error){
+    address.value=current?.dir||dir
+    update(result.error)
+    address.select()
+    return
+  }
+  current=result
+  address.value=current.dir
+  address.scrollLeft=address.scrollWidth
+  find.value=''
+  for(const b of get('places').children)b.classList.toggle('selected',b.dataset.dir===current.dir)
+  render()
+  update()
+}
+async function init(){
+  config=await window.pick('init')
+  if(config.kind==='link'){
+    const approved=await ask('link',config.url)
+    window.pick(approved?'accept':'cancel')
+    return
+  }
+  folderOnly=config.kind==='folder'
+  if(!folderOnly){
+    get('symbol').dataset.lucide='paperclip'
+    get('pick-title').textContent='添加附件'
+    accept.textContent='添加所选文件'
+  }
+  lucide.createIcons()
+  const shortcuts=[['工作目录','FolderOpen'],['用户目录','House'],['桌面','Monitor'],['文档','FileText'],['下载','Download'],['图片','Image']]
+  const locations=[config.start,...config.locations]
+  shortcuts.forEach(([label,ico],i)=>{
+    const dir=locations[i]
+    const b=row(label,ico,()=>browse(dir))
+    b.title=b.dataset.dir=dir
+    get('places').append(b)
+  })
+  get('address').onsubmit=e=>{
+    e.preventDefault()
+    if(document.activeElement===find)return
+    browse(address.value.trim().replace(/^"|"$/g,''))
+  }
+  address.oninput=()=>update()
+  get('up').onclick=()=>browse(current.parent)
+  find.oninput=render
+  get('dismiss').onclick=get('cancel').onclick=()=>box.close()
+  box.onclose=()=>window.pick('cancel')
+  accept.onclick=async()=>{
+    submitting=true
+    update()
+    const result=await window.pick('accept',folderOnly?current.dir:[...selected])
+    submitting=false
+    if(result?.error)update(result.error)
+  }
+  box.showModal()
+  browse(config.start)
+}
+init()

@@ -21,6 +21,20 @@ exports.setup=async dir=>{
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
+  const waitClosed=async()=>{
+    for(let i=0;i<50&&win.contentView.children.length;i++)await new Promise(r=>setTimeout(r,40))
+    if(win.contentView.children.length)throw Error('Picker still open')
+  }
+  const picker=async condition=>{
+    for(let i=0;i<80;i++){
+      const view=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
+      if(view&&!view.webContents.isLoading()&&await view.webContents.executeJavaScript(condition)){
+        return code=>view.webContents.executeJavaScript(code)
+      }
+      await new Promise(r=>setTimeout(r,75))
+    }
+    throw Error('Picker timeout '+condition)
+  }
   const wait=async condition=>{
     for(let i=0;i<100;i++){
       if(await js(condition))return
@@ -91,18 +105,55 @@ exports.check=async win=>{
     await wait("ready && chat.mode===1")
     const chooseCode="by('mode').click();by('list').lastElementChild.querySelector('button').click()"
     await js("input.value='draft';"+chooseCode)
-    await wait("codeConfirm.open && !modal.open && document.activeElement===by('code-cancel') && by('code-path').textContent===chat.folder")
+    await wait("confirmation.open && !modal.open && document.activeElement===by('confirm-cancel') && by('confirm-path').textContent===chat.folder")
     await new Promise(r=>setTimeout(r,250))
-    await js("by('code-cancel').click()")
-    await wait("!codeConfirm.open && chat.mode===1 && input.value==='draft'")
+    await js("by('confirm-cancel').click()")
+    await wait("!confirmation.open && chat.mode===1 && input.value==='draft'")
     await js("theme(true);"+chooseCode)
-    await js("by('code-enter').click()")
-    await wait("ready && chat.mode===2 && !codeConfirm.open && input.value==='draft'")
+    await js("by('confirm-enter').click()")
+    await wait("ready && chat.mode===2 && !confirmation.open && input.value==='draft'")
     await js(chooseCode)
-    await js('codeConfirm.requestClose()')
-    await wait("!codeConfirm.open && codeConfirm.returnValue==='cancel'")
+    await js('confirmation.requestClose()')
+    await wait("!confirmation.open && confirmation.returnValue==='cancel'")
     await js('theme(false)')
-    await js("by('profile').click();by('close').click();by('search').click();by('close').click()")
+    await js("by('search').click();by('filter').value='test';by('filter').oninput();by('list').querySelector('.row button:last-child').click()")
+    await wait("confirmation.open && by('confirm-path').textContent==='test'")
+    await js("by('confirm-cancel').click()")
+    await wait("modal.open && by('filter').value==='test' && info.library.chats.length===1")
+    await js("by('list').querySelector('.row button:last-child').click();by('confirm-enter').click()")
+    await wait("!info.library.chats.length")
+    await js("by('add').click()")
+    const cancelled=await picker("box.open && current && !loading")
+    await cancelled("get('cancel').click()")
+    await waitClosed()
+    await wait("files.length===0 && input.value==='draft'")
+    await js("by('add').click()")
+    const file=await picker("box.open && current && !loading")
+    await file("for(const b of entries.children)if(['README.md','package.json'].includes(b.title))b.click()")
+    if(!await file("selected.size===2"))throw Error('Multi-select failed')
+    await file("accept.click()")
+    await wait("files.length===2 && files.every(f=>f.size>0)")
+    await js("files=[];attachments();by('projects').click();by('list').querySelector('button').click()")
+    const folder=await picker("box.open && current && folderOnly && !loading")
+    await folder("address.value='invalid';get('address').requestSubmit()")
+    await picker("!loading && message.classList.contains('error') && address.value===current.dir")
+    await folder("Array.from(entries.children).find(b=>b.title==='desktop').click()")
+    await picker("!loading && current.dir.endsWith('desktop')")
+    await folder("get('up').click()")
+    await picker("!loading && current.dir===config.start")
+    await folder("accept.click()")
+    await wait("ready && chat.mode===1")
+    await js("theme(true);void call('link','https://example.org/path')")
+    const link=await picker("confirmation.open && document.body.classList.contains('dark')")
+    if(!await link("document.getElementById('confirm-path').textContent==='https://example.org/path'"))throw Error('URL mismatch')
+    await link("document.getElementById('confirm-cancel').click()")
+    await waitClosed()
+    await js("void call('link','https://example.org/confirm')")
+    const approved=await picker("confirmation.open")
+    await approved("document.getElementById('confirm-enter').click()")
+    await waitClosed()
+    await js('theme(false)')
+    console.log('PASS delete, file selection, folder navigation and external link confirmation')
     console.log('PASS motion, sidebar, switches, persistence, reset, RPC stream, model, restore, abort. Reduced motion:',reduced)
     app.quit()
   }catch(e){

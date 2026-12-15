@@ -92,19 +92,10 @@ function active(title){
   by('title').textContent=title||''
   input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
-const codeConfirm=by('code-confirm')
-function confirmCode(folder){
-  by('code-path').textContent=folder
-  codeConfirm.returnValue='cancel'
-  return new Promise(resolve=>{
-    codeConfirm.addEventListener('close',()=>resolve(codeConfirm.returnValue==='enter'),{once:true})
-    codeConfirm.showModal()
-  })
-}
 async function openChat(id=null,mode=0,folder=info.root,keep=false){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
-  if(codeConfirm.open)return
-  if(mode===2&&!id&&!(await confirmCode(folder)))return
+  if(confirmation.open)return
+  if(mode===2&&!id&&!(await ask('code',folder)))return
   ready=false;opening=true;note();update()
   try{
     const result=await call('open',{id,mode,folder})
@@ -130,8 +121,14 @@ function chats(search){
   dialog(search?'搜索对话':'全部对话',info.library.chats.map(c=>[
     modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),button('trash-2','',async()=>{
       if(busy||opening)return note('请先结束当前操作')
-      if(!confirm('将这条对话移到回收站？'))return
+      const query=by('filter').value
       modal.close()
+      if(!await ask('remove',c.title)){
+        chats(search)
+        by('filter').value=query
+        by('filter').oninput()
+        return
+      }
       if(chat.id===c.id)await openChat()
       await call('remove',c.id)
       info=await call('info');recent()
@@ -160,7 +157,7 @@ function applyFeatures(){
   motion.sync()
   by('tips').hidden=!features.enabled('tips')
   by('recent').hidden=$('aside small').hidden=!features.enabled('recent')
-  by('add').hidden=by('files').disabled=!features.enabled('attachments')
+  by('add').hidden=!features.enabled('attachments')
   document.body.classList.toggle('hide-copy',!features.enabled('copy'))
   update()
 }
@@ -245,8 +242,11 @@ function addFiles(items){
     files.push(f);attachments()
   }
 }
-by('add').onclick=()=>by('files').click()
-by('files').onchange=e=>{addFiles(e.target.files);e.target.value=''}
+by('add').onclick=async()=>{
+  if(!features.enabled('attachments'))return
+  const picked=await call('attachments',files.reduce((sum,f)=>sum+f.size,0))
+  if(picked?.length)addFiles(picked.map(f=>new File([f.bytes],f.name,{type:f.type})))
+}
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();addFiles(e.dataTransfer.files)}
 input.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}}
@@ -347,7 +347,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if(modal.open||codeConfirm.open)return
+  if(modal.open||confirmation.open)return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}

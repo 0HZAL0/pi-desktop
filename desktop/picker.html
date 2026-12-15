@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Pi Desktop</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="picker.css">
+<body>
+<dialog id="picker" closedby="any" aria-labelledby="pick-title">
+  <header>
+    <span class="confirm-icon"><i id="symbol" data-lucide="folder-open"></i></span>
+    <strong id="pick-title">选择项目文件夹</strong>
+    <button id="dismiss" aria-label="关闭"><i data-lucide="x"></i></button>
+  </header>
+  <form id="address">
+    <button type="button" id="up" title="上一级" aria-label="上一级"><i data-lucide="arrow-up"></i></button>
+    <input id="path" autofocus autocomplete="off" spellcheck="false" aria-label="文件夹路径" placeholder="输入本机文件夹路径后按回车">
+    <input id="find" aria-label="搜索当前目录" placeholder="搜索当前目录">
+    <button type="submit" hidden>前往</button>
+  </form>
+  <section id="browser">
+    <div id="places"></div>
+    <div id="entries"></div>
+  </section>
+  <footer>
+    <span id="message" role="status"></span>
+    <button id="cancel">取消</button>
+    <button id="accept">选择此文件夹</button>
+  </footer>
+</dialog>
+<script src="../node_modules/lucide/dist/umd/lucide.min.js"></script>
+<script src="confirm.js"></script>
+<script src="features.js"></script>
+<script src="picker.js"></script>
+</body></html>

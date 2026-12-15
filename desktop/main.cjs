@@ -1,4 +1,5 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,Menu}=require('electron')
+const {app,BrowserWindow,ipcMain,shell,Menu}=require('electron')
+const pick=require('./picker.cjs')
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
@@ -107,11 +108,11 @@ const actions={
     return modelInfo(await rpc('set_model',{provider,modelId:id}))
   },
   async folder(){
-    const result=await dialog.showOpenDialog(win,{properties:['openDirectory']})
-    const folder=result.filePaths[0]
+    const folder=await pick(win,'folder',{start:current?.folder||root})
     if(folder&&!library.folders.includes(folder)){library.folders.push(folder);save()}
     return folder
   },
+  attachments:used=>pick(win,'files',{start:current?.folder||root,used}),
   async remove(id){
     const chat=library.chats.find(c=>c.id===id)
     if(!chat||!/^[a-f0-9-]{36}$/.test(id))return false
@@ -126,8 +127,7 @@ const actions={
   async link(url){
     const u=new URL(url)
     if(!['http:','https:'].includes(u.protocol))return
-    const result=await dialog.showMessageBox(win,{message:'用默认浏览器打开此链接？',detail:u.href,buttons:['取消','打开'],defaultId:0,cancelId:0})
-    if(result.response===1)await shell.openExternal(u.href)
+    if(await pick(win,'link',{url:u.href})&&!test)await shell.openExternal(u.href)
   },
   theme:dark=>win.setTitleBarOverlay({color:dark?'#262624':'#faf9f5',symbolColor:dark?'#eee':'#444'})
 }
@@ -140,10 +140,11 @@ else {
     Menu.setApplicationMenu(null)
     win=new BrowserWindow({width:1240,height:820,minWidth:760,minHeight:550,backgroundColor:'#faf9f5',titleBarStyle:'hidden',
       titleBarOverlay:{height:38,color:'#faf9f5',symbolColor:'#444'},
-      webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
+      webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,disableDialogs:true}})
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     win.webContents.on('will-navigate',e=>e.preventDefault())
-    ipcMain.handle('pi',(_,action,arg)=>{
+    ipcMain.handle('pi',(event,action,arg)=>{
+      if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return
       if(Object.hasOwn(actions,action))return actions[action](arg)
     })
     await win.loadFile(path.join(__dirname,'index.html'))
