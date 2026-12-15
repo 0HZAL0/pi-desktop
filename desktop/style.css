@@ -68,12 +68,29 @@ aside small{color:var(--soft);font-size:12px;margin:var(--s6) var(--rail-text) v
 #recent button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #recent button{display:block;height:36px}
 .recent-row{position:relative}
-#recent .recent-row:is(:hover,:focus-within)>button:first-child{padding-right:68px;background:var(--hover)}
+#recent .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:68px;background:var(--hover)}
 #recent .recent-row>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
 #recent .recent-row>button.archive-action{right:34px}
-#recent .recent-row:is(:hover,:focus-within)>button:not(:first-child){opacity:1;pointer-events:auto}
+#recent .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child){opacity:1;pointer-events:auto}
 #recent .recent-row>button.delete-action:hover{color:var(--accent)}
 #recent .recent-row svg,#unarchive svg{width:16px;height:16px}
+button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
+#popconfirm{
+  position:fixed;inset:auto;margin:0;width:min(280px,100vw - 16px);padding:16px;
+  background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 6px 26px #0002,0 2px 6px #0001;line-height:20px
+}
+#popconfirm>svg{vertical-align:-4px;margin-right:8px;color:var(--accent)}
+#pop-title,#pop-hint{margin:4px 0 0 26px;font-size:13px;color:var(--soft)}
+#pop-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.pop-actions button{padding:5px 15px;border:1px solid var(--line);font-size:13px}
+.pop-actions button:last-child{background:var(--accent);color:var(--card);border-color:transparent;font-weight:600}
+#popconfirm.delete{--accent:#b74336}
+.dark #popconfirm.delete{--accent:#ff9687}
+.pop-actions button:last-child:hover{background:color-mix(in srgb,var(--accent),var(--ink) 12%)}
+.motion #popconfirm:popover-open{transition:opacity 130ms ease-out}
+@starting-style{.motion #popconfirm:popover-open{opacity:0}}
 #unarchive{flex:none;gap:6px;background:var(--side);color:var(--soft);font-size:12px;padding:6px 10px}
 #unarchive:hover{color:var(--ink);background:var(--hover)}
 #profile{

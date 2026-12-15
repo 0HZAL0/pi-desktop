@@ -3,6 +3,65 @@ let libraryTab,libraryPending=false
 const folderName=dir=>dir.split(/[\\/]/).filter(Boolean).pop()||dir
 const duration=days=>days?days+' 天':'关闭'
 
+function sessionAction(c,kind){
+  const archive=kind==='archive',label=archive?'归档':'删除'
+  const trigger=button(archive?'archive':'trash-2','',()=>{
+    const parent=trigger.closest('dialog')
+    const managing=parent?.classList.contains('library')
+    if(managing&&libraryPending)return
+    if(!archive&&(busy||opening))return note('请先结束当前操作')
+    const run=()=>archive?setArchived(c.id,true):moveToTrash('chat',c.id)
+    const pop=el('div',kind)
+    pop.id='popconfirm'
+    pop.popover='auto'
+    pop.setAttribute('role','dialog')
+    pop.setAttribute('aria-label',label+'这条会话？')
+    pop.setAttribute('aria-describedby','pop-title pop-hint')
+    const title=el('div','',c.title)
+    title.id='pop-title'
+    const hint=el('div','',archive?'可在会话管理的「已归档」中找回。':'删除后可在回收站中还原。')
+    hint.id='pop-hint'
+    const actions=el('div','pop-actions')
+    const cancel=button(null,'取消',()=>pop.hidePopover())
+    const accept=button(null,label,()=>{
+      pop.hidePopover()
+      if(managing)return libraryAction(run)
+      parent?.close()
+      run().catch(fail)
+    })
+    actions.append(cancel,accept)
+    pop.append(icon(archive?'archive':'trash-2'),el('strong','',pop.ariaLabel),title,hint,actions)
+    ;(parent||document.body).append(pop)
+    const controller=new AbortController()
+    const dismiss=()=>pop.hidePopover()
+    const observer=new MutationObserver(()=>{if(!trigger.isConnected)dismiss()})
+    pop.onbeforetoggle=e=>{
+      if(e.newState!=='closed')return
+      controller.abort()
+      observer.disconnect()
+      trigger.removeAttribute('aria-expanded')
+      queueMicrotask(()=>pop.remove())
+    }
+    trigger.setAttribute('aria-expanded','true')
+    pop.showPopover({source:trigger})
+    const r=trigger.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight
+    const side=!parent&&r.right+8+w<=innerWidth-8
+    const x=side?r.right+8:r.right-w
+    const y=side?r.top+(r.height-h)/2:r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
+    pop.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px'
+    pop.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+'px'
+    cancel.focus({preventScroll:true})
+    observer.observe(parent||by('recent'),{childList:true,subtree:true})
+    const options={signal:controller.signal,capture:true}
+    window.addEventListener('resize',dismiss,options)
+    window.addEventListener('blur',dismiss,{signal:controller.signal})
+    document.addEventListener('scroll',dismiss,options)
+    parent?.addEventListener('close',dismiss,options)
+  })
+  trigger.ariaLabel=label+'会话'
+  trigger.setAttribute('aria-haspopup','dialog')
+  return trigger
+}
 async function setArchived(id,archived){
   await call('archive',{id,archived})
   await refreshLibrary()
@@ -145,10 +204,9 @@ function renderLibrary(){
         modal.close()
         return openChat(c.id)
       })
-      action(line,archived?'archive-restore':'archive',archived?'取消归档':'归档会话',()=>setArchived(c.id,!archived))
-      action(line,'trash-2','删除会话',async()=>{
-        if(await ask('remove',c.title))await moveToTrash('chat',c.id)
-      })
+      if(archived)action(line,'archive-restore','取消归档',()=>setArchived(c.id,false))
+      else line.append(sessionAction(c,'archive'))
+      line.append(sessionAction(c,'delete'))
     }
   }
   if(!list.children.length)list.append(el('p','',query?'没有匹配的结果':bin?'回收站为空':archived?'暂无归档会话':'暂无会话'))

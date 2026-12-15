@@ -92,13 +92,9 @@ function recent(){
     const b=button(null,c.title,()=>openChat(c.id))
     b.classList.toggle('selected',chat?.id===c.id)
     b.dataset.tip=c.title
-    const archive=button('archive','',()=>setArchived(c.id,true))
+    const archive=sessionAction(c,'archive')
     archive.className='archive-action'
-    archive.ariaLabel='归档会话'
-    const remove=button('trash-2','',async()=>{
-      if(busy||opening)return note('请先结束当前操作')
-      if(await ask('remove',c.title))await moveToTrash('chat',c.id)
-    })
+    const remove=sessionAction(c,'delete')
     remove.className='delete-action'
     row.append(b,archive,remove)
     return row
@@ -141,18 +137,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
 }
 function searchChats(){
   dialog('搜索对话',visibleChats().map(c=>[
-    modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),button('trash-2','',async()=>{
-      if(busy||opening)return note('请先结束当前操作')
-      const query=by('filter').value
-      modal.close()
-      if(!await ask('remove',c.title)){
-        searchChats()
-        by('filter').value=query
-        by('filter').oninput()
-        return
-      }
-      await moveToTrash('chat',c.id)
-    })
+    modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),sessionAction(c,'delete')
   ]),true)
 }
 function projects(mode){
@@ -436,7 +421,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if(modal.open||confirmation.open)return
+  if(modal.open||confirmation.open||by('popconfirm'))return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
