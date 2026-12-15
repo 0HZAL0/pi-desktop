@@ -99,7 +99,7 @@ function showSessionMenu(event,row,c){
     })
     menu.append(el('hr',''))
     item('archive','归档',()=>row.querySelector('.archive-action').click())
-    item('trash-2','删除',()=>row.querySelector('.delete-action').click()).className='danger'
+    item('trash-2','删除',()=>confirmSessionAction(c,'delete',row.firstElementChild)).className='danger'
     position()
     menu.firstChild.focus({preventScroll:true})
   }

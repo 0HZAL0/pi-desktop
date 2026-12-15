@@ -77,11 +77,9 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 #history-list .project-sessions .recent-row>button:first-child,.project-empty{padding-left:var(--indent)}
 .project-empty{line-height:32px;color:var(--soft);font-size:13px}
 .recent-row{position:relative}
-#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:68px;background:var(--hover)}
+#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:38px;background:var(--hover)}
 #history-list .recent-row>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
-#history-list .recent-row>button.archive-action{right:34px}
 #history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child){opacity:1;pointer-events:auto}
-#history-list .recent-row>button.delete-action:hover{color:var(--accent)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 .recent-row.menu-open>button:first-child{background:var(--hover)}
 .recent-row>button:first-child svg{vertical-align:-3px;margin-right:7px;color:var(--accent)}

@@ -95,9 +95,7 @@ function sessionRow(c){
   b.dataset.tip=c.title
   const archive=sessionAction(c,'archive')
   archive.className='archive-action'
-  const remove=sessionAction(c,'delete')
-  remove.className='delete-action'
-  row.append(b,archive,remove)
+  row.append(b,archive)
   return row
 }
 const foldedProjects=new Set()

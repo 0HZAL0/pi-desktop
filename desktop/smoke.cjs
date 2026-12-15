@@ -308,9 +308,10 @@ exports.check=async win=>{
       await wait(`!confirmation.open && $('#popconfirm:popover-open .pop-actions button:last-child')?.textContent==='${label}'`)
       if(!await js(`(()=>{
         const r=by('popconfirm').getBoundingClientRect()
-        const anchor=$('[aria-haspopup=dialog][aria-expanded=true]').getBoundingClientRect()
+        const anchor=$('[aria-haspopup][aria-expanded=true]').getBoundingClientRect()
         const gap=anchor.bottom+16+r.height<=innerHeight?r.top-anchor.bottom:anchor.top-r.bottom
-        return Math.abs(gap-8)<1 && r.left<=anchor.left && r.right>=anchor.right &&
+        const left=Math.max(8,Math.min(anchor.left+(anchor.width-r.width)/2,innerWidth-r.width-8))
+        return Math.abs(gap-8)<1 && Math.abs(r.left-left)<1 &&
           r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
           document.activeElement===$('.pop-actions button')
       })()`))throw Error('Popconfirm position or focus')
@@ -495,18 +496,22 @@ exports.check=async win=>{
     await js("manageLibrary('archive')")
     await libraryButton('取消归档')
     await wait("!libraryPending && by('recent').children.length===1")
-    await js("by('close').click();$('#recent .recent-row button span').textContent='长标题'.repeat(40);$('#recent .delete-action').focus()")
+    const chooseMenu=label=>js(`[...by('session-menu').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
+    await js("by('close').click();$('#recent .recent-row button span').textContent='长标题'.repeat(40);$('#recent .archive-action').focus()")
     await wait(`(()=>{
-      const a=$('#recent .archive-action'),d=$('#recent .delete-action'),b=$('#recent .recent-row button')
+      const a=$('#recent .archive-action'),b=$('#recent .recent-row button')
       const edges=b.getBoundingClientRect()
-      return getComputedStyle(d).opacity==='1' && a.getBoundingClientRect().right<=d.getBoundingClientRect().left &&
+      return !$('#history-list [aria-label="删除会话"]') && getComputedStyle(a).opacity==='1' &&
+        Math.abs(edges.right-a.getBoundingClientRect().right-4)<1 &&
         edges.right-parseFloat(getComputedStyle(b).paddingRight)<=a.getBoundingClientRect().left
     })()`)
-    await js("$('#recent .delete-action').click()")
+    await context('#project-groups .recent-row')
+    await chooseMenu('删除')
     await wait("by('pop-title').textContent==='项目会话'")
     await popAction('删除',false)
     await wait("!confirmation.open && visibleChats().length===1")
-    await js("$('#recent .delete-action').click()")
+    await context()
+    await chooseMenu('删除')
     await popAction('删除')
     await wait("info.library.trash.length===1 && !by('recent').children.length")
     await js("input.value='右键菜单测试';submit()")
@@ -528,7 +533,6 @@ exports.check=async win=>{
           (Math.abs(r.top-${point.y}-2)<1 || r.bottom<=${point.y})
       })()`))throw Error('Session menu placement')
     }
-    const chooseMenu=label=>js(`[...by('session-menu').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
     await context()
     if(process.env.PI_LAYOUT_DIR)fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'session-menu.png'),(await win.webContents.capturePage()).toPNG())
     await chooseMenu('重命名')
