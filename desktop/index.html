@@ -6,6 +6,12 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="motion.css">
 <body>
+<div id="mode" role="radiogroup" aria-label="对话模式">
+  <span id="mode-thumb" aria-hidden="true"></span>
+  <button role="radio" aria-checked="true" disabled>聊天</button>
+  <button role="radio" aria-checked="false" disabled>查阅</button>
+  <button role="radio" aria-checked="false" disabled>编程</button>
+</div>
 <aside>
   <header><button id="hide" title="收起侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button></header>
   <nav>
@@ -34,7 +40,6 @@
       <textarea rows="2" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
       <div id="tools">
         <button id="add" title="添加文本文件或图片"><i data-lucide="plus"></i></button>
-        <button id="mode"></button>
         <button id="folder"></button>
         <button id="model">正在连接 Pi</button>
         <button id="send" title="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>

@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s), by=id=>document.getElementById(id)
 const call=window.pi.call, input=by('input'), modal=$('dialog'), feed=by('feed'), article=$('article')
 const modes=[['聊天','message-circle','仅对话，不使用工具'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
+const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
 let info,chat,models=[],model,ready=false,busy=false,files=[],live,status,stream='',opening=false
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
@@ -53,7 +54,8 @@ function update(){
     by('send').replaceChildren(icon(glyph))
   }
   by('send').title=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
-  by('mode').disabled=by('model').disabled=by('folder').disabled=!ready||busy
+  by('model').disabled=by('folder').disabled=!ready||busy
+  for(const button of modeButtons)button.disabled=!ready||busy
 }
 function dialog(title,rows,search=false){
   by('back').hidden=by('feature-footer').hidden=true
@@ -106,6 +108,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
   if(confirmation.open)return
   if(mode===2&&!id&&!(await ask('code',folder)))return
+  if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
     const result=await call('open',{id,mode,folder})
@@ -116,15 +119,14 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false){
       active(chat.title)
     })
     if(returning)motion.home()
-    by('mode').replaceChildren(icon(modes[chat.mode][1]),el('span','',modes[chat.mode][0]),icon('chevron-down'))
-    by('mode').title=modes[chat.mode][2]
+    syncMode()
     by('folder').hidden=!chat.mode
     by('folder').replaceChildren(icon('folder-open'),el('span','',chat.folder.split('\\').pop()||chat.folder))
     by('folder').title=chat.folder
     recent();showModel();render(result.messages)
     if(chat.title)motion.reveal(feed,9,205)
     ready=true;input.focus()
-  }catch(e){fail(e)}
+  }catch(e){if(chat)syncMode();fail(e)}
   finally{opening=false;update()}
 }
 function chats(search){
@@ -224,7 +226,54 @@ by('new').onclick=()=>openChat()
 by('projects').onclick=()=>projects(1)
 by('code').onclick=()=>projects(2)
 by('folder').onclick=()=>projects(chat.mode)
-by('mode').onclick=()=>dialog(chat.title?'选择模式并新建对话':'选择模式',modes.map(([label,ico,desc],i)=>[ico,label,desc,()=>openChat(null,i,chat.folder,true)]))
+function syncMode(){
+  modeSwitch.style.setProperty('--index',chat.mode)
+  modeButtons.forEach((button,i)=>{
+    button.setAttribute('aria-checked',String(i===chat.mode))
+    button.tabIndex=i===chat.mode?0:-1
+    button.title=modes[i][2]+(chat.title&&i!==chat.mode?' · 切换会新建对话':'')
+  })
+}
+async function switchMode(index,keyboard=false){
+  if(!ready||busy||opening||confirmation.open)return
+  if(chat.mode!==index)await openChat(null,index,chat.folder,true)
+  if(keyboard&&ready)modeButtons[chat.mode].focus()
+}
+let drag=null
+modeButtons.forEach((button,i)=>{
+  button.onclick=e=>{
+    if(e.detail&&drag?.moved)return
+    switchMode(i,e.detail===0)
+  }
+  button.onkeydown=e=>{
+    const last=modeButtons.length-1
+    const next={ArrowLeft:i?i-1:last,ArrowRight:i===last?0:i+1,Home:0,End:last}[e.key]
+    if(next===undefined)return
+    e.preventDefault()
+    switchMode(next,true)
+  }
+  button.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary||button.disabled)return
+    drag={id:e.pointerId,start:e.clientX,moved:false}
+    button.setPointerCapture(e.pointerId)
+  }
+})
+modeSwitch.onpointermove=e=>{
+  if(drag?.id!==e.pointerId||(!drag.moved&&Math.abs(e.clientX-drag.start)<4))return
+  const {left,width}=modeButtons[0].getBoundingClientRect()
+  drag.moved=true
+  drag.position=Math.max(0,Math.min(2,(e.clientX-left)/width-.5))
+  modeSwitch.classList.add('dragging')
+  modeSwitch.style.setProperty('--index',drag.position)
+}
+modeSwitch.onpointerup=modeSwitch.onpointercancel=modeSwitch.onlostpointercapture=e=>{
+  if(drag?.id!==e.pointerId)return
+  drag.id=null
+  if(!drag.moved)return
+  modeSwitch.classList.remove('dragging')
+  syncMode()
+  if(e.type==='pointerup')switchMode(Math.round(drag.position))
+}
 by('search').onclick=()=>chats(true)
 by('chats').onclick=()=>chats(false)
 by('profile').onclick=settings

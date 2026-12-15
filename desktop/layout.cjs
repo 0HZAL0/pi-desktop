@@ -85,6 +85,11 @@ function measure(){
       same('tips',(r('#tips button:first-child').left+r('#tips button:last-child').right)/2,x('#box'))
       same('send',r('#box').right-r('#send').right,r('#box').bottom-r('#send').bottom)
       same('toggle',r(collapsed?'#show':'#hide').left,8)
+      same('mode center',y('#mode'),y(collapsed?'#show':'#hide'))
+      same('mode placement',collapsed?r('#mode').left:r('aside').right-r('#mode').right,collapsed?52:8)
+      same('mode thumb',x('#mode-thumb'),x('#mode [aria-checked=true]'))
+      fit('#mode')
+      if(r('#mode').left<=r(collapsed?'#show':'#hide').right)errors.push('mode overlap')
       if(!collapsed){
         same('right edge',r('kbd').right,r('#profile svg').right)
         same('rail',x('#hide svg'),x('.avatar'))
@@ -117,7 +122,7 @@ function measure(){
       if(r('#input').height<=short||r('#center').top<40||r('#center').bottom>innerHeight)errors.push('multi-line bounds')
       same('text',r('#input').left+parseFloat(getComputedStyle(input).paddingLeft),r('#add svg').left)
       same('attachment',r('#attachments button').left,r('#add svg').left)
-      for(const id of ['add','mode','folder','model'])same(id,y('#'+id),y('#send'))
+      for(const id of ['add','folder','model'])same(id,y('#'+id),y('#send'))
       for(const selector of ['#box','#tools','#attachments','main','#center','aside'])fit(selector)
       input.value=''
       files=[]
@@ -138,7 +143,7 @@ function measure(){
       active('')
     }
     document.body.classList.remove('collapsed')
-    for(const show of [settings,manageFeatures,()=>chats(true),()=>projects(1),()=>by('model').click(),()=>by('mode').click()]){
+    for(const show of [settings,manageFeatures,()=>chats(true),()=>projects(1),()=>by('model').click()]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)
       same('modal Y',y('dialog[open]'),innerHeight/2)
