@@ -8,7 +8,7 @@ button:hover,.selected{background:var(--hover)}
 button:disabled{cursor:default}
 svg{width:18px;height:18px;stroke-width:1.75;flex:none}
 header{height:49px;display:flex;align-items:center;justify-content:space-between;-webkit-app-region:drag;flex:none}
-aside{--rail:252px;flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:4px 11px 10px 5px}
+aside{--rail:252px;flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:4px 5px 10px}
 #hide,#show{position:fixed;inset:8px auto auto 8px;z-index:1}
 .collapsed #hide{display:none}
 .collapsed main header{padding-left:52px}
