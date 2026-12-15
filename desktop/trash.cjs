@@ -14,7 +14,7 @@ module.exports=function createTrash({library,root,data,save}){
     Object.assign(library,changes)
     try{save()}catch(error){Object.assign(library,previous);throw error}
   }
-  function remove({kind,key}){
+  function remove({kind,key},mode=0){
     const project=kind==='project'
     if(project){
       if(key===root||!library.folders.includes(key))throw Error('无法删除该工作区')
@@ -22,7 +22,7 @@ module.exports=function createTrash({library,root,data,save}){
     const chats=library.chats.filter(c=>project?c.folder===key:c.id===key)
     if(!project&&!chats.length)throw Error('会话不存在')
     const folder=project?key:chats[0].folder
-    const item={id:randomUUID(),kind,folder,chats,deletedAt:Date.now()}
+    const item={id:randomUUID(),kind,folder,chats,mode,deletedAt:Date.now()}
     const changes={
       chats:library.chats.filter(c=>!chats.includes(c)),
       trash:[item,...library.trash]
@@ -38,8 +38,22 @@ module.exports=function createTrash({library,root,data,save}){
     }
     commit(changes)
   }
-  function restore(id){
-    const item=library.trash.find(t=>t.id===id)
+  // A deleted project can hold sessions from several modes under one ID.
+  // Keep the other modes' records and original expiry when acting on one slice.
+  function partition(ids,mode){
+    const selected=[],remaining=[]
+    for(const item of library.trash){
+      if(ids&&!ids.has(item.id)){remaining.push(item);continue}
+      const matches=c=>mode===undefined||(c.mode??0)===mode
+      const chats=item.chats.filter(matches)
+      if(!item.chats.length&&!matches(item)){remaining.push(item);continue}
+      if(chats.length||!item.chats.length)selected.push({...item,chats})
+      if(chats.length<item.chats.length)remaining.push({...item,chats:item.chats.filter(c=>!matches(c))})
+    }
+    return {selected,remaining}
+  }
+  function restore(id,mode){
+    const {selected:[item],remaining}=partition(new Set([id]),mode)
     if(!item)throw Error('回收站中已找不到此项')
     const folder=library.folders.find(f=>path.relative(f,item.folder)==='')
     if(!folder&&item.kind==='chat')throw Error('请先还原或重新添加所属项目')
@@ -48,11 +62,11 @@ module.exports=function createTrash({library,root,data,save}){
       ...(!folder&&item.projectMeta?{projectMeta:{...library.projectMeta,[item.folder]:item.projectMeta}}:{}),
       folders:folder?library.folders:[...library.folders,item.folder],
       chats:[...chats,...library.chats],
-      trash:library.trash.filter(t=>t!==item)
+      trash:remaining
     })
   }
-  function purge(ids){
-    const items=library.trash.filter(item=>ids.includes(item.id))
+  function purge(ids,mode){
+    const {selected:items,remaining}=partition(new Set(ids),mode)
     if(!items.length)return false
     const base=path.join(data,'sessions')
     const active=new Set(library.chats.map(c=>c.id))
@@ -66,18 +80,24 @@ module.exports=function createTrash({library,root,data,save}){
     })
     // Never pass a project folder to filesystem deletion.
     for(const dir of dirs)fs.rmSync(dir,{recursive:true,force:true})
-    commit({trash:library.trash.filter(t=>!items.includes(t))})
+    commit({trash:remaining})
     return true
   }
-  function expire(now=Date.now()){
-    if(!library.retention)return false
-    const cutoff=now-library.retention*day
-    return purge(library.trash.filter(t=>t.deletedAt<=cutoff).map(t=>t.id))
+  const period=mode=>library.retentionByMode?.[mode]??library.retention
+  function expire(now=Date.now(),modes=[0,1,2]){
+    let changed=false
+    for(const mode of modes){
+      const days=period(mode)
+      if(!days)continue
+      const ids=library.trash.filter(t=>t.deletedAt<=now-days*day).map(t=>t.id)
+      if(ids.length&&purge(ids,mode))changed=true
+    }
+    return changed
   }
-  function retention(days){
+  function retention(days,mode=0){
     if(!periods.includes(days))throw Error('无效的保留时间')
-    commit({retention:days})
-    expire()
+    commit({retentionByMode:{...library.retentionByMode,[mode]:days}})
+    expire(Date.now(),[mode])
   }
-  return {remove,restore,purge,expire,retention}
+  return {remove,restore,purge,expire,retention,period,list:mode=>partition(null,mode).selected}
 }

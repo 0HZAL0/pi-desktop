@@ -202,17 +202,22 @@ function syncHistory(){
   pendingReload=null
   if(chat?.id===id)return openChat(id,0,info.root,true,false)
 }
-async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true){
+async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true,slot){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
   if(confirmation.open&&!(keep&&!remember))return
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
-    const result=await call('open',{id,mode,folder,remember})
-    ;({chat,models,model}=result)
+    const result=await call('open',{id,mode,folder,remember,resume:slot?.id})
+    ;({chat,models,model,info}=result)
     const returning=document.body.classList.contains('active')&&!chat.title
     motion.layout(()=>{
-      if(!keep){input.value='';files=[];attachments()}
+      if(!keep){
+        const draft=slot&&(!slot.id||slot.id===chat.id)?slot:null
+        input.value=draft?.text??''
+        files=features.enabled('attachments')?draft?.files??[]:[]
+        attachments()
+      }
       active(chat.title)
     })
     if(returning)motion.home()
@@ -337,8 +342,8 @@ function manageFeatures(){
   for(const {id,name,detail,icon:ico} of features.catalog){
     const b=button(ico,name,()=>{
       const on=!features.enabled(id)
-      if(id==='attachments'&&!on&&files.length){
-        summary.textContent='请先移除或发送待发附件，再关闭此功能'
+      if(id==='attachments'&&!on&&(files.length||[...modeSlots.values()].some(s=>s.files.length))){
+        summary.textContent='请先移除或发送各模式的待发附件，再关闭此功能'
         return
       }
       change(()=>features.set(id,on))
@@ -367,12 +372,19 @@ function syncMode(){
   modeButtons.forEach((button,i)=>{
     button.setAttribute('aria-checked',String(i===chat.mode))
     button.tabIndex=i===chat.mode?0:-1
-    button.setAttribute('aria-description',modes[i][2]+(chat.title&&i!==chat.mode?' · 切换会新建对话':''))
+    button.setAttribute('aria-description',modes[i][2])
   })
 }
+const modeSlots=new Map()
 async function switchMode(index,keyboard=false){
   if(!ready||busy||opening||confirmation.open)return
-  if(chat.mode!==index)await openChat(null,index,chat.folder,true)
+  if(chat.mode!==index){
+    const folder=chat.folder
+    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files})
+    const slot=modeSlots.get(index)
+    await openChat(null,index,folder,false,true,slot?.folder===folder?slot:null)
+    if(ready&&chat.mode===index)modeSlots.delete(index)
+  }
   if(keyboard&&ready)modeButtons[chat.mode].focus()
 }
 modeButtons.forEach((button,i)=>{

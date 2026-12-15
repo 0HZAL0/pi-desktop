@@ -41,6 +41,32 @@ for(const days of [1,7,30]){
     assert.equal(restart().expire(cutoff),false)
   })
 }
+test('scheduled cleanup only expires the configured mode in a shared project',t=>{
+  const {trash,library,chats,files,folder,restart}=fixture(t)
+  chats[0].mode=1
+  chats[1].mode=2
+  trash.remove({kind:'project',key:folder},1)
+  trash.retention(1,1)
+  const next=restart()
+  assert.equal(next.period(2),0)
+  assert.ok(next.expire(library.trash[0].deletedAt+day))
+  assert.equal(next.list(2)[0].chats[0].id,chats[1].id)
+  assert.deepEqual(files.map(f=>fs.existsSync(f)),[false,true,true])
+})
+test('mixed project trash keeps other modes intact on restore and purge',t=>{
+  const {trash,library,chats,files,folder}=fixture(t)
+  chats[0].mode=1
+  chats[1].mode=2
+  trash.remove({kind:'project',key:folder})
+  const id=library.trash[0].id
+  assert.deepEqual(trash.list(0),[])
+  assert.deepEqual(trash.list(1)[0].chats,[chats[0]])
+  assert.equal(trash.purge([id],0),false)
+  trash.restore(id,1)
+  assert.deepEqual(trash.list(2)[0].chats,[chats[1]])
+  trash.purge([id],2)
+  assert.deepEqual(files.map(f=>fs.existsSync(f)),[true,false,true])
+})
 test('disabled retention, independent restore and permanent deletion',t=>{
   const {trash,library,chats,files,folder,source}=fixture(t)
   assert.throws(()=>trash.retention(2))

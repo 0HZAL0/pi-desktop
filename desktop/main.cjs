@@ -46,11 +46,6 @@ const updater=createUpdater({
 function broadcast(event,except){
   for(const win of windows.keys())if(win!==except&&!win.isDestroyed())win.webContents.send('pi-event',event)
 }
-function findChat(id){
-  const entry=library.chats.find(c=>c.id===id)
-  if(!entry)throw Error('找不到会话')
-  return entry
-}
 function requireProject(folder){
   if(folder===root||!library.folders.includes(folder))throw Error('找不到项目')
 }
@@ -79,6 +74,21 @@ function copyHistory(entry,id,folder){
 }
 function createRuntime(win,initialId){
   let proc,current,serial=0,writingId,stale=false
+  const mode=()=>current?.mode??0
+  const inMode=c=>(c.mode??0)===mode()
+  function findChat(id){
+    const entry=library.chats.find(c=>c.id===id&&(!current||inMode(c)))
+    if(!entry)throw Error('当前模式下找不到会话')
+    return entry
+  }
+  function info(){
+    const chats=library.chats.filter(inMode)
+    const otherProjects=[...new Set(library.chats.filter(c=>!inMode(c)).map(c=>c.folder))]
+    return {user:os.userInfo().username,root,mode:mode(),library:{
+      folders:library.folders,projectMeta:library.projectMeta,otherProjects,chats,
+      trash:trash.list(mode()),retention:trash.period(mode())
+    }}
+  }
   function settled(){
     if(!writingId)return
     for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(writingId)
@@ -193,8 +203,8 @@ function createRuntime(win,initialId){
       if([...windows.values()].some(r=>r.busy()))throw Error('请先等待所有窗口中的回复生成完毕')
       if(updater.apply(true))setImmediate(()=>app.quit())
     },
-    info:()=>({library,user:os.userInfo().username,root}),
-    search:query=>search(data,library.chats,query),
+    info,
+    search:query=>search(data,library.chats.filter(inMode),query),
     async startup(){
       if(initialId){
         const id=initialId
@@ -206,11 +216,12 @@ function createRuntime(win,initialId){
       const stats=await fs.promises.stat(last.folder).catch(()=>null)
       return stats?.isDirectory()?last:{unavailable:true}
     },
-    async open({id,mode,folder,remember=true}){
+    async open({id,mode,folder,remember=true,resume}){
       if(id)current=findChat(id)
       else {
         if(![0,1,2].includes(mode)||!library.folders.includes(folder))throw Error('无效的工作区')
-        current={id:randomUUID(),folder,mode}
+        current=library.chats.find(c=>c.id===resume&&c.folder===folder&&c.mode===mode&&!c.archivedAt)
+          ??{id:randomUUID(),folder,mode}
       }
       stale=false
       const custom=await providers.runtime()
@@ -228,7 +239,7 @@ function createRuntime(win,initialId){
         .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
         .map(({id,name})=>({id,name,provider,group:config.name})))
       available=test?[...builtin,...added]:[...added,...builtin]
-      const preferred=id?current.selectedModel:library.lastModel
+      const preferred=current.title?current.selectedModel:library.lastModel
       let target=modelInfo(preferred),warning=''
       if(preferred&&!target)warning='上次选择的模型当前不可用，请确认当前模型。'
       if(!target&&(!preferred||test))target=available[0]
@@ -239,7 +250,7 @@ function createRuntime(win,initialId){
           if(!warning)current.selectedModel=modelKey(target)
         }catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
       }
-      return {chat:current,model:activeModel,models:available,messages:history.messages,warning}
+      return {chat:current,info:info(),model:activeModel,models:available,messages:history.messages,warning}
     },
     async prompt({message,images,title}){
       if([...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
@@ -314,7 +325,7 @@ function createRuntime(win,initialId){
     },
     archiveProject(folder){
       requireProject(folder)
-      const entries=library.chats.filter(c=>c.folder===folder&&!c.archivedAt)
+      const entries=library.chats.filter(c=>inMode(c)&&c.folder===folder&&!c.archivedAt)
       if(!entries.length)return
       const now=Date.now()
       for(const entry of entries)entry.archivedAt=now
@@ -357,7 +368,7 @@ function createRuntime(win,initialId){
       return branch.id
     },
     archive({id,archived}){
-      const entry=library.chats.find(c=>c.id===id)
+      const entry=findChat(id)
       if(!entry||typeof archived!=='boolean')throw Error('无效的会话或归档状态')
       if(Boolean(entry.archivedAt)===archived)return
       const previous=entry.archivedAt
@@ -366,12 +377,15 @@ function createRuntime(win,initialId){
       try{save()}catch(error){entry.archivedAt=previous;throw error}
     },
     remove(item){
+      if(item.kind==='chat')findChat(item.key)
+      if(item.kind==='project'&&!item.allModes&&library.chats.some(c=>!inMode(c)&&c.folder===item.key))
+        throw Error('项目包含其他模式的会话，请重新确认移除')
       if([...windows.values()].some(r=>r.uses(item)))throw Error('请先退出其他窗口中的该项目或会话')
-      trash.remove(item)
+      trash.remove(item,mode())
     },
-    restore:trash.restore,
-    purge:trash.purge,
-    retention:trash.retention,
+    restore:id=>trash.restore(id,mode()),
+    purge:ids=>trash.purge(ids,mode()),
+    retention:days=>trash.retention(days,mode()),
     login:()=>{spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:appDir,windowsHide:true}).unref()},
     copy:text=>require('electron').clipboard.writeText(text),
     async link(url){
