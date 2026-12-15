@@ -1,0 +1,264 @@
+const $=s=>document.querySelector(s), by=id=>document.getElementById(id)
+const call=window.pi.call, input=by('input'), modal=$('dialog'), feed=by('feed'), article=$('article')
+const modes=[['聊天','message-circle','仅对话，不使用工具'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
+let info,chat,models=[],model,ready=false,busy=false,files=[],live,status,stream='',opening=false
+const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
+function icon(name){
+  return lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
+}
+function button(name,text,fn){
+  const b=el('button','')
+  if(name)b.append(icon(name))
+  if(text)b.append(el('span','',text))
+  b.onclick=fn
+  return b
+}
+function note(t=''){by('notice').textContent=t}
+function fail(e){note(e.message||e)}
+window.onunhandledrejection=e=>fail(e.reason)
+function theme(dark){
+  document.body.classList.toggle('dark',dark)
+  localStorage.theme=dark?'dark':'light'
+  call('theme',dark)
+}
+theme(localStorage.theme==='dark')
+lucide.createIcons()
+const actions=[
+  ['pen-line','写作','帮我起草一篇文章，主题是'],
+  ['graduation-cap','学习','用简单的例子帮我理解'],
+  ['code-xml','编程','请帮我编写一段代码，实现'],
+  ['coffee','生活','帮我制定一份计划，目标是'],
+  ['lightbulb','头脑风暴','围绕这个主题，给我一些不同角度的创意：']
+]
+for(const [ico,label,prompt] of actions)by('tips').append(button(ico,label,()=>{
+  input.value+=prompt;input.focus();update()
+}))
+function update(){
+  input.style.height='auto'
+  input.style.height=input.scrollHeight+'px'
+  by('send').disabled=!busy&&(!ready||(!input.value.trim()&&!files.length))
+  by('send').replaceChildren(icon(busy?'square':'arrow-up'))
+  by('send').title=busy?'停止生成 Esc':'发送 Enter'
+  by('mode').disabled=by('model').disabled=by('folder').disabled=!ready||busy
+}
+function dialog(title,rows,search=false){
+  by('heading').textContent=title
+  const q=by('filter'),list=by('list')
+  q.hidden=!search;q.value=''
+  function render(){
+    list.replaceChildren()
+    for(const [ico,label,desc,fn,extra] of rows){
+      if(!(label+' '+desc).toLowerCase().includes(q.value.toLowerCase()))continue
+      const row=el('div','row')
+      const b=button(ico,label,()=>{modal.close();fn()})
+      if(desc)b.lastChild.append(el('em','',desc))
+      row.append(b)
+      if(extra)row.append(extra)
+      list.append(row)
+    }
+    if(!list.children.length)list.append(el('p','','暂无结果'))
+  }
+  q.oninput=render
+  render();modal.showModal()
+  if(search)q.focus()
+}
+by('close').onclick=()=>modal.close()
+modal.onclick=e=>{if(e.target===modal){
+ const r=modal.getBoundingClientRect()
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()
+}}
+function recent(){
+  by('recent').replaceChildren(...info.library.chats.map(c=>{
+    const b=button(null,c.title,()=>openChat(c.id))
+    b.classList.toggle('selected',chat?.id===c.id)
+    b.title=c.title
+    return b
+  }))
+}
+function showModel(){
+  by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
+  by('model').title=model?.provider||'配置模型'
+}
+function active(title){
+  document.body.classList.toggle('active',!!title)
+  by('title').textContent=title||''
+  input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
+}
+async function openChat(id=null,mode=0,folder=info.root,keep=false){
+  if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
+  if(mode===2&&!id&&!confirm('编程模式允许 Pi 直接读写文件和执行命令，不限于当前目录。仅在信任项目和模型时使用。\n\n工作目录：'+folder+'\n\n进入编程模式？'))return
+  ready=false;opening=true;note();update()
+  try{
+    const result=await call('open',{id,mode,folder})
+    ;({chat,models,model}=result)
+    if(!keep){input.value='';files=[];attachments()}
+    active(chat.title)
+    by('mode').replaceChildren(icon(modes[chat.mode][1]),el('span','',modes[chat.mode][0]),icon('chevron-down'))
+    by('mode').title=modes[chat.mode][2]
+    by('folder').hidden=!chat.mode
+    by('folder').replaceChildren(icon('folder-open'),el('span','',chat.folder.split('\\').pop()||chat.folder))
+    by('folder').title=chat.folder
+    recent();showModel();render(result.messages)
+    ready=true;input.focus()
+  }catch(e){fail(e)}
+  finally{opening=false;update()}
+}
+function chats(search){
+  dialog(search?'搜索对话':'全部对话',info.library.chats.map(c=>[
+    modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),button('trash-2','',async()=>{
+      if(busy||opening)return note('请先结束当前操作')
+      if(!confirm('将这条对话移到回收站？'))return
+      modal.close()
+      if(chat.id===c.id)await openChat()
+      await call('remove',c.id)
+      info=await call('info');recent()
+    })
+  ]),search)
+}
+function projects(mode){
+  dialog('选择项目 · 新对话',[
+    ['folder-plus','打开本地文件夹','',async()=>{
+      const path=await call('folder')
+      if(path){info=await call('info');openChat(null,mode,path,true)}
+    }],
+    ...info.library.folders.map(f=>['folder',f.split('\\').pop()||f,f,()=>openChat(null,mode,f,true)])
+  ])
+}
+function settings(){
+  dialog('Pi Desktop',[
+    ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
+    ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
+    ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
+    ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · Shift Enter 换行',()=>input.focus()]
+  ])
+}
+by('new').onclick=()=>openChat()
+by('projects').onclick=()=>projects(1)
+by('code').onclick=()=>projects(2)
+by('folder').onclick=()=>projects(chat.mode)
+by('mode').onclick=()=>dialog(chat.title?'选择模式并新建对话':'选择模式',modes.map(([label,ico,desc],i)=>[ico,label,desc,()=>openChat(null,i,chat.folder,true)]))
+by('search').onclick=()=>chats(true)
+by('chats').onclick=()=>chats(false)
+by('profile').onclick=settings
+by('show').onclick=by('hide').onclick=()=>document.body.classList.toggle('collapsed')
+by('model').onclick=()=>dialog('选择模型',[
+ ...models.map(m=>[m.id===model?.id&&m.provider===model.provider?'check':'box',m.name||m.id,m.provider+' / '+m.id,async()=>{
+   model=await call('model',m);showModel();input.focus()
+ }]),['settings','配置模型服务','登录或刷新模型',settings]
+],true)
+function attachments(){
+  by('attachments').replaceChildren(...files.map((f,i)=>button('x',f.name,()=>{files.splice(i,1);attachments()})))
+  update()
+}
+function addFiles(items){
+  for(const f of items){
+    if(files.reduce((s,x)=>s+x.size,0)+f.size>5*1024*1024)return note('附件总大小不能超过 5 MB')
+    if(!/^image\/(png|jpeg|gif|webp)$/.test(f.type)&&(!f.type.startsWith('text/')&&!/\.(md|json|py|js|ts|jsx|tsx|rs|css|html|yaml|yml|xml|log|csv|java|go|cpp|c|toml)$/i.test(f.name))) {
+      note('仅支持文本、源代码和 PNG、JPEG、GIF、WebP 图片');continue
+    }
+    files.push(f);attachments()
+  }
+}
+by('add').onclick=()=>by('files').click()
+by('files').onchange=e=>{addFiles(e.target.files);e.target.value=''}
+document.ondragover=e=>e.preventDefault()
+document.ondrop=e=>{e.preventDefault();addFiles(e.dataTransfer.files)}
+input.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}}
+function markdown(n,t){
+  n.innerHTML=DOMPurify.sanitize(marked.parse(t),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
+}
+function bottom(){feed.scrollTop=feed.scrollHeight}
+function render(messages){
+  article.replaceChildren()
+  for(const m of messages){
+    const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
+    const text=parts.filter(p=>p.type==='text').map(p=>p.text).join('\n')
+    if(m.role==='user')article.append(el('div','question',text+(parts.some(p=>p.type==='image')?'\n[图片]':'')))
+    if(m.role!=='assistant')continue
+    if(text){
+      const n=el('div','answer')
+      markdown(n,text)
+      const copy=button('copy','',async()=>{await call('copy',text);copy.replaceChildren(icon('check'))})
+      copy.title='复制回答'
+      n.append(copy);article.append(n)
+    }
+    for(const p of parts)if(p.type==='toolCall')article.append(el('div','status','使用工具 · '+p.name))
+    if(m.errorMessage){
+      article.append(el('div','status',m.errorMessage))
+      if(/401|403|api key|authentication|unauthorized/i.test(m.errorMessage))
+        article.append(button('key-round','认证失败，打开登录与模型设置',settings))
+    }
+  }
+  bottom()
+}
+async function finish(){
+  try{render(await call('history'));info=await call('info');recent()}
+  finally{busy=false;update()}
+}
+window.pi.listen(e=>{
+  if(e.type==='failure'){busy=ready=false;update();fail(e.error);return}
+  if(!busy)return
+  if(e.type==='done')return finish()
+  if(e.type==='tool')status.textContent='使用工具 · '+e.name
+  if(e.type==='text'){
+    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+    status.textContent=''
+    stream+=e.delta;markdown(live,stream)
+    if(follow)bottom()
+  }
+})
+async function submit(){
+  if(busy)return call('abort')
+  const raw=input.value.trim()
+  if(!ready||(!raw&&!files.length))return
+  const selected=[...files],images=[]
+  let message=raw||'请分析附件。'
+  const title=(raw||selected[0].name).slice(0,42)
+  busy=true;update();note()
+  try{
+    for(const f of selected){
+      if(f.type.startsWith('image/')){
+        const data=await new Promise((resolve,reject)=>{
+          const r=new FileReader()
+          r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)
+        })
+        images.push({type:'image',mimeType:f.type,data})
+      }else message+='\n\n附件 '+f.name+'\n'+await f.text()
+    }
+    chat.title ||= title;active(chat.title)
+    stream='';live=el('div','answer');status=el('div','status','Pi 正在思考…')
+    article.append(el('div','question',[raw,...selected.map(f=>f.name)].join('\n')),live,status)
+    input.value='';files=[];attachments();bottom()
+    const r=await call('prompt',{message,images,title})
+    if(r?.disposition==='handled')await finish()
+  }catch(e){
+    busy=false;input.value=raw;files=selected;attachments();fail(e)
+    if(status)status.textContent='发送失败'
+  }
+}
+by('send').onclick=submit
+article.onclick=e=>{
+  const a=e.target.closest('a')
+  if(!a)return
+  e.preventDefault()
+  if(/^https?:/i.test(a.href))call('link',a.href)
+}
+input.oninput=update
+input.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)submit()}
+}
+document.onkeydown=e=>{
+  if(modal.open)return
+  if(e.key==='Escape'&&busy)call('abort')
+  const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
+  if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
+}
+async function init(){
+  info=await call('info')
+  by('user').textContent=info.user
+  $('.avatar').textContent=info.user[0].toUpperCase()
+  const h=new Date().getHours()
+  by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+info.user
+  await openChat()
+}
+init()

@@ -1,0 +1,21 @@
+{
+  "name": "pi-workspace",
+  "private": true,
+  "scripts": {
+    "start": ".\\pi.cmd",
+    "pi": ".\\pi.cmd",
+    "desktop": "electron .",
+    "test": "electron . --smoke"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "dompurify": "^3.5.1",
+    "electron": "^45.7.0",
+    "lucide": "^1.91.0",
+    "marked": "^18.4.1",
+    "node-win-x64": "24.24.0"
+  },
+  "main": "desktop/main.cjs",
+  "productName": "Pi Desktop",
+  "version": "1.0.0"
+}

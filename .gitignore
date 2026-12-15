@@ -1,0 +1,10 @@
+node_modules/
+.env
+.pi/agent/
+.pi/
+.env.*
+*.lnk
+*.log
+/preview.png
+dist/
+out/
