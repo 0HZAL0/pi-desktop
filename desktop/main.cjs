@@ -172,7 +172,8 @@ function createRuntime(win,initialId){
   async function activateModel(choice){
     const {levels}=await rpc('get_available_thinking_levels')
     const pref=library.efforts?.[effortKey(choice)]
-    const level=pref?.base===choice.defaultLevel&&levels.includes(pref?.level)?pref.level:choice.defaultLevel
+    const fallback=choice.defaultLevel&&!levels.includes(choice.defaultLevel)?levels[0]:choice.defaultLevel
+    const level=levels.includes(pref?.level)?pref.level:fallback
     if(level)await rpc('set_thinking_level',{level})
     const {thinkingLevel}=await rpc('get_state')
     activeModel={...choice,levels,thinkingLevel}
@@ -308,7 +309,7 @@ function createRuntime(win,initialId){
       if(activeModel!==target)throw Error('模型已切换')
       target.thinkingLevel=thinkingLevel
       library.efforts??={}
-      library.efforts[effortKey(target)]={level:thinkingLevel,base:target.defaultLevel}
+      library.efforts[effortKey(target)]={level:thinkingLevel}
       save()
       return target
     },

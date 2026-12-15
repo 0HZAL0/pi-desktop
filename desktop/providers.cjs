@@ -56,6 +56,16 @@ async function discover({id,baseUrl,key},fetch){
 }
 const {randomUUID}=require('node:crypto')
 const levels=['off','minimal','low','medium','high','xhigh','max']
+function supportedLevels(m,protocol){
+  // Legacy models used either "low" or "minimal" for the slider's Min slot.
+  const min=m.level==='low'?'low':'minimal'
+  const allowed=levels.filter(l=>(l!=='low'&&l!=='minimal'||l===min)&&!(protocol==='gemini'&&l==='max'))
+  if(m.supportedLevels===undefined)return protocol==='gemini'?allowed.filter(l=>l!=='xhigh'):allowed
+  if(!Array.isArray(m.supportedLevels))throw Error('思考强度列表无效')
+  const selected=allowed.filter(l=>m.supportedLevels.includes(l))
+  if(!selected.length)throw Error('请为 '+m.id+' 至少选择一个支持的思考档位')
+  return selected
+}
 function cleanModel(m){
   if(typeof m==='string')m={id:m}
   const id=modelId(m.id),name=m.name?.trim()||id
@@ -63,6 +73,7 @@ function cleanModel(m){
   if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||maxTokens<1||contextWindow<maxTokens)
     throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
   return {id,name,contextWindow,maxTokens,images:m.images!==false,
+    supportedLevels:m.supportedLevels,
     level:levels.includes(m.level)?m.level:'off',api:['chat','responses'].includes(m.api)?m.api:''}
 }
 function apiFor(item,m){
@@ -116,7 +127,8 @@ function createProviders(dir,storage,fetch){
   }
   const find=id=>read().find(p=>p.id===id)
   return {
-    list:()=>read().map(({secret,baseUrl,...item})=>({...item,hasKey:!!secret})),
+    list:()=>read().map(({secret,baseUrl,...item})=>({...item,hasKey:!!secret,
+      models:item.models.map(m=>({...m,supportedLevels:supportedLevels(m,item.protocol)}))})),
     discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),
     async test(arg){
       const m=cleanModel(arg.model)
@@ -133,6 +145,7 @@ function createProviders(dir,storage,fetch){
       if(arg.remove)return write(read().filter(p=>p.id!==arg.id))
       if(arg.toggle&&prev)return write(read().map(p=>p.id===arg.id?{...p,enabled:!p.enabled}:p))
       const name=arg.name.trim(),models=arg.models.map(cleanModel)
+      for(const m of models)m.supportedLevels=supportedLevels(m,arg.protocol)
       if(!name)throw Error('请输入提供商名称')
       if(new Set(models.map(m=>m.id)).size!==models.length)throw Error('模型 ID 不能重复')
       const {baseUrl,key}=await resolve(arg,prev)
@@ -155,11 +168,19 @@ function createProviders(dir,storage,fetch){
         const {baseUrl,key}=await resolve(p,p)
         const anthropic=p.protocol==='claude'
         const sdkBase=anthropic?baseUrl.replace(/\/v1$/,''):baseUrl
-        const models=p.models.map(m=>({
-          id:m.id,name:m.name,api:apiFor(p,m),reasoning:true,input:m.images?['text','image']:['text'],
-          thinkingLevelMap:p.protocol==='gemini'?undefined:{xhigh:'xhigh',max:'max'},
-          contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
-        }))
+        const models=p.models.map(m=>{
+          const supported=supportedLevels(m,p.protocol)
+          const thinkingLevelMap={}
+          for(const level of levels){
+            if(!supported.includes(level))thinkingLevelMap[level]=null
+            else if(level==='xhigh'||level==='max')thinkingLevelMap[level]=level
+          }
+          return {
+            id:m.id,name:m.name,api:apiFor(p,m),reasoning:supported.some(l=>l!=='off'),input:m.images?['text','image']:['text'],
+            thinkingLevelMap,
+            contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
+          }
+        })
         return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,
           manualAnthropic:anthropic&&sdkBase===baseUrl,
           config:{name:p.name,api:apiFor(p,{}),baseUrl:sdkBase,apiKey:key||'local',models}}

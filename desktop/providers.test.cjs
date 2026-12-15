@@ -92,7 +92,8 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     assert.deepEqual(await store.discover({id:keys[id],protocol:id,url}),[id+'-test'])
     await assert.rejects(store.discover({id:keys[id],protocol:id,url:url+'/changed'}),/密钥/)
   }
-  keys.response=await store.save({protocol:'gpt',name:'second',url,models:[{id:'demo',api:'responses',level:'high'}]})
+  await assert.rejects(store.save({protocol:'gpt',name:'empty',url,models:[{id:'demo',supportedLevels:[]}]}),/至少选择/)
+  keys.response=await store.save({protocol:'gpt',name:'second',url,models:[{id:'demo',api:'responses',supportedLevels:['medium','xhigh']}]})
   keys.manual=await store.save({protocol:'claude',name:'custom',url:url+'/proxy',autoSuffix:false,key:'manual-test',models:['demo']})
   const providers=await store.runtime()
   const child=spawn('node_modules/node-win-x64/bin/node.exe',[
@@ -115,6 +116,10 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   for(const id of [...ids,'manual','response']){
     child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+keys[id],modelId:'demo'})+'\n')
     await until('response')
+    if(id==='response'){
+      child.stdin.write('{"type":"get_available_thinking_levels"}\n')
+      assert.deepEqual((await until('response')).data.levels,['medium','xhigh'])
+    }
     child.stdin.write(JSON.stringify({type:'set_thinking_level',level:id==='response'?'xhigh':'off'})+'\n')
     await until('response')
     child.stdin.write(JSON.stringify({type:'prompt',message:'Hello'})+'\n')

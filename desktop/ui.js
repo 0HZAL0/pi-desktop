@@ -188,7 +188,7 @@ function showModel(){
 function showEffort(){
   const levels=model?.levels||[]
   const min=model?.thinkingLevel==='low'||(!levels.includes('minimal')&&levels.includes('low'))?'low':'minimal'
-  const labels={off:'None',[min]:'Min',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
+  const labels=Object.fromEntries(Object.entries(effortLabels(min)).filter(([key])=>!model||levels.includes(key)))
   const value=model?.thinkingLevel||'off'
   const trigger=by('effort')
   trigger.replaceChildren(el('span','',labels[value]),icon('chevron-down'))
@@ -207,10 +207,9 @@ function showEffort(){
     }catch(e){if(model===current){showEffort();fail(e)}}
     finally{track.inert=false}
   })
-  for(const b of track.children)b.disabled=!levels.includes(b.value)
+  by('effort-menu').style.width=Math.max(220,levels.length*64+32)+'px'
   by('effort-track').replaceChildren(track)
-  by('effort-hint').textContent=levels.length===1&&levels[0]==='off'?'当前模型不支持调节思考强度':
-    model?.defaultLevel?'可用档位取决于上游模型的实际支持。':'灰色档位为当前模型不支持的选项。'
+  by('effort-hint').textContent=levels.length===1?'当前模型仅支持这一档。':'按当前模型和对话模式分别记忆。'
 }
 function active(title){
   document.body.classList.toggle('active',!!title)

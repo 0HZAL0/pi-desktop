@@ -1,6 +1,9 @@
 const providerTypes={gpt:'OpenAI',claude:'Anthropic',gemini:'Gemini'}
 const providerUrls={gpt:'https://api.openai.com',claude:'https://api.anthropic.com',gemini:'https://generativelanguage.googleapis.com'}
 const providerApis={chat:'Chat Completions',responses:'Responses'}
+function effortLabels(min='minimal'){
+  return {off:'None',[min]:'Min',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
+}
 const providerError=e=>e.message.split('Error: ').pop()
 
 function providerSwitch(label,on,change){
@@ -23,7 +26,7 @@ function segments(options,initial,change){
     control.append(b)
   }
   select(initial)
-  bindSlider(control)
+  if(keys.length>1)bindSlider(control)
   return control
 }
 function sortable(items,make,reorder){
@@ -191,7 +194,7 @@ function modelEditor(item,index,done){
           <label>最大输出<input id="max-tokens" type="number" min="1"></label>
         </div>
         <div class="model-images"></div>
-        <label class="model-level">推理档位</label>
+        <fieldset class="model-level"><legend>支持的思考强度（可多选）</legend></fieldset>
         <label class="model-api">接口类型</label>
       </div>
       </div></div>
@@ -210,7 +213,16 @@ function modelEditor(item,index,done){
   max.value=m.maxTokens
   const images=providerSwitch('图片支持',m.images,on=>{m.images=on;images.ariaChecked=String(on)})
   fields.querySelector('.model-images').append(images)
-  fields.querySelector('.model-level').append(segments({off:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'极高'},m.level,v=>m.level=v))
+  const group=fields.querySelector('.model-level')
+  for(const [level,label] of Object.entries(effortLabels(m.level==='low'?'low':'minimal'))){
+    if(item.protocol==='gemini'&&level==='max')continue
+    const option=el('label',''),check=el('input','')
+    check.type='checkbox'
+    check.value=level
+    check.checked=m.supportedLevels?.includes(level)??(item.protocol!=='gemini'||level!=='xhigh')
+    option.append(check,el('span','',label))
+    group.append(option)
+  }
   const api=fields.querySelector('.model-api')
   api.hidden=item.protocol!=='gpt'
   api.append(segments({'':'继承',chat:'Chat',responses:'Responses'},m.api,v=>m.api=v))
@@ -220,6 +232,8 @@ function modelEditor(item,index,done){
     m.name=name.value.trim()||m.id
     m.maxTokens=max.valueAsNumber
     m.contextWindow=context.valueAsNumber
+    m.supportedLevels=Array.from(group.querySelectorAll('input:checked'),b=>b.value)
+    if(!m.supportedLevels.length)return status.textContent='请至少选择一个支持的思考强度'
     if(!m.id||/[\s?#\\$]/.test(m.id)||m.id.length>256)return status.textContent='请输入有效的模型 ID'
     if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
     if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||m.maxTokens>m.contextWindow)

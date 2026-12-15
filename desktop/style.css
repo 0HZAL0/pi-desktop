@@ -363,6 +363,11 @@ dialog[aria-labelledby="heading"][open]{display:flex}
 .provider-dialog [aria-controls=model-advanced] svg{width:15px;transition:rotate 205ms var(--settle)}
 .provider-dialog [aria-expanded=true] svg{rotate:90deg}
 #model-advanced .provider-fields{padding:10px 3px 3px}
+.model-level{margin:0;border:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;min-width:0}
+.model-level legend{padding:0;margin-bottom:8px}
+.provider-fields .model-level label{display:flex;align-items:center;padding:7px 9px;cursor:pointer;border-radius:8px;background:var(--side);font-size:13px}
+.model-level label:hover{background:var(--hover)}
+.model-level input{margin:0;accent-color:var(--accent)}
 .provider-dialog>.provider-fields{overflow:auto;padding:3px}
 .remote-models{overflow:auto;padding-block:3px;scrollbar-gutter:stable}
 .provider-dialog>label.provider-line{margin-right:var(--scrollbar)}
