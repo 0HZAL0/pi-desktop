@@ -50,6 +50,7 @@ function update(){
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('model').disabled=!ready||busy
+  if(by('model').disabled&&$('#model-menu:popover-open'))by('model-menu').hidePopover()
   for(const button of modeButtons)button.disabled=!ready||busy
 }
 function dialog(title,rows,placeholder=''){
@@ -85,11 +86,7 @@ function dialog(title,rows,placeholder=''){
       },120)
       return
     }
-    let lastGroup
-    for(const [ico,label,desc,fn,group] of rows){
-      if(!(label+' '+desc+' '+(group||'')).toLowerCase().includes(query.toLowerCase()))continue
-      if(group&&group!==lastGroup)list.append(el('p','model-group',group))
-      lastGroup=group
+    for(const [ico,label,desc,fn] of rows){
       const row=el('div','row')
       const b=button(ico,label,()=>{if(![manageFeatures,manageUpdates,manageProviders,projectSettings,trashSettings].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
@@ -183,7 +180,7 @@ function recent(){
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
   by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
-  by('model').dataset.tip=model?.group||'配置模型'
+  by('model').dataset.tip=model?.group||'选择模型'
 }
 function active(title){
   document.body.classList.toggle('active',!!title)
@@ -403,14 +400,62 @@ by('show').onclick=by('hide').onclick=()=>{
   $('aside').inert=collapsed
   if(document.activeElement!==input)by(collapsed?'show':'hide').focus({preventScroll:true})
 }
-by('model').onclick=()=>dialog('选择模型',[
- ...models.map(m=>[m.id===model?.id&&m.provider===model.provider?'check':'box',m.name||m.id,m.name===m.id?'':m.id,async()=>{
-   opening=true;ready=false;update()
-   try{model=await call('model',m);showModel();note();input.focus()}
-   catch(e){fail(e)}
-   finally{opening=false;ready=true;update();syncHistory()}
- },m.group]),['settings','配置模型服务','GPT、Claude、Gemini',manageProviders]
-],'搜索')
+const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
+async function chooseModel(m){
+  modelMenu.hidePopover()
+  opening=true;ready=false;update()
+  try{model=await call('model',m);showModel();note();input.focus()}
+  catch(e){fail(e)}
+  finally{opening=false;ready=true;update();syncHistory()}
+}
+function renderModels(){
+  const query=modelFilter.value.trim().toLowerCase()
+  const rows=document.createDocumentFragment()
+  let group
+  for(const m of models){
+    if(![m.group,m.name,m.id].some(t=>t?.toLowerCase().includes(query)))continue
+    if(group!==m.group)rows.append(el('p','model-group',m.group))
+    group=m.group
+    const selected=m.provider===model?.provider&&m.id===model.id
+    const row=button(null,m.name||m.id,()=>chooseModel(m))
+    if(m.name&&m.name!==m.id)row.firstChild.append(el('em','',m.id))
+    if(selected){
+      row.setAttribute('aria-current','true')
+      row.append(icon('check'))
+    }
+    rows.append(row)
+  }
+  if(!rows.childElementCount)rows.append(el('p','model-empty',models.length?'没有匹配的模型':'暂无可用模型'))
+  modelList.replaceChildren(rows)
+  modelList.scrollTop=0
+}
+modelMenu.onbeforetoggle=e=>{
+  if(e.newState!=='open')return
+  modelFilter.value=''
+  renderModels()
+}
+modelMenu.ontoggle=()=>{
+  if(modelMenu.matches(':popover-open')&&!modelFilter.value)
+    modelList.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'})
+}
+modelFilter.oninput=()=>{
+  const resized=motion.measure(modelMenu)
+  renderModels()
+  resized()
+}
+modelMenu.onkeydown=e=>{
+  if(e.isComposing)return
+  const buttons=Array.from(modelList.querySelectorAll('button'))
+  if(e.key==='Enter'&&e.target===modelFilter){
+    e.preventDefault()
+    ;(modelList.querySelector('[aria-current]')||buttons[0])?.click()
+  }
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return
+  e.preventDefault()
+  const index=buttons.indexOf(e.target)
+  const next=e.key==='ArrowDown'?index+1:index===-1?buttons.length-1:index-1
+  ;(buttons[next]||modelFilter).focus()
+}
 function attachments(){
   by('attachments').replaceChildren(...files.map((f,i)=>{
     const b=button('x',f.name,()=>{files.splice(i,1);attachments()})
@@ -611,7 +656,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if($('dialog[open]')||by('popconfirm')||by('session-menu'))return
+  if($('dialog[open],#model-menu:popover-open')||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}

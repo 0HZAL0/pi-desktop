@@ -46,7 +46,7 @@
       <textarea rows="2" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
       <div id="tools">
         <button id="add" aria-label="添加文本文件或图片"><i data-lucide="plus"></i></button>
-        <button id="model">正在连接 Pi</button>
+        <button id="model" popovertarget="model-menu" aria-haspopup="dialog">正在连接 Pi</button>
         <button id="send" aria-label="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>
       </div>
     </div>
@@ -54,6 +54,10 @@
     <div id="notice" role="status"></div>
   </div>
 </main>
+<div id="model-menu" popover="auto" role="dialog" aria-label="选择模型">
+  <label><i data-lucide="search"></i><input id="model-filter" placeholder="搜索模型或提供商" aria-label="搜索模型或提供商" autocomplete="off" autofocus></label>
+  <div id="model-list"></div>
+</div>
 <div id="mode" role="radiogroup" aria-label="对话模式">
   <span id="mode-thumb" aria-hidden="true"></span>
   <button role="radio" aria-checked="true" disabled></button>

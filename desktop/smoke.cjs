@@ -383,7 +383,18 @@ exports.check=async win=>{
     await js(manage)
     await js("by('reset-features').click();by('back').click()")
     await wait("by('heading').textContent==='设置' && !by('add').hidden && !by('history-list').hidden && !by('tips').hidden")
-    await js("by('close').click();by('model').click();by('list').querySelectorAll('button')[models.findIndex(m=>m.id==='alternate')].click()")
+    await js("by('close').click();by('model').click()")
+    await wait("$('#model-menu:popover-open') && !modal.open && !modelMenu.getAnimations().length && document.activeElement===modelFilter")
+    if(!await js(`(()=>{
+      const menu=modelMenu.getBoundingClientRect(),button=by('model').getBoundingClientRect()
+      return Math.abs(menu.bottom+8-button.top)<1 && Math.abs(menu.right-button.right)<1 &&
+        menu.top>=38 && !modelMenu.textContent.includes('配置模型服务') &&
+        modelList.querySelectorAll('button').length===models.length && !!modelList.querySelector('[aria-current]')
+    })()`))throw Error('Model menu anchor or contents mismatch')
+    await js("modelFilter.value='alternate';modelFilter.dispatchEvent(new Event('input'))")
+    await wait("modelList.querySelectorAll('button').length===1")
+    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Enter'})
+    win.webContents.sendInputEvent({type:'keyUp',keyCode:'Enter'})
     await wait("ready && model.id==='alternate' && !modal.open")
     await reload()
     await wait("ready && model.provider==='fixture' && model.id==='alternate'")
@@ -405,7 +416,7 @@ exports.check=async win=>{
     await checkTip('.answer button','复制回答')
     await js('openChat()')
     await wait("ready && model.id==='alternate'")
-    await js("by('model').click();by('list').querySelectorAll('button')[models.findIndex(m=>m.id==='fixture')].click()")
+    await js("by('model').click();modelList.querySelectorAll('button')[models.findIndex(m=>m.id==='fixture')].click()")
     await wait("ready && model.id==='fixture'")
     await js("by('recent').querySelector('button').click()")
     await wait("ready && article.innerText.includes('Hello Pi') && model.id==='alternate'")

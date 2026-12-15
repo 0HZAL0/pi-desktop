@@ -179,7 +179,12 @@ function measure(){
     same('project actions',r('#project-source').right,r('#project-create').right)
     fit('#project-dialog')
     by('project-dialog').close()
-    for(const show of [settings,manageFeatures,searchChats,()=>by('model').click()]){
+    by('model').click()
+    same('model menu right',r('#model-menu').right,r('#model').right)
+    same('model menu gap',r('#model-menu').bottom+8,r('#model').top)
+    fit('#model-menu')
+    by('model-menu').hidePopover()
+    for(const show of [settings,manageFeatures,searchChats]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)
       if(show===searchChats){
