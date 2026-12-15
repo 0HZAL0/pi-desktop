@@ -6,6 +6,11 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 .motion #mode{transition:left 235ms var(--settle)}
 .motion #mode:not(.dragging) #mode-thumb{transition:transform 205ms var(--settle)}
 .motion #mode button{transition:color 140ms}
+.motion #provider-protocol button,.motion #provider-api button{transition:color 140ms}
+/* Fold the spacing with the row so the centered dialog follows the slider. */
+.motion #provider-api{transition:grid-template-rows 235ms var(--settle)}
+.motion #provider-api label{transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms}
+.motion #provider-api[inert] label{transition:opacity 105ms ease-out,translate 155ms var(--settle)}
 /* Keep the popover in the top layer until its exit fade finishes. */
 .motion #tooltip{
   opacity:0;

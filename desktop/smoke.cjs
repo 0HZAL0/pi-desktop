@@ -234,7 +234,30 @@ exports.check=async win=>{
     const endpoint=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'models.json'))).providers.fixture.baseUrl
     await js("by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()")
     await wait("by('provider-new') && !$('[data-provider]')")
-    await js(`by('provider-new').click();by('provider-name').value='Local';by('provider-url').value='${endpoint}';by('provider-key').value='demo-secret';by('provider-fetch').click()`)
+    await js("by('provider-new').click()")
+    await wait("!document.getAnimations().length")
+    const fold=await js(`(()=>{
+      const row=by('provider-api'),height=()=>row.offsetHeight
+      const choose=value=>by('provider-protocol').querySelector('[value='+value+']').click()
+      const full=height()
+      choose('claude')
+      const anim=row.getAnimations().find(a=>a.transitionProperty==='grid-template-rows')
+      if(anim){
+        anim.pause()
+        anim.currentTime=anim.effect.getTiming().duration/3
+      }
+      const mid=height()
+      choose('gpt')
+      height()
+      choose('gemini')
+      return {full,mid,animated:!!anim}
+    })()`)
+    if(!fold.full||fold.animated===reduced||(reduced?fold.mid!==0:fold.mid<=0||fold.mid>=fold.full))
+      throw Error('Protocol fold mismatch '+JSON.stringify(fold))
+    await wait("by('provider-api').inert && !by('provider-api').offsetHeight")
+    await js("$('#provider-protocol [value=gpt]').click()")
+    await wait("!by('provider-api').inert && by('provider-api').offsetHeight==="+fold.full)
+    await js(`by('provider-name').value='Local';by('provider-url').value='${endpoint}';by('provider-key').value='demo-secret';by('provider-fetch').click()`)
     await wait("$('.remote-models input')!=null")
     if(!await js("Array.from(document.querySelectorAll('.provider-dialog input[type=checkbox]')).every(b=>b.parentElement.getBoundingClientRect().right-b.getBoundingClientRect().right<12)"))throw Error('Expected right aligned checkboxes')
     await js("$('.provider-dialog input[type=checkbox]').click()")

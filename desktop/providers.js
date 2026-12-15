@@ -216,8 +216,10 @@ function editProvider(item){
   const panel=providerPanel(item.id?'编辑提供商':'添加提供商',manageProviders)
   panel.innerHTML=`
     <label>名称<input id="provider-name" placeholder="提供商名称" maxlength="80"></label>
-    <label id="provider-protocol">接口协议</label>
-    <label id="provider-api">接口类型</label>
+    <div>
+      <label id="provider-protocol">接口协议</label>
+      <div id="provider-api"><div><label>接口类型</label></div></div>
+    </div>
     <label>API 地址<input id="provider-url" spellcheck="false" autocomplete="off"></label>
     <div class="provider-fields"><label for="provider-key">API 密钥</label>
       <div class="provider-line"><input id="provider-key" type="password" autocomplete="off"></div>
@@ -251,13 +253,13 @@ function editProvider(item){
     })
     key.parentElement.after(clear)
   }
-  api.hidden=item.protocol!=='gpt'
-  api.append(segments(providerApis,item.api,v=>item.api=v))
+  api.inert=item.protocol!=='gpt'
+  api.querySelector('label').append(segments(providerApis,item.api,v=>item.api=v))
   by('provider-protocol').append(segments(providerTypes,item.protocol,v=>{
     if(v===item.protocol)return
     if(!url.value||url.value===providerUrls[item.protocol])url.value=providerUrls[v]
     item.protocol=v
-    api.hidden=v!=='gpt'
+    api.inert=v!=='gpt'
   }))
   const args=()=>({...item,name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
   async function run(action){
