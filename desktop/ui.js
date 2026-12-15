@@ -103,17 +103,19 @@ function projectGroup(folder,chats){
   const group=el('div','project-group')
   const header=el('div','project-row')
   const list=el('div','project-sessions')
-  const toggle=button('folder',projectName(folder),()=>{
+  list.hidden=foldedProjects.has(folder)
+  const folderIcon=()=>list.hidden?'folder':'folder-open'
+  const toggle=button(folderIcon(),projectName(folder),()=>{
     if(list.hidden)foldedProjects.delete(folder)
     else foldedProjects.add(folder)
     list.hidden=!list.hidden
+    toggle.firstElementChild.replaceWith(icon(folderIcon()))
     toggle.ariaExpanded=String(!list.hidden)
   })
   toggle.className='project-toggle'
   header.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})
   toggle.dataset.tip=folder
   if(projectPin(folder))toggle.append(icon('pin'))
-  list.hidden=foldedProjects.has(folder)
   toggle.ariaExpanded=String(!list.hidden)
   if(chats.length)list.append(...chats.map(sessionRow))
   else list.append(el('div','project-empty','暂无会话'))
