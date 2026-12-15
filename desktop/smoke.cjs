@@ -596,6 +596,18 @@ exports.check=async win=>{
     await wait(`ready && chat.id!==${JSON.stringify(sourceId)} && chat.title==='新标题 · 分支' && article.innerText.includes('Hello Pi')`)
     await js("input.value='仅分支';submit()")
     await wait("!busy && article.querySelectorAll('.question').length===2 && $('#recent .recent-row button span').textContent==='新标题'")
+    await js("$('.project-sessions .pin-action').focus()")
+    await wait(`(()=>{
+      const pin=$('.project-sessions .pin-action'),archive=$('.project-sessions .archive-action')
+      const title=pin.previousElementSibling,edge=pin.getBoundingClientRect()
+      return !$('#recent .pin-action') && pin.ariaLabel==='取消置顶' && getComputedStyle(pin).opacity==='1' &&
+        edge.right<=archive.getBoundingClientRect().left &&
+        title.getBoundingClientRect().right-parseFloat(getComputedStyle(title).paddingRight)<=edge.left
+    })()`)
+    await js("$('.project-sessions .pin-action').click()")
+    await wait("$('.project-sessions .recent-row button span').textContent==='新标题 · 分支' && $('#recent .recent-row button span').textContent==='新标题 · 分支'")
+    await js("$('.project-sessions .recent-row:last-child .pin-action').click()")
+    await wait("$('.project-sessions .recent-row button span').textContent==='新标题' && $('#recent .recent-row button span').textContent==='新标题' && chat.title==='新标题 · 分支'")
     await context()
     await chooseMenu('归档')
     await compactAction('归档',false,true)

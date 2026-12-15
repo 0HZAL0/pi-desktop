@@ -78,8 +78,10 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 .project-empty{line-height:32px;color:var(--soft);font-size:13px}
 .recent-row,.project-row{position:relative}
 #history-list .project-row:is(:hover,:focus-within) .project-toggle{padding-right:38px;background:var(--hover)}
-#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:38px;background:var(--hover)}
+#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:var(--action-space,38px);background:var(--hover)}
 #history-list :is(.recent-row,.project-row)>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
+.project-sessions{--action-space:68px}
+#history-list .recent-row>button.pin-action{right:34px}
 #history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child),
 #history-list .project-row:is(:hover,:focus-within) .project-new{opacity:1;pointer-events:auto}
 #history-list .project-new:hover{color:var(--ink)}
