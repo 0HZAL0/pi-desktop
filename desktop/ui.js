@@ -231,7 +231,7 @@ function syncMode(){
   modeButtons.forEach((button,i)=>{
     button.setAttribute('aria-checked',String(i===chat.mode))
     button.tabIndex=i===chat.mode?0:-1
-    button.title=modes[i][2]+(chat.title&&i!==chat.mode?' · 切换会新建对话':'')
+    button.setAttribute('aria-description',modes[i][2]+(chat.title&&i!==chat.mode?' · 切换会新建对话':''))
   })
 }
 async function switchMode(index,keyboard=false){
@@ -241,6 +241,11 @@ async function switchMode(index,keyboard=false){
 }
 let drag=null
 modeButtons.forEach((button,i)=>{
+  const [label,symbol]=modes[i]
+  button.setAttribute('aria-label',label)
+  const glyph=icon(symbol)
+  glyph.setAttribute('aria-hidden','true')
+  button.append(glyph)
   button.onclick=e=>{
     if(e.detail&&drag?.moved)return
     switchMode(i,e.detail===0)

@@ -6,7 +6,7 @@ input,textarea,.question,.answer,#confirm-path{user-select:text}
 :root{
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;
   --column:690px;--gutter:var(--s8);--control:36px;--panel-pad:var(--s6);--scrollbar:6px;
-  --rail:252px;--mode-width:174px;--rail-pad:5px;--icon-axis:25px;--label-edge:47px;
+  --rail:252px;--mode-width:138px;--rail-pad:5px;--icon-axis:25px;--label-edge:47px;
   --rail-text:calc(var(--s4) - var(--rail-pad));
   --avatar:32px;--avatar-gap:calc(var(--icon-axis) - var(--rail-pad) - var(--avatar)/2);
 }
@@ -39,7 +39,16 @@ aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;backgr
   background:var(--card);border-radius:8px;box-shadow:0 1px 3px #0002,0 0 0 1px #00000006
 }
 #mode button{position:relative;justify-content:center;padding:0;font-size:13px;color:var(--soft);background:none}
-#mode button[aria-checked=true]{font-weight:600;color:var(--ink)}
+#mode button svg{width:17px;height:17px;pointer-events:none}
+#mode button[aria-checked=true]{color:var(--ink)}
+#mode button[aria-checked=true] svg{stroke-width:2}
+#mode button::after{
+  content:attr(aria-label);position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%);
+  padding:4px 9px;white-space:nowrap;border-radius:7px;background:var(--ink);color:var(--card);
+  font-size:12px;line-height:18px;box-shadow:0 2px 6px #0002;pointer-events:none;visibility:hidden
+}
+#mode:not(.dragging) button:hover::after,
+#mode:not(.dragging):not(:hover) button:focus-visible::after{visibility:visible}
 #mode button:enabled:hover{color:var(--ink)}
 #mode button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #mode.dragging button{cursor:grabbing}
@@ -164,7 +173,7 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 #reset-features:disabled{opacity:.45;background:none}
 ::-webkit-scrollbar{width:var(--scrollbar);height:var(--scrollbar)}
 ::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
-@media(max-width:950px){:root{--rail:207px;--mode-width:147px}}
+@media(max-width:950px){:root{--rail:207px}}
 @container (max-width:720px){
   #center,article{--gutter:var(--s5)}
   #tips button{padding:0 var(--s3)}

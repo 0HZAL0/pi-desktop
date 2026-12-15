@@ -21,17 +21,20 @@ exports.setup=async dir=>{
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
-  async function clickMode(index){
+  async function modePoint(index){
     await wait("!by('mode').getAnimations().length")
-    const point=await js(`(()=>{
+    return js(`(()=>{
       const r=modeButtons[${index}].getBoundingClientRect()
       return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
     })()`)
+  }
+  async function clickMode(index){
+    const point=await modePoint(index)
     for(const type of ['mouseMove','mouseDown','mouseUp']){
       win.webContents.sendInputEvent({...point,type,button:'left',clickCount:1})
     }
   }
-  async function checkDrag(selector,selectable){
+  async function checkDrag(selector,selectable,distance=64){
     const {x,y}=await js(`(()=>{
       getSelection().removeAllRanges()
       const r=$('${selector}').getBoundingClientRect()
@@ -43,8 +46,8 @@ exports.check=async win=>{
     mouse('mouseMove',0,false)
     mouse('mouseDown',0,true)
     mouse('mouseMove',20,true)
-    mouse('mouseMove',64,true)
-    mouse('mouseUp',64,false)
+    mouse('mouseMove',distance,true)
+    mouse('mouseUp',distance,false)
     await new Promise(resolve=>setTimeout(resolve,100))
     const selected=await js("getSelection().toString().length>0")
     await js('getSelection().removeAllRanges()')
@@ -80,9 +83,10 @@ exports.check=async win=>{
     }
     throw Error('Picker timeout '+condition)
   }
-  const wait=async condition=>{
+  const wait=async (condition,retry)=>{
     for(let i=0;i<100;i++){
       if(await js(condition))return
+      if(retry&&i%5===4)retry()
       await new Promise(r=>setTimeout(r,100))
     }
     throw Error('timeout '+condition)
@@ -93,6 +97,22 @@ exports.check=async win=>{
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
+    for(let i=0;i<3;i++){
+      const point=await modePoint(i)
+      const hover=()=>win.webContents.sendInputEvent({type:'mouseMove',...point})
+      hover()
+      await wait(`(()=>{
+        const b=modeButtons[${i}],tip=getComputedStyle(b,'::after')
+        return b.querySelector('svg') && !b.textContent && tip.visibility==='visible' &&
+          tip.content===JSON.stringify(modes[${i}][0])
+      })()`,hover)
+      if(i===1&&process.env.PI_LAYOUT_DIR){
+        const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
+        fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'mode-hover.png'),preview.toPNG())
+      }
+    }
+    win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
+    await wait("modeButtons.every(b=>getComputedStyle(b,'::after').visibility==='hidden')")
     await wait(`(()=>{
       const rail=$('aside'),row=by('new').getBoundingClientRect()
       const right=rail.getBoundingClientRect().right-parseFloat(getComputedStyle(rail).borderRightWidth)
@@ -167,7 +187,7 @@ exports.check=async win=>{
     if(!await js("modeButtons.every(b=>b.disabled)"))throw Error('Mode controls enabled while streaming')
     await js("by('send').click()")
     await wait('!busy')
-    await checkDrag('#mode button',false)
+    await checkDrag('#mode button',false,await js("modeButtons[0].offsetWidth"))
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
     await js("input.value='draft'")
     await clickMode(2)
