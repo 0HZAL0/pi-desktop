@@ -14,7 +14,7 @@ function segments(options,initial,change){
   const control=el('div','segments'),keys=Object.keys(options)
   control.style.setProperty('--count',keys.length)
   function select(value){
-    control.style.setProperty('--at',keys.indexOf(value))
+    control.style.setProperty('--index',keys.indexOf(value))
     for(const b of control.children)b.ariaPressed=String(b.value===value)
   }
   for(const [value,label] of Object.entries(options)){
@@ -23,6 +23,7 @@ function segments(options,initial,change){
     control.append(b)
   }
   select(initial)
+  bindSlider(control)
   return control
 }
 function sortable(items,make,reorder){

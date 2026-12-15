@@ -375,46 +375,15 @@ async function switchMode(index,keyboard=false){
   if(chat.mode!==index)await openChat(null,index,chat.folder,true)
   if(keyboard&&ready)modeButtons[chat.mode].focus()
 }
-let drag=null
 modeButtons.forEach((button,i)=>{
   const [label,symbol]=modes[i]
   button.setAttribute('aria-label',label)
   const glyph=icon(symbol)
   glyph.setAttribute('aria-hidden','true')
   button.append(glyph)
-  button.onclick=e=>{
-    if(e.detail&&drag?.moved)return
-    switchMode(i,e.detail===0)
-  }
-  button.onkeydown=e=>{
-    const last=modeButtons.length-1
-    const next={ArrowLeft:i?i-1:last,ArrowRight:i===last?0:i+1,Home:0,End:last}[e.key]
-    if(next===undefined)return
-    e.preventDefault()
-    switchMode(next,true)
-  }
-  button.onpointerdown=e=>{
-    if(e.button!==0||!e.isPrimary||button.disabled)return
-    drag={id:e.pointerId,start:e.clientX,moved:false}
-    button.setPointerCapture(e.pointerId)
-  }
+  button.onclick=e=>switchMode(i,e.detail===0)
 })
-modeSwitch.onpointermove=e=>{
-  if(drag?.id!==e.pointerId||(!drag.moved&&Math.abs(e.clientX-drag.start)<4))return
-  const {left,width}=modeButtons[0].getBoundingClientRect()
-  drag.moved=true
-  drag.position=Math.max(0,Math.min(2,(e.clientX-left)/width-.5))
-  modeSwitch.classList.add('dragging')
-  modeSwitch.style.setProperty('--index',drag.position)
-}
-modeSwitch.onpointerup=modeSwitch.onpointercancel=modeSwitch.onlostpointercapture=e=>{
-  if(drag?.id!==e.pointerId)return
-  drag.id=null
-  if(!drag.moved)return
-  modeSwitch.classList.remove('dragging')
-  syncMode()
-  if(e.type==='pointerup')switchMode(Math.round(drag.position))
-}
+bindSlider(modeSwitch,switchMode)
 by('search').onclick=searchChats
 by('profile').onclick=settings
 by('show').onclick=by('hide').onclick=()=>{

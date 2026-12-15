@@ -35,7 +35,7 @@ aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;backgr
 .collapsed #mode{left:52px}
 #mode-thumb{
   position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/3);
-  transform:translateX(calc(var(--index) * 100%));pointer-events:none;
+  transform:translateX(calc(var(--drag-index,var(--index)) * 100%));pointer-events:none;
   background:var(--card);border-radius:8px;box-shadow:0 1px 3px #0002,0 0 0 1px #00000006
 }
 #mode button{position:relative;justify-content:center;padding:0;font-size:13px;color:var(--soft);background:none}
@@ -54,7 +54,8 @@ aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;backgr
 }
 #mode button:enabled:hover{color:var(--ink)}
 #mode button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-#mode.dragging button{cursor:grabbing}
+:is(.segments,.library-options){touch-action:none;-webkit-app-region:no-drag}
+:is(#mode,.segments,.library-options).dragging button{cursor:grabbing}
 nav{margin-top:var(--s3)}
 nav button,#history-list button{width:100%;height:40px;padding:0 var(--rail-text)}
 nav button{gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--rail-end,var(--avatar-gap))}
@@ -320,7 +321,7 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 .provider-panel footer,.provider-dialog footer{margin-top:2px}
 #provider-remove,.provider-dialog footer small{margin-right:auto;color:var(--soft)}
 .segments{position:relative;display:flex;padding:3px;background:var(--side);border-radius:10px}
-.segments::before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--count));transform:translateX(calc(100% * var(--at)));background:var(--card);border-radius:8px;box-shadow:0 1px 4px #0002;transition:transform .2s var(--settle)}
+.segments::before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--count));transform:translateX(calc(100% * var(--drag-index,var(--index))));background:var(--card);border-radius:8px;box-shadow:0 1px 4px #0002;pointer-events:none}
 .segments button{position:relative;flex:1;justify-content:center;white-space:nowrap;font-size:13px;padding:7px 0;background:none;color:var(--soft)}
 .segments button[aria-pressed=true]{color:var(--ink);font-weight:600}
 .provider-dialog[open]{display:flex;flex-direction:column}

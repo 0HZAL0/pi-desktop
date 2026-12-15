@@ -98,6 +98,37 @@ exports.check=async win=>{
     await js('getSelection().removeAllRanges()')
     if(selected!==selectable)throw Error('Unexpected drag selection on '+selector)
   }
+  async function dragSlider(selector,to){
+    await wait(`!$('${selector}').closest('dialog').getAnimations({subtree:true}).length`)
+    const {x,y,end,from}=await js(`(()=>{
+      const group=$('${selector}'),buttons=[...group.querySelectorAll('button')]
+      group.scrollIntoView({block:'nearest'})
+      const from=buttons.findIndex(b=>b.ariaPressed==='true')
+      const a=buttons[from].getBoundingClientRect(),b=buttons[${to}].getBoundingClientRect()
+      return {x:Math.round(a.left+a.width/2),y:Math.round(a.top+a.height/2),end:Math.round(b.left+b.width/2),from}
+    })()`)
+    const mouse=(type,x,pressed)=>win.webContents.sendInputEvent({
+      type,x,y,button:'left',clickCount:1,modifiers:pressed?['leftButtonDown']:[]
+    })
+    mouse('mouseMove',x,false)
+    mouse('mouseDown',x,true)
+    await new Promise(resolve=>setTimeout(resolve,180))
+    mouse('mouseMove',Math.round((x+end)/2),true)
+    mouse('mouseMove',end,true)
+    try{
+      await wait(`$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${from}].ariaPressed==='true'`)
+      if(!await js(`(()=>{
+        const g=$('${selector}'),marker=g.querySelector('[aria-pressed=true] .option-marker')
+        if(marker){
+          const r=marker.getBoundingClientRect()
+          return Math.abs(r.left+r.width/2-${end})<2
+        }
+        const css=getComputedStyle(g,'::before')
+        return Math.abs(new DOMMatrix(css.transform).m41-parseFloat(css.width)*${to})<2
+      })()`))throw Error('Slider did not follow pointer '+selector)
+    }finally{mouse('mouseUp',end,false)}
+    await wait(`!$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${to}].ariaPressed==='true'`)
+  }
   const panel=async (run,selector)=>{
     if(!process.env.PI_LAYOUT_DIR)return
     await new Promise(resolve=>setTimeout(resolve,300))
@@ -249,6 +280,10 @@ exports.check=async win=>{
       url.value=''
       return ok
     })()`))throw Error('API suffix control or placeholder mismatch')
+    await dragSlider('#provider-api .segments',1)
+    await dragSlider('#provider-protocol .segments',2)
+    await dragSlider('#provider-protocol .segments',0)
+    await dragSlider('#provider-api .segments',0)
     await wait("!document.getAnimations().length")
     const fold=await js(`(()=>{
       const row=by('provider-api'),height=()=>row.offsetHeight
@@ -291,7 +326,9 @@ exports.check=async win=>{
     }
     await checkFold('#model-advanced',"by('model-advanced').previousElementSibling.click()",'grid-template-rows')
     await wait("by('model-advanced').offsetHeight>0 && !by('model-advanced').getAnimations({subtree:true}).length")
-    await js("$('.model-api [value=responses]').click();$('.model-level [value=high]').click();$('.provider-dialog .primary').click();by('provider-save').click()")
+    await dragSlider('.model-api .segments',2)
+    await dragSlider('.model-level .segments',4)
+    await js("$('.provider-dialog .primary').click();by('provider-save').click()")
     await wait("ready && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && !models.some(m=>m.id==='ignored') && $('[data-provider]')")
     if(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8').includes('demo-secret'))throw Error('Plaintext key')
     const custom=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8'))[0].models[1]
@@ -304,6 +341,7 @@ exports.check=async win=>{
     const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)
     await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
+    await dragSlider('#update-frequency',2)
     for(const days of [0,1,7,3]){
       await js(`$('#update-frequency [data-days="${days}"]').click()`)
       await wait(`updateState.intervalDays===${days} && $('#update-frequency [aria-pressed=true]').dataset.days==='${days}'`)
@@ -556,6 +594,7 @@ exports.check=async win=>{
     const libraryPage=label=>js(`by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('${label}')).click()`)
     await libraryPage('回收站')
     await wait("modal.open && info.library.trash.length===1 && libraryTab==='trash'")
+    await dragSlider('#library-tools .library-options',1)
     for(const days of [1,7,30,0]){
       await js(`document.querySelector('[data-days="${days}"]').click()`)
       await wait(`!libraryPending && info.library.retention===${days}`)
@@ -564,7 +603,13 @@ exports.check=async win=>{
     await wait("!libraryPending && info.library.chats.length===1 && !info.library.trash.length")
     await js("by('back').click();by('close').click()")
     await libraryPage('项目与会话管理')
-    await js("document.querySelector('[data-tab=chat]').click()")
+    await dragSlider('#library-tools .library-options',1)
+    await js("$('#library-tools [data-tab=chat]').focus()")
+    for(const [keyCode,tab] of [['Right','archive'],['Left','chat']]){
+      win.webContents.sendInputEvent({type:'keyDown',keyCode})
+      win.webContents.sendInputEvent({type:'keyUp',keyCode})
+      await wait(`libraryTab==='${tab}' && document.activeElement.dataset.tab==='${tab}'`)
+    }
     await libraryButton('打开会话')
     await wait("ready && article.innerText.includes('Hello Pi')")
     const compactAction=async(label,accept=true,inMenu=false)=>{

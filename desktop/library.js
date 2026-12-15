@@ -184,7 +184,7 @@ function manageLibrary(tab){
   if(!modal.open)modal.showModal()
   resized()
   motion.page(back?-1:1)
-  by('back').focus()
+  if(!libraryTools.contains(document.activeElement))by('back').focus()
 }
 async function libraryAction(fn){
   if(libraryPending)return
@@ -196,6 +196,7 @@ async function libraryAction(fn){
   }finally{libraryPending=false}
 }
 function renderLibrary(navigating=false){
+  const restoreFocus=libraryTools.querySelector('.library-options :focus')
   const resized=navigating===true?null:motion.measure(modal)
   const slide=motion.selection(libraryTools.querySelector('.library-options'))
   const {folders,chats,trash,retention}=info.library
@@ -241,6 +242,7 @@ function renderLibrary(navigating=false){
     }
     libraryTools.append(button('trash-2','回收站 · '+trash.length,()=>manageLibrary('trash')))
   }
+  bindSlider(group)
   function row(symbol,title,detail){
     const line=el('div','library-row'),text=el('div','library-text',title)
     text.append(el('em','',detail))
@@ -307,4 +309,5 @@ function renderLibrary(navigating=false){
     :'删除后可在回收站还原。磁盘上的项目文件会保留。'
   resized?.()
   slide(group)
+  if(restoreFocus)group.querySelector('[aria-pressed=true]').focus({preventScroll:true})
 }

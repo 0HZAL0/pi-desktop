@@ -97,6 +97,7 @@ function manageUpdates(){
         option.append(el('i','option-marker'))
         group.append(option)
       }
+      bindSlider(group)
       const fold=el('div','fold-region'),inner=el('div','')
       inner.append(group)
       fold.append(inner)
