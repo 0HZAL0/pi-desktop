@@ -9,7 +9,7 @@ function icon(name){
 }
 function button(name,text,fn){
   const b=el('button','')
-  if(name==='trash-2')b.ariaLabel='删除对话'
+  if(name==='trash-2'&&!text)b.ariaLabel='删除会话'
   if(name)b.append(icon(name))
   if(text)b.append(el('span','',text))
   b.onclick=fn
@@ -54,10 +54,10 @@ function update(){
 }
 function dialog(title,rows,search=false){
   by('back').hidden=by('feature-footer').hidden=true
-  modal.classList.remove('managing')
+  modal.classList.remove('managing','library')
   by('heading').textContent=title
   const q=by('filter'),list=by('list')
-  q.hidden=!search;q.value=''
+  q.hidden=!search;q.value='';q.placeholder='搜索'
   function render(){
     list.replaceChildren()
     for(const [ico,label,desc,fn,extra] of rows){
@@ -136,9 +136,7 @@ function searchChats(){
         by('filter').oninput()
         return
       }
-      if(chat.id===c.id)await openChat()
-      await call('remove',c.id)
-      info=await call('info');recent()
+      await moveToTrash('chat',c.id)
     })
   ]),true)
 }
@@ -155,6 +153,8 @@ function settings(){
   dialog('设置',[
     ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
+    ['folder-kanban','项目与会话管理','查看项目、搜索会话或移到回收站',()=>manageLibrary('project')],
+    ['trash-2','回收站','还原、永久删除和自动清理',()=>manageLibrary('trash')],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
     ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').ariaLabel,()=>input.focus()]
@@ -354,6 +354,7 @@ async function finish(){
   finally{busy=false;update()}
 }
 window.pi.listen(e=>{
+  if(e.type==='trash-changed'){refreshLibrary();return}
   if(e.type==='failure'){
     if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
     busy=ready=false;update();fail(e.error);return

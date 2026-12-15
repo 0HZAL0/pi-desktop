@@ -5,7 +5,7 @@
     "start": ".\\pi.cmd",
     "pi": ".\\pi.cmd",
     "desktop": "electron .",
-    "test": "electron . --smoke"
+    "test": "node --test desktop/trash.test.cjs && electron . --smoke"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",

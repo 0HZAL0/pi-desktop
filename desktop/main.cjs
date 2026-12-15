@@ -16,6 +16,7 @@ function save(){
   fs.writeFileSync(index+'.tmp',JSON.stringify(library))
   fs.renameSync(index+'.tmp',index)
 }
+const trash=require('./trash.cjs')({library,root,data,save})
 let win,proc,current,serial=0
 const pending=new Map()
 function stop(){
@@ -147,15 +148,14 @@ const actions={
     return folder
   },
   attachments:used=>pick(win,'files',{start:current?.folder||root,used}),
-  async remove(id){
-    const chat=library.chats.find(c=>c.id===id)
-    if(!chat||!/^[a-f0-9-]{36}$/.test(id))return false
-    const dir=path.join(data,'sessions',chat.id)
-    if(fs.existsSync(dir))await shell.trashItem(dir)
-    library.chats=library.chats.filter(c=>c.id!==id)
-    save()
-    return true
+  remove(item){
+    if(item.kind==='project'?current?.folder===item.key:current?.id===item.key)
+      throw Error('请先退出当前项目或会话')
+    trash.remove(item)
   },
+  restore:trash.restore,
+  purge:trash.purge,
+  retention:trash.retention,
   login:()=>{spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:root,windowsHide:true}).unref()},
   copy:text=>require('electron').clipboard.writeText(text),
   async link(url){
@@ -177,6 +177,12 @@ else {
   })
   app.on('before-quit',stop)
   app.whenReady().then(async()=>{
+    function cleanup(){
+      try{if(trash.expire())send({type:'trash-changed'})}
+      catch(e){console.error('回收站清理失败',e.message)}
+    }
+    cleanup()
+    setInterval(cleanup,60000).unref()
     if(test)await require('./smoke.cjs').setup(data)
     Menu.setApplicationMenu(null)
     const initial=windowColors(true)
