@@ -85,7 +85,7 @@ modal.onclick=e=>{if(e.target===modal){
 function visibleChats(){
   return info.library.chats.filter(c=>!c.archivedAt)
 }
-function sessionRow(c,inProject=false){
+function sessionRow(c){
   const row=el('div','recent-row')
   const b=button(null,c.title,()=>openChat(c.id))
   b.setAttribute('aria-haspopup','menu')
@@ -95,17 +95,13 @@ function sessionRow(c,inProject=false){
   b.dataset.tip=c.title
   const archive=sessionAction(c,'archive',true)
   archive.className='archive-action'
-  row.append(b)
-  if(inProject){
-    const pin=button(c.pinnedAt?'pin-off':'pin','',async()=>{
-      await call('pin',{id:c.id,pinned:!c.pinnedAt})
-      await refreshLibrary()
-    })
-    pin.className='pin-action'
-    pin.ariaLabel=c.pinnedAt?'取消置顶':'置顶'
-    row.append(pin)
-  }
-  row.append(archive)
+  const pin=button(c.pinnedAt?'pin-off':'pin','',async()=>{
+    await call('pin',{id:c.id,pinned:!c.pinnedAt})
+    await refreshLibrary()
+  })
+  pin.className='pin-action'
+  pin.ariaLabel=c.pinnedAt?'取消置顶':'置顶'
+  row.append(b,pin,archive)
   return row
 }
 function projectGroup(folder,chats){
@@ -128,7 +124,7 @@ function projectGroup(folder,chats){
   toggle.dataset.tip=folder
   if(projectPin(folder))toggle.append(icon('pin'))
   toggle.ariaExpanded=String(!list.hidden)
-  if(chats.length)list.append(...chats.map(c=>sessionRow(c,true)))
+  if(chats.length)list.append(...chats.map(sessionRow))
   else list.append(el('div','project-empty','暂无会话'))
   const add=button('plus','',()=>openChat(null,chat?.mode,folder))
   add.className='project-new'
@@ -146,7 +142,7 @@ function recent(){
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
   groups.replaceChildren(el('small','','项目'),...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
-  by('recent').replaceChildren(...chats.map(c=>sessionRow(c)))
+  by('recent').replaceChildren(...chats.map(sessionRow))
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){

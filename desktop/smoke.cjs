@@ -544,11 +544,12 @@ exports.check=async win=>{
     const chooseMenu=label=>js(`[...by('session-menu').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
     await js("by('close').click();$('#recent .recent-row button span').textContent='长标题'.repeat(40);$('#recent .archive-action').focus()")
     await wait(`(()=>{
-      const a=$('#recent .archive-action'),b=$('#recent .recent-row button')
+      const a=$('#recent .archive-action'),b=$('#recent .recent-row button'),pin=$('#recent .pin-action')
       const edges=b.getBoundingClientRect()
       return !$('#history-list [aria-label="删除会话"]') && getComputedStyle(a).opacity==='1' &&
         Math.abs(edges.right-a.getBoundingClientRect().right-4)<1 &&
-        edges.right-parseFloat(getComputedStyle(b).paddingRight)<=a.getBoundingClientRect().left
+        getComputedStyle(pin).opacity==='1' && pin.getBoundingClientRect().right<=a.getBoundingClientRect().left &&
+        edges.right-parseFloat(getComputedStyle(b).paddingRight)<=pin.getBoundingClientRect().left
     })()`)
     await context('#project-groups .recent-row')
     await chooseMenu('删除')
@@ -600,13 +601,20 @@ exports.check=async win=>{
     await wait(`(()=>{
       const pin=$('.project-sessions .pin-action'),archive=$('.project-sessions .archive-action')
       const title=pin.previousElementSibling,edge=pin.getBoundingClientRect()
-      return !$('#recent .pin-action') && pin.ariaLabel==='取消置顶' && getComputedStyle(pin).opacity==='1' &&
+      return $('#recent .pin-action').getBoundingClientRect().left===edge.left &&
+        $('#recent .pin-action').ariaLabel===pin.ariaLabel && pin.ariaLabel==='取消置顶' && getComputedStyle(pin).opacity==='1' &&
         edge.right<=archive.getBoundingClientRect().left &&
         title.getBoundingClientRect().right-parseFloat(getComputedStyle(title).paddingRight)<=edge.left
     })()`)
     await js("$('.project-sessions .pin-action').click()")
     await wait("$('.project-sessions .recent-row button span').textContent==='新标题 · 分支' && $('#recent .recent-row button span').textContent==='新标题 · 分支'")
-    await js("$('.project-sessions .recent-row:last-child .pin-action').click()")
+    const pinPoint=await js(`(()=>{
+      const r=$('#recent .recent-row:last-child .pin-action').getBoundingClientRect()
+      return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+    })()`)
+    win.webContents.sendInputEvent({type:'mouseMove',...pinPoint})
+    await wait("getComputedStyle($('#recent .recent-row:last-child .pin-action')).opacity==='1'")
+    for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,...pinPoint,button:'left',clickCount:1})
     await wait("$('.project-sessions .recent-row button span').textContent==='新标题' && $('#recent .recent-row button span').textContent==='新标题' && chat.title==='新标题 · 分支'")
     await context()
     await chooseMenu('归档')
