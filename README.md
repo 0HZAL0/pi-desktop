@@ -114,6 +114,8 @@ npm.cmd run desktop
 
 ## 开发
 
+新增或调整交互动效时，请参考 [Pi Desktop 界面动效规范](docs/motion.md)，其中包含滑块拖动、弹窗切换、折叠区域的实现示例和验收清单。
+
 在 Windows x64 上使用 Node.js 24.x 和 npm，执行 `npm ci` 后运行 `npm run dist:win`，生成 `dist/Pi-Desktop-Setup-x64.exe`。打包命令不会自动发布。
 
 使用 Node.js 22.19+ 或 24.x 和 npm，运行 `npm ci` 还原依赖。需要 Git for Windows。运行 `npm test` 启动独立临时配置和回环地址上的模拟模型，检查桌面窗口、真实 Pi RPC、流式输出、中止和会话恢复，并更新 preview.png。测试不会验证线上账号。
