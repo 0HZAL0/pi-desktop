@@ -80,8 +80,11 @@ function dialog(title,rows,placeholder=''){
       },120)
       return
     }
-    for(const [ico,label,desc,fn] of rows){
-      if(!(label+' '+desc).toLowerCase().includes(query.toLowerCase()))continue
+    let lastGroup
+    for(const [ico,label,desc,fn,group] of rows){
+      if(!(label+' '+desc+' '+(group||'')).toLowerCase().includes(query.toLowerCase()))continue
+      if(group&&group!==lastGroup)list.append(el('p','model-group',group))
+      lastGroup=group
       const row=el('div','row')
       const b=button(ico,label,()=>{if(![manageFeatures,manageUpdates,manageProviders].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
@@ -167,7 +170,7 @@ function recent(){
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
   by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
-  by('model').dataset.tip=model?.provider||'配置模型'
+  by('model').dataset.tip=model?.group||'配置模型'
 }
 function active(title){
   document.body.classList.toggle('active',!!title)
@@ -403,12 +406,12 @@ by('show').onclick=by('hide').onclick=()=>{
   if(document.activeElement!==input)by(collapsed?'show':'hide').focus({preventScroll:true})
 }
 by('model').onclick=()=>dialog('选择模型',[
- ...models.map(m=>[m.id===model?.id&&m.provider===model.provider?'check':'box',m.name||m.id,m.provider+' / '+m.id,async()=>{
+ ...models.map(m=>[m.id===model?.id&&m.provider===model.provider?'check':'box',m.name||m.id,m.name===m.id?'':m.id,async()=>{
    opening=true;ready=false;update()
    try{model=await call('model',m);showModel();note();input.focus()}
    catch(e){fail(e)}
    finally{opening=false;ready=true;update();syncHistory()}
- }]),['settings','配置模型服务','GPT、Claude、Gemini',manageProviders]
+ },m.group]),['settings','配置模型服务','GPT、Claude、Gemini',manageProviders]
 ],'搜索')
 function attachments(){
   by('attachments').replaceChildren(...files.map((f,i)=>{
@@ -564,6 +567,7 @@ async function submit(){
   if(busy)return call('abort')
   const raw=input.value.trim()
   if(!ready||(!raw&&!files.length))return
+  if(!model)return models.length?by('model').click():settings()
   const selected=[...files],images=[]
   let message=raw||'请分析附件。'
   const title=(raw||selected[0].name).slice(0,42)

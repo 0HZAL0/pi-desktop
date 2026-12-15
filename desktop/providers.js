@@ -1,122 +1,329 @@
-function manageProviders(){
-  modal.classList.remove('chat-search','library')
-  modal.classList.add('managing')
+const providerTypes={gpt:'OpenAI',claude:'Anthropic',gemini:'Gemini'}
+const providerUrls={gpt:'https://api.openai.com/v1',claude:'https://api.anthropic.com',gemini:'https://generativelanguage.googleapis.com/v1beta'}
+const providerApis={chat:'Chat Completions',responses:'Responses'}
+const providerError=e=>e.message.split('Error: ').pop()
+
+function providerSwitch(label,on,change){
+  const b=button(null,label,()=>change(b.ariaChecked!=='true'))
+  b.setAttribute('role','switch')
+  b.ariaChecked=String(on)
+  b.append(el('span','toggle'))
+  return b
+}
+function segments(options,initial,change){
+  const control=el('div','segments'),keys=Object.keys(options)
+  control.style.setProperty('--count',keys.length)
+  function select(value){
+    control.style.setProperty('--at',keys.indexOf(value))
+    for(const b of control.children)b.ariaPressed=String(b.value===value)
+  }
+  for(const [value,label] of Object.entries(options)){
+    const b=button(null,label,()=>{select(value);change(value)})
+    b.value=value
+    control.append(b)
+  }
+  select(initial)
+  return control
+}
+function sortable(items,make,reorder){
+  const list=el('div','provider-rows')
+  let from
+  items.forEach((item,i)=>{
+    const row=el('div','provider-line')
+    const handle=button('grip-vertical','')
+    handle.ariaLabel='拖动排序'
+    handle.draggable=true
+    handle.onkeydown=e=>{
+      const dest=i+(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0)
+      if(dest!==i&&items[dest]){e.preventDefault();move(dest)}
+    }
+    function move(dest){
+      const next=items.slice()
+      next.splice(dest,0,next.splice(from??i,1)[0])
+      reorder(next)
+    }
+    handle.ondragstart=e=>{
+      from=i
+      e.dataTransfer.effectAllowed='move'
+      e.dataTransfer.setData('text/plain',String(i))
+      e.dataTransfer.setDragImage(row,20,15)
+    }
+    handle.ondragend=()=>{from=undefined;list.querySelector('.drop')?.classList.remove('drop')}
+    row.ondragover=e=>{if(from!=null){e.preventDefault();row.classList.add('drop')}}
+    row.ondragleave=()=>row.classList.remove('drop')
+    row.ondrop=e=>{
+      if(from==null)return
+      e.preventDefault()
+      row.classList.remove('drop')
+      if(i!==from)move(i)
+    }
+    row.append(handle,...make(item,i))
+    list.append(row)
+  })
+  return list
+}
+function providerPanel(title,back){
+  modal.classList.remove('chat-search','library','managing')
   by('back').hidden=false
-  by('back').onclick=settings
+  by('back').onclick=back
   by('filter').hidden=by('feature-footer').hidden=true
-  by('heading').textContent='模型服务'
-  const list=by('list'),loading=el('p','','正在读取配置…')
-  list.replaceChildren(loading)
-  motion.page(1)
+  by('heading').textContent=title
+  const panel=el('div','provider-panel')
+  by('list').replaceChildren(panel)
+  by('list').scrollTop=0
+  motion.page(back===settings?-1:1)
   by('back').focus()
-  call('providers').then(items=>{
-    if(!loading.isConnected||!modal.open)return
-    loading.remove()
-    const names={gpt:'OpenAI Chat Completions',claude:'Anthropic Messages',gemini:'Google GenerateContent'}
-    for(const item of items){
-      const row=button('server',item.name,()=>editProvider(item))
-      row.dataset.provider=item.id
-      row.lastChild.append(el('em','',names[item.id]))
-      row.append(el('small','',item.configured?item.models.length+' 个模型':'未配置'),icon('chevron-right'))
+  return panel
+}
+async function manageProviders(){
+  const panel=providerPanel('模型服务',settings)
+  const status=el('small','provider-status')
+  panel.append(status)
+  async function save(arg){
+    try{
+      panel.inert=true
+      await call('saveProvider',arg)
+      if(panel.isConnected&&modal.open)manageProviders()
+    }catch(e){panel.inert=false;status.textContent=providerError(e)}
+  }
+  try{
+    const {items,showPi}=await call('providers')
+    const add=button('plus','添加提供商',()=>editProvider({name:'',enabled:true,protocol:'gpt',api:'chat',url:providerUrls.gpt,models:[]}))
+    add.id='provider-new'
+    if(!items.length)panel.append(el('div','provider-empty','暂无模型提供商'))
+    panel.append(sortable(items,p=>{
+      const open=button(null,p.name,()=>editProvider(p))
+      open.dataset.provider=p.id
+      open.lastChild.append(el('em','',providerTypes[p.protocol]+' · '+p.models.length+' 个模型'))
+      const toggle=providerSwitch('',p.enabled,()=>save({id:p.id,toggle:true}))
+      toggle.ariaLabel='启用 '+p.name
+      return [open,toggle]
+    },next=>save({order:next.map(p=>p.id)})),add,
+    providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),status)
+  }catch(e){status.textContent=providerError(e)}
+}
+function providerDialog(title){
+  const d=el('dialog','provider-dialog')
+  d.ariaLabel=title
+  const header=el('header',''),close=button('x','',()=>d.close())
+  close.ariaLabel='关闭'
+  header.append(el('strong','',title),close)
+  d.append(header)
+  document.body.append(d)
+  d.onclose=()=>d.remove()
+  return d
+}
+function chooseRemote(ids,existing,add){
+  const d=providerDialog('获取模型')
+  const query=el('input',''),list=el('div','remote-models'),selected=new Set()
+  query.placeholder='搜索模型'
+  query.ariaLabel='搜索模型'
+  const all=el('input',''),bar=el('label','provider-line'),count=el('span','')
+  all.type='checkbox'
+  all.ariaLabel='全选'
+  bar.append(count,all)
+  const footer=el('footer',''),summary=el('small','')
+  const accept=button(null,'添加',()=>{add([...selected]);d.close()})
+  accept.className='primary'
+  footer.append(summary,button(null,'取消',()=>d.close()),accept)
+  d.append(query,bar,list,footer)
+  function render(){
+    const matches=ids.filter(id=>id.toLowerCase().includes(query.value.trim().toLowerCase()))
+    const available=matches.filter(id=>!existing.has(id))
+    function refresh(){
+      count.textContent='全选 · '+matches.length+' 个模型'
+      summary.textContent='已选择 '+selected.size+' 个'
+      accept.disabled=!selected.size
+      all.disabled=!available.length
+      all.checked=!!available.length&&available.every(id=>selected.has(id))
+      all.indeterminate=!all.checked&&available.some(id=>selected.has(id))
+    }
+    all.onchange=()=>{
+      for(const id of available)all.checked?selected.add(id):selected.delete(id)
+      render()
+    }
+    list.replaceChildren()
+    for(const id of matches){
+      const row=el('label','provider-line'),check=el('input','')
+      row.append(el('span','',id))
+      check.type='checkbox'
+      check.disabled=existing.has(id)
+      check.checked=check.disabled||selected.has(id)
+      if(check.disabled)row.append(el('small','','已添加'))
+      check.onchange=()=>{check.checked?selected.add(id):selected.delete(id);refresh()}
+      row.append(check)
       list.append(row)
     }
-  }).catch(()=>{loading.textContent='无法读取模型配置'})
+    if(!matches.length)list.append(el('small','','没有匹配的模型'))
+    refresh()
+  }
+  query.oninput=render
+  render()
+  d.showModal()
+  query.focus()
+}
+function modelEditor(item,index,done){
+  const d=providerDialog(index<0?'添加模型':'编辑模型')
+  const m={name:'',id:'',images:true,contextWindow:128000,maxTokens:8192,level:'off',api:'',...item.models[index]}
+  const fields=el('div','provider-fields')
+  fields.innerHTML=`
+    <label>模型 ID<input id="provider-id" placeholder="上游提供的模型 ID" spellcheck="false"></label>
+    <label>显示名称<input id="model-name" placeholder="默认使用模型 ID"></label>
+    <details><summary>高级参数</summary>
+      <div class="provider-fields">
+        <div class="provider-line">
+          <label>上下文长度<input id="context-window" type="number" min="1"></label>
+          <label>最大输出<input id="max-tokens" type="number" min="1"></label>
+        </div>
+        <div class="model-images"></div>
+        <label class="model-level">推理档位</label>
+        <label class="model-api">接口类型</label>
+      </div>
+    </details>`
+  d.append(fields)
+  const id=by('provider-id'),name=by('model-name'),context=by('context-window'),max=by('max-tokens')
+  id.value=m.id
+  name.value=m.name===m.id?'':m.name
+  context.value=m.contextWindow
+  max.value=m.maxTokens
+  const images=providerSwitch('图片支持',m.images,on=>{m.images=on;images.ariaChecked=String(on)})
+  fields.querySelector('.model-images').append(images)
+  fields.querySelector('.model-level').append(segments({off:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'极高'},m.level,v=>m.level=v))
+  const api=fields.querySelector('.model-api')
+  api.hidden=item.protocol!=='gpt'
+  api.append(segments({'':'继承',chat:'Chat',responses:'Responses'},m.api,v=>m.api=v))
+  const footer=el('footer',''),status=el('small','provider-status')
+  const save=button(null,index<0?'添加':'保存',()=>{
+    m.id=id.value.trim()
+    m.name=name.value.trim()||m.id
+    m.maxTokens=max.valueAsNumber
+    m.contextWindow=context.valueAsNumber
+    if(!m.id||/[\s?#\\$]/.test(m.id)||m.id.length>256)return status.textContent='请输入有效的模型 ID'
+    if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
+    if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||m.maxTokens>m.contextWindow)
+      return status.textContent='请检查高级参数，最大输出不能超过上下文长度'
+    done(m)
+    d.close()
+  })
+  save.className='primary'
+  footer.append(button(null,'取消',()=>d.close()),save)
+  d.append(status,footer)
+  d.showModal()
+  id.focus()
 }
 
 function editProvider(item){
-  by('heading').textContent=item.name+' 接口'
-  by('back').onclick=manageProviders
-  const panel=el('div','provider-panel')
+  const panel=providerPanel(item.id?'编辑提供商':'添加提供商',manageProviders)
   panel.innerHTML=`
-    <label>接口地址<input id="provider-url" spellcheck="false" autocomplete="off"></label>
-    <label>API 密钥<input id="provider-key" type="password" autocomplete="off"></label>
-    <div class="provider-line"><strong id="provider-count"></strong><button id="provider-fetch">从上游获取</button></div>
-    <div class="provider-line"><input id="provider-id" aria-label="模型 ID" placeholder="筛选或输入自定义模型 ID" spellcheck="false"><button id="provider-add">添加</button></div>
+    <label>名称<input id="provider-name" placeholder="提供商名称" maxlength="80"></label>
+    <label id="provider-protocol">接口协议</label>
+    <label id="provider-api">接口类型</label>
+    <label>API 地址<input id="provider-url" spellcheck="false" autocomplete="off"></label>
+    <div class="provider-fields"><label for="provider-key">API 密钥</label>
+      <div class="provider-line"><input id="provider-key" type="password" autocomplete="off"></div>
+    </div>
+    <div class="provider-line"><strong id="provider-count"></strong><button id="provider-fetch">获取模型</button></div>
     <div id="provider-models"></div>
-    <div id="provider-status" role="status"></div>
-    <footer><button id="provider-remove">移除配置</button><button id="provider-save" class="primary">保存</button></footer>`
-  by('list').replaceChildren(panel)
-  const url=by('provider-url'),key=by('provider-key'),query=by('provider-id')
-  const count=by('provider-count'),rows=by('provider-models'),status=by('provider-status')
-  const fetchButton=by('provider-fetch'),save=by('provider-save'),remove=by('provider-remove')
-  const selected=new Set(item.models)
-  let remote=[],revision=0
-  url.value=url.placeholder=item.url
-  key.placeholder=item.configured?'已加密保存 · 留空沿用原密钥':'输入 API 密钥'
-  remove.hidden=!item.configured
-  status.textContent='密钥由系统加密，仅保存在本机。'
-  modal.addEventListener('close',()=>{key.value='';panel.remove()},{once:true})
-  function render(){
-    count.textContent='已选模型 · '+selected.size
-    rows.replaceChildren()
-    const filter=query.value.trim().toLowerCase()
-    for(const id of new Set([...selected,...remote])){
-      if(!id.toLowerCase().includes(filter))continue
-      const row=el('label',''),check=el('input','')
-      check.type='checkbox'
-      check.checked=selected.has(id)
-      check.onchange=()=>{
-        if(check.checked)selected.add(id)
-        else selected.delete(id)
-        count.textContent='已选模型 · '+selected.size
-      }
-      row.append(check,el('span','',id))
-      rows.append(row)
-    }
-    if(!rows.childElementCount)rows.append(el('small','',filter?'无匹配项，可直接添加该 ID':'获取上游列表，或手动添加模型'))
-  }
-  query.oninput=render
-  by('provider-add').onclick=()=>{
-    const id=query.value.trim()
-    if(!id){query.focus();return}
-    selected.add(id)
-    query.value=''
-    render()
-    rows.scrollTop=rows.scrollHeight
-  }
-  query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)by('provider-add').click()}
-  const credentials=()=>({id:item.id,url:url.value.trim(),key:key.value.trim()})
-  url.oninput=key.oninput=()=>{
-    revision++
-    remote=[]
-    fetchButton.disabled=false
-    status.textContent=item.configured&&url.value.trim()!==item.url?'变更地址后请重新填写密钥。':'密钥由系统加密，仅保存在本机。'
-    render()
-  }
-  fetchButton.onclick=async()=>{
-    const token=++revision
-    fetchButton.disabled=true
-    status.textContent='正在获取模型…'
-    try{
-      const result=await call('discoverModels',credentials())
-      if(token!==revision)return
-      remote=result
-      query.value=''
-      render()
-      status.textContent=remote.length?'获取到 '+remote.length+' 个模型，请勾选后保存。':'上游没有可用模型，可手动添加。'
-    }catch(e){if(token===revision)status.textContent=e.message.split('Error: ').pop()}
-    finally{if(token===revision)fetchButton.disabled=false}
-  }
-  async function persist(clear){
-    revision++
-    save.disabled=remove.disabled=true
-    try{
-      await call('saveProvider',clear?{id:item.id,remove:true}:{...credentials(),models:[...selected]})
+    <small class="provider-status" role="status"></small>
+    <footer><button id="provider-remove">删除提供商</button><button id="provider-cancel">取消</button><button id="provider-save" class="primary">保存</button></footer>`
+  const name=by('provider-name'),url=by('provider-url'),key=by('provider-key'),fetchButton=by('provider-fetch')
+  const count=by('provider-count'),rows=by('provider-models'),status=panel.querySelector('.provider-status')
+  const remove=by('provider-remove'),save=by('provider-save'),api=by('provider-api')
+  const enabled=providerSwitch('启用提供商',item.enabled,on=>{enabled.ariaChecked=String(on);item.enabled=on})
+  panel.prepend(enabled)
+  name.value=item.name
+  url.value=item.url
+  key.placeholder=item.hasKey?'已加密保存 · 留空沿用':'可留空'
+  const eye=button('eye','',()=>{
+    key.type=key.type==='password'?'text':'password'
+    eye.replaceChildren(icon(key.type==='password'?'eye':'eye-off'))
+    eye.ariaLabel=key.type==='password'?'显示密钥':'隐藏密钥'
+  })
+  eye.ariaLabel='显示密钥'
+  key.parentElement.append(eye)
+  if(item.hasKey){
+    const clear=providerSwitch('清除已保存的密钥',false,on=>{
+      item.clearKey=on
+      clear.ariaChecked=String(on)
+      key.disabled=on
       key.value=''
-      if(panel.isConnected&&modal.open)manageProviders()
-    }catch(e){
-      status.textContent=e.message.split('Error: ').pop()
-      save.disabled=remove.disabled=fetchButton.disabled=false
-    }
+      key.placeholder=on?'无密钥':'已加密保存 · 留空沿用'
+    })
+    key.parentElement.after(clear)
   }
-  save.onclick=()=>persist(false)
+  api.hidden=item.protocol!=='gpt'
+  api.append(segments(providerApis,item.api,v=>item.api=v))
+  by('provider-protocol').append(segments(providerTypes,item.protocol,v=>{
+    if(v===item.protocol)return
+    if(!url.value||url.value===providerUrls[item.protocol])url.value=providerUrls[v]
+    item.protocol=v
+    api.hidden=v!=='gpt'
+  }))
+  const args=()=>({...item,name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
+  async function run(action){
+    panel.inert=true
+    status.textContent='正在处理…'
+    try{
+      await action()
+    }catch(e){status.textContent=providerError(e)}
+    finally{panel.inert=false}
+  }
+  const current=()=>panel.isConnected&&modal.open
+  function render(){
+    count.textContent='模型列表 · '+item.models.length
+    rows.replaceChildren(sortable(item.models,(m,i)=>{
+      const edit=button(null,m.name,()=>modelEditor(item,i,model=>{item.models[i]=model;render()}))
+      if(m.name!==m.id)edit.lastChild.append(el('em','',m.id))
+      const test=button('activity','测试',()=>run(async()=>{
+        test.lastChild.textContent='测试中…'
+        try{
+          await call('testProvider',{...args(),model:m})
+          test.lastChild.textContent='已连接'
+          status.textContent=m.name+' · 连接成功'
+        }catch(e){
+          test.lastChild.textContent='失败'
+          status.textContent=providerError(e)
+          status.scrollIntoView({block:'nearest'})
+        }
+      }))
+      test.ariaLabel='测试连接 '+m.name
+      test.dataset.tip='测试连接 · 发送一条简短请求'
+      const del=button('x','',()=>{item.models.splice(i,1);render()})
+      del.ariaLabel='移除 '+m.name
+      return [edit,test,del]
+    },next=>{item.models=next;render()}))
+    status.textContent=''
+  }
+  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()}))
+  add.id='provider-add'
+  add.ariaLabel='添加自定义模型'
+  fetchButton.after(add)
+  fetchButton.onclick=()=>run(async()=>{
+    const ids=await call('discoverModels',args())
+    if(!current())return
+    status.textContent=''
+    chooseRemote(ids,new Set(item.models.map(m=>m.id)),selected=>{
+      for(const id of selected)item.models.push({id,name:id})
+      render()
+    })
+  })
+  function persist(arg){
+    run(async()=>{
+      await call('saveProvider',arg)
+      key.value=''
+      if(current())manageProviders()
+    })
+  }
+  by('provider-cancel').onclick=manageProviders
+  save.onclick=()=>persist(args())
+  remove.hidden=!item.id
   remove.onclick=()=>{
-    remove.textContent='确认移除'
-    remove.onclick=()=>persist(true)
-    remove.onblur=()=>{remove.textContent='移除配置';remove.onclick=confirmRemove}
+    if(remove.dataset.confirm)return persist({id:item.id,remove:true})
+    remove.dataset.confirm='yes'
+    remove.textContent='确认删除'
   }
-  const confirmRemove=remove.onclick
+  remove.onblur=()=>{delete remove.dataset.confirm;remove.textContent='删除提供商'}
+  modal.addEventListener('close',()=>{key.value='';panel.remove()},{once:true})
   render()
-  motion.page(1)
-  url.focus()
+  name.focus()
 }

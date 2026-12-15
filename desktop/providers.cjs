@@ -14,7 +14,7 @@ function normalize(id,value){
   if(url.username||url.password||/[?#$]/.test(url.href))throw Error('地址不能包含凭据、查询参数、变量或片段')
   let base=url.href.replace(/\/+$/,'')
   if(id==='claude')base=base.replace(/\/v1(?:\/messages)?$/,'')
-  if(id==='gpt')base=base.replace(/\/chat\/completions$/,'')
+  if(id==='gpt')base=base.replace(/\/(?:chat\/completions|responses)$/,'')
   if(base===url.origin&&id!=='claude')base+=id==='gpt'?'/v1':'/v1beta'
   return base
 }
@@ -22,9 +22,14 @@ function modelId(value){
   if(typeof value!=='string'||!value.trim()||value.length>256||/[\s?#\\$\x00-\x1f]/.test(value.trim()))throw Error('模型 ID 无效')
   return value.trim()
 }
-async function discover({id,baseUrl,key},fetch){
+function auth(id,key){
   const headers=id==='gpt'?{Authorization:'Bearer '+key}:id==='claude'
     ?{'x-api-key':key,'anthropic-version':'2023-06-01'}:{'x-goog-api-key':key}
+  if(!key)delete headers[Object.keys(headers)[0]]
+  return headers
+}
+async function discover({id,baseUrl,key},fetch){
+  const headers=auth(id,key)
   const url=new URL(baseUrl+(id==='claude'?'/v1/models':'/models'))
   const signal=AbortSignal.timeout(20000),models=new Set(),seen=new Set()
   for(;;){
@@ -48,49 +53,104 @@ async function discover({id,baseUrl,key},fetch){
   }
   return [...models]
 }
+const {randomUUID}=require('node:crypto')
+const levels=['off','minimal','low','medium','high','xhigh']
+function cleanModel(m){
+  if(typeof m==='string')m={id:m}
+  const id=modelId(m.id),name=m.name?.trim()||id
+  const contextWindow=m.contextWindow??128000,maxTokens=m.maxTokens??8192
+  if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||maxTokens<1||contextWindow<maxTokens)
+    throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
+  return {id,name,contextWindow,maxTokens,images:m.images!==false,
+    level:levels.includes(m.level)?m.level:'off',api:['chat','responses'].includes(m.api)?m.api:''}
+}
+function apiFor(item,m){
+  if(item.protocol!=='gpt')return protocols[item.protocol].api
+  return (m.api||item.api)==='responses'?'openai-responses':'openai-completions'
+}
+async function probe({id,baseUrl,key},api,model,fetch){
+  const headers={...auth(id,key),'Content-Type':'application/json'}
+  const messages=[{role:'user',content:'Reply OK'}]
+  const [suffix,body]=api==='openai-responses'?['/responses',{model,input:'Reply OK',max_output_tokens:16,store:false}]
+    :id==='gemini'?['/models/'+encodeURIComponent(model)+':generateContent',{contents:[{parts:[{text:'Reply OK'}]}],generationConfig:{maxOutputTokens:16}}]
+    :id==='claude'?['/v1/messages',{model,messages,max_tokens:16}]
+    :['/chat/completions',{model,messages,max_completion_tokens:16}]
+  let response
+  try{response=await fetch(baseUrl+suffix,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(25000),redirect:'error'})}
+  catch{throw Error('连接失败，请检查网络和接口地址')}
+  if(!response.ok)throw Error('测试失败（HTTP '+response.status+'），请检查地址、协议、模型和密钥')
+  const result=await response.json().catch(()=>null)
+  const output=api==='openai-responses'?result?.output:id==='gemini'?result?.candidates:id==='claude'?result?.content:result?.choices
+  if(result?.error||!Array.isArray(output)||!output.length)throw Error('没有收到有效的模型回复')
+}
 function createProviders(dir,storage,fetch){
   const file=path.join(dir,'providers.json')
-  function read(){return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}}
-  async function resolve({id,url,key},saved){
-    const baseUrl=normalize(id,url)
-    key=key?.trim()
-    if(!key&&saved?.baseUrl===baseUrl)key=(await storage.decryptStringAsync(Buffer.from(saved.secret,'base64'))).result
-    if(!key||!/^[!-~]+$/.test(key)||key.includes('$')||key.startsWith('!'))throw Error('请为该地址填写有效的 API 密钥')
+  function read(){
+    if(!fs.existsSync(file))return []
+    const data=JSON.parse(fs.readFileSync(file,'utf8'))
+    if(Array.isArray(data))return data
+    // Keep legacy provider identifiers so existing session preferences remain valid.
+    return Object.entries(data).map(([id,p])=>({id,protocol:id,name:protocols[id].name,enabled:true,
+      api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(cleanModel)}))
+  }
+  function write(items){
+    fs.writeFileSync(file+'.tmp',JSON.stringify(items),{mode:0o600})
+    fs.renameSync(file+'.tmp',file)
+  }
+  async function resolve(arg,saved){
+    const id=arg.protocol,baseUrl=normalize(id,arg.url)
+    let key=arg.key?.trim()||''
+    if(!key&&saved?.secret&&!arg.clearKey){
+      if(saved.baseUrl!==baseUrl||saved.protocol!==id)throw Error('地址或协议已变更，请重新填写密钥或选择清除密钥')
+      key=(await storage.decryptStringAsync(Buffer.from(saved.secret,'base64'))).result
+    }
+    if(key&&(!/^[!-~]+$/.test(key)||key.includes('$')||key.startsWith('!')))throw Error('密钥格式无效')
     return {id,baseUrl,key}
   }
+  const find=id=>read().find(p=>p.id===id)
   return {
-    list(){
-      const saved=read()
-      return Object.entries(protocols).map(([id,{name,url}])=>({
-        id,name,url:saved[id]?.baseUrl||url,models:saved[id]?.models||[],configured:!!saved[id]
-      }))
+    list:()=>read().map(({secret,baseUrl,...item})=>({...item,url:baseUrl,hasKey:!!secret})),
+    discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),
+    async test(arg){
+      const m=cleanModel(arg.model)
+      await probe(await resolve(arg,find(arg.id)),apiFor(arg,m),m.id,fetch)
     },
-    discover:async arg=>discover(await resolve(arg,read()[arg.id]),fetch),
     async save(arg){
-      const {id}=arg
-      if(!Object.hasOwn(protocols,id))throw Error('未知协议')
-      let entry
-      if(!arg.remove){
-        const {baseUrl,key}=await resolve(arg,read()[id])
-        const models=[...new Set(arg.models.map(modelId))]
-        if(!models.length)throw Error('请至少添加一个模型')
-        if(!await storage.isAsyncEncryptionAvailable())throw Error('系统加密服务不可用')
-        entry={baseUrl,models,secret:(await storage.encryptStringAsync(key)).toString('base64')}
+      if(arg.order){
+        const all=read()
+        if(new Set(arg.order).size!==all.length||arg.order.length!==all.length||all.some(p=>!arg.order.includes(p.id)))throw Error('列表已变化，请刷新')
+        return write(arg.order.map(id=>all.find(p=>p.id===id)))
       }
-      const saved=read()
-      if(entry)saved[id]=entry
-      else delete saved[id]
-      fs.writeFileSync(file+'.tmp',JSON.stringify(saved),{mode:0o600})
-      fs.renameSync(file+'.tmp',file)
+      const prev=find(arg.id)
+      if(arg.id&&!prev)throw Error('提供商已移除')
+      if(arg.remove)return write(read().filter(p=>p.id!==arg.id))
+      if(arg.toggle&&prev)return write(read().map(p=>p.id===arg.id?{...p,enabled:!p.enabled}:p))
+      const name=arg.name.trim(),models=arg.models.map(cleanModel)
+      if(!name)throw Error('请输入提供商名称')
+      if(new Set(models.map(m=>m.id)).size!==models.length)throw Error('模型 ID 不能重复')
+      const {baseUrl,key}=await resolve(arg,prev)
+      let secret=''
+      if(key){
+        if(!await storage.isAsyncEncryptionAvailable())throw Error('系统加密服务不可用')
+        secret=(await storage.encryptStringAsync(key)).toString('base64')
+      }
+      const all=read()
+      if(all.some(p=>p.name===name&&p.id!==arg.id))throw Error('提供商名称已存在')
+      const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,
+        api:arg.api==='responses'?'responses':'chat',baseUrl,secret,models}
+      if(prev)write(all.map(p=>p.id===prev.id?item:p))
+      else write([...all,item])
+      return item.id
     },
     runtime(){
-      return Promise.all(Object.entries(read()).map(async([id,saved])=>{
-        const {baseUrl,key}=await resolve({id,url:saved.baseUrl},saved)
-        const {name,api}=protocols[id]
-        return {provider:'desktop-'+id,config:{name,api,baseUrl,apiKey:key,models:saved.models.map(id=>({
-          id,name:id,reasoning:false,input:['text','image'],contextWindow:128000,maxTokens:8192,
-          cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
-        }))}}
+      return Promise.all(read().filter(p=>p.enabled&&p.models.length).map(async p=>{
+        const {baseUrl,key}=await resolve({protocol:p.protocol,url:p.baseUrl},p)
+        const models=p.models.map(m=>({
+          id:m.id,name:m.name,api:apiFor(p,m),reasoning:m.level!=='off',input:m.images?['text','image']:['text'],
+          contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
+        }))
+        return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,
+          config:{name:p.name,api:apiFor(p,{}),baseUrl,apiKey:key||'local',models}}
       }))
     }
   }

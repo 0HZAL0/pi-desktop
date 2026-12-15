@@ -151,7 +151,8 @@ function createRuntime(win,initialId){
       }
     })
   }
-  const modelInfo=m=>m&&({id:m.id,name:m.name,provider:m.provider})
+  let available=[],activeModel
+  const modelInfo=m=>m&&available.find(a=>matches(a,m))
   const modelKey=m=>({provider:m.provider,id:m.id})
   const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
@@ -171,11 +172,15 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
-    providers:providers.list,
+    providers:()=>({items:providers.list(),showPi:!!library.showPi}),
+    testProvider:providers.test,
     discoverModels:providers.discover,
     async saveProvider(arg){
       if([...windows.values()].some(r=>r.busy()))throw Error('请等待回复生成完毕再保存')
-      await providers.save(arg)
+      if(typeof arg.showPi==='boolean'){
+        library.showPi=arg.showPi
+        save()
+      }else await providers.save(arg)
       broadcast({type:'providers-changed'})
     },
     updateStatus:updater.status,
@@ -208,28 +213,38 @@ function createRuntime(win,initialId){
         current={id:randomUUID(),folder,mode}
       }
       stale=false
-      start(current,await providers.runtime())
+      const custom=await providers.runtime()
+      activeModel=null
+      start(current,custom)
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
       if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
       if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder)){
         library.lastWorkspace={mode:current.mode,folder:current.folder}
         save()
       }
-      const models=choices.models.filter(m=>!test||m.provider==='fixture'||m.provider.startsWith('desktop-')).map(modelInfo)
+      const builtin=choices.models.filter(m=>test?m.provider==='fixture':library.showPi&&!m.provider.startsWith('desktop-'))
+        .map(({id,name,provider})=>({id,name,provider,group:'Pi · '+provider}))
+      const added=custom.flatMap(({provider,config})=>config.models
+        .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
+        .map(({id,name})=>({id,name,provider,group:config.name})))
+      available=test?[...builtin,...added]:[...added,...builtin]
       const preferred=id?current.selectedModel:library.lastModel
-      let model=state.model,warning=''
-      if(preferred&&!matches(model,preferred)){
-        if(models.some(m=>matches(m,preferred))){
-          try{model=await selectModel(preferred)}
-          catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
-        }else warning='上次选择的模型当前不可用，请确认当前模型。'
+      let target=modelInfo(preferred),warning=''
+      if(preferred&&!target)warning='上次选择的模型当前不可用，请确认当前模型。'
+      if(!target&&(!preferred||test))target=available[0]
+      if(target){
+        try{
+          if(!matches(state.model,target))await selectModel(target)
+          activeModel=target
+          if(!warning)current.selectedModel=modelKey(target)
+        }catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
       }
-      if(model&&!warning)current.selectedModel=modelKey(model)
-      return {chat:current,model:modelInfo(model),models,messages:history.messages,warning}
+      return {chat:current,model:activeModel,models:available,messages:history.messages,warning}
     },
     async prompt({message,images,title}){
       if([...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
       if(stale)throw Error('其他窗口已更新会话，请重新打开后再发送')
+      if(!activeModel)throw Error('请先选择已启用的模型')
       writingId=current.id
       try{
         if(test){
@@ -248,7 +263,10 @@ function createRuntime(win,initialId){
     abort:()=>rpc('abort'),
     model:async({provider,id})=>{
       if(test&&provider!=='fixture')throw Error('Local test only')
-      const selected=await selectModel({provider,id})
+      const choice=modelInfo({provider,id})
+      if(!choice)throw Error('模型未启用')
+      const selected=await selectModel(choice)
+      activeModel=choice
       library.lastModel=current.selectedModel=modelKey(selected)
       save()
       return modelInfo(selected)

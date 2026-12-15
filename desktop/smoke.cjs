@@ -22,7 +22,7 @@ exports.setup=async dir=>{
     req.on('data',s=>body+=s)
     req.on('end',()=>{
       if(req.url==='/v1/models'&&req.headers.authorization==='Bearer demo-secret'){
-        return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'remote-model'}]}))
+        return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'remote-model'},{id:'ignored'}]}))
       }
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
       res.writeHead(200,{'Content-Type':'text/event-stream'})
@@ -233,14 +233,24 @@ exports.check=async win=>{
     }
     const endpoint=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'models.json'))).providers.fixture.baseUrl
     await js("by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()")
-    await wait("document.querySelectorAll('[data-provider]').length===3")
-    await js(`$('[data-provider=gpt]').click();by('provider-url').value='${endpoint}';by('provider-key').value='demo-secret';by('provider-fetch').click()`)
-    await wait("$('#provider-models input')!=null")
-    await js("$('#provider-models input').click();by('provider-id').value='custom-model';by('provider-add').click();by('provider-save').click()")
-    await wait("ready && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && $('[data-provider=gpt]')")
+    await wait("by('provider-new') && !$('[data-provider]')")
+    await js(`by('provider-new').click();by('provider-name').value='Local';by('provider-url').value='${endpoint}';by('provider-key').value='demo-secret';by('provider-fetch').click()`)
+    await wait("$('.remote-models input')!=null")
+    if(!await js("Array.from(document.querySelectorAll('.provider-dialog input[type=checkbox]')).every(b=>b.parentElement.getBoundingClientRect().right-b.getBoundingClientRect().right<12)"))throw Error('Expected right aligned checkboxes')
+    await js("$('.provider-dialog input[type=checkbox]').click()")
+    if(!await js("document.querySelectorAll('.remote-models input:checked').length===2"))throw Error('Select all failed')
+    await js("$('.provider-dialog input[type=checkbox]').click()")
+    await js("$('.remote-models input').click();$('.provider-dialog .primary').click()")
+    await wait("!$('.provider-dialog')")
+    await js("by('provider-add').click();by('provider-id').value='custom-model';by('model-name').value='Custom';$('.provider-dialog summary').click();$('.model-api [value=responses]').click();$('.model-level [value=high]').click();$('.provider-dialog .primary').click();by('provider-save').click()")
+    await wait("ready && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && !models.some(m=>m.id==='ignored') && $('[data-provider]')")
     if(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8').includes('demo-secret'))throw Error('Plaintext key')
-    await js("$('[data-provider=gpt]').click();by('provider-remove').click();by('provider-remove').click()")
-    await wait("ready && !models.some(m=>m.id==='remote-model') && $('[data-provider=gpt]')")
+    const custom=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8'))[0].models[1]
+    if(custom.api!=='responses'||custom.level!=='high'||custom.name!=='Custom')throw Error('Advanced model settings')
+    await js("$('.provider-rows [role=switch]').click()")
+    await wait("ready && !models.some(m=>m.id==='remote-model') && $('[data-provider]')")
+    await js("$('[data-provider]').click();by('provider-remove').click();by('provider-remove').click()")
+    await wait("ready && by('provider-new') && !$('[data-provider]')")
     await js("by('close').click()")
     const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)

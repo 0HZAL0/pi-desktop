@@ -6,8 +6,10 @@ const {createProviders}=require('./providers.cjs')
 
 test('discover, save, select and stream from all three protocols', {timeout:30000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-protocols-'))
-  const server=require('node:http').createServer((req,res)=>{
-    req.resume()
+  const requests=[]
+  const server=require('node:http').createServer(async(req,res)=>{
+    let body=''
+    for await(const chunk of req)body+=chunk
     const pathname=new URL(req.url,'http://localhost').pathname
     const key=req.headers['x-api-key']||req.headers['x-goog-api-key']||req.headers.authorization?.slice(7)
     if(req.method==='GET'){
@@ -17,6 +19,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
       }
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(pages[pathname]))
     }
+    requests.push({pathname,body:JSON.parse(body),key})
     res.writeHead(200,{'Content-Type':'text/event-stream'})
     const send=data=>res.write((data.type?'event: '+data.type+'\n':'')+'data: '+JSON.stringify(data)+'\n\n')
     if(pathname==='/v1/messages'){
@@ -28,6 +31,15 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
       send({type:'message_stop'})
     }else if(pathname==='/v1beta/models/demo:streamGenerateContent'){
       send({candidates:[{index:0,content:{role:'model',parts:[{text:key}]},finishReason:'STOP'}]})
+    }else if(pathname==='/v1/responses'){
+      const item={type:'message',role:'assistant',id:'msg',content:[]}
+      send({type:'response.created',response:{id:'res',model:'demo'}})
+      send({type:'response.output_item.added',output_index:0,item})
+      const part={type:'output_text',text:'',annotations:[]}
+      send({type:'response.content_part.added',output_index:0,content_index:0,part})
+      send({type:'response.output_text.delta',output_index:0,content_index:0,delta:'response-test'})
+      send({type:'response.output_item.done',output_index:0,item:{...item,content:[{...part,text:'response-test'}]}})
+      send({type:'response.completed',response:{status:'completed'}})
     }else if(pathname==='/v1/chat/completions'){
       send({id:'a',model:'demo',object:'chat.completion.chunk',choices:[{index:0,delta:{role:'assistant',content:key},finish_reason:'stop'}]})
       res.write('data: [DONE]\n\n')
@@ -41,11 +53,13 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     isAsyncEncryptionAvailable:async()=>true
   },fetch)
   const ids=['gpt','claude','gemini'],url='http://127.0.0.1:'+server.address().port
+  const keys={}
   for(const id of ids){
-    await store.save({id,key:id+'-test',url,models:['demo']})
-    assert.deepEqual(await store.discover({id,url}),[id+'-test'])
-    await assert.rejects(store.discover({id,url:url+'/changed'}),/密钥/)
+    keys[id]=await store.save({protocol:id,name:id,key:id+'-test',url,models:['demo']})
+    assert.deepEqual(await store.discover({id:keys[id],protocol:id,url}),[id+'-test'])
+    await assert.rejects(store.discover({id:keys[id],protocol:id,url:url+'/changed'}),/密钥/)
   }
+  keys.response=await store.save({protocol:'gpt',name:'second',url,models:[{id:'demo',api:'responses',level:'high'}]})
   const providers=await store.runtime()
   const child=spawn('node_modules/node-win-x64/bin/node.exe',[
     'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js','--mode','rpc',
@@ -64,8 +78,8 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
       if(e.type===type)return e
     }
   }
-  for(const id of ids){
-    child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+id,modelId:'demo'})+'\n')
+  for(const id of [...ids,'response']){
+    child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+keys[id],modelId:'demo'})+'\n')
     await until('response')
     child.stdin.write(JSON.stringify({type:'prompt',message:'Hello'})+'\n')
     let e
@@ -73,4 +87,41 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     assert.equal(e.message.content[0]?.text,id+'-test',e.message.errorMessage)
     await until('agent_settled')
   }
+  assert.equal(requests.at(-1).pathname,'/v1/responses')
+  assert.equal(requests.at(-1).body.reasoning?.effort,'high')
+  assert.equal(requests.at(-1).key,undefined)
+})
+
+test('empty list, migration, multiple providers, sorting, disabled state and probes',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-provider-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const calls=[]
+  const store=createProviders(dir,{decryptStringAsync:async()=>({result:'legacy-key'})},async(url,req)=>{
+    calls.push({url,req})
+    return Response.json({choices:[{}],output:[{}],content:[{}],candidates:[{}]})
+  })
+  assert.deepEqual(store.list(),[])
+  const url='http://localhost:9900/v1'
+  fs.writeFileSync(path.join(dir,'providers.json'),JSON.stringify({gpt:{baseUrl:url,secret:'abc',models:['demo']}}))
+  assert.equal((await store.runtime())[0].provider,'desktop-gpt')
+  const args={protocol:'gpt',name:'Proxy',api:'responses',url,models:[]}
+  const id=await store.save(args)
+  assert.equal((await store.runtime()).length,1)
+  await store.save({...args,id,models:[{id:'b',images:false},{id:'a',api:'chat'}]})
+  await store.save({order:[id,'gpt']})
+  assert.deepEqual(store.list().map(p=>p.id),[id,'gpt'])
+  const first=(await store.runtime())[0].config.models
+  assert.deepEqual(first.map(m=>m.api),['openai-responses','openai-completions'])
+  assert.deepEqual(first[0].input,['text'])
+  await store.save({id,toggle:true})
+  assert.equal((await store.runtime()).length,1)
+  assert.equal(store.list()[0].models.length,2)
+  await store.save({id,remove:true})
+  assert.equal(store.list().length,1)
+  await store.test({...args,model:{id:'demo'}})
+  await store.test({...args,model:{id:'demo',api:'chat'}})
+  await store.test({...args,protocol:'claude',model:{id:'demo'}})
+  await store.test({...args,protocol:'gemini',model:{id:'demo'}})
+  assert.deepEqual(calls.map(c=>c.url),['/responses','/chat/completions','/messages','/models/demo:generateContent'].map(s=>url+s))
+  for(const {req} of calls)assert.equal(req.headers.Authorization,undefined)
 })
