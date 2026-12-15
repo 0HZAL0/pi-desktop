@@ -9,7 +9,7 @@ function row(name,icon,click){
   const b=document.createElement('button')
   const label=document.createElement('span')
   label.textContent=name
-  b.title=name
+  b.dataset.tip=name
   b.append(lucide.createElement(lucide.icons[icon]),label)
   b.onclick=click
   return b
@@ -103,7 +103,7 @@ async function init(){
   shortcuts.forEach(([label,ico],i)=>{
     const dir=locations[i]
     const b=row(label,ico,()=>browse(dir))
-    b.title=b.dataset.dir=dir
+    b.dataset.tip=b.dataset.dir=dir
     get('places').append(b)
   })
   get('address').onsubmit=e=>{

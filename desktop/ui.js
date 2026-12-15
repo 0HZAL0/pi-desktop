@@ -9,6 +9,7 @@ function icon(name){
 }
 function button(name,text,fn){
   const b=el('button','')
+  if(name==='trash-2')b.ariaLabel='删除对话'
   if(name)b.append(icon(name))
   if(text)b.append(el('span','',text))
   b.onclick=fn
@@ -53,7 +54,7 @@ function update(){
     by('send').dataset.glyph=glyph
     by('send').replaceChildren(icon(glyph))
   }
-  by('send').title=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
+  by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('model').disabled=by('folder').disabled=!ready||busy
   for(const button of modeButtons)button.disabled=!ready||busy
 }
@@ -91,13 +92,13 @@ function recent(){
   by('recent').replaceChildren(...info.library.chats.map(c=>{
     const b=button(null,c.title,()=>openChat(c.id))
     b.classList.toggle('selected',chat?.id===c.id)
-    b.title=c.title
+    b.dataset.tip=c.title
     return b
   }))
 }
 function showModel(){
   by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
-  by('model').title=model?.provider||'配置模型'
+  by('model').dataset.tip=model?.provider||'配置模型'
 }
 function active(title){
   document.body.classList.toggle('active',!!title)
@@ -122,7 +123,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false){
     syncMode()
     by('folder').hidden=!chat.mode
     by('folder').replaceChildren(icon('folder-open'),el('span','',chat.folder.split('\\').pop()||chat.folder))
-    by('folder').title=chat.folder
+    by('folder').dataset.tip=chat.folder
     recent();showModel();render(result.messages)
     if(chat.title)motion.reveal(feed,9,205)
     ready=true;input.focus()
@@ -162,7 +163,7 @@ function settings(){
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
-    ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').title,()=>input.focus()]
+    ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').ariaLabel,()=>input.focus()]
   ])
 }
 function applyFeatures(){
@@ -293,7 +294,11 @@ by('model').onclick=()=>dialog('选择模型',[
  }]),['settings','配置模型服务','登录或刷新模型',settings]
 ],true)
 function attachments(){
-  by('attachments').replaceChildren(...files.map((f,i)=>button('x',f.name,()=>{files.splice(i,1);attachments()})))
+  by('attachments').replaceChildren(...files.map((f,i)=>{
+    const b=button('x',f.name,()=>{files.splice(i,1);attachments()})
+    b.ariaLabel='移除附件 · '+f.name
+    return b
+  }))
   update()
 }
 function addFiles(items){
@@ -316,6 +321,10 @@ document.ondrop=e=>{e.preventDefault();addFiles(e.dataTransfer.files)}
 input.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}}
 function markdown(n,t){
   n.innerHTML=DOMPurify.sanitize(marked.parse(t),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
+  for(const node of n.querySelectorAll('[title]')){
+    node.dataset.tip=node.title
+    node.removeAttribute('title')
+  }
 }
 function bottom(){feed.scrollTop=feed.scrollHeight}
 function render(messages,follow=true){
@@ -328,8 +337,8 @@ function render(messages,follow=true){
     if(text){
       const n=el('div','answer')
       markdown(n,text)
-      const copy=button('copy','',async()=>{await call('copy',text);copy.replaceChildren(icon('check'))})
-      copy.title='复制回答'
+      const copy=button('copy','',async()=>{await call('copy',text);copy.replaceChildren(icon('check'));copy.ariaLabel='已复制'})
+      copy.ariaLabel='复制回答'
       n.append(copy);article.append(n)
     }
     for(const p of parts)if(p.type==='toolCall')article.append(el('div','status','使用工具 · '+p.name))
@@ -425,11 +434,11 @@ document.onkeydown=e=>{
 async function init(){
   info=await call('info')
   by('user').textContent=info.user
-  by('user').title=info.user
+  by('user').dataset.tip=info.user
   $('.avatar').textContent=info.user[0].toUpperCase()
   const h=new Date().getHours()
   by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+info.user
-  by('greeting').title=by('greeting').textContent
+  by('greeting').dataset.tip=by('greeting').textContent
   await openChat()
 }
 init()

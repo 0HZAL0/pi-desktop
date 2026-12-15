@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="motion.css">
 <body>
 <aside>
-  <header><button id="hide" title="收起侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button></header>
+  <header><button id="hide" aria-label="收起侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button></header>
   <nav>
     <button id="new"><b><i data-lucide="plus"></i></b>新对话<kbd>Ctrl N</kbd></button>
     <button id="search"><i data-lucide="search"></i>搜索<kbd>Ctrl K</kbd></button>
@@ -20,7 +20,7 @@
   <button id="profile"><span class="avatar"></span><span id="user"></span><i data-lucide="chevrons-up-down"></i></button>
 </aside>
 <main>
-  <header><button id="show" title="展开侧栏"><i data-lucide="panel-left"></i></button><span id="title"></span></header>
+  <header><button id="show" aria-label="展开侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button><span id="title"></span></header>
   <div id="feed"><article></article></div>
   <div id="center">
     <h1>
@@ -33,10 +33,10 @@
       <div id="attachments"></div>
       <textarea rows="2" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
       <div id="tools">
-        <button id="add" title="添加文本文件或图片"><i data-lucide="plus"></i></button>
+        <button id="add" aria-label="添加文本文件或图片"><i data-lucide="plus"></i></button>
         <button id="folder"></button>
         <button id="model">正在连接 Pi</button>
-        <button id="send" title="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>
+        <button id="send" aria-label="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>
       </div>
     </div>
     <div id="tips"></div>
@@ -67,6 +67,7 @@
 <script src="../node_modules/dompurify/dist/purify.min.js"></script>
 <script src="features.js"></script>
 <script src="motion.js"></script>
+<script src="tooltip.js"></script>
 <script src="confirm.js"></script>
 <script src="ui.js"></script>
 </body></html>

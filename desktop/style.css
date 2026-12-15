@@ -42,13 +42,12 @@ aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;backgr
 #mode button svg{width:17px;height:17px;pointer-events:none}
 #mode button[aria-checked=true]{color:var(--ink)}
 #mode button[aria-checked=true] svg{stroke-width:2}
-#mode button::after{
-  content:attr(aria-label);position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%);
-  padding:4px 9px;white-space:nowrap;border-radius:7px;background:var(--ink);color:var(--card);
-  font-size:12px;line-height:18px;box-shadow:0 2px 6px #0002;pointer-events:none;visibility:hidden
+#tooltip{
+  position:fixed;inset:auto;margin:0;border:0;padding:4px 9px;border-radius:7px;
+  width:max-content;max-width:min(360px,100vw - 16px);max-height:40vh;overflow:hidden;
+  background:var(--ink);color:var(--card);font-size:12px;line-height:18px;
+  overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 2px 6px #0002;pointer-events:none
 }
-#mode:not(.dragging) button:hover::after,
-#mode:not(.dragging):not(:hover) button:focus-visible::after{visibility:visible}
 #mode button:enabled:hover{color:var(--ink)}
 #mode button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #mode.dragging button{cursor:grabbing}

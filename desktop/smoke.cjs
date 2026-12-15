@@ -21,6 +21,24 @@ exports.setup=async dir=>{
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
+  async function checkTip(selector,expected,wc=win.webContents){
+    const run=code=>wc.executeJavaScript(code)
+    const point=await run(`(()=>{
+      const r=document.querySelector('${selector}').getBoundingClientRect()
+      return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+    })()`)
+    for(let i=0;i<30;i++){
+      if(i%6===0)wc.sendInputEvent({type:'mouseMove',...point})
+      await new Promise(resolve=>setTimeout(resolve,75))
+      if(await run(`(()=>{
+        const t=document.querySelector('#tooltip:popover-open')
+        if(!t||t.textContent!==${JSON.stringify(expected)})return false
+        const r=t.getBoundingClientRect()
+        return r.left>=7 && r.top>=7 && r.right<=innerWidth-7 && r.bottom<=innerHeight-7
+      })()`))return
+    }
+    throw Error('Tooltip mismatch: '+selector)
+  }
   async function modePoint(index){
     await wait("!by('mode').getAnimations().length")
     return js(`(()=>{
@@ -102,9 +120,8 @@ exports.check=async win=>{
       const hover=()=>win.webContents.sendInputEvent({type:'mouseMove',...point})
       hover()
       await wait(`(()=>{
-        const b=modeButtons[${i}],tip=getComputedStyle(b,'::after')
-        return b.querySelector('svg') && !b.textContent && tip.visibility==='visible' &&
-          tip.content===JSON.stringify(modes[${i}][0])
+        const b=modeButtons[${i}],tip=$('#tooltip:popover-open')
+        return b.querySelector('svg') && !b.textContent && tip?.textContent===modes[${i}][0]
       })()`,hover)
       if(i===1&&process.env.PI_LAYOUT_DIR){
         const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
@@ -112,7 +129,17 @@ exports.check=async win=>{
       }
     }
     win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
-    await wait("modeButtons.every(b=>getComputedStyle(b,'::after').visibility==='hidden')")
+    await wait("!$('#tooltip:popover-open')")
+    await checkTip('#hide','收起侧栏 Ctrl+B')
+    if(process.env.PI_LAYOUT_DIR){
+      const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
+      fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'sidebar-tip.png'),preview.toPNG())
+    }
+    await checkTip('#add','添加文本文件或图片')
+    await checkTip('#send','发送 Enter')
+    await checkTip('#user',await js('info.user'))
+    if(!await js("$('#tooltip').getBoundingClientRect().bottom<$('#user').getBoundingClientRect().top"))throw Error('Tooltip did not flip')
+    win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
     await wait(`(()=>{
       const rail=$('aside'),row=by('new').getBoundingClientRect()
       const right=rail.getBoundingClientRect().right-parseFloat(getComputedStyle(rail).borderRightWidth)
@@ -179,6 +206,7 @@ exports.check=async win=>{
     await wait("!busy && article.innerText.includes('Hello Pi')")
     await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
     await checkDrag('.answer p',true)
+    await checkTip('.answer button','复制回答')
     await js('openChat()')
     await js("by('recent').firstChild.click()")
     await wait("ready && article.innerText.includes('Hello Pi')")
@@ -193,6 +221,7 @@ exports.check=async win=>{
     await clickMode(2)
     await wait("confirmation.open && !modal.open && document.activeElement===by('confirm-cancel') && by('confirm-path').textContent===chat.folder")
     await wait("!confirmation.getAnimations().length")
+    await checkTip('#confirmation header button','关闭')
     await checkDrag('#confirm-heading',false)
     await checkDrag('#confirm-path',true)
     await panel(js,'#confirmation')
@@ -233,7 +262,12 @@ exports.check=async win=>{
     await js("by('add').click()")
     const file=await picker("box.open && current && !loading")
     await panel(file,'#picker')
-    await file("for(const b of entries.children)if(['README.md','package.json'].includes(b.title))b.click()")
+    const pickerView=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
+    await checkTip('#places button',await file('config.start'),pickerView.webContents)
+    await file("get('places').children[1].dataset.tip='目录/'.repeat(60)")
+    await checkTip('#places button:nth-child(2)','目录/'.repeat(60),pickerView.webContents)
+    if(!await file("get('tooltip').getBoundingClientRect().height>30"))throw Error('Long tooltip did not wrap')
+    await file("for(const b of entries.children)if(['README.md','package.json'].includes(b.dataset.tip))b.click()")
     if(!await file("selected.size===2"))throw Error('Multi-select failed')
     await file("accept.click()")
     await wait("files.length===2 && files.every(f=>f.size>0)")
@@ -242,12 +276,13 @@ exports.check=async win=>{
     await panel(folder,'#picker')
     await folder("address.value='invalid';get('address').requestSubmit()")
     await picker("!loading && message.classList.contains('error') && address.value===current.dir")
-    await folder("Array.from(entries.children).find(b=>b.title==='desktop').click()")
+    await folder("Array.from(entries.children).find(b=>b.dataset.tip==='desktop').click()")
     await picker("!loading && current.dir.endsWith('desktop')")
     await folder("get('up').click()")
     await picker("!loading && current.dir===config.start")
+    const lastId=await js('chat.id')
     await folder("accept.click()")
-    await wait("ready && chat.mode===1")
+    await wait(`ready && chat.mode===1 && chat.id!==${JSON.stringify(lastId)}`)
     await js("theme(true);void call('link','https://example.org/path')")
     const link=await picker("confirmation.open && document.body.classList.contains('dark')")
     await panel(link,'#confirmation')
