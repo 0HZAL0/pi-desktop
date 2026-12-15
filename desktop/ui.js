@@ -119,6 +119,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     by('folder').replaceChildren(icon('folder-open'),el('span','',chat.folder.split('\\').pop()||chat.folder))
     by('folder').dataset.tip=chat.folder
     recent();showModel();render(result.messages)
+    if(result.warning)note(result.warning)
     if(chat.title)motion.reveal(feed,9,205)
     ready=true;input.focus()
   }catch(e){if(chat)syncMode();fail(e)}
@@ -284,7 +285,10 @@ by('show').onclick=by('hide').onclick=()=>{
 }
 by('model').onclick=()=>dialog('选择模型',[
  ...models.map(m=>[m.id===model?.id&&m.provider===model.provider?'check':'box',m.name||m.id,m.provider+' / '+m.id,async()=>{
-   model=await call('model',m);showModel();input.focus()
+   opening=true;ready=false;update()
+   try{model=await call('model',m);showModel();note();input.focus()}
+   catch(e){fail(e)}
+   finally{opening=false;ready=true;update()}
  }]),['settings','配置模型服务','登录或刷新模型',settings]
 ],true)
 function attachments(){

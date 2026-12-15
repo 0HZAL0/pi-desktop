@@ -80,6 +80,9 @@ function start(chat){
   })
 }
 const modelInfo=m=>m&&({id:m.id,name:m.name,provider:m.provider})
+const modelKey=m=>({provider:m.provider,id:m.id})
+const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
+const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
 const actions={
   info:()=>({library,user:os.userInfo().username,root}),
   async startup(){
@@ -102,7 +105,17 @@ const actions={
       library.lastWorkspace={mode:current.mode,folder:current.folder}
       save()
     }
-    return {chat:current,model:modelInfo(state.model),models:choices.models.filter(m=>!test||m.provider==='fixture').map(modelInfo),messages:history.messages}
+    const models=choices.models.filter(m=>!test||m.provider==='fixture').map(modelInfo)
+    const preferred=id?current.selectedModel:library.lastModel
+    let model=state.model,warning=''
+    if(preferred&&!matches(model,preferred)){
+      if(models.some(m=>matches(m,preferred))){
+        try{model=await selectModel(preferred)}
+        catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
+      }else warning='上次选择的模型当前不可用，请确认当前模型。'
+    }
+    if(model&&!warning)current.selectedModel=modelKey(model)
+    return {chat:current,model:modelInfo(model),models,messages:history.messages,warning}
   },
   async prompt({message,images,title}){
     if(test){
@@ -118,7 +131,10 @@ const actions={
   abort:()=>rpc('abort'),
   model:async({provider,id})=>{
     if(test&&provider!=='fixture')throw Error('Local test only')
-    return modelInfo(await rpc('set_model',{provider,modelId:id}))
+    const selected=await selectModel({provider,id})
+    library.lastModel=current.selectedModel=modelKey(selected)
+    save()
+    return modelInfo(selected)
   },
   async folder(){
     const folder=await pick(win,'folder',{start:current?.folder||root})
