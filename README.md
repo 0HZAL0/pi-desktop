@@ -60,6 +60,8 @@ npm.cmd run desktop
 
 手动输入模型 ID 后停顿 300 毫秒，或从获取列表添加模型时，客户端会在本机匹配参数。上游列表只用来识别模型 ID。优先保留手动修改的字段，其他字段依次采用 [GitHub 独立模型库](https://github.com/0HZAL0/pi-desktop/blob/codex/model-catalog/catalog.json)、Pi 内置模型库、本地名称规则与默认值。带日期或未知渠道前缀的相似 ID 仅提示候选，点击「采用」才会使用候选参数。请求始终保留实际 ID。默认参数需要自行核对。
 
+[按厂商查看模型参数](docs/model-catalog.csv) · [数据来源、待核对字段和更新流程](docs/model-catalog.md)
+
 独立模型库按模型所属厂商核对参数。GPT 采用 OpenAI 文档，Claude 采用 Anthropic 文档，Gemini 采用 Google 文档，即使通过其他兼容协议接入也遵循相同规则。维护时在 `source` 记录名称、上下文、输出、图片与接口的官方依据，在 `effortSource` 记录思考档位依据，在 `verifiedOn` 记录核对日期，并递增库版本。客户端检查来源域名和日期，核对数值由维护者完成。新厂商需先在 `desktop/catalog.cjs` 登记模型 ID 规则和官方文档地址。
 
 「重新匹配」保留手动修改，「恢复自动」清除该模型所有手动覆盖。旧版配置没有记录修改来源，已有参数按手动值保护。请保存模型，再保存提供商。

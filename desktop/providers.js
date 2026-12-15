@@ -99,8 +99,8 @@ async function catalogPanel(){
   panel.append(bar,checked,auto,el('small','','优先保留手动修改，其余参数依次从 GitHub 模型库、Pi 内置库和本地规则获取。更新不会改写已保存的模型。'),
     el('strong','catalog-heading','本地别名'),form,list,status)
   function draw(data){
-    version.textContent='GitHub · '+data.version+' · '+data.count+' 个模型'
-    checked.textContent=data.checked?'上次检查  '+new Date(data.checked).toLocaleString():'尚未检查更新 · 已加载随附版本'
+    version.textContent='GitHub · '+data.version+' · '+data.count+' 个 ID'
+    checked.textContent='官方资料 '+data.official+' 条 · 补充资料 '+data.extra+' 条 · '+(data.checked?'上次检查 '+new Date(data.checked).toLocaleDateString():'随附版本')
     auto.ariaChecked=String(data.auto)
     list.replaceChildren()
     for(const {alias,target} of data.aliases){

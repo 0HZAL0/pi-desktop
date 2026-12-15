@@ -1,11 +1,16 @@
 // Keep the original request ID even when a prefix or alias resolves to another record.
-function createMatcher({github,pi,aliases}){
+function createMatcher({github,supplements=[],pi,aliases}){
   const index=new Map(),links=new Map(aliases.map(a=>[a.alias.toLowerCase(),a.target.toLowerCase()]))
-  for(const [models,source] of [[pi,'Pi 内置库'],[github,'GitHub 模型库']]){
-    for(const m of models)index.set(m.id.toLowerCase(),{...m,match:m.publisher?source+' · '+m.publisher+' 官方':source})
+  for(const [models,source] of [[pi,'Pi 内置库'],[supplements,'models.dev 参考'],[github,'GitHub 模型库']]){
+    for(const m of models){
+      const origin=m.officialUrl?'官方 + models.dev':source
+      const match=m.publisher?m.publisher+' 官方'+(m.defaults?.length?' · '+m.defaults.map(k=>
+        ({contextWindow:'上下文',maxTokens:'输出',supportedLevels:'档位'})[k]).join('、')+'待核对':' · GitHub'):origin+(m.estimated?' · 档位待核对':'')
+      index.set(m.id.toLowerCase(),{...m,match})
+    }
   }
   return (id,protocol,confirm=false)=>{
-    const raw=id.toLowerCase(),key=raw.replace(/^(openai|anthropic|google|models|deepseek|xai)\//,'')
+    const raw=id.toLowerCase(),key=raw.replace(/^(openai|anthropic|google|models|deepseek|xai|x-ai|z-ai|zai|moonshotai|minimax|qwen|mistralai|cohere|stepfun|xiaomi|meta)\//,'')
     const alias=links.get(raw)||links.get(key)
     const exact=index.get(alias)||index.get(raw)||index.get(key)
     const candidate=key.replace(/^(?:[^/]+\/)+/,'').replace(/(?:[-_:](?:\d{4}-?\d{2}-?\d{2}|latest|free|online|channel\d*|fast|vip|provisioned))$/,'')
