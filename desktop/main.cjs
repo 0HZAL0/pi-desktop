@@ -82,7 +82,13 @@ function start(chat){
 const modelInfo=m=>m&&({id:m.id,name:m.name,provider:m.provider})
 const actions={
   info:()=>({library,user:os.userInfo().username,root}),
-  async open({id,mode,folder}){
+  async startup(){
+    const last=library.lastWorkspace
+    if(!last||![0,1,2].includes(last.mode)||!library.folders.includes(last.folder))return null
+    const stats=await fs.promises.stat(last.folder).catch(()=>null)
+    return stats?.isDirectory()?last:{unavailable:true}
+  },
+  async open({id,mode,folder,remember=true}){
     if(id)current=library.chats.find(c=>c.id===id)
     else {
       if(![0,1,2].includes(mode)||!library.folders.includes(folder))throw Error('无效的工作区')
@@ -92,6 +98,10 @@ const actions={
     start(current)
     const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
     if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
+    if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder)){
+      library.lastWorkspace={mode:current.mode,folder:current.folder}
+      save()
+    }
     return {chat:current,model:modelInfo(state.model),models:choices.models.filter(m=>!test||m.provider==='fixture').map(modelInfo),messages:history.messages}
   },
   async prompt({message,images,title}){

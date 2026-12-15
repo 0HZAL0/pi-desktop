@@ -99,14 +99,14 @@ function active(title){
   by('title').textContent=title||''
   input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
-async function openChat(id=null,mode=0,folder=info.root,keep=false){
+async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
   if(confirmation.open)return
-  if(mode===2&&!id&&!(await ask('code',folder)))return
+  if(mode===2&&!id&&!(await ask('code',folder)))return false
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
-    const result=await call('open',{id,mode,folder})
+    const result=await call('open',{id,mode,folder,remember})
     ;({chat,models,model}=result)
     const returning=document.body.classList.contains('active')&&!chat.title
     motion.layout(()=>{
@@ -217,7 +217,7 @@ function manageFeatures(){
 }
 applyFeatures()
 motion.home(true)
-by('new').onclick=()=>openChat()
+by('new').onclick=()=>openChat(null,chat?.mode,chat?.folder)
 by('projects').onclick=()=>projects(1)
 by('code').onclick=()=>projects(2)
 by('folder').onclick=()=>projects(chat.mode)
@@ -433,6 +433,14 @@ async function init(){
   const h=new Date().getHours()
   by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+info.user
   by('greeting').dataset.tip=by('greeting').textContent
-  await openChat()
+  const last=await call('startup')
+  if(last?.unavailable){
+    await openChat(null,0,info.root,false,false)
+    note('上次的工作目录不可用，已暂时切换至聊天模式')
+    return
+  }
+  const opened=await openChat(null,last?.mode,last?.folder)
+  // Cancelling startup authorization must leave a usable, tool-free session.
+  if(opened===false)await openChat(null,0,info.root,false,false)
 }
 init()
