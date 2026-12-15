@@ -1,6 +1,8 @@
 const libraryTools=by('library-tools'),libraryStatus=by('library-status')
 let libraryTab,libraryPending=false
 const folderName=dir=>dir.split(/[\\/]/).filter(Boolean).pop()||dir
+const projectName=dir=>info.library.projectMeta?.[dir]?.title||folderName(dir)
+const projectPin=dir=>info.library.projectMeta?.[dir]?.pinnedAt||0
 const duration=days=>days?days+' 天':'关闭'
 
 function sessionAction(c,kind,compact=false){
@@ -11,18 +13,22 @@ function sessionAction(c,kind,compact=false){
   return trigger
 }
 function confirmSessionAction(c,kind,trigger,compact=false){
-  const archive=kind==='archive',label=archive?'归档':'删除'
+  const archive=kind==='archive'
+  const run=()=>archive?setArchived(c.id,true):moveToTrash('chat',c.id)
+  confirmAction(trigger,kind,archive?'归档':'删除',run,compact?null:c.title)
+}
+function confirmAction(trigger,kind,label,run,chatTitle=null){
+  const archive=kind==='archive'
   const parent=trigger.closest('dialog')
   const menu=trigger.closest('#session-menu')
   const managing=parent?.classList.contains('library')
   if(managing&&libraryPending)return
   if(!archive&&(busy||opening))return note('请先结束当前操作')
-  const run=()=>archive?setArchived(c.id,true):moveToTrash('chat',c.id)
   const pop=el('div',kind)
   pop.id='popconfirm'
   pop.popover='auto'
   pop.setAttribute('role','dialog')
-  pop.setAttribute('aria-label',label+'这条会话？')
+  pop.setAttribute('aria-label',trigger.textContent||label+'这条会话？')
   const cancel=button(null,'取消',()=>pop.hidePopover())
   const accept=button(null,label,()=>{
     pop.hidePopover()
@@ -31,12 +37,13 @@ function confirmSessionAction(c,kind,trigger,compact=false){
     parent?.close()
     run().catch(fail)
   })
+  const compact=chatTitle===null
   if(compact){
     pop.classList.add('compact')
     pop.append(accept,cancel)
   }else{
     pop.setAttribute('aria-describedby','pop-title pop-hint')
-    const title=el('div','',c.title)
+    const title=el('div','',chatTitle)
     title.id='pop-title'
     const hint=el('div','',archive?'可在会话管理的「已归档」中找回。':'删除后可在回收站中还原。')
     hint.id='pop-hint'
@@ -76,6 +83,7 @@ async function setArchived(id,archived){
 }
 async function refreshLibrary(){
   info=await call('info')
+  if(chat&&$('#folder span'))$('#folder span').textContent=projectName(chat.folder)
   const current=info.library.chats.find(c=>c.id===chat?.id)
   if(current&&chat.title!==current.title){
     chat.title=current.title
@@ -178,7 +186,7 @@ function renderLibrary(){
   if(bin){
     for(const t of trash){
       const project=t.kind==='project'
-      const title=project?folderName(t.folder)+' · '+t.chats.length+' 条会话':t.chats[0].title
+      const title=project?(t.projectMeta?.title||folderName(t.folder))+' · '+t.chats.length+' 条会话':t.chats[0].title
       if(!match([title,t.folder,...t.chats.map(c=>c.title)].join(' ')))continue
       const time=retention?t.deletedAt+retention*86400000:t.deletedAt
       const date=new Date(time).toLocaleString('zh-CN',{hour12:false})
@@ -195,11 +203,11 @@ function renderLibrary(){
     }
   }else if(libraryTab==='project'){
     for(const folder of folders){
-      if(!match(folder))continue
+      if(!match(projectName(folder)+' '+folder))continue
       const members=chats.filter(c=>c.folder===folder)
       const count=members.length,hidden=members.filter(c=>c.archivedAt).length
       const summary=count+' 条会话'+(hidden?'（含 '+hidden+' 条已归档）':'')
-      const line=row('folder',folderName(folder)+' · '+summary,folder)
+      const line=row('folder',projectName(folder)+' · '+summary,folder)
       if(folder===info.root)line.append(el('span','default-workspace','默认工作区'))
       else action(line,'trash-2','删除项目',async()=>{
         if(await ask('removeProject',folder+'\n包含 '+summary))await moveToTrash('project',folder)

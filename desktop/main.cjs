@@ -26,6 +26,15 @@ function findChat(id){
   if(!entry)throw Error('找不到会话')
   return entry
 }
+function requireProject(folder){
+  if(folder===root||!library.folders.includes(folder))throw Error('找不到项目')
+}
+function updateProject(folder,changes){
+  requireProject(folder)
+  const before=library.projectMeta
+  library.projectMeta={...before,[folder]:{...before?.[folder],...changes}}
+  try{save()}catch(e){library.projectMeta=before;throw e}
+}
 function changeChat(entry,changes){
   const before={...entry}
   Object.assign(entry,changes)
@@ -194,6 +203,30 @@ function createRuntime(win,initialId){
       return folder
     },
     attachments:used=>pick(win,'files',{start:current?.folder||root,used}),
+    renameProject({folder,title}){
+      if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的项目名称')
+      updateProject(folder,{title:title.trim()})
+    },
+    pinProject({folder,pinned}){
+      if(typeof pinned!=='boolean')throw Error('无效的置顶状态')
+      updateProject(folder,{pinnedAt:pinned?Date.now():null})
+    },
+    async revealProject(folder){
+      requireProject(folder)
+      if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
+      if(!test&&await shell.openPath(folder))throw Error('无法在资源管理器中打开该项目')
+    },
+    archiveProject(folder){
+      requireProject(folder)
+      const entries=library.chats.filter(c=>c.folder===folder&&!c.archivedAt)
+      if(!entries.length)return
+      const now=Date.now()
+      for(const entry of entries)entry.archivedAt=now
+      try{save()}catch(e){
+        for(const entry of entries)delete entry.archivedAt
+        throw e
+      }
+    },
     rename({id,title}){
       if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的会话名称')
       changeChat(findChat(id),{title:title.trim()})
@@ -277,7 +310,8 @@ else {
     setInterval(cleanup,60000).unref()
     if(test)await require('./smoke.cjs').setup(data)
     Menu.setApplicationMenu(null)
-    const changes=new Set(['rename','pin','move','branch','folder','archive','remove','restore','purge','retention'])
+    const changes=new Set(['rename','pin','move','branch','folder','archive','remove','restore','purge','retention',
+      'renameProject','pinProject','archiveProject'])
     ipcMain.handle('pi',async(event,action,arg)=>{
       const win=BrowserWindow.fromWebContents(event.sender)
       const runtime=windows.get(win)

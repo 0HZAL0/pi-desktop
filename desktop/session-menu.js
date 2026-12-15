@@ -1,10 +1,13 @@
-function showSessionMenu(event,row,c){
+function showSidebarMenu(event,row,{session,folder}){
   event.preventDefault()
   by('session-menu')?.hidePopover()
   const menu=el('div','')
   menu.id='session-menu'
   menu.popover='auto'
-  menu.setAttribute('aria-label','会话操作')
+  const project=!!folder
+  const title=project?projectName(folder):session.title
+  const pinned=project?!!projectPin(folder):!!session.pinnedAt
+  menu.setAttribute('aria-label',project?'项目操作':'会话操作')
   const {clientX:x,clientY:y}=event
   const close=()=>menu.hidePopover()
   const controller=new AbortController()
@@ -31,7 +34,8 @@ function showSessionMenu(event,row,c){
     return b
   }
   async function change(action,updates){
-    await call(action,{id:c.id,...updates})
+    if(project)await call(action+'Project',{folder,...updates})
+    else await call(action,{id:session.id,...updates})
     await refreshLibrary()
   }
   function rename(){
@@ -39,18 +43,18 @@ function showSessionMenu(event,row,c){
     menu.replaceChildren()
     const form=el('form','')
     const field=el('input','')
-    field.setAttribute('aria-label','会话名称')
+    field.setAttribute('aria-label',project?'项目显示名称':'会话名称')
     field.maxLength=120
-    field.value=c.title
+    field.value=title
     const save=button('check','')
     save.ariaLabel='保存名称'
     field.oninput=()=>{save.disabled=!field.value.trim()}
     form.onsubmit=e=>{
       e.preventDefault()
-      const title=field.value.trim()
-      if(!title)return
+      const value=field.value.trim()
+      if(!value)return
       close()
-      if(title!==c.title)change('rename',{title}).catch(fail)
+      if(value!==title)change('rename',{title:value}).catch(fail)
     }
     form.append(field,save)
     menu.append(form)
@@ -65,9 +69,9 @@ function showSessionMenu(event,row,c){
       if(!folder)return
       await refreshLibrary()
     }
-    if(folder===c.folder)return
+    if(folder===session.folder)return
     await change('move',{folder})
-    if(chat.id===c.id)await openChat(c.id,0,folder,true)
+    if(chat.id===session.id)await openChat(session.id,0,folder,true)
   }
   function destinations(){
     menu.replaceChildren()
@@ -75,9 +79,9 @@ function showSessionMenu(event,row,c){
     menu.append(el('hr',''))
     item('folder-plus','打开本地文件夹',()=>move())
     for(const folder of info.library.folders){
-      const label=folder===info.root?'默认工作区':folderName(folder)
-      const b=item(folder===c.folder?'check':'folder',label,()=>move(folder))
-      b.disabled=folder===c.folder
+      const label=folder===info.root?'默认工作区':projectName(folder)
+      const b=item(folder===session.folder?'check':'folder',label,()=>move(folder))
+      b.disabled=folder===session.folder
       b.lastChild.append(el('em','',folder))
     }
     position()
@@ -87,7 +91,27 @@ function showSessionMenu(event,row,c){
     menu.setAttribute('role','menu')
     menu.replaceChildren()
     item('pencil','重命名',rename,true)
-    item(c.pinnedAt?'pin-off':'pin',c.pinnedAt?'取消置顶':'置顶',()=>change('pin',{pinned:!c.pinnedAt}))
+    item(pinned?'pin-off':'pin',pinned?'取消置顶':'置顶',()=>change('pin',{pinned:!pinned}))
+    if(project)projectItems()
+    else sessionItems(session)
+    position()
+    menu.firstChild.focus({preventScroll:true})
+  }
+  function projectItems(){
+    menu.append(el('hr',''))
+    item('folder-open','在资源管理器中打开',()=>call('revealProject',folder))
+    menu.append(el('hr',''))
+    const archive=item('archive','归档聊天',()=>confirmAction(archive,'archive','归档',async()=>{
+      await call('archiveProject',folder)
+      await refreshLibrary()
+    }),true)
+    archive.disabled=!visibleChats().some(c=>c.folder===folder)
+    menu.append(el('hr',''))
+    const remove=item('folder-minus','移除项目',()=>confirmAction(remove,'delete','移除',()=>moveToTrash('project',folder)),true)
+    remove.className='danger'
+    for(const action of [archive,remove])action.setAttribute('aria-haspopup','dialog')
+  }
+  function sessionItems(c){
     item('app-window','在新窗口中打开',()=>call('newWindow',c.id))
     item('folder-input','移至项目',destinations,true).append(icon('chevron-right'))
     menu.append(el('hr',''))
@@ -102,8 +126,6 @@ function showSessionMenu(event,row,c){
     const remove=item('trash-2','删除',()=>confirmSessionAction(c,'delete',remove,true),true)
     remove.className='danger'
     for(const action of [archive,remove])action.setAttribute('aria-haspopup','dialog')
-    position()
-    menu.firstChild.focus({preventScroll:true})
   }
   menu.onkeydown=e=>{
     if(e.key==='Tab')return close()
@@ -116,7 +138,7 @@ function showSessionMenu(event,row,c){
   menu.oncontextmenu=e=>e.preventDefault()
   row.classList.add('menu-open')
   document.body.append(menu)
-  menu.showPopover({source:row.firstChild})
+  menu.showPopover({source:project?row:row.firstChild})
   main()
   window.addEventListener('blur',close,options)
   window.addEventListener('resize',close,options)

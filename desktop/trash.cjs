@@ -29,6 +29,11 @@ module.exports=function createTrash({library,root,data,save}){
     }
     if(project){
       changes.folders=library.folders.filter(f=>f!==folder)
+      if(library.projectMeta?.[folder]){
+        item.projectMeta=library.projectMeta[folder]
+        changes.projectMeta={...library.projectMeta}
+        delete changes.projectMeta[folder]
+      }
       if(library.lastWorkspace?.folder===folder)changes.lastWorkspace=null
     }
     commit(changes)
@@ -40,6 +45,7 @@ module.exports=function createTrash({library,root,data,save}){
     if(!folder&&item.kind==='chat')throw Error('请先还原或重新添加所属项目')
     const chats=item.chats.map(c=>({...c,folder:folder||item.folder}))
     commit({
+      ...(!folder&&item.projectMeta?{projectMeta:{...library.projectMeta,[item.folder]:item.projectMeta}}:{}),
       folders:folder?library.folders:[...library.folders,item.folder],
       chats:[...chats,...library.chats],
       trash:library.trash.filter(t=>t!==item)

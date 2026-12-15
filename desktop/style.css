@@ -70,6 +70,8 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 #history-list .project-toggle{display:flex;gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--avatar-gap)}
 .project-toggle span{flex:1;overflow:hidden;text-overflow:ellipsis}
 .project-toggle svg{color:var(--soft)}
+.project-toggle span+svg:not(:last-child){width:15px;color:var(--accent)}
+.project-toggle.menu-open{background:var(--hover)}
 .project-toggle svg:last-child{width:16px;transition:transform .16s ease}
 .project-toggle[aria-expanded=false] svg:last-child{transform:rotate(-90deg)}
 .project-sessions{--indent:calc(var(--label-edge) - var(--rail-pad));position:relative}
@@ -90,7 +92,7 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 }
 #session-menu button{width:100%;padding:8px 10px;gap:11px;min-height:36px}
 #session-menu button:focus-visible{background:var(--hover);outline:none}
-#session-menu button:disabled{color:var(--soft);background:transparent}
+#session-menu button:disabled{color:var(--soft);background:transparent;opacity:.55}
 #session-menu button[aria-expanded=true]{opacity:0;pointer-events:none}
 #session-menu svg{width:16px;height:16px}
 #session-menu span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -89,7 +89,7 @@ function sessionRow(c){
   const row=el('div','recent-row')
   const b=button(null,c.title,()=>openChat(c.id))
   b.setAttribute('aria-haspopup','menu')
-  row.oncontextmenu=e=>showSessionMenu(e,row,c)
+  row.oncontextmenu=e=>showSidebarMenu(e,row,{session:c})
   if(c.pinnedAt)b.prepend(icon('pin'))
   b.classList.toggle('selected',chat?.id===c.id)
   b.dataset.tip=c.title
@@ -102,14 +102,16 @@ const foldedProjects=new Set()
 function projectGroup(folder,chats){
   const group=el('div','project-group')
   const list=el('div','project-sessions')
-  const toggle=button('folder',folderName(folder),()=>{
+  const toggle=button('folder',projectName(folder),()=>{
     if(list.hidden)foldedProjects.delete(folder)
     else foldedProjects.add(folder)
     list.hidden=!list.hidden
     toggle.ariaExpanded=String(!list.hidden)
   })
   toggle.className='project-toggle'
+  toggle.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})
   toggle.dataset.tip=folder
+  if(projectPin(folder))toggle.append(icon('pin'))
   toggle.append(icon('chevron-down'))
   list.hidden=foldedProjects.has(folder)
   toggle.ariaExpanded=String(!list.hidden)
@@ -123,7 +125,7 @@ function recent(){
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
   const chats=visibleChats().sort((a,b)=>(b.pinnedAt||0)-(a.pinnedAt||0))
   const groups=by('project-groups')
-  const folders=info.library.folders.filter(folder=>folder!==info.root)
+  const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
   groups.replaceChildren(el('small','','项目'),...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
@@ -162,7 +164,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     if(returning)motion.home()
     syncMode()
     by('folder').hidden=!chat.mode
-    by('folder').replaceChildren(icon('folder-open'),el('span','',chat.folder.split('\\').pop()||chat.folder))
+    by('folder').replaceChildren(icon('folder-open'),el('span','',projectName(chat.folder)))
     by('folder').dataset.tip=chat.folder
     recent();showModel();render(result.messages)
     if(result.warning)note(result.warning)
@@ -182,7 +184,7 @@ function projects(mode){
       const path=await call('folder')
       if(path){info=await call('info');openChat(null,mode,path,true)}
     }],
-    ...info.library.folders.map(f=>['folder',f.split('\\').pop()||f,f,()=>openChat(null,mode,f,true)])
+    ...info.library.folders.map(f=>['folder',projectName(f),f,()=>openChat(null,mode,f,true)])
   ])
 }
 function settings(){
