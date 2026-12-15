@@ -36,7 +36,7 @@ exports.setup=async dir=>{
   })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   process.env.PI_CODING_AGENT_DIR=dir
-  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local'},{id:'alternate',name:'Second Local'}]}}}))
+  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local'},{id:'coding',name:'Coding Local'},{id:'alternate',name:'Second Local'}]}}}))
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
@@ -428,23 +428,33 @@ exports.check=async win=>{
     await checkDrag('#mode button',false,await js("modeButtons[0].offsetWidth"))
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
     if(!await js("model.id==='fixture'"))throw Error('History changed the preferred model')
+    const selectLocal=async id=>{
+      await js(`by('model').click();modelList.querySelectorAll('button')[models.findIndex(m=>m.id==='${id}')].click()`)
+      await wait(`ready && model.id==='${id}'`)
+    }
+    await selectLocal('alternate')
     await wait("!visibleChats().length && !by('recent').children.length")
     await js("input.value='review draft';addFiles([new File(['review'],'review.txt',{type:'text/plain'})])")
     await wait("files.length===1")
     await clickMode(2)
     await wait("ready && chat.mode===2 && !confirmation.open && !input.value && !files.length && !visibleChats().length")
+    if(!await js("model.id==='fixture'"))throw Error('Review preference leaked into coding')
+    await selectLocal('coding')
     await js("modeButtons[2].click()")
     if(await js('confirmation.open'))throw Error('Active mode reopened')
     await js("by('hide').click()")
     await clickMode(0)
     await wait("ready && chat.mode===0 && modeButtons[0].ariaChecked==='true' && !input.value && !files.length && chat.title==='test'")
+    if(!await js("model.id==='fixture'"))throw Error('Chat preference lost on resume')
     await js("modeButtons[0].focus()")
     win.webContents.sendInputEvent({type:'keyDown',keyCode:'Right'})
     win.webContents.sendInputEvent({type:'keyUp',keyCode:'Right'})
     await wait("ready && chat.mode===1 && document.activeElement===modeButtons[1] && input.value==='review draft' && files[0]?.name==='review.txt'")
+    if(!await js("model.id==='alternate'"))throw Error('Review preference lost')
     await js("by('show').click()")
     await clickMode(2)
     await wait("ready && chat.mode===2 && !confirmation.open")
+    if(!await js("model.id==='coding'"))throw Error('Coding preference lost')
     await js('theme(false)')
     const filterChats=value=>js(`by('filter').value=${JSON.stringify(value)};by('filter').dispatchEvent(new Event('input'))`)
     if(await js("call('search','Hello Pi').then(h=>h.length)"))throw Error('Cross-mode content leak')
@@ -471,7 +481,10 @@ exports.check=async win=>{
     await wait("!by('list').childElementCount")
     await js("by('close').click();manageLibrary('chat')")
     await wait("!modal.getAnimations({subtree:true}).length")
-    const libraryButton=label=>js(`by('list').querySelector('[aria-label="${label}"]').click()`)
+    const libraryButton=async label=>{
+      await wait("!modal.getAnimations({subtree:true}).length")
+      await js(`by('list').querySelector('[aria-label="${label}"]').click()`)
+    }
     await libraryButton('删除会话')
     const popAction=async(label,accept=true)=>{
       await wait(`!confirmation.open && $('#popconfirm:popover-open .pop-actions button:last-child')?.textContent==='${label}'`)
@@ -588,6 +601,8 @@ exports.check=async win=>{
     await waitClosed()
     await js('theme(false)')
     const savedMode=()=>JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'library.json'),'utf8')).lastWorkspace.mode
+    const prefs=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'library.json'),'utf8')).lastModelByMode
+    if([0,1,2].map(i=>prefs[i]?.id).join()!=='fixture,alternate,coding')throw Error('Mode model persistence')
     await reload()
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
     const prior=await js('chat.id')
@@ -598,6 +613,7 @@ exports.check=async win=>{
     if(savedMode()!==2)throw Error('Coding mode was not saved')
     await reload()
     await wait("ready && chat.mode===2 && modeButtons[2].ariaChecked==='true' && chat.folder.endsWith('desktop') && !confirmation.open")
+    if(!await js("model.id==='coding'"))throw Error('Coding model lost after reload')
     const codeId=await js('chat.id')
     await js("by('new').click()")
     await wait(`ready && chat.mode===2 && chat.id!==${JSON.stringify(codeId)} && !confirmation.open`)

@@ -17,6 +17,8 @@ const data=app.getPath('userData'), index=path.join(data,'library.json')
 const root=app.isPackaged&&!test?path.join(data,'workspace'):appDir
 if(root!==appDir)fs.mkdirSync(root,{recursive:true})
 const library=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):{chats:[],folders:[root]}
+// Seed each mode once from the previous global preference.
+library.lastModelByMode??=library.lastModel?{0:library.lastModel,1:library.lastModel,2:library.lastModel}:{}
 if(!library.folders.includes(root))library.folders.unshift(root)
 function save(){
   fs.writeFileSync(index+'.tmp',JSON.stringify(library))
@@ -239,7 +241,9 @@ function createRuntime(win,initialId){
         .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
         .map(({id,name})=>({id,name,provider,group:config.name})))
       available=test?[...builtin,...added]:[...added,...builtin]
-      const preferred=current.title?current.selectedModel:library.lastModel
+      const modeModel=library.lastModelByMode[current.mode]
+      // Explicit history opens follow the session. Slider switches follow the destination mode.
+      const preferred=id?(current.selectedModel??modeModel):(modeModel??current.selectedModel)
       let target=modelInfo(preferred),warning=''
       if(preferred&&!target)warning='上次选择的模型当前不可用，请确认当前模型。'
       if(!target&&(!preferred||test))target=available[0]
@@ -247,7 +251,7 @@ function createRuntime(win,initialId){
         try{
           if(!matches(state.model,target))await selectModel(target)
           activeModel=target
-          if(!warning)current.selectedModel=modelKey(target)
+          if(!warning&&!current.title)current.selectedModel=modelKey(target)
         }catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
       }
       return {chat:current,info:info(),model:activeModel,models:available,messages:history.messages,warning}
@@ -263,6 +267,7 @@ function createRuntime(win,initialId){
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')
         }
         if(!current.title)current.title=title.slice(0,42)
+        current.selectedModel=modelKey(activeModel)
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
         const result=await rpc('prompt',{message,images})
@@ -278,7 +283,7 @@ function createRuntime(win,initialId){
       if(!choice)throw Error('模型未启用')
       const selected=await selectModel(choice)
       activeModel=choice
-      library.lastModel=current.selectedModel=modelKey(selected)
+      library.lastModelByMode[current.mode]=current.selectedModel=modelKey(selected)
       save()
       return modelInfo(selected)
     },
