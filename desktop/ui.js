@@ -18,12 +18,6 @@ function button(name,text,fn){
 function note(t=''){by('notice').textContent=t}
 function fail(e){note(e.message||e)}
 window.onunhandledrejection=e=>fail(e.reason)
-function theme(dark){
-  document.body.classList.toggle('dark',dark)
-  localStorage.theme=dark?'dark':'light'
-  call('theme',dark)
-}
-theme(localStorage.theme==='dark')
 lucide.createIcons()
 // Trim the empty sides of the Lucide chevrons so the visible strokes align.
 $('#profile svg').setAttribute('viewBox','6 0 12 24')

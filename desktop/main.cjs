@@ -4,6 +4,9 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const root=path.resolve(__dirname,'..')
+const windowColors=dark=>dark
+  ?{color:'#262624',symbolColor:'#eee'}
+  :{color:'#faf9f5',symbolColor:'#444'}
 const test=process.argv.includes('--smoke')
 app.setName('Pi Desktop')
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
@@ -129,17 +132,25 @@ const actions={
     if(!['http:','https:'].includes(u.protocol))return
     if(await pick(win,'link',{url:u.href})&&!test)await shell.openExternal(u.href)
   },
-  theme:dark=>win.setTitleBarOverlay({color:dark?'#262624':'#faf9f5',symbolColor:dark?'#eee':'#444'})
+  theme:dark=>{
+    const colors=windowColors(dark)
+    win.setBackgroundColor(colors.color)
+    win.setTitleBarOverlay(colors)
+  }
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else {
-  app.on('second-instance',()=>{win?.restore();win?.focus()})
+  app.on('second-instance',()=>{
+    if(win?.isMinimized())win.restore()
+    if(win?.isVisible())win.focus()
+  })
   app.on('before-quit',stop)
   app.whenReady().then(async()=>{
     if(test)await require('./smoke.cjs').setup(data)
     Menu.setApplicationMenu(null)
-    win=new BrowserWindow({width:1240,height:820,minWidth:760,minHeight:550,backgroundColor:'#faf9f5',titleBarStyle:'hidden',
-      titleBarOverlay:{height:38,color:'#faf9f5',symbolColor:'#444'},
+    const initial=windowColors(true)
+    win=new BrowserWindow({show:false,width:1240,height:820,minWidth:760,minHeight:550,backgroundColor:initial.color,titleBarStyle:'hidden',
+      titleBarOverlay:{height:38,...initial},
       webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,disableDialogs:true}})
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     win.webContents.on('will-navigate',e=>e.preventDefault())
@@ -147,7 +158,10 @@ else {
       if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return
       if(Object.hasOwn(actions,action))return actions[action](arg)
     })
-    await win.loadFile(path.join(__dirname,'index.html'))
+    const painted=new Promise(resolve=>win.once('ready-to-show',resolve))
+    await Promise.all([painted,win.loadFile(path.join(__dirname,'index.html'))])
+    if(win.isDestroyed())return
+    win.show()
     if(test)require('./smoke.cjs').check(win)
   })
 }

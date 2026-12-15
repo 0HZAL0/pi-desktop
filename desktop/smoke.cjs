@@ -1,6 +1,22 @@
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http')
-const {app}=require('electron')
+const {app,WebContentsView}=require('electron')
+const startDark=process.argv.includes('--smoke-dark')
+let firstFrame
 exports.setup=async dir=>{
+  if(startDark){
+    // Seed the temporary profile before the main window exists.
+    const seed=new WebContentsView()
+    const file=path.join(dir,'theme-test.html')
+    fs.writeFileSync(file,'<!doctype html><title>Theme test</title>')
+    await seed.webContents.loadFile(file)
+    await seed.webContents.executeJavaScript("localStorage.theme='dark'")
+    seed.webContents.close()
+  }
+  app.once('browser-window-created',(_,win)=>{
+    win.once('show',()=>{
+      firstFrame=win.webContents.capturePage().then(image=>({image,background:win.getBackgroundColor()}),error=>({error}))
+    })
+  })
   const server=http.createServer((req,res)=>{
     let body=''
     req.on('data',s=>body+=s)
@@ -114,6 +130,18 @@ exports.check=async win=>{
     throw Error('timeout '+condition)
   }
   try{
+    const frame=await firstFrame
+    if(!frame||frame.error)throw frame?.error||Error('Missing startup frame')
+    const expected=startDark?'#262624':'#faf9f5'
+    const pixel=frame.image.crop({x:420,y:100,width:1,height:1}).toBitmap()
+    const color='#'+Buffer.from(pixel.subarray(0,3)).reverse().toString('hex')
+    console.log('Startup background:',frame.background,'first capture:',color)
+    if(process.env.PI_LAYOUT_DIR){
+      fs.mkdirSync(process.env.PI_LAYOUT_DIR,{recursive:true})
+      fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'startup.png'),frame.image.resize({width:960}).toPNG())
+    }
+    if(color!==expected||frame.background.toLowerCase()!==expected||
+       await js("document.body.classList.contains('dark')")!==startDark)throw Error('Startup theme mismatch')
     await wait('ready && model.provider==="fixture"')
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
