@@ -1,4 +1,7 @@
 *{box-sizing:border-box}
+/* Keep desktop controls unselectable while allowing edits and copying content. */
+body,dialog,button{user-select:none}
+input,textarea,.question,.answer,#confirm-path{user-select:text}
 :root{--bg:#faf9f5;--side:#f0efea;--card:#fffefa;--ink:#302f2b;--soft:#726f68;--line:#dedcd4;--hover:#0000000c;--accent:#c96442;--serif:Georgia,"Times New Roman","STZhongsong","SimSun",serif}
 :root{
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;

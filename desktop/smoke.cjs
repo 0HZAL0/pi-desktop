@@ -21,6 +21,25 @@ exports.setup=async dir=>{
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
+  async function checkDrag(selector,selectable){
+    const {x,y}=await js(`(()=>{
+      getSelection().removeAllRanges()
+      const r=$('${selector}').getBoundingClientRect()
+      return {x:Math.round(r.left+3),y:Math.round(r.top+r.height/2)}
+    })()`)
+    const mouse=(type,dx,pressed)=>win.webContents.sendInputEvent({
+      type,x:x+dx,y,button:'left',clickCount:1,modifiers:pressed?['leftButtonDown']:[]
+    })
+    mouse('mouseMove',0,false)
+    mouse('mouseDown',0,true)
+    mouse('mouseMove',20,true)
+    mouse('mouseMove',64,true)
+    mouse('mouseUp',64,false)
+    await new Promise(resolve=>setTimeout(resolve,100))
+    const selected=await js("getSelection().toString().length>0")
+    await js('getSelection().removeAllRanges()')
+    if(selected!==selectable)throw Error('Unexpected drag selection on '+selector)
+  }
   const panel=async (run,selector)=>{
     if(!process.env.PI_LAYOUT_DIR)return
     await new Promise(resolve=>setTimeout(resolve,300))
@@ -63,6 +82,11 @@ exports.check=async win=>{
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
+    await checkDrag('#greeting',false)
+    await checkDrag('aside small',false)
+    await js("input.value='selectable draft';input.focus()")
+    await checkDrag('#input',true)
+    await js("input.value='';update()")
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
     await wait(`(()=>{
       const rail=$('aside'),row=by('new').getBoundingClientRect()
@@ -129,6 +153,7 @@ exports.check=async win=>{
     if(moved===reduced)throw Error('Composer motion mismatch')
     await wait("!busy && article.innerText.includes('Hello Pi')")
     await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
+    await checkDrag('.answer p',true)
     await js('openChat()')
     await js("by('recent').firstChild.click()")
     await wait("ready && article.innerText.includes('Hello Pi')")
@@ -141,6 +166,9 @@ exports.check=async win=>{
     const chooseCode="by('mode').click();by('list').lastElementChild.querySelector('button').click()"
     await js("input.value='draft';"+chooseCode)
     await wait("confirmation.open && !modal.open && document.activeElement===by('confirm-cancel') && by('confirm-path').textContent===chat.folder")
+    await wait("!confirmation.getAnimations().length")
+    await checkDrag('#confirm-heading',false)
+    await checkDrag('#confirm-path',true)
     await panel(js,'#confirmation')
     await new Promise(r=>setTimeout(r,250))
     await js("by('confirm-cancel').click()")
