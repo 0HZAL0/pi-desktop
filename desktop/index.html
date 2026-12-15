@@ -44,9 +44,22 @@
     <div id="notice" role="status"></div>
   </div>
 </main>
-<dialog><header><strong id="heading"></strong><button id="close"><i data-lucide="x"></i></button></header><input id="filter" placeholder="搜索"><div id="list"></div></dialog>
+<dialog aria-labelledby="heading">
+  <header>
+    <button id="back" hidden aria-label="返回设置"><i data-lucide="arrow-left"></i></button>
+    <strong id="heading"></strong>
+    <button id="close" aria-label="关闭"><i data-lucide="x"></i></button>
+  </header>
+  <input id="filter" placeholder="搜索">
+  <div id="list"></div>
+  <footer id="feature-footer" hidden>
+    <span id="feature-status" role="status"></span>
+    <button id="reset-features">恢复默认</button>
+  </footer>
+</dialog>
 <script src="../node_modules/lucide/dist/umd/lucide.min.js"></script>
 <script src="../node_modules/marked/lib/marked.umd.js"></script>
 <script src="../node_modules/dompurify/dist/purify.min.js"></script>
+<script src="features.js"></script>
 <script src="ui.js"></script>
 </body></html>

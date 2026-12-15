@@ -44,7 +44,29 @@ exports.check=async win=>{
       await js('theme('+dark+')')
       if(!await js("getComputedStyle(by('greeting-mark').firstElementChild).fill==='rgb(217, 119, 87)' && by('greeting-mark').getBBox().width>235"))throw Error('Greeting icon mismatch')
     }
-    await js("by('model').click(); document.querySelector('#list button').click()")
+    const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('插件与功能')).click()"
+    await js(manage)
+    await wait("modal.open && by('feature-tips').ariaChecked==='true'")
+    if(process.env.PI_FEATURE_PREVIEW==='1'){
+      await js('document.activeElement.blur()')
+      await new Promise(r=>setTimeout(r,350))
+      const rect=await js('JSON.parse(JSON.stringify(modal.getBoundingClientRect()))')
+      const page=await win.webContents.capturePage({x:Math.floor(rect.x)-10,y:Math.floor(rect.y)-10,width:Math.ceil(rect.width)+20,height:Math.ceil(rect.height)+20})
+      fs.writeFileSync('features-preview.png',page.toPNG())
+    }
+    await js("by('list').querySelectorAll('[role=switch]').forEach(b=>b.click())")
+    await wait("by('tips').hidden && by('recent').hidden && by('add').hidden && document.body.classList.contains('hide-copy')")
+    await js("addFiles([new File(['abc'],'file.txt')])")
+    if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
+    await new Promise(resolve=>{
+      win.webContents.once('did-finish-load',resolve)
+      win.reload()
+    })
+    await wait("ready && model.provider==='fixture' && features.catalog.every(f=>!features.enabled(f.id))")
+    await js(manage)
+    await js("by('reset-features').click();by('back').click()")
+    await wait("by('heading').textContent==='设置' && !by('add').hidden && !by('recent').hidden && !by('tips').hidden")
+    await js("by('close').click();by('model').click(); document.querySelector('#list button').click()")
     await wait("model.provider==='fixture' && !modal.open")
     await js("input.value='test';submit()")
     await wait("!busy && article.innerText.includes('Hello Pi')")
@@ -58,7 +80,7 @@ exports.check=async win=>{
     await js("openChat(null,1)")
     await wait("ready && chat.mode===1")
     await js("by('profile').click();by('close').click();by('search').click();by('close').click()")
-    console.log('PASS RPC stream, model, restore, abort')
+    console.log('PASS feature switches, persistence, reset, RPC stream, model, restore, abort')
     app.quit()
   }catch(e){
     console.error(e,await js("document.body.innerText.slice(-800)"))

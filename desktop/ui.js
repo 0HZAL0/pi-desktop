@@ -38,10 +38,12 @@ function update(){
   input.style.height=input.scrollHeight+'px'
   by('send').disabled=!busy&&(!ready||(!input.value.trim()&&!files.length))
   by('send').replaceChildren(icon(busy?'square':'arrow-up'))
-  by('send').title=busy?'停止生成 Esc':'发送 Enter'
+  by('send').title=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('mode').disabled=by('model').disabled=by('folder').disabled=!ready||busy
 }
 function dialog(title,rows,search=false){
+  by('back').hidden=by('feature-footer').hidden=true
+  modal.classList.remove('managing')
   by('heading').textContent=title
   const q=by('filter'),list=by('list')
   q.hidden=!search;q.value=''
@@ -125,13 +127,67 @@ function projects(mode){
   ])
 }
 function settings(){
-  dialog('Pi Desktop',[
+  dialog('设置',[
     ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
+    ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
-    ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · Shift Enter 换行',()=>input.focus()]
+    ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').title,()=>input.focus()]
   ])
 }
+function applyFeatures(){
+  by('tips').hidden=!features.enabled('tips')
+  by('recent').hidden=$('aside small').hidden=!features.enabled('recent')
+  by('add').hidden=by('files').disabled=!features.enabled('attachments')
+  document.body.classList.toggle('hide-copy',!features.enabled('copy'))
+  update()
+}
+function manageFeatures(){
+  modal.classList.add('managing')
+  by('back').hidden=by('feature-footer').hidden=false
+  by('filter').hidden=true
+  by('heading').textContent='插件与功能'
+  by('back').onclick=()=>{modal.close();settings()}
+  const list=by('list'), summary=by('feature-status')
+  list.replaceChildren()
+  const switches=new Map()
+  function refresh(){
+    let count=0
+    for(const [id,b] of switches){
+      const on=features.enabled(id)
+      b.setAttribute('aria-checked',String(on))
+      if(on)count++
+    }
+    summary.textContent='已开启 '+count+' / '+switches.size+' · 自动保存在本机'
+    by('reset-features').disabled=features.catalog.every(f=>features.enabled(f.id)===f.defaultOn)
+  }
+  function change(save){
+    try{save()}catch{summary.textContent='无法保存，请检查本机存储';return}
+    applyFeatures()
+    refresh()
+  }
+  for(const {id,name,detail,icon:ico} of features.catalog){
+    const b=button(ico,name,()=>{
+      const on=!features.enabled(id)
+      if(id==='attachments'&&!on&&files.length){
+        summary.textContent='请先移除或发送待发附件，再关闭此功能'
+        return
+      }
+      change(()=>features.set(id,on))
+    })
+    b.id='feature-'+id
+    b.setAttribute('role','switch')
+    b.setAttribute('aria-label',name)
+    b.lastChild.append(el('em','',detail))
+    b.append(el('span','toggle'))
+    switches.set(id,b)
+    list.append(b)
+  }
+  by('reset-features').onclick=()=>change(features.reset)
+  refresh()
+  modal.showModal()
+}
+applyFeatures()
 by('new').onclick=()=>openChat()
 by('projects').onclick=()=>projects(1)
 by('code').onclick=()=>projects(2)
@@ -151,6 +207,7 @@ function attachments(){
   update()
 }
 function addFiles(items){
+  if(!features.enabled('attachments'))return note('附件已关闭，可在设置的「插件与功能」中开启')
   for(const f of items){
     if(files.reduce((s,x)=>s+x.size,0)+f.size>5*1024*1024)return note('附件总大小不能超过 5 MB')
     if(!/^image\/(png|jpeg|gif|webp)$/.test(f.type)&&(!f.type.startsWith('text/')&&!/\.(md|json|py|js|ts|jsx|tsx|rs|css|html|yaml|yml|xml|log|csv|java|go|cpp|c|toml)$/i.test(f.name))) {
@@ -232,7 +289,7 @@ async function submit(){
     const r=await call('prompt',{message,images,title})
     if(r?.disposition==='handled')await finish()
   }catch(e){
-    busy=false;input.value=raw;files=selected;attachments();fail(e)
+    busy=false;input.value=raw;files=features.enabled('attachments')?selected:[];attachments();fail(e)
     if(status)status.textContent='发送失败'
   }
 }
@@ -245,7 +302,9 @@ article.onclick=e=>{
 }
 input.oninput=update
 input.onkeydown=e=>{
-  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)submit()}
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(features.enabled('enter')||e.ctrlKey)){
+    e.preventDefault();if(!busy)submit()
+  }
 }
 document.onkeydown=e=>{
   if(modal.open)return
