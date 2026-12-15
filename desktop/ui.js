@@ -124,14 +124,14 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   }catch(e){if(chat)syncMode();fail(e)}
   finally{opening=false;update()}
 }
-function chats(search){
-  dialog(search?'搜索对话':'全部对话',info.library.chats.map(c=>[
+function searchChats(){
+  dialog('搜索对话',info.library.chats.map(c=>[
     modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),button('trash-2','',async()=>{
       if(busy||opening)return note('请先结束当前操作')
       const query=by('filter').value
       modal.close()
       if(!await ask('remove',c.title)){
-        chats(search)
+        searchChats()
         by('filter').value=query
         by('filter').oninput()
         return
@@ -140,7 +140,7 @@ function chats(search){
       await call('remove',c.id)
       info=await call('info');recent()
     })
-  ]),search)
+  ]),true)
 }
 function projects(mode){
   dialog('选择项目 · 新对话',[
@@ -218,8 +218,6 @@ function manageFeatures(){
 applyFeatures()
 motion.home(true)
 by('new').onclick=()=>openChat(null,chat?.mode,chat?.folder)
-by('projects').onclick=()=>projects(1)
-by('code').onclick=()=>projects(2)
 by('folder').onclick=()=>projects(chat.mode)
 function syncMode(){
   modeSwitch.style.setProperty('--index',chat.mode)
@@ -274,8 +272,7 @@ modeSwitch.onpointerup=modeSwitch.onpointercancel=modeSwitch.onlostpointercaptur
   syncMode()
   if(e.type==='pointerup')switchMode(Math.round(drag.position))
 }
-by('search').onclick=()=>chats(true)
-by('chats').onclick=()=>chats(false)
+by('search').onclick=searchChats
 by('profile').onclick=settings
 by('show').onclick=by('hide').onclick=()=>{
   const collapsed=document.body.classList.toggle('collapsed')

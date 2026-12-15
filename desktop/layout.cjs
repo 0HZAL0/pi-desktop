@@ -149,7 +149,7 @@ function measure(){
       active('')
     }
     document.body.classList.remove('collapsed')
-    for(const show of [settings,manageFeatures,()=>chats(true),()=>projects(1),()=>by('model').click()]){
+    for(const show of [settings,manageFeatures,searchChats,()=>projects(1),()=>by('model').click()]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)
       same('modal Y',y('dialog[open]'),innerHeight/2)
