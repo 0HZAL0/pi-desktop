@@ -95,7 +95,12 @@ function recent(){
     const archive=button('archive','',()=>setArchived(c.id,true))
     archive.className='archive-action'
     archive.ariaLabel='归档会话'
-    row.append(b,archive)
+    const remove=button('trash-2','',async()=>{
+      if(busy||opening)return note('请先结束当前操作')
+      if(await ask('remove',c.title))await moveToTrash('chat',c.id)
+    })
+    remove.className='delete-action'
+    row.append(b,archive,remove)
     return row
   }))
 }

@@ -68,10 +68,12 @@ aside small{color:var(--soft);font-size:12px;margin:var(--s6) var(--rail-text) v
 #recent button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #recent button{display:block;height:36px}
 .recent-row{position:relative}
-.recent-row:is(:hover,:focus-within)>button:first-child{padding-right:40px;background:var(--hover)}
-#recent .archive-action{position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
-#recent .recent-row:is(:hover,:focus-within) .archive-action{opacity:1;pointer-events:auto}
-#recent .archive-action svg,#unarchive svg{width:16px;height:16px}
+#recent .recent-row:is(:hover,:focus-within)>button:first-child{padding-right:68px;background:var(--hover)}
+#recent .recent-row>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
+#recent .recent-row>button.archive-action{right:34px}
+#recent .recent-row:is(:hover,:focus-within)>button:not(:first-child){opacity:1;pointer-events:auto}
+#recent .recent-row>button.delete-action:hover{color:var(--accent)}
+#recent .recent-row svg,#unarchive svg{width:16px;height:16px}
 #unarchive{flex:none;gap:6px;background:var(--side);color:var(--soft);font-size:12px;padding:6px 10px}
 #unarchive:hover{color:var(--ink);background:var(--hover)}
 #profile{

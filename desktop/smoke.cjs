@@ -468,6 +468,22 @@ exports.check=async win=>{
     await wait('confirmation.open')
     await js("by('confirm-enter').click()")
     await wait("!libraryPending && !info.library.trash.length && by('empty-trash').disabled")
+    await js("manageLibrary('archive')")
+    await libraryButton('取消归档')
+    await wait("!libraryPending && by('recent').children.length===1")
+    await js("by('close').click();$('#recent .recent-row button span').textContent='长标题'.repeat(40);$('#recent .delete-action').focus()")
+    await wait(`(()=>{
+      const a=$('#recent .archive-action'),d=$('#recent .delete-action'),b=$('#recent .recent-row button')
+      const edges=b.getBoundingClientRect()
+      return getComputedStyle(d).opacity==='1' && a.getBoundingClientRect().right<=d.getBoundingClientRect().left &&
+        edges.right-parseFloat(getComputedStyle(b).paddingRight)<=a.getBoundingClientRect().left
+    })()`)
+    await js("$('#recent .delete-action').click()")
+    await wait("confirmation.open && by('confirm-path').textContent==='项目会话'")
+    await js("by('confirm-cancel').click()")
+    await wait("!confirmation.open && visibleChats().length===1")
+    await js("$('#recent .delete-action').click();by('confirm-enter').click()")
+    await wait("info.library.trash.length===1 && !by('recent').children.length")
     console.log('PASS archive, unarchive, search, project and session management, restore, retention and empty trash')
     console.log('PASS model memory, fallback, history, saved modes, new chat, project trust and cancellation')
     console.log('PASS delete, file selection, folder navigation and external link confirmation')
