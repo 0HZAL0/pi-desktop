@@ -366,6 +366,15 @@ exports.check=async win=>{
     await js("$('.provider-dialog input[type=checkbox]').click()")
     await js("$('.remote-models input').click();$('.provider-dialog .primary').click()")
     await wait("!$('.provider-dialog')")
+    await js("by('provider-add').click();by('provider-id').value='gpt-6.3-astra';by('provider-id').dispatchEvent(new Event('input'))")
+    await wait("by('model-name').value==='GPT-6.3 Astra' && by('context-window').value==='1050000' && by('max-tokens').value==='128000'")
+    await js("by('max-tokens').value=64000;by('max-tokens').dispatchEvent(new Event('input'));by('provider-id').value='proxy/gpt-6.3-astra';by('provider-id').dispatchEvent(new Event('input'))")
+    await wait("$('.catalog-match small').textContent.includes('待确认') && by('context-window').value==='128000'")
+    await js("$('.catalog-match button').click()")
+    await wait("by('context-window').value==='1050000' && by('max-tokens').value==='64000' && by('provider-id').value==='proxy/gpt-6.3-astra' && $('.model-level [value=low]').ariaPressed==='true' && !$('.model-level [value=minimal]')")
+    await js("$('.provider-dialog').close()")
+    await wait("!$('.provider-dialog')")
+    console.log('PASS model catalog suggestions, manual overrides and Low')
     await js("by('provider-add').click();by('provider-id').value='custom-model';by('model-name').value='Custom'")
     const checkFold=async(selector,trigger,property)=>{
       const animated=await js(`(()=>{

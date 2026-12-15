@@ -27,6 +27,7 @@ function save(){
 const trash=require('./trash.cjs')({library,root,data,save})
 const windows=new Map()
 const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args))
+const catalog=require('./catalog.cjs').createCatalog(data,(...args)=>net.fetch(...args))
 const installed=app.isPackaged&&!test&&process.platform==='win32'&&
   fs.existsSync(path.join(path.dirname(process.execPath),'Uninstall Pi Desktop.exe'))
 const updater=createUpdater({
@@ -170,12 +171,18 @@ function createRuntime(win,initialId){
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
   const effortKey=m=>JSON.stringify([mode(),m.provider,m.id])
   async function activateModel(choice){
-    const {levels}=await rpc('get_available_thinking_levels')
-    const pref=library.efforts?.[effortKey(choice)]
-    const fallback=choice.defaultLevel&&!levels.includes(choice.defaultLevel)?levels[0]:choice.defaultLevel
-    const level=levels.includes(pref?.level)?pref.level:fallback
+    const available=await rpc('get_available_thinking_levels')
+    const levels=available.levels.filter(l=>l!=='minimal')
+    const pref=library.efforts?.[effortKey(choice)]?.level
+    const wanted=pref==='minimal'?'low':pref
+    const level=levels.includes(wanted)?wanted:levels.includes(choice.defaultLevel)?choice.defaultLevel:
+      choice.defaultLevel?levels[0]:undefined
     if(level)await rpc('set_thinking_level',{level})
-    const {thinkingLevel}=await rpc('get_state')
+    let {thinkingLevel}=await rpc('get_state')
+    if(thinkingLevel==='minimal'&&levels.length){
+      thinkingLevel=levels.includes('low')?'low':levels[0]
+      await rpc('set_thinking_level',{level:thinkingLevel})
+    }
     activeModel={...choice,levels,thinkingLevel}
     return activeModel
   }
@@ -195,7 +202,10 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
-    providers:()=>({items:providers.list(),showPi:!!library.showPi}),
+    providers:()=>({items:providers.list(),showPi:!!library.showPi,catalog:catalog.records()}),
+    catalogStatus:catalog.status,
+    catalogSettings:catalog.configure,
+    catalogUpdate:catalog.update,
     testProvider:providers.test,
     discoverModels:providers.discover,
     async saveProvider(arg){
@@ -452,6 +462,11 @@ else {
     cleanup()
     setInterval(cleanup,60000).unref()
     if(test)await require('./smoke.cjs').setup(data)
+    else {
+      const refreshCatalog=()=>catalog.automatic()?.catch(()=>{})
+      refreshCatalog()
+      setInterval(refreshCatalog,3600000).unref()
+    }
     Menu.setApplicationMenu(null)
     const changes=new Set(['rename','pin','move','branch','folder','archive','remove','restore','purge','retention',
       'createProject','renameProject','pinProject','foldProject','archiveProject'])

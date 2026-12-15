@@ -9,7 +9,7 @@
     "pi": ".\\pi.cmd",
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
-    "test": "node --test desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs && electron . --smoke"
+    "test": "node --test desktop/catalog.test.cjs desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs && electron . --smoke"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",

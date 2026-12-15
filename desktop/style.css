@@ -407,3 +407,10 @@ dialog[aria-labelledby="heading"][open]{display:flex}
   textarea{max-height:20vh}
   #notice:not(:empty){max-height:var(--s8);margin-top:var(--s2)}
 }
+.catalog-match{margin-top:-7px;gap:3px}
+.catalog-match small{flex:1;overflow-wrap:anywhere}
+.catalog-match button{padding:5px 6px;font-size:12px;gap:4px;color:var(--accent)}
+.catalog-match svg{width:13px;height:13px}
+.catalog-heading{border-top:1px solid var(--line);padding-top:18px}
+
+.catalog-aliases .provider-line{padding:3px 0;border-bottom:1px solid var(--line)}

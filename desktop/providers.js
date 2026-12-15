@@ -1,8 +1,8 @@
 const providerTypes={gpt:'OpenAI',claude:'Anthropic',gemini:'Gemini'}
 const providerUrls={gpt:'https://api.openai.com',claude:'https://api.anthropic.com',gemini:'https://generativelanguage.googleapis.com'}
 const providerApis={chat:'Chat Completions',responses:'Responses'}
-function effortLabels(min='minimal'){
-  return {off:'None',[min]:'Min',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
+function effortLabels(){
+  return {off:'None',low:'Low',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
 }
 const providerError=e=>e.message.split('Error: ').pop()
 
@@ -78,6 +78,55 @@ function providerPanel(title,back){
   by('back').focus()
   return panel
 }
+let matchModel
+async function catalogPanel(){
+  const resize=motion.measure(modal)
+  const panel=providerPanel('模型数据库',manageProviders)
+  const status=el('small','provider-status')
+  const version=el('strong',''),checked=el('small',''),list=el('div','catalog-aliases')
+  const auto=providerSwitch('每天自动检查更新',false,on=>run('catalogSettings',{auto:on}))
+  const update=button('refresh-cw','检查更新',()=>run('catalogUpdate'))
+  update.id='catalog-update'
+  const bar=el('div','provider-line')
+  bar.append(version,update)
+  const form=el('div','provider-line'),alias=el('input',''),target=el('input','')
+  alias.placeholder='本地别名'
+  target.placeholder='对应的模型 ID'
+  alias.ariaLabel=alias.placeholder
+  target.ariaLabel=target.placeholder
+  const add=button('plus','添加',()=>run('catalogSettings',{alias:alias.value.trim(),target:target.value.trim()}))
+  form.append(alias,target,add)
+  panel.append(bar,checked,auto,el('small','','优先保留手动修改，其余参数依次从 GitHub 模型库、Pi 内置库和本地规则获取。更新不会改写已保存的模型。'),
+    el('strong','catalog-heading','本地别名'),form,list,status)
+  function draw(data){
+    version.textContent='GitHub · '+data.version+' · '+data.count+' 个模型'
+    checked.textContent=data.checked?'上次检查  '+new Date(data.checked).toLocaleString():'尚未检查更新 · 已加载随附版本'
+    auto.ariaChecked=String(data.auto)
+    list.replaceChildren()
+    for(const {alias,target} of data.aliases){
+      const row=el('div','provider-line')
+      const remove=button('x','',()=>run('catalogSettings',{alias,target:null}))
+      remove.ariaLabel='移除别名 '+alias
+      row.append(el('span','',alias+'  →  '+target),remove)
+      list.append(row)
+    }
+  }
+  async function run(action,arg){
+    panel.inert=true
+    status.textContent=action==='catalogUpdate'?'正在检查更新…':''
+    try{
+      const data=await call(action,arg)
+      if(arg?.target)alias.value=target.value=''
+      draw(data)
+      if(action==='catalogUpdate')status.textContent='已是最新版本'
+    }catch(e){status.textContent=action==='catalogUpdate'?'检查失败，继续使用本地模型库':providerError(e)}
+    finally{panel.inert=false}
+  }
+  await run('catalogStatus')
+  resize()
+  motion.page(1)
+}
+
 async function manageProviders(){
   const previous=by('list').firstChild
   let data
@@ -98,6 +147,7 @@ async function manageProviders(){
   }
   try{
     const {items,showPi}=data
+    matchModel=createMatcher(data.catalog)
     const add=button('plus','添加提供商',()=>editProvider({name:'',enabled:true,protocol:'gpt',api:'chat',url:'',autoSuffix:true,models:[]}))
     add.id='provider-new'
     if(!items.length)panel.append(el('div','provider-empty','暂无模型提供商'))
@@ -109,7 +159,7 @@ async function manageProviders(){
       toggle.ariaLabel='启用 '+p.name
       return [open,toggle]
     },next=>save({order:next.map(p=>p.id)})),add,
-    providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),status)
+    providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),button('database','模型数据库',catalogPanel),status)
   }catch(e){status.textContent=providerError(e)}
   resized()
   if(!refreshing)motion.page(returning?-1:1)
@@ -151,7 +201,7 @@ function providerDialog(title){
   d.onclose=()=>motion.afterClose(d,()=>d.remove())
   return d
 }
-function chooseRemote(ids,existing,add){
+function chooseRemote(ids,existing,protocol,add){
   const d=providerDialog('获取模型')
   const query=el('input',''),list=el('div','remote-models'),selected=new Set()
   query.placeholder='搜索模型'
@@ -184,6 +234,7 @@ function chooseRemote(ids,existing,add){
     for(const id of matches){
       const row=el('label','provider-line'),check=el('input','')
       row.append(el('span','',id))
+      if(!existing.has(id))row.append(el('small','',matchModel(id,protocol).match))
       check.type='checkbox'
       check.disabled=existing.has(id)
       check.checked=check.disabled||selected.has(id)
@@ -240,7 +291,7 @@ function modelEditor(item,index,done){
   const images=providerSwitch('图片支持',m.images,on=>{m.images=on;images.ariaChecked=String(on)})
   fields.querySelector('.model-images').append(images)
   const group=fields.querySelector('.model-level')
-  for(const [level,label] of Object.entries(effortLabels(m.level==='low'?'low':'minimal'))){
+  for(const [level,label] of Object.entries(effortLabels())){
     if(item.protocol==='gemini'&&level==='max')continue
     const option=button(null,label,()=>{option.ariaPressed=String(option.ariaPressed!=='true')})
     option.type='button'
@@ -251,8 +302,67 @@ function modelEditor(item,index,done){
   const api=fields.querySelector('.model-api')
   api.hidden=item.protocol!=='gpt'
   api.append(segments({'':'继承',chat:'Chat',responses:'Responses'},m.api,v=>m.api=v))
+  const controls={name,contextWindow:context,maxTokens:max,images,supportedLevels:group,api}
+  // Older provider files have no provenance. Protect existing values until the user resets them.
+  const manual=new Set(m.manual??(index<0?[]:Object.keys(controls).filter(k=>k!=='api'||m.api)))
+  const row=el('div','provider-line catalog-match'),summary=el('small','')
+  summary.setAttribute('role','status')
+  const rematch=button('refresh-cw','重新匹配',()=>apply(false))
+  const accept=button(null,'采用',()=>apply(true))
+  const reset=button(null,'恢复自动',()=>{manual.clear();apply(m.match?.includes('已确认'))})
+  reset.dataset.tip='清除手动覆盖，重新填入模型库参数'
+  row.append(summary,accept,reset,rematch)
+  id.parentElement.after(row)
+  let timer,applying=false
+  function describe(){
+    const key=id.value.trim()
+    row.hidden=!key
+    const candidate=key&&matchModel(key,item.protocol)
+    accept.hidden=!candidate?.suggestion||m.match?.includes('已确认')
+    reset.hidden=!manual.size
+    rematch.hidden=!accept.hidden
+    summary.textContent=(m.match||'已有配置')+(manual.size?' · 手动 '+manual.size+' 项':'')
+    summary.dataset.tip=[...manual].map(k=>({name:'显示名称',contextWindow:'上下文长度',maxTokens:'最大输出',images:'图片支持',supportedLevels:'思考强度',api:'接口类型'})[k]).join('、')
+  }
+  function apply(confirm){
+    clearTimeout(timer)
+    timer=null
+    if(!d.isConnected)return
+    const key=id.value.trim()
+    const record=matchModel(key,item.protocol,confirm)
+    applying=true
+    m.match=record.match
+    for(const [k,control] of Object.entries(controls)){
+      if(manual.has(k))continue
+      if(k==='images'){
+        m.images=record.images
+        images.ariaChecked=String(m.images)
+      }else if(k==='supportedLevels'){
+        for(const b of group.querySelectorAll('button'))b.ariaPressed=String(record.supportedLevels.includes(b.value))
+      }else if(k==='api'){
+        api.querySelector('button[value="'+record.api+'"]').click()
+      }else control.value=record[k]
+    }
+    applying=false
+    describe()
+  }
+  for(const [k,control] of Object.entries(controls)){
+    control.addEventListener(control.tagName==='INPUT'?'input':'click',e=>{
+      if(applying||control.tagName!=='INPUT'&&!e.target.closest('button'))return
+      manual.add(k)
+      describe()
+    })
+  }
+  id.oninput=()=>{
+    clearTimeout(timer)
+    timer=setTimeout(()=>apply(false),300)
+  }
+  d.addEventListener('close',()=>clearTimeout(timer))
+  describe()
   const footer=el('footer',''),status=el('small','provider-status')
   const save=button(null,index<0?'添加':'保存',()=>{
+    if(timer)apply(false)
+    m.manual=[...manual]
     m.id=id.value.trim()
     m.name=name.value.trim()||m.id
     m.maxTokens=max.valueAsNumber
@@ -269,7 +379,7 @@ function modelEditor(item,index,done){
   save.className='primary'
   footer.append(button(null,'取消',()=>d.requestClose()),save)
   d.append(status,footer)
-  const snapshot=()=>JSON.stringify([id.value,name.value,context.value,max.value,m.images,m.api,
+  const snapshot=()=>JSON.stringify([id.value,name.value,context.value,max.value,m.images,m.api,m.match,[...manual],
     ...Array.from(group.children,b=>b.ariaPressed)])
   const initial=snapshot()
   guardChanges(d,d,()=>snapshot()!==initial,()=>save.click(),'模型有未保存的更改。保存会更新模型列表，之后还需保存提供商。')
@@ -358,7 +468,7 @@ function editProvider(item){
     count.textContent='模型列表 · '+item.models.length
     rows.replaceChildren(sortable(item.models,(m,i)=>{
       const edit=button(null,m.name,()=>modelEditor(item,i,model=>{item.models[i]=model;render()}))
-      if(m.name!==m.id)edit.lastChild.append(el('em','',m.id))
+      if(m.name!==m.id||m.match)edit.lastChild.append(el('em','',[m.name!==m.id?m.id:null,m.match].filter(Boolean).join(' · ')))
       const test=button('activity','测试',()=>run(async()=>{
         test.lastChild.textContent='测试中…'
         try{
@@ -388,8 +498,8 @@ function editProvider(item){
     const ids=await call('discoverModels',args())
     if(!current())return
     status.textContent=''
-    chooseRemote(ids,new Set(item.models.map(m=>m.id)),selected=>{
-      for(const id of selected)item.models.push({id,name:id})
+    chooseRemote(ids,new Set(item.models.map(m=>m.id)),item.protocol,selected=>{
+      for(const id of selected)item.models.push(matchModel(id,item.protocol))
       render()
     })
   })
@@ -405,7 +515,7 @@ function editProvider(item){
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
     item.enabled,item.protocol,item.api,item.autoSuffix,
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
-      m.images!==false,m.api||'',m.supportedLevels])
+      m.images!==false,m.api||'',m.supportedLevels,m.match,m.manual])
   ])
   const initial=snapshot()
   const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),

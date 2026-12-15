@@ -57,12 +57,10 @@ async function discover({id,baseUrl,key},fetch){
 const {randomUUID}=require('node:crypto')
 const levels=['off','minimal','low','medium','high','xhigh','max']
 function supportedLevels(m,protocol){
-  // Legacy models used either "low" or "minimal" for the slider's Min slot.
-  const min=m.level==='low'?'low':'minimal'
-  const allowed=levels.filter(l=>(l!=='low'&&l!=='minimal'||l===min)&&!(protocol==='gemini'&&l==='max'))
+  const allowed=levels.filter(l=>l!=='minimal'&&!(protocol==='gemini'&&l==='max'))
   if(m.supportedLevels===undefined)return protocol==='gemini'?allowed.filter(l=>l!=='xhigh'):allowed
   if(!Array.isArray(m.supportedLevels))throw Error('思考强度列表无效')
-  const selected=allowed.filter(l=>m.supportedLevels.includes(l))
+  const selected=allowed.filter(l=>m.supportedLevels.includes(l)||l==='low'&&m.supportedLevels.includes('minimal'))
   if(!selected.length)throw Error('请为 '+m.id+' 至少选择一个支持的思考档位')
   return selected
 }
@@ -74,7 +72,9 @@ function cleanModel(m){
     throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
   return {id,name,contextWindow,maxTokens,images:m.images!==false,
     supportedLevels:m.supportedLevels,
-    level:levels.includes(m.level)?m.level:'off',api:['chat','responses'].includes(m.api)?m.api:''}
+    manual:Array.isArray(m.manual)?m.manual.filter(k=>['name','contextWindow','maxTokens','api','images','supportedLevels'].includes(k)):undefined,
+    match:typeof m.match==='string'?m.match.slice(0,320):undefined,
+    level:m.level==='minimal'?'low':levels.includes(m.level)?m.level:'off',api:['chat','responses'].includes(m.api)?m.api:''}
 }
 function apiFor(item,m){
   if(item.protocol!=='gpt')return protocols[item.protocol].api
@@ -105,6 +105,7 @@ function createProviders(dir,storage,fetch){
       api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(cleanModel)}))
     // Older Anthropic entries stored the SDK root, other entries the effective base.
     return items.map(p=>{
+      for(const m of p.models)if(m.level==='minimal')m.level='low'
       if(typeof p.autoSuffix==='boolean')return p
       const url=p.baseUrl,baseUrl=p.protocol==='claude'?url+'/v1':url
       return {...p,url,baseUrl,autoSuffix:normalize(p.protocol,url)===baseUrl}
