@@ -353,7 +353,15 @@ exports.check=async win=>{
     await checkFold('#model-advanced',"by('model-advanced').previousElementSibling.click()",'grid-template-rows')
     await wait("by('model-advanced').offsetHeight>0 && !by('model-advanced').getAnimations({subtree:true}).length")
     await dragSlider('.model-api .segments',2)
-    await js("document.querySelectorAll('.model-level input:checked').forEach(b=>b.click());$('.provider-dialog .primary').click()")
+    if(!await js(`(()=>{
+      const buttons=[...document.querySelectorAll('.model-level button')]
+      return buttons.length===6&&!$('.model-level input')&&buttons.every(b=>{
+        const r=b.getBoundingClientRect(),s=b.firstChild.getBoundingClientRect()
+        return b.offsetTop===buttons[0].offsetTop&&b.scrollWidth<=b.clientWidth&&
+          Math.abs(r.left+r.right-s.left-s.right)<2&&Math.abs(r.top+r.bottom-s.top-s.bottom)<2
+      })
+    })()`))throw Error('Expected six centered effort buttons on one row')
+    await js("document.querySelectorAll('.model-level [aria-pressed=true]').forEach(b=>b.click());$('.provider-dialog .primary').click()")
     await wait("$('.provider-dialog .provider-status')?.textContent.includes('至少选择')")
     await js("$('.model-level [value=medium]').click();$('.model-level [value=high]').click()")
     await js("$('.provider-dialog .primary').click();by('provider-save').click()")

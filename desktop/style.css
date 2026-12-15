@@ -363,11 +363,13 @@ dialog[aria-labelledby="heading"][open]{display:flex}
 .provider-dialog [aria-controls=model-advanced] svg{width:15px;transition:rotate 205ms var(--settle)}
 .provider-dialog [aria-expanded=true] svg{rotate:90deg}
 #model-advanced .provider-fields{padding:10px 3px 3px}
-.model-level{margin:0;border:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;min-width:0}
+.model-level{margin:0;border:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;min-width:0}
 .model-level legend{padding:0;margin-bottom:8px}
-.provider-fields .model-level label{display:flex;align-items:center;padding:7px 9px;cursor:pointer;border-radius:8px;background:var(--side);font-size:13px}
-.model-level label:hover{background:var(--hover)}
-.model-level input{margin:0;accent-color:var(--accent)}
+.model-level button{justify-content:center;text-align:center;white-space:nowrap;height:34px;padding:0 2px;background:var(--side);font-size:12px;font-weight:600;transition:background-color 140ms,color 140ms}
+.model-level button:hover{background:color-mix(in srgb,var(--side),var(--accent) 13%)}
+.model-level button[aria-pressed=true]{background:var(--accent);color:var(--card)}
+.model-level button[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent),var(--ink) 10%)}
+.model-level button:focus-visible{outline-color:var(--ink)}
 .provider-dialog>.provider-fields{overflow:auto;padding:3px}
 .remote-models{overflow:auto;padding-block:3px;scrollbar-gutter:stable}
 .provider-dialog>label.provider-line{margin-right:var(--scrollbar)}

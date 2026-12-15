@@ -216,11 +216,10 @@ function modelEditor(item,index,done){
   const group=fields.querySelector('.model-level')
   for(const [level,label] of Object.entries(effortLabels(m.level==='low'?'low':'minimal'))){
     if(item.protocol==='gemini'&&level==='max')continue
-    const option=el('label',''),check=el('input','')
-    check.type='checkbox'
-    check.value=level
-    check.checked=m.supportedLevels?.includes(level)??(item.protocol!=='gemini'||level!=='xhigh')
-    option.append(check,el('span','',label))
+    const option=button(null,label,()=>{option.ariaPressed=String(option.ariaPressed!=='true')})
+    option.type='button'
+    option.value=level
+    option.ariaPressed=String(m.supportedLevels?.includes(level)??(item.protocol!=='gemini'||level!=='xhigh'))
     group.append(option)
   }
   const api=fields.querySelector('.model-api')
@@ -232,7 +231,7 @@ function modelEditor(item,index,done){
     m.name=name.value.trim()||m.id
     m.maxTokens=max.valueAsNumber
     m.contextWindow=context.valueAsNumber
-    m.supportedLevels=Array.from(group.querySelectorAll('input:checked'),b=>b.value)
+    m.supportedLevels=Array.from(group.querySelectorAll('[aria-pressed=true]'),b=>b.value)
     if(!m.supportedLevels.length)return status.textContent='请至少选择一个支持的思考强度'
     if(!m.id||/[\s?#\\$]/.test(m.id)||m.id.length>256)return status.textContent='请输入有效的模型 ID'
     if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
