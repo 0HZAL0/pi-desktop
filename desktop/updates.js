@@ -1,0 +1,83 @@
+let updateState
+function updateSummary(){
+  if(!updateState)return '通过 GitHub Releases 检查新版本'
+  const {phase,version,latest,progress}=updateState
+  if(phase==='downloading')return '正在下载 v'+latest+' · '+progress+'%'
+  if(phase==='ready')return 'v'+latest+' 已准备安装'
+  if(phase==='available')return '发现新版本 v'+latest
+  return '当前版本 v'+version+' · GitHub Releases'
+}
+function showUpdateStatus(state){
+  updateState=state
+  const {phase,version,latest,progress,installed,checkedAt,autoUpdate}=state
+  const available=['available','ready','downloading'].includes(phase)
+  by('profile').classList.toggle('has-update',available)
+  if(!by('update-action')){
+    const summary=by('update-summary')
+    if(summary)summary.textContent=updateSummary()
+    return
+  }
+  const action=by('update-action'),message=by('update-message')
+  const time=checkedAt?new Date(checkedAt).toLocaleString('zh-CN',{hour12:false}):''
+  const descriptions={
+    idle:'通过 GitHub Releases 检查正式版',
+    checking:'正在检查 GitHub Releases…',
+    current:'已是最新版本 · '+time,
+    available:installed?'发现 v'+latest+' · '+(state.size/1048576).toFixed(1)+' MB':'发现 v'+latest+'，请从发布页下载',
+    downloading:'正在下载 v'+latest+' · '+progress+'%',
+    ready:'v'+latest+' 校验通过'+(autoUpdate?'，退出时自动安装':'，可退出并安装'),
+    installing:'正在启动安装程序…'
+  }
+  by('update-version').textContent='Pi Desktop  v'+version
+  message.textContent=state.error||descriptions[phase]
+  const [label,command]=({
+    available:installed?['下载更新','downloadUpdate']:['前往下载','updateReleases'],
+    downloading:['取消下载','cancelUpdate'],
+    ready:['退出并安装','installUpdate'],
+    checking:['检查中…'],installing:['安装中…']
+  })[phase]||['检查更新','checkUpdates']
+  action.textContent=label
+  action.disabled=!command
+  action.onclick=()=>call(command).catch(e=>{message.textContent=e.message.split('Error: ').pop()})
+  const meter=by('update-progress')
+  meter.hidden=phase!=='downloading'
+  meter.value=progress
+  for(const key of ['autoCheck','autoUpdate'])by(key).ariaChecked=String(state[key])
+}
+function manageUpdates(){
+  modal.classList.remove('chat-search','library')
+  modal.classList.add('managing')
+  by('back').hidden=false
+  by('back').onclick=settings
+  by('filter').hidden=by('feature-footer').hidden=true
+  by('heading').textContent='软件更新'
+  const list=by('list')
+  list.replaceChildren()
+  const card=el('div','update-card')
+  card.innerHTML=`<div><strong id="update-version"></strong>
+    <div id="update-message" role="status"></div></div>
+    <button id="update-action"></button>
+    <progress id="update-progress" max="100" hidden></progress>`
+  list.append(card)
+  for(const [key,symbol,label,detail] of [
+    ['autoCheck','refresh-cw','自动检查更新','启动时及运行期间每 6 小时检查一次'],
+    ['autoUpdate','download','自动更新','发现新版本时自动下载，退出应用后安装']
+  ]){
+    const b=button(symbol,label,async()=>{
+      try{await call('updateSettings',{key,value:!updateState[key]})}
+      catch{by('update-message').textContent='无法保存设置，请重试'}
+    })
+    b.id=key
+    b.setAttribute('role','switch')
+    b.ariaLabel=label
+    b.lastChild.append(el('em','',detail))
+    b.append(el('span','toggle'))
+    list.append(b)
+  }
+  list.append(button('external-link','查看 GitHub 发布页',()=>call('updateReleases')))
+  if(!updateState.installed)list.append(el('p','update-hint','当前为非安装版，可检查版本并前往发布页下载。自动安装仅在 Windows 安装版生效。'))
+  showUpdateStatus(updateState)
+  motion.page(1)
+  by('back').focus()
+  if(!['downloading','ready','installing'].includes(updateState.phase))call('checkUpdates')
+}

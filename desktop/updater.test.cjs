@@ -1,0 +1,102 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {createHash}=require('node:crypto')
+const {createUpdater,releaseInfo}=require('./updater.cjs')
+const bytes=Buffer.from('test package')
+const asset={name:'Pi-Desktop-Setup-x64.exe',size:bytes.length,state:'uploaded',
+  digest:'sha256:'+createHash('sha256').update(bytes).digest('hex')}
+const release={tag_name:'v1.10.0',assets:[asset]}
+
+function fixture(t,options={}){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-update-test-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const calls=[],installed=[],saved=[],events=[]
+  const updater=createUpdater({dir,version:'1.9.9',preferences:{autoUpdate:true},
+    notify:s=>events.push(s),save:p=>saved.push(p),install:file=>installed.push(file),
+    fetch:async url=>{
+      calls.push(url)
+      return url.endsWith('/latest')?Response.json(release):new Response(bytes)
+    },...options})
+  return {dir,calls,installed,saved,events,updater}
+}
+
+test('only newer stable releases with a verifiable x64 installer qualify',()=>{
+  assert.equal(releaseInfo(release,'1.9.9').version,'1.10.0')
+  for(const version of ['1.10.0','2.0.0'])assert.equal(releaseInfo(release,version),null)
+  for(const key of ['draft','prerelease'])assert.equal(releaseInfo({...release,[key]:true},'1.0.0'),null)
+  for(const tag_name of ['v1.2.0-beta','../2.0.0','v2.0.0/path'])assert.throws(()=>releaseInfo({...release,tag_name},'1.0.0'))
+  for(const changes of [{digest:null},{state:'starter'},{size:0},{name:'other.exe'}]){
+    assert.throws(()=>releaseInfo({...release,assets:[{...asset,...changes}]},'1.0.0'))
+  }
+})
+test('auto update checks the fixed repository and installs only on quit',async t=>{
+  const {updater,calls,installed,events}=fixture(t)
+  await Promise.all([updater.check(),updater.check()])
+  assert.deepEqual(calls,['https://api.github.com/repos/0HZAL0/pi-desktop/releases/latest',
+    'https://github.com/0HZAL0/pi-desktop/releases/download/v1.10.0/Pi-Desktop-Setup-x64.exe'])
+  assert.ok(events.some(e=>e.progress===100))
+  assert.equal(updater.status().phase,'ready')
+  assert.equal(installed.length,0)
+  updater.quit()
+  assert.equal(installed.length,1)
+  assert.deepEqual(fs.readFileSync(installed[0]),bytes)
+})
+test('manual check and explicit installation work with both preferences off',async t=>{
+  const {updater,calls,installed,saved}=fixture(t)
+  for(const key of ['autoCheck','autoUpdate'])updater.configure({key,value:false})
+  assert.deepEqual(saved.at(-1),{autoCheck:false,autoUpdate:false})
+  assert.throws(()=>updater.configure({key:'url',value:true}))
+  await updater.check()
+  assert.equal(calls.length,0)
+  await updater.check(true)
+  assert.equal(calls.length,1)
+  await updater.download()
+  assert.equal(updater.apply(true),true)
+  updater.quit()
+  assert.equal(installed.length,1)
+})
+test('corrupt or modified files never launch',async t=>{
+  for(const tamper of [false,true]){
+    const {dir,updater,installed}=fixture(t,{fetch:async url=>url.endsWith('/latest')?
+      Response.json(release):new Response(tamper?bytes:Buffer.alloc(bytes.length))})
+    await updater.check()
+    if(tamper)fs.writeFileSync(path.join(dir,fs.readdirSync(dir)[0]),Buffer.alloc(bytes.length))
+    assert.equal(updater.apply(true),false)
+    assert.ok(updater.status().error)
+    assert.deepEqual(fs.readdirSync(dir),[])
+    assert.deepEqual(installed,[])
+  }
+})
+test('a failed check can be retried and source builds do not install',async t=>{
+  let failed=true
+  const {updater}=fixture(t,{install:null,fetch:async()=>failed?new Response(null,{status:403}):Response.json(release)})
+  await updater.check()
+  assert.match(updater.status().error,/403/)
+  failed=false
+  await updater.check(true)
+  assert.equal(updater.status().phase,'available')
+  assert.equal(updater.apply(true),false)
+})
+test('turning off automatic updates prevents queued installation',async t=>{
+  const {updater,installed}=fixture(t)
+  await updater.check()
+  updater.configure({key:'autoUpdate',value:false})
+  updater.quit()
+  assert.equal(installed.length,0)
+})
+test('cancelling a download removes partial data and allows retry',async t=>{
+  let started
+  const downloading=new Promise(resolve=>{started=resolve})
+  const {updater,dir}=fixture(t,{fetch:async url=>{
+    if(url.endsWith('/latest'))return Response.json(release)
+    started()
+    return new Response(new ReadableStream({start(controller){controller.enqueue(bytes.subarray(0,3))}}))
+  }})
+  const check=updater.check()
+  await downloading
+  updater.cancel()
+  await check
+  assert.equal(updater.status().phase,'available')
+  assert.deepEqual(fs.readdirSync(dir),[])
+})

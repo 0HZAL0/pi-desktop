@@ -228,6 +228,12 @@ exports.check=async win=>{
       await js('theme('+dark+')')
       if(!await js("getComputedStyle(by('greeting-mark').firstElementChild).fill==='rgb(217, 119, 87)' && by('greeting-mark').getBBox().width>235"))throw Error('Greeting icon mismatch')
     }
+    const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
+    await js(updates)
+    await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
+    await js("by('autoCheck').click();by('autoUpdate').click()")
+    await wait("!updateState.autoCheck && updateState.autoUpdate")
+    await js("by('back').click();by('close').click()")
     const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('插件与功能')).click()"
     await js(manage)
     await wait("modal.open && by('feature-tips').ariaChecked==='true'")
@@ -250,6 +256,13 @@ exports.check=async win=>{
     if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
     await reload()
     await wait("ready && model.provider==='fixture' && features.catalog.every(f=>!features.enabled(f.id))")
+    await wait("!updateState.autoCheck && updateState.autoUpdate")
+    await js(updates)
+    await wait("by('autoCheck').ariaChecked==='false' && by('autoUpdate').ariaChecked==='true' && updateState.phase==='current'")
+    await js("by('autoCheck').click();by('autoUpdate').click();by('update-action').click()")
+    await wait("updateState.autoCheck && !updateState.autoUpdate && updateState.phase==='current'")
+    await js("by('back').click();by('close').click()")
+    console.log('PASS manual update check and independent update preferences across reload')
     await js(manage)
     await js("by('reset-features').click();by('back').click()")
     await wait("by('heading').textContent==='设置' && !by('add').hidden && !by('history-list').hidden && !by('tips').hidden")

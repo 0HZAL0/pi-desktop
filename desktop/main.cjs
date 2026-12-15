@@ -1,4 +1,5 @@
-const {app,BrowserWindow,ipcMain,shell,Menu}=require('electron')
+const {app,BrowserWindow,ipcMain,shell,Menu,net}=require('electron')
+const {createUpdater,releases}=require('./updater.cjs')
 const pick=require('./picker.cjs')
 const search=require('./search.cjs')
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
@@ -23,6 +24,24 @@ function save(){
 }
 const trash=require('./trash.cjs')({library,root,data,save})
 const windows=new Map()
+const installed=app.isPackaged&&!test&&process.platform==='win32'&&
+  fs.existsSync(path.join(path.dirname(process.execPath),'Uninstall Pi Desktop.exe'))
+const updater=createUpdater({
+  version:app.getVersion(),dir:path.join(data,'updates'),preferences:library.updates,
+  save(prefs){
+    const before=library.updates
+    library.updates=prefs
+    try{save()}catch(e){library.updates=before;throw e}
+  },
+  notify:state=>broadcast({type:'update-status',state}),
+  fetch:test?async()=>Response.json({tag_name:'v'+app.getVersion()}):(...args)=>net.fetch(...args),
+  install:installed?file=>{
+    const child=spawn(file,['/S','--updated'],{detached:true,stdio:'ignore',windowsHide:true,cwd:data})
+    child.once('error',e=>console.error('启动更新失败',e.message))
+    if(!child.pid)throw Error('无法启动安装程序')
+    child.unref()
+  }:null
+})
 function broadcast(event,except){
   for(const win of windows.keys())if(win!==except&&!win.isDestroyed())win.webContents.send('pi-event',event)
 }
@@ -148,6 +167,16 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
+    updateStatus:updater.status,
+    updateSettings:settings=>updater.configure(settings),
+    checkUpdates:()=>{void updater.check(true)},
+    downloadUpdate:()=>{void updater.download()},
+    cancelUpdate:updater.cancel,
+    updateReleases:()=>{if(!test)return shell.openExternal(releases+'/latest')},
+    installUpdate(){
+      if([...windows.values()].some(r=>r.busy()))throw Error('请先等待所有窗口中的回复生成完毕')
+      if(updater.apply(true))setImmediate(()=>app.quit())
+    },
     info:()=>({library,user:os.userInfo().username,root}),
     search:query=>search(data,library.chats,query),
     async startup(){
@@ -327,7 +356,7 @@ function createRuntime(win,initialId){
       win.setTitleBarOverlay(colors)
     }
   }
-  return {actions,stop,writing:id=>writingId===id,
+  return {actions,stop,busy:()=>!!writingId,writing:id=>writingId===id,
     invalidate(id){if(current?.id===id)stale=true},
     uses:item=>item.kind==='project'?current?.folder===item.key:current?.id===item.key}
 }
@@ -339,7 +368,9 @@ else {
     if(win?.isVisible())win.focus()
   })
   app.on('before-quit',()=>{for(const r of windows.values())r.stop()})
+  app.once('will-quit',()=>updater.quit())
   app.whenReady().then(async()=>{
+    updater.cleanup()
     function cleanup(){
       try{if(trash.expire())broadcast({type:'trash-changed'})}
       catch(e){console.error('回收站清理失败',e.message)}
@@ -360,6 +391,10 @@ else {
       return result
     })
     await createWindow()
+    if(!test){
+      setTimeout(()=>updater.check(),5000).unref()
+      setInterval(()=>updater.check(),6*60*60*1000).unref()
+    }
   })
 }
 async function createWindow(initialId){

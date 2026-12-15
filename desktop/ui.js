@@ -83,8 +83,9 @@ function dialog(title,rows,placeholder=''){
     for(const [ico,label,desc,fn] of rows){
       if(!(label+' '+desc).toLowerCase().includes(query.toLowerCase()))continue
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(fn!==manageFeatures)modal.close();fn()})
+      const b=button(ico,label,()=>{if(fn!==manageFeatures&&fn!==manageUpdates)modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
+      if(fn===manageUpdates)b.querySelector('em').id='update-summary'
       row.append(b)
       list.append(row)
     }
@@ -271,6 +272,7 @@ function settings(){
     ['trash-2','回收站','还原、永久删除和自动清理',()=>manageLibrary('trash')],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
+    ['download','检查更新',updateSummary(),manageUpdates],
     ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').ariaLabel,()=>input.focus()]
   ])
 }
@@ -524,6 +526,7 @@ async function finish(){
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='update-status'){showUpdateStatus(e.state);return}
   if(e.type==='library-changed'){
     await refreshLibrary()
     if(e.reload&&(opening||e.reload===chat?.id)){
@@ -605,6 +608,7 @@ document.onkeydown=e=>{
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
 }
 async function init(){
+  showUpdateStatus(await call('updateStatus'))
   info=await call('info')
   by('user').textContent=info.user
   by('user').dataset.tip=info.user

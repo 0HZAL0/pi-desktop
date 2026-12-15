@@ -9,7 +9,7 @@
     "pi": ".\\pi.cmd",
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
-    "test": "node --test desktop/trash.test.cjs && electron . --smoke"
+    "test": "node --test desktop/trash.test.cjs desktop/updater.test.cjs && electron . --smoke"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
@@ -20,7 +20,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "build": {
     "appId": "io.github.0hzal0.pi-desktop",
     "electronDist": "node_modules/electron/dist",
