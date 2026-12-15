@@ -166,7 +166,7 @@ async function moveToTrash(kind,key){
 }
 function manageLibrary(tab){
   libraryTab=tab
-  modal.classList.remove('managing')
+  modal.classList.remove('managing','chat-search')
   modal.classList.add('library')
   by('heading').textContent=tab==='trash'?'回收站':'项目与会话管理'
   by('back').hidden=false

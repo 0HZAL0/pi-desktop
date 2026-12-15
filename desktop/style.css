@@ -208,6 +208,7 @@ dialog{
   width:460px;max-height:84vh;padding:var(--panel-pad);box-shadow:0 15px 60px #0002
 }
 dialog::backdrop{background:#16130d38}
+dialog.chat-search{margin-block:20vh auto;max-height:72vh}
 dialog header{-webkit-app-region:no-drag;font-size:18px;gap:var(--s3);height:var(--control)}
 dialog header strong{flex:1}
 dialog header button{color:var(--soft)}
@@ -259,6 +260,7 @@ dialog:not(.library) :is(#library-tools,#library-status){display:none}
 dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:var(--s4)}
 #filter{border:1px solid var(--line);border-radius:9px;padding:0 var(--s3);width:100%;height:40px;flex:none;outline-color:var(--accent)}
 #list{overflow:auto;min-height:0;scrollbar-gutter:stable;margin-inline:calc(-1 * var(--s2)) calc(-1 * (var(--s2) + var(--scrollbar)))}
+#list:empty{display:none}
 #list p{color:var(--soft);padding:0 var(--s2);line-height:1.7}
 .row{display:flex;align-items:center}
 .managing #list button,.row button:first-child{width:100%;min-width:0;padding:var(--s3) var(--s2);gap:var(--s3);overflow-wrap:anywhere}

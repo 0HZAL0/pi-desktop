@@ -182,7 +182,12 @@ function measure(){
     for(const show of [settings,manageFeatures,searchChats,()=>by('model').click()]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)
-      same('modal Y',y('dialog[open]'),innerHeight/2)
+      if(show===searchChats){
+        const top=r('#filter').top
+        by('filter').value='test'
+        by('filter').oninput()
+        same('search input position',r('#filter').top,top)
+      }else same('modal Y',y('dialog[open]'),innerHeight/2)
       fit('#list')
       if(modal.scrollHeight>modal.clientHeight+1)errors.push('dialog overflow')
       if(!by('back').hidden){

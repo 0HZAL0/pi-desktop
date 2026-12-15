@@ -52,21 +52,25 @@ function update(){
   by('model').disabled=!ready||busy
   for(const button of modeButtons)button.disabled=!ready||busy
 }
-function dialog(title,rows,search=false){
+function dialog(title,rows,placeholder=''){
+  const dynamic=typeof rows==='function'
   by('back').hidden=by('feature-footer').hidden=true
   modal.classList.remove('managing','library')
+  modal.classList.toggle('chat-search',dynamic)
   by('heading').textContent=title
   const q=by('filter'),list=by('list')
-  q.hidden=!search;q.value='';q.placeholder='搜索'
+  q.hidden=!placeholder;q.value='';q.placeholder=placeholder
   function render(){
     list.replaceChildren()
-    for(const [ico,label,desc,fn,extra] of rows){
-      if(!(label+' '+desc).toLowerCase().includes(q.value.toLowerCase()))continue
+    const query=q.value.trim().toLowerCase()
+    list.scrollTop=0
+    if(dynamic&&!query)return
+    const results=dynamic?rows(query):rows.filter(([,label,desc])=>(label+' '+desc).toLowerCase().includes(query))
+    for(const [ico,label,desc,fn] of results){
       const row=el('div','row')
       const b=button(ico,label,()=>{if(fn!==manageFeatures)modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       row.append(b)
-      if(extra)row.append(extra)
       list.append(row)
     }
     if(!list.children.length)list.append(el('p','','暂无结果'))
@@ -75,7 +79,7 @@ function dialog(title,rows,search=false){
   render()
   if(modal.open){motion.page(-1);by('close').focus()}
   else modal.showModal()
-  if(search)q.focus()
+  if(placeholder)q.focus()
 }
 by('close').onclick=()=>modal.close()
 modal.onclick=e=>{if(e.target===modal){
@@ -184,9 +188,23 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   finally{opening=false;update();syncHistory()}
 }
 function searchChats(){
-  dialog('搜索对话',visibleChats().map(c=>[
-    modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),sessionAction(c,'delete')
-  ]),true)
+  dialog('搜索会话',query=>{
+    const matches=[]
+    for(const c of visibleChats()){
+      const title=c.title.toLowerCase()
+      const project=projectName(c.folder)
+      let rank
+      if(title===query)rank=0
+      else if(title.startsWith(query))rank=1
+      else if(title.includes(query))rank=2
+      else if(project.toLowerCase().includes(query))rank=3
+      else if(c.folder.toLowerCase().includes(query))rank=4
+      else continue
+      const detail=project===folderName(c.folder)?c.folder:project+' · '+c.folder
+      matches.push({rank,row:[modes[c.mode][1],c.title,detail,()=>openChat(c.id)]})
+    }
+    return matches.sort((a,b)=>a.rank-b.rank).map(m=>m.row)
+  },'输入会话标题、项目名或路径')
 }
 function settings(){
   dialog('设置',[
@@ -208,6 +226,7 @@ function applyFeatures(){
   update()
 }
 function manageFeatures(){
+  modal.classList.remove('chat-search')
   modal.classList.add('managing')
   by('back').hidden=by('feature-footer').hidden=false
   by('filter').hidden=true
@@ -325,7 +344,7 @@ by('model').onclick=()=>dialog('选择模型',[
    catch(e){fail(e)}
    finally{opening=false;ready=true;update();syncHistory()}
  }]),['settings','配置模型服务','登录或刷新模型',settings]
-],true)
+],'搜索')
 function attachments(){
   by('attachments').replaceChildren(...files.map((f,i)=>{
     const b=button('x',f.name,()=>{files.splice(i,1);attachments()})
