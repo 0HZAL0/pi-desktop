@@ -114,11 +114,36 @@ async function manageProviders(){
   resized()
   if(!refreshing)motion.page(returning?-1:1)
 }
+// User-initiated exits go through requestClose/cancel. A successful save closes directly.
+function guardChanges(dialog,owner,dirty,save,detail){
+  function leave(exit){
+    if(!owner.isConnected||owner.inert)return
+    if(!dirty())return exit()
+    const prompt=by('unsaved')
+    if(prompt.open)return
+    by('unsaved-detail').textContent=detail
+    prompt.returnValue='return'
+    prompt.onclose=()=>{
+      prompt.onclose=null
+      if(!dialog.open||!owner.isConnected)return
+      if(prompt.returnValue==='save')save(exit)
+      else if(prompt.returnValue==='discard')exit()
+    }
+    prompt.showModal()
+  }
+  dialog.oncancel=e=>{
+    if(!owner.isConnected)return
+    e.preventDefault()
+    leave(()=>dialog.close())
+  }
+  return leave
+}
 function providerDialog(title){
   document.querySelectorAll('.provider-dialog:not([open])').forEach(node=>node.remove())
   const d=el('dialog','provider-dialog')
   d.ariaLabel=title
-  const header=el('header',''),close=button('x','',()=>d.close())
+  d.setAttribute('closedby','any')
+  const header=el('header',''),close=button('x','',()=>d.requestClose())
   close.ariaLabel='关闭'
   header.append(el('strong','',title),close)
   d.append(header)
@@ -138,7 +163,7 @@ function chooseRemote(ids,existing,add){
   const footer=el('footer',''),summary=el('small','')
   const accept=button(null,'添加',()=>{add([...selected]);d.close()})
   accept.className='primary'
-  footer.append(summary,button(null,'取消',()=>d.close()),accept)
+  footer.append(summary,button(null,'取消',()=>d.requestClose()),accept)
   d.append(query,bar,list,footer)
   function render(){
     const matches=ids.filter(id=>id.toLowerCase().includes(query.value.trim().toLowerCase()))
@@ -176,6 +201,7 @@ function chooseRemote(ids,existing,add){
     resized()
   }
   render()
+  guardChanges(d,d,()=>selected.size>0,()=>accept.click(),'已选模型尚未添加。保存会将它们加入列表，之后还需保存提供商。')
   d.showModal()
   query.focus()
 }
@@ -241,8 +267,12 @@ function modelEditor(item,index,done){
     d.close()
   })
   save.className='primary'
-  footer.append(button(null,'取消',()=>d.close()),save)
+  footer.append(button(null,'取消',()=>d.requestClose()),save)
   d.append(status,footer)
+  const snapshot=()=>JSON.stringify([id.value,name.value,context.value,max.value,m.images,m.api,
+    ...Array.from(group.children,b=>b.ariaPressed)])
+  const initial=snapshot()
+  guardChanges(d,d,()=>snapshot()!==initial,()=>save.click(),'模型有未保存的更改。保存会更新模型列表，之后还需保存提供商。')
   d.showModal()
   id.focus()
 }
@@ -363,14 +393,24 @@ function editProvider(item){
       render()
     })
   })
-  function persist(arg){
+  function persist(arg,exit=manageProviders){
     run(async()=>{
       await call('saveProvider',arg)
       key.value=''
-      if(current())manageProviders()
+      if(current())exit()
     })
   }
-  by('provider-cancel').onclick=manageProviders
+  // Compare persisted fields in stable order, including model order but not UI state.
+  const snapshot=()=>JSON.stringify([
+    name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
+    item.enabled,item.protocol,item.api,item.autoSuffix,
+    item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
+      m.images!==false,m.api||'',m.supportedLevels])
+  ])
+  const initial=snapshot()
+  const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),
+    '提供商有未保存的更改。丢弃后，本次修改将无法恢复。')
+  by('back').onclick=by('provider-cancel').onclick=()=>leave(manageProviders)
   save.onclick=()=>persist(args())
   remove.hidden=!item.id
   remove.onclick=()=>{

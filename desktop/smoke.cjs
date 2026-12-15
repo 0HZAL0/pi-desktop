@@ -289,7 +289,33 @@ exports.check=async win=>{
       if(!await js("getComputedStyle(by('greeting-mark').firstElementChild).fill==='rgb(217, 119, 87)' && by('greeting-mark').getBBox().width>235"))throw Error('Greeting icon mismatch')
     }
     const endpoint=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'models.json'))).providers.fixture.baseUrl
-    await js("by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()")
+    const providersPage="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()"
+    const outside=async()=>{
+      await wait("!document.getAnimations().length")
+      for(const type of ['mouseMove','mouseDown','mouseUp'])win.webContents.sendInputEvent({type,x:80,y:150,button:'left',clickCount:1})
+    }
+    const unsaved=async action=>{
+      await wait("by('unsaved').open")
+      await js(`$('#unsaved [value=${action}]').click()`)
+      await wait("!by('unsaved').open && !by('unsaved').offsetHeight")
+    }
+    await js(providersPage)
+    await wait("by('provider-new') && !$('[data-provider]')")
+    await js("by('provider-new').click();by('provider-name').value='Draft'")
+    await outside()
+    await unsaved('return')
+    await wait("modal.open && by('provider-name').value==='Draft'")
+    await js("by('close').click()")
+    await unsaved('save')
+    await wait("modal.open && by('provider-name').value==='Draft' && $('.provider-status').textContent.includes('地址')")
+    await js("by('provider-add').click();by('provider-id').value='draft-model'")
+    await outside()
+    await unsaved('discard')
+    await wait("!$('.provider-dialog') && !$('#provider-models button') && modal.open")
+    await outside()
+    await unsaved('discard')
+    await wait("!modal.open")
+    await js(providersPage)
     await wait("by('provider-new') && !$('[data-provider]')")
     await js("by('provider-new').click()")
     if(!await js(`(()=>{
@@ -364,8 +390,19 @@ exports.check=async win=>{
     await js("document.querySelectorAll('.model-level [aria-pressed=true]').forEach(b=>b.click());$('.provider-dialog .primary').click()")
     await wait("$('.provider-dialog .provider-status')?.textContent.includes('至少选择')")
     await js("$('.model-level [value=medium]').click();$('.model-level [value=high]').click()")
-    await js("$('.provider-dialog .primary').click();by('provider-save').click()")
-    await wait("ready && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && !models.some(m=>m.id==='ignored') && $('[data-provider]')")
+    await js("$('.provider-dialog .primary').click()")
+    await wait("!$('.provider-dialog')")
+    await outside()
+    await unsaved('save')
+    await wait("ready && !modal.open && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && !models.some(m=>m.id==='ignored')")
+    await js(providersPage)
+    await wait("!!$('[data-provider]')")
+    await js("$('[data-provider]').click();by('provider-suffix').click();by('provider-suffix').click();by('provider-name').value='Edited';by('provider-name').value='Local'")
+    await outside()
+    await wait("!modal.open && !by('unsaved').open")
+    await js(providersPage)
+    await wait("!!$('[data-provider]')")
+    console.log('PASS outside click, unsaved return, discard, validation, save and reverted edits')
     if(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8').includes('demo-secret'))throw Error('Plaintext key')
     const custom=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8'))[0].models[1]
     if(custom.api!=='responses'||custom.supportedLevels.join()!=='medium,high'||custom.name!=='Custom')throw Error('Advanced model settings')

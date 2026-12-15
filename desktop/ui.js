@@ -110,10 +110,10 @@ function dialog(title,rows,placeholder=''){
   else modal.showModal()
   if(placeholder)q.focus()
 }
-by('close').onclick=()=>modal.close()
+by('close').onclick=()=>modal.requestClose()
 modal.onclick=e=>{if(e.target===modal){
  const r=modal.getBoundingClientRect()
- if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.requestClose()
 }}
 function visibleChats(){
   return info.library.chats.filter(c=>!c.archivedAt)
