@@ -2,7 +2,7 @@
 function createMatcher({github,pi,aliases}){
   const index=new Map(),links=new Map(aliases.map(a=>[a.alias.toLowerCase(),a.target.toLowerCase()]))
   for(const [models,source] of [[pi,'Pi 内置库'],[github,'GitHub 模型库']]){
-    for(const m of models)index.set(m.id.toLowerCase(),{...m,match:source})
+    for(const m of models)index.set(m.id.toLowerCase(),{...m,match:m.publisher?source+' · '+m.publisher+' 官方':source})
   }
   return (id,protocol,confirm=false)=>{
     const raw=id.toLowerCase(),key=raw.replace(/^(openai|anthropic|google|models|deepseek|xai)\//,'')

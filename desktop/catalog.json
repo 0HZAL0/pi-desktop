@@ -1,5 +1,5 @@
 {
-  "version": 2026121601,
+  "version": 2026121602,
   "models": [
     {
       "id": "gpt-6.3-astra",
@@ -15,7 +15,9 @@
         "max"
       ],
       "api": "responses",
-      "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "effortSource": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "gpt-5.5",
@@ -31,7 +33,9 @@
         "xhigh"
       ],
       "api": "responses",
-      "source": "https://developers.openai.com/api/docs/models/gpt-5.5"
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.5",
+      "effortSource": "https://developers.openai.com/api/docs/models/gpt-5.5",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "gpt-5.4",
@@ -47,7 +51,9 @@
         "xhigh"
       ],
       "api": "responses",
-      "source": "https://developers.openai.com/api/docs/models/gpt-5.4"
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+      "effortSource": "https://developers.openai.com/api/docs/models/gpt-5.4",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "gpt-4o",
@@ -59,7 +65,9 @@
         "off"
       ],
       "api": "responses",
-      "source": "https://developers.openai.com/api/docs/models/gpt-4o"
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "effortSource": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "gpt-4.1",
@@ -71,7 +79,9 @@
         "off"
       ],
       "api": "responses",
-      "source": "https://developers.openai.com/api/docs/models/gpt-4.1"
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1",
+      "effortSource": "https://developers.openai.com/api/docs/models/gpt-4.1",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "claude-opus-5-5",
@@ -87,7 +97,9 @@
         "max"
       ],
       "api": "",
-      "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+      "source": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "effortSource": "https://platform.claude.com/docs/en/build-with-claude/effort",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "claude-sonnet-5-5",
@@ -103,7 +115,9 @@
         "max"
       ],
       "api": "",
-      "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+      "source": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "effortSource": "https://platform.claude.com/docs/en/build-with-claude/effort",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "claude-haiku-5-5",
@@ -120,7 +134,9 @@
         "max"
       ],
       "api": "",
-      "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+      "source": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "effortSource": "https://platform.claude.com/docs/en/build-with-claude/effort",
+      "verifiedOn": "2026-12-16"
     },
     {
       "id": "gemini-3.1-pro-preview",
@@ -134,7 +150,9 @@
         "high"
       ],
       "api": "",
-      "source": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview"
+      "source": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview",
+      "effortSource": "https://docs.cloud.google.com/gemini/platform/models/gemini/3-1-pro",
+      "verifiedOn": "2026-12-16"
     }
   ]
 }

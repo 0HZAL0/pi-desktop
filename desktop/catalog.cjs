@@ -3,18 +3,39 @@ const bundled=require('./catalog.json')
 const url='https://raw.githubusercontent.com/0HZAL0/pi-desktop/refs/heads/codex%2Fmodel-catalog/catalog.json'
 const levels=['off','low','medium','high','xhigh','max']
 const validId=id=>typeof id==='string'&&/^[a-z0-9][\w./:-]{0,255}$/i.test(id)
+// Model identity determines the publisher, regardless of the gateway or wire protocol.
+const publishers=[
+  [/^(gpt-|o[1-9](?:-|$))/i,'OpenAI',['https://developers.openai.com/api/docs/','https://platform.openai.com/docs/']],
+  [/^claude-/i,'Anthropic',['https://platform.claude.com/docs/','https://docs.anthropic.com/']],
+  [/^gemini-/i,'Google',['https://ai.google.dev/gemini-api/docs/','https://aistudio.google.com/docs/','https://docs.cloud.google.com/gemini/']],
+  [/^deepseek-/i,'DeepSeek',['https://api-docs.deepseek.com/']],
+  [/^grok-/i,'xAI',['https://docs.x.ai/']]
+]
+function provenance(id,source,effortSource,verifiedOn){
+  const publisher=publishers.find(([pattern])=>pattern.test(id))
+  const trusted=value=>{
+    if(typeof value!=='string'||value.length>512||!URL.canParse(value))return false
+    const url=new URL(value)
+    return !url.username&&!url.password&&publisher[2].some(base=>url.href.startsWith(base))
+  }
+  if(!publisher||!trusted(source)||!trusted(effortSource)||
+    typeof verifiedOn!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(verifiedOn)||
+    !Number.isFinite(Date.parse(verifiedOn))||new Date(verifiedOn).toISOString().slice(0,10)!==verifiedOn)
+    throw Error('模型官方来源或核对日期无效：'+id)
+  return {publisher:publisher[1],source,effortSource,verifiedOn}
+}
 function validate(data){
   const seen=new Set()
   if(!Number.isSafeInteger(data.version)||!Array.isArray(data.models)||!data.models.length||data.models.length>5000)
     throw Error('模型库版本或条目无效')
-  const models=data.models.map(({id,name,contextWindow,maxTokens,images,supportedLevels,api=''})=>{
+  const models=data.models.map(({id,name,contextWindow,maxTokens,images,supportedLevels,api='',source,effortSource,verifiedOn})=>{
     if(!validId(id)||seen.has(id.toLowerCase())||typeof name!=='string'||!name.trim()||name.length>128||
       !Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||contextWindow>100000000||
       maxTokens<1||maxTokens>contextWindow||typeof images!=='boolean'||!['','chat','responses'].includes(api)||
       !Array.isArray(supportedLevels)||!supportedLevels.length||supportedLevels.length>6||!supportedLevels.every(l=>levels.includes(l)))
       throw Error('模型库参数无效')
     seen.add(id.toLowerCase())
-    return {id,name,contextWindow,maxTokens,images,supportedLevels,api}
+    return {id,name,contextWindow,maxTokens,images,supportedLevels,api,...provenance(id,source,effortSource,verifiedOn)}
   })
   return {version:data.version,models}
 }

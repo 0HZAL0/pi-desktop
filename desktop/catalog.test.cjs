@@ -9,6 +9,26 @@ function temp(t){
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
   return dir
 }
+test('official sources follow model family across protocols and survive cache reload',async t=>{
+  const dir=temp(t)
+  let payload={...bundled,version:bundled.version+1}
+  const catalog=createCatalog(dir,async()=>Response.json(payload))
+  await catalog.update()
+  const records=createCatalog(dir).records()
+  const match=matcher(records)
+  for(const [id,publisher] of [['gpt-5.5','OpenAI'],['claude-opus-5-5','Anthropic'],['gemini-3.1-pro-preview','Google']]){
+    const m=match(id,'gpt')
+    assert.equal(m.publisher,publisher)
+    assert.ok(m.match.includes(publisher))
+    assert.equal(m.effortSource,bundled.models.find(row=>row.id===id).effortSource)
+  }
+  for(const change of [{source:'https://platform.claude.com/docs/en/'},{source:'https://developers.openai.com.example.com/api/docs/'},
+    {effortSource:'https://example.com/'},{verifiedOn:'2026-02-30'},{source:undefined}]){
+    payload={version:bundled.version+2,models:[{...bundled.models[0],...change}]}
+    await assert.rejects(catalog.update(),/官方来源/)
+    assert.equal(catalog.status().version,bundled.version+1)
+  }
+})
 test('exact, prefix, aliases, suggested matches and fallback',async t=>{
   const dir=temp(t),catalog=createCatalog(dir)
   catalog.configure({alias:'astra-team',target:'gpt-6.3-astra'})
