@@ -12,6 +12,21 @@ module.exports=async(win,dir)=>{
   const original=win.getContentSize()
   await js("document.body.classList.remove('motion');input.blur()")
   await shot('home')
+  await js(`for(const title of ['项目目录结构','界面设计调整','长对话标题'.repeat(8)]){
+    by('recent').append(button(null,title,()=>{}))
+  }
+  by('recent').firstElementChild.classList.add('selected')`)
+  await sleep(200)
+  const rail=await wc.capturePage({x:0,y:0,width:252,height:original[1]})
+  fs.writeFileSync(path.join(dir,'sidebar.png'),rail.toPNG())
+  await js(`for(let i=0;i<40;i++)by('recent').append(button(null,'对话 '+(i+1),()=>{}))
+    by('profile').classList.add('selected')
+    by('new').classList.add('selected')`)
+  await sleep(180)
+  const full=await wc.capturePage({x:0,y:0,width:252,height:original[1]})
+  fs.writeFileSync(path.join(dir,'full.png'),full.toPNG())
+  await js("by('profile').classList.remove('selected');by('new').classList.remove('selected')")
+  await js('recent()')
   await js("settings()")
   await shot('settings')
   await js("modal.close();manageFeatures()")
@@ -68,6 +83,18 @@ function measure(){
       if(!collapsed){
         same('right edge',r('kbd').right,r('#profile svg').right)
         same('rail',x('#hide svg'),x('.avatar'))
+        same('profile center',y('#profile'),y('.avatar'))
+        const recentList=by('recent')
+        for(const count of [1,40]){
+          recentList.replaceChildren(...Array.from({length:count},()=>button(null,name,()=>{})))
+          if((recentList.scrollHeight>recentList.clientHeight)!==(count===40))errors.push('scroll fixture')
+          for(const row of document.querySelectorAll('nav button,#recent button,#profile')){
+            const rect=row.getBoundingClientRect()
+            same('sidebar left',rect.left,5)
+            same('sidebar right',r('aside').right-rect.right,5)
+          }
+        }
+        recent()
       }
       const short=r('#input').height
       by('user').textContent=by('greeting').textContent=name

@@ -16,7 +16,7 @@ button:disabled{cursor:default}
 svg{width:18px;height:18px;stroke-width:1.75;flex:none}
 /* Sidebar and title bar */
 header{height:var(--s12);display:flex;align-items:center;justify-content:space-between;-webkit-app-region:drag;flex:none}
-aside{--rail:252px;flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:0 var(--rail-pad) var(--rail-pad)}
+aside{--rail:252px;flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);box-shadow:inset -1px 0 var(--line);padding:0 var(--rail-pad) var(--rail-pad)}
 #hide,#show{position:fixed;inset:var(--s2) auto auto var(--s2);width:34px;height:34px;z-index:1}
 .collapsed #hide{display:none}
 .collapsed main header{padding-left:52px}
@@ -28,15 +28,16 @@ nav b svg{width:15px;stroke-width:2.5}
 kbd{margin-left:auto;font:11px "Segoe UI";color:var(--soft);opacity:0}
 button:hover kbd{opacity:1}
 aside small{color:var(--soft);font-size:12px;margin:var(--s6) var(--rail-text) var(--s2);line-height:var(--s5)}
-#recent{flex:1;overflow:auto}
+/* Put the scrollbar in the outer gutter so every row keeps the same hit area. */
+#recent{--scrollbar:var(--s1);flex:1;overflow:auto;scrollbar-gutter:stable;margin-right:calc(-1 * var(--scrollbar));margin-bottom:var(--s4)}
 #recent button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #recent button{display:block;height:36px}
 #profile{
   position:relative;margin-top:auto;flex:none;height:auto;min-width:0;
-  padding:var(--s3) var(--rail-text) var(--avatar-gap) var(--avatar-gap);
+  padding:var(--avatar-gap) var(--rail-text) var(--avatar-gap) var(--avatar-gap);
   gap:calc(var(--label-edge) - var(--icon-axis) - var(--avatar)/2);font-weight:500
 }
-#profile::before{content:"";position:absolute;inset:0 var(--rail-text) auto;height:1px;background:var(--line)}
+#profile::before{content:"";position:absolute;inset:calc(-1 * var(--s2)) var(--rail-text) auto;height:1px;background:var(--line);pointer-events:none}
 #profile svg{margin-left:auto;width:16px}
 .avatar{background:#dad4c5;color:#48443e;border-radius:50%;width:var(--avatar);height:var(--avatar);flex:none;display:grid;place-items:center;font-family:Georgia}
 
