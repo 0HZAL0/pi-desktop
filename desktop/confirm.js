@@ -11,7 +11,7 @@ function ask(kind,detail){
   dialog.setAttribute('aria-describedby','confirm-warning confirm-path')
   document.body.append(dialog)
   const [symbol,title,warning,detailIcon,label,action]={
-    code:['square-terminal','进入编程模式？','Pi 可以直接读写文件、执行命令，<strong>权限不限于当前工作目录</strong>。请仅在信任项目和模型时继续。','folder-open','工作目录','进入编程模式'],
+    project:['folder-plus','信任并添加此项目？','查阅模式可读取文件，编程模式可读写文件和执行命令，<strong>权限不限于此文件夹</strong>。添加后，切换或恢复编程模式将不再询问。','folder-open','项目文件夹','信任并添加'],
     remove:['trash-2','删除这条对话？','这条对话将从历史记录中移除，本地会话文件会移到回收站。','message-square','对话标题','移到回收站'],
     link:['external-link','打开外部链接？','此链接将在默认浏览器中打开。请确认你信任目标网站。','link','目标网址','打开链接']
   }[kind]

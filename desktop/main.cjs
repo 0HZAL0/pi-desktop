@@ -138,7 +138,12 @@ const actions={
   },
   async folder(){
     const folder=await pick(win,'folder',{start:current?.folder||root})
-    if(folder&&!library.folders.includes(folder)){library.folders.push(folder);save()}
+    if(!folder)return null
+    const known=library.folders.find(f=>path.relative(f,folder)==='')
+    if(known)return known
+    if(!await pick(win,'project',{start:folder}))return null
+    library.folders.push(folder)
+    save()
     return folder
   },
   attachments:used=>pick(win,'files',{start:current?.folder||root,used}),

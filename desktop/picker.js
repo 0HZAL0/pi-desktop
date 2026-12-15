@@ -86,8 +86,8 @@ async function browse(dir){
 }
 async function init(){
   config=await window.pick('init')
-  if(config.kind==='link'){
-    const approved=await ask('link',config.url)
+  if(config.kind==='link'||config.kind==='project'){
+    const approved=await ask(config.kind,config.kind==='project'?config.start:config.url)
     window.pick(approved?'accept':'cancel')
     return
   }

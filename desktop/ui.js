@@ -102,7 +102,6 @@ function active(title){
 async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
   if(confirmation.open)return
-  if(mode===2&&!id&&!(await ask('code',folder)))return false
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
@@ -443,8 +442,6 @@ async function init(){
     note('上次的工作目录不可用，已暂时切换至聊天模式')
     return
   }
-  const opened=await openChat(null,last?.mode,last?.folder)
-  // Cancelling startup authorization must leave a usable, tool-free session.
-  if(opened===false)await openChat(null,0,info.root,false,false)
+  await openChat(null,last?.mode,last?.folder)
 }
 init()

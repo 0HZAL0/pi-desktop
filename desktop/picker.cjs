@@ -51,7 +51,7 @@ ipcMain.handle('picker',async(event,op,value)=>{
   try{
     if(op==='init')return config
     if(op==='cancel'){finish(null);return}
-    if(config.kind==='link'){
+    if(config.kind==='link'||config.kind==='project'){
       if(op==='accept')finish(true)
       return
     }
