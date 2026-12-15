@@ -53,6 +53,7 @@ npm.cmd run desktop
 - desktop/preload.cjs 提供隔离的 IPC 接口
 - desktop/index.html、style.css 和 ui.js 负责界面
 - desktop/smoke.cjs 负责本地集成测试
+- desktop/layout.cjs 负责多尺寸布局检查。运行测试前可在 PowerShell 中设置 `$env:PI_LAYOUT_DIR="$env:TEMP\pi-layout"` 启用检查，截图写入该目录。截图含本机用户名，请在分享前检查。
 
 ## 许可与标志
 

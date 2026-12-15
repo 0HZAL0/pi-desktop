@@ -21,6 +21,22 @@ exports.setup=async dir=>{
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
+  const panel=async (run,selector)=>{
+    if(!process.env.PI_LAYOUT_DIR)return
+    await new Promise(resolve=>setTimeout(resolve,300))
+    const ok=await run(`(()=>{
+      const dialog=document.querySelector('${selector}')
+      const rect=s=>dialog.querySelector(s).getBoundingClientRect()
+      const close=rect('header button:last-child svg')
+      const primary=rect('footer .primary')
+      const title=rect('.confirm-icon')
+      const {left,right}=dialog.getBoundingClientRect()
+      return Math.abs(close.right-primary.right)<=1 &&
+        Math.abs((title.left-left)-(right-primary.right))<=1 &&
+        dialog.scrollWidth<=dialog.clientWidth+1
+    })()`)
+    if(!ok)throw Error('Panel edges mismatch: '+selector)
+  }
   const waitClosed=async()=>{
     for(let i=0;i<50&&win.contentView.children.length;i++)await new Promise(r=>setTimeout(r,40))
     if(win.contentView.children.length)throw Error('Picker still open')
@@ -47,6 +63,7 @@ exports.check=async win=>{
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
+    if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
     await wait("by('new').offsetLeft===5 && $('aside').clientWidth-by('new').offsetLeft-by('new').offsetWidth===5")
     await wait(`(()=>{
       const avatar=$('.avatar').getBoundingClientRect()
@@ -120,6 +137,7 @@ exports.check=async win=>{
     const chooseCode="by('mode').click();by('list').lastElementChild.querySelector('button').click()"
     await js("input.value='draft';"+chooseCode)
     await wait("confirmation.open && !modal.open && document.activeElement===by('confirm-cancel') && by('confirm-path').textContent===chat.folder")
+    await panel(js,'#confirmation')
     await new Promise(r=>setTimeout(r,250))
     await js("by('confirm-cancel').click()")
     await wait("!confirmation.open && chat.mode===1 && input.value==='draft'")
@@ -143,12 +161,14 @@ exports.check=async win=>{
     await wait("files.length===0 && input.value==='draft'")
     await js("by('add').click()")
     const file=await picker("box.open && current && !loading")
+    await panel(file,'#picker')
     await file("for(const b of entries.children)if(['README.md','package.json'].includes(b.title))b.click()")
     if(!await file("selected.size===2"))throw Error('Multi-select failed')
     await file("accept.click()")
     await wait("files.length===2 && files.every(f=>f.size>0)")
     await js("files=[];attachments();by('projects').click();by('list').querySelector('button').click()")
     const folder=await picker("box.open && current && folderOnly && !loading")
+    await panel(folder,'#picker')
     await folder("address.value='invalid';get('address').requestSubmit()")
     await picker("!loading && message.classList.contains('error') && address.value===current.dir")
     await folder("Array.from(entries.children).find(b=>b.title==='desktop').click()")
@@ -159,6 +179,7 @@ exports.check=async win=>{
     await wait("ready && chat.mode===1")
     await js("theme(true);void call('link','https://example.org/path')")
     const link=await picker("confirmation.open && document.body.classList.contains('dark')")
+    await panel(link,'#confirmation')
     if(!await link("document.getElementById('confirm-path').textContent==='https://example.org/path'"))throw Error('URL mismatch')
     await link("document.getElementById('confirm-cancel').click()")
     await waitClosed()

@@ -29,7 +29,7 @@ function ask(kind,detail){
     </div>
     <footer>
       <button id="confirm-cancel" value="cancel" autofocus>取消</button>
-      <button id="confirm-enter" value="enter">${action}</button>
+      <button id="confirm-enter" class="primary" value="enter">${action}</button>
     </footer>
   </form>`
   confirmation.querySelector('#confirm-path').textContent=detail

@@ -34,8 +34,6 @@ for(const [ico,label,prompt] of actions)by('tips').append(button(ico,label,()=>{
   input.value+=prompt;input.focus();update()
 }))
 function update(){
-  input.style.height='auto'
-  input.style.height=input.scrollHeight+'px'
   by('send').disabled=!busy&&(!ready||(!input.value.trim()&&!files.length))
   const glyph=busy?'square':'arrow-up'
   if(by('send').dataset.glyph!==glyph){
@@ -254,7 +252,7 @@ function markdown(n,t){
   n.innerHTML=DOMPurify.sanitize(marked.parse(t),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
 }
 function bottom(){feed.scrollTop=feed.scrollHeight}
-function render(messages){
+function render(messages,follow=true){
   article.replaceChildren()
   for(const m of messages){
     const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
@@ -275,10 +273,15 @@ function render(messages){
         article.append(button('key-round','认证失败，打开登录与模型设置',settings))
     }
   }
-  bottom()
+  if(follow)bottom()
 }
 async function finish(){
-  try{render(await call('history'));info=await call('info');recent()}
+  try{
+    const messages=await call('history')
+    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+    render(messages,follow)
+    info=await call('info');recent()
+  }
   finally{busy=false;update()}
 }
 window.pi.listen(e=>{
@@ -290,11 +293,12 @@ window.pi.listen(e=>{
   if(e.type==='done')return finish()
   if(e.type==='tool')status.textContent='使用工具 · '+e.name
   if(e.type==='text'){
-    if(!stream&&e.delta)motion.reveal(live,5,155)
+    const firstDelta=!stream&&e.delta
     status.classList.remove('thinking')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     status.textContent=''
     stream+=e.delta;markdown(live,stream)
+    if(firstDelta)motion.reveal(live,5,155)
     if(follow)bottom()
   }
 })
@@ -355,9 +359,11 @@ document.onkeydown=e=>{
 async function init(){
   info=await call('info')
   by('user').textContent=info.user
+  by('user').title=info.user
   $('.avatar').textContent=info.user[0].toUpperCase()
   const h=new Date().getHours()
   by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+info.user
+  by('greeting').title=by('greeting').textContent
   await openChat()
 }
 init()
