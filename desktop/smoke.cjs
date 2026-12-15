@@ -305,7 +305,14 @@ exports.check=async win=>{
     await js("by('search').click();by('filter').value='test';by('filter').oninput();by('list').querySelector('.row button:last-child').click()")
     const popAction=async(label,accept=true)=>{
       await wait(`!confirmation.open && $('#popconfirm:popover-open .pop-actions button:last-child')?.textContent==='${label}'`)
-      if(!await js("(()=>{const r=by('popconfirm').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&document.activeElement===$('.pop-actions button')})()"))throw Error('Popconfirm position or focus')
+      if(!await js(`(()=>{
+        const r=by('popconfirm').getBoundingClientRect()
+        const anchor=$('[aria-haspopup=dialog][aria-expanded=true]').getBoundingClientRect()
+        const gap=anchor.bottom+16+r.height<=innerHeight?r.top-anchor.bottom:anchor.top-r.bottom
+        return Math.abs(gap-8)<1 && r.left<=anchor.left && r.right>=anchor.right &&
+          r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+          document.activeElement===$('.pop-actions button')
+      })()`))throw Error('Popconfirm position or focus')
       await js(`$('.pop-actions button:${accept?'last':'first'}-child').click()`)
       await wait("!by('popconfirm')")
     }

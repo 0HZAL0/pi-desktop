@@ -45,9 +45,8 @@ function sessionAction(c,kind){
     trigger.setAttribute('aria-expanded','true')
     pop.showPopover({source:trigger})
     const r=trigger.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight
-    const side=!parent&&r.right+8+w<=innerWidth-8
-    const x=side?r.right+8:r.right-w
-    const y=side?r.top+(r.height-h)/2:r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
+    const x=r.left+(r.width-w)/2
+    const y=r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
     pop.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px'
     pop.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+'px'
     cancel.focus({preventScroll:true})
