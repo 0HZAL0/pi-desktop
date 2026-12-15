@@ -91,6 +91,7 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 #session-menu button{width:100%;padding:8px 10px;gap:11px;min-height:36px}
 #session-menu button:focus-visible{background:var(--hover);outline:none}
 #session-menu button:disabled{color:var(--soft);background:transparent}
+#session-menu button[aria-expanded=true]{opacity:0;pointer-events:none}
 #session-menu svg{width:16px;height:16px}
 #session-menu span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #session-menu span+svg{margin-left:auto;color:var(--soft)}

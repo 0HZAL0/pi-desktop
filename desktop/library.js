@@ -13,6 +13,7 @@ function sessionAction(c,kind,compact=false){
 function confirmSessionAction(c,kind,trigger,compact=false){
   const archive=kind==='archive',label=archive?'归档':'删除'
   const parent=trigger.closest('dialog')
+  const menu=trigger.closest('#session-menu')
   const managing=parent?.classList.contains('library')
   if(managing&&libraryPending)return
   if(!archive&&(busy||opening))return note('请先结束当前操作')
@@ -25,6 +26,7 @@ function confirmSessionAction(c,kind,trigger,compact=false){
   const cancel=button(null,'取消',()=>pop.hidePopover())
   const accept=button(null,label,()=>{
     pop.hidePopover()
+    menu?.hidePopover()
     if(managing)return libraryAction(run)
     parent?.close()
     run().catch(fail)

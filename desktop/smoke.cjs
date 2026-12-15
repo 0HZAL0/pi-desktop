@@ -424,24 +424,26 @@ exports.check=async win=>{
     await js("document.querySelector('[data-tab=chat]').click()")
     await libraryButton('打开会话')
     await wait("ready && article.innerText.includes('Hello Pi')")
-    const compactArchive=async(accept=true)=>{
+    const compactAction=async(label,accept=true,inMenu=false)=>{
       await wait("$('#popconfirm.compact:popover-open') && !by('popconfirm').getAnimations().length")
       if(!await js(`(()=>{
         const pop=by('popconfirm'),r=pop.getBoundingClientRect()
-        const a=$('.archive-action[aria-expanded=true]').getBoundingClientRect()
+        const trigger=$('${inMenu?'#session-menu:popover-open button':'.archive-action'}[aria-expanded=true]')
+        const a=trigger.getBoundingClientRect()
         const [yes,no]=pop.children
-        return pop.textContent==='归档取消' && !pop.querySelector('svg') && document.activeElement===no &&
+        return pop.children.length===2 && pop.textContent==='${label}取消' && !pop.querySelector('svg') && document.activeElement===no &&
           Math.abs(r.left-a.left)<1 && Math.abs(r.top+r.height/2-a.top-a.height/2)<1 &&
-          yes.getBoundingClientRect().right<=no.getBoundingClientRect().left && r.right>a.right
-      })()`))throw Error('Compact archive layout')
+          yes.getBoundingClientRect().right<=no.getBoundingClientRect().left && r.right>a.left+28
+      })()`))throw Error('Compact confirmation layout')
       await js(`$('#popconfirm button:${accept?'first':'last'}-child').click()`)
       await wait("!by('popconfirm')")
+      if(inMenu)await wait(accept?"!by('session-menu')":"!!$('#session-menu:popover-open')")
     }
     await js("input.value='draft';$('#recent .archive-action').click()")
-    await compactArchive(false)
+    await compactAction('归档',false)
     await wait("by('unarchive').hidden && visibleChats().length===1")
     await js("$('#recent .archive-action').click()")
-    await compactArchive()
+    await compactAction('归档')
     await wait("!by('unarchive').hidden && !by('recent').children.length && input.value==='draft' && article.innerText.includes('Hello Pi')")
     await js("by('search').click()")
     if(await js("!!by('list').querySelector('.row')"))throw Error('Archived chat leaked into search')
@@ -483,7 +485,7 @@ exports.check=async win=>{
     await js("$('.project-toggle').click();recent()")
     await wait("$('.project-sessions').hidden && $('#recent .recent-row').offsetHeight>0")
     await js("$('.project-toggle').click();$('#project-groups .archive-action').click()")
-    await compactArchive()
+    await compactAction('归档')
     await wait("!by('unarchive').hidden && !$('#project-groups .recent-row') && !by('recent').children.length")
     await libraryPage('项目与会话管理')
     await js("document.querySelector('[data-tab=project]').click()")
@@ -520,12 +522,12 @@ exports.check=async win=>{
     })()`)
     await context('#project-groups .recent-row')
     await chooseMenu('删除')
-    await wait("by('pop-title').textContent==='项目会话'")
-    await popAction('删除',false)
+    await compactAction('删除',false,true)
+    await js("by('session-menu').hidePopover()")
     await wait("!confirmation.open && visibleChats().length===1")
     await context()
     await chooseMenu('删除')
-    await popAction('删除')
+    await compactAction('删除',true,true)
     await wait("info.library.trash.length===1 && !by('recent').children.length")
     await js("input.value='右键菜单测试';submit()")
     await wait("!busy && $('#recent .recent-row') && article.innerText.includes('Hello Pi')")
@@ -565,11 +567,9 @@ exports.check=async win=>{
     await wait("!busy && article.querySelectorAll('.question').length===2 && $('#recent .recent-row button span').textContent==='新标题'")
     await context()
     await chooseMenu('归档')
-    await popAction('归档',false)
-    await context()
+    await compactAction('归档',false,true)
     await chooseMenu('删除')
-    await popAction('删除',false)
-    await context()
+    await compactAction('删除',false,true)
     await chooseMenu('在新窗口中打开')
     const {BrowserWindow}=require('electron')
     let other

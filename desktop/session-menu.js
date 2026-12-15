@@ -98,8 +98,10 @@ function showSessionMenu(event,row,c){
       await openChat(id,0,c.folder,true)
     })
     menu.append(el('hr',''))
-    item('archive','归档',()=>confirmSessionAction(c,'archive',row.querySelector('.archive-action')))
-    item('trash-2','删除',()=>confirmSessionAction(c,'delete',row.firstElementChild)).className='danger'
+    const archive=item('archive','归档',()=>confirmSessionAction(c,'archive',archive,true),true)
+    const remove=item('trash-2','删除',()=>confirmSessionAction(c,'delete',remove,true),true)
+    remove.className='danger'
+    for(const action of [archive,remove])action.setAttribute('aria-haspopup','dialog')
     position()
     menu.firstChild.focus({preventScroll:true})
   }
