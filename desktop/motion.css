@@ -6,6 +6,15 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 .motion #mode{transition:left 235ms var(--settle)}
 .motion #mode:not(.dragging) #mode-thumb{transition:transform 205ms var(--settle)}
 .motion #mode button{transition:color 140ms}
+/* Keep the popover in the top layer until its exit fade finishes. */
+.motion #tooltip{
+  opacity:0;
+  transition:opacity 100ms ease-in,display 100ms allow-discrete,overlay 100ms allow-discrete
+}
+.motion #tooltip:popover-open{opacity:1;transition:opacity 140ms ease-out}
+@starting-style{
+  .motion #tooltip:popover-open{opacity:0}
+}
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
 .motion #send,.motion #tips button,.motion #add{
   transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle),border-color 160ms}

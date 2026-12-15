@@ -32,7 +32,7 @@ exports.check=async win=>{
       await new Promise(resolve=>setTimeout(resolve,75))
       if(await run(`(()=>{
         const t=document.querySelector('#tooltip:popover-open')
-        if(!t||t.textContent!==${JSON.stringify(expected)})return false
+        if(!t||t.textContent!==${JSON.stringify(expected)}||getComputedStyle(t).opacity!=='1')return false
         const r=t.getBoundingClientRect()
         return r.left>=7 && r.top>=7 && r.right<=innerWidth-7 && r.bottom<=innerHeight-7
       })()`))return
@@ -115,13 +115,18 @@ exports.check=async win=>{
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
+    await js(`window.tipFades=[]
+      document.addEventListener('transitionrun',e=>{
+        if(e.target.id==='tooltip'&&e.propertyName==='opacity')
+          tipFades.push(e.target.matches(':popover-open')?'in':'out')
+      },true)`)
     for(let i=0;i<3;i++){
       const point=await modePoint(i)
       const hover=()=>win.webContents.sendInputEvent({type:'mouseMove',...point})
       hover()
       await wait(`(()=>{
         const b=modeButtons[${i}],tip=$('#tooltip:popover-open')
-        return b.querySelector('svg') && !b.textContent && tip?.textContent===modes[${i}][0]
+        return b.querySelector('svg') && !b.textContent && tip?.textContent===modes[${i}][0] && getComputedStyle(tip).opacity==='1'
       })()`,hover)
       if(i===1&&process.env.PI_LAYOUT_DIR){
         const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
@@ -129,7 +134,9 @@ exports.check=async win=>{
       }
     }
     win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
-    await wait("!$('#tooltip:popover-open')")
+    await wait("!$('#tooltip:popover-open') && !by('tooltip').getClientRects().length")
+    const fades=await js("tipFades.join(',')")
+    if(fades!==(reduced?'':'in,out,in,out,in,out'))throw Error('Unexpected tooltip transitions: '+fades)
     await checkTip('#hide','收起侧栏 Ctrl+B')
     if(process.env.PI_LAYOUT_DIR){
       const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
@@ -188,6 +195,11 @@ exports.check=async win=>{
     }
     await js("by('list').querySelectorAll('[role=switch]').forEach(b=>b.click())")
     await wait("!document.body.classList.contains('motion') && !document.getAnimations().length")
+    await js('tipFades.length=0')
+    await checkTip('#close','关闭')
+    win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
+    await wait("!$('#tooltip:popover-open') && !by('tooltip').getClientRects().length")
+    if(await js('tipFades.length'))throw Error('Tooltip animated with motion disabled')
     await wait("by('tips').hidden && by('recent').hidden && by('add').hidden && document.body.classList.contains('hide-copy')")
     await js("addFiles([new File(['abc'],'file.txt')])")
     if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
