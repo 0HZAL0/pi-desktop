@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,shell,Menu,net}=require('electron')
+const {app,BrowserWindow,ipcMain,shell,Menu,net,safeStorage}=require('electron')
 const {createUpdater,releases}=require('./updater.cjs')
 const pick=require('./picker.cjs')
 const search=require('./search.cjs')
@@ -24,6 +24,7 @@ function save(){
 }
 const trash=require('./trash.cjs')({library,root,data,save})
 const windows=new Map()
+const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args))
 const installed=app.isPackaged&&!test&&process.platform==='win32'&&
   fs.existsSync(path.join(path.dirname(process.execPath),'Uninstall Pi Desktop.exe'))
 const updater=createUpdater({
@@ -104,7 +105,7 @@ function createRuntime(win,initialId){
   function send(event){
     if(win&&!win.isDestroyed())win.webContents.send('pi-event',event)
   }
-  function start(chat){
+  function start(chat,custom){
     stop()
     const dir=path.join(data,'sessions',chat.id)
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
@@ -113,10 +114,13 @@ function createRuntime(win,initialId){
     else if(chat.mode===1)args.push('--tools','read,grep,find,ls')
     else args.push('--tools','read,grep,find,ls,bash,edit,write')
     if(test)args.push('--provider','fixture','--model','fixture')
+    if(custom.length)args.push('-e',path.join(__dirname,'provider-extension.mjs'))
     const bin=path.join(appDir,'node_modules/node-win-x64/bin')
     const p=proc=spawn(path.join(bin,'node.exe'),[path.join(appDir,'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'),...args],{
-      cwd:chat.folder,windowsHide:true,env:{...process.env,PATH:bin+';'+process.env.PATH}
+      cwd:chat.folder,windowsHide:true,stdio:custom.length?['pipe','pipe','pipe','ipc']:'pipe',
+      env:{...process.env,PATH:bin+';'+process.env.PATH}
     })
+    if(custom.length)p.once('message',msg=>{if(msg==='providers'&&p.connected)p.send(custom)})
     let buf='',err=''
     p.stderr.setEncoding('utf8').on('data',s=>err=(err+s).slice(-900))
     function died(e){
@@ -167,6 +171,13 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
+    providers:providers.list,
+    discoverModels:providers.discover,
+    async saveProvider(arg){
+      if([...windows.values()].some(r=>r.busy()))throw Error('请等待回复生成完毕再保存')
+      await providers.save(arg)
+      broadcast({type:'providers-changed'})
+    },
     updateStatus:updater.status,
     updateSettings:settings=>updater.configure(settings),
     checkUpdates:()=>{void updater.check(true)},
@@ -197,14 +208,14 @@ function createRuntime(win,initialId){
         current={id:randomUUID(),folder,mode}
       }
       stale=false
-      start(current)
+      start(current,await providers.runtime())
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
       if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
       if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder)){
         library.lastWorkspace={mode:current.mode,folder:current.folder}
         save()
       }
-      const models=choices.models.filter(m=>!test||m.provider==='fixture').map(modelInfo)
+      const models=choices.models.filter(m=>!test||m.provider==='fixture'||m.provider.startsWith('desktop-')).map(modelInfo)
       const preferred=id?current.selectedModel:library.lastModel
       let model=state.model,warning=''
       if(preferred&&!matches(model,preferred)){

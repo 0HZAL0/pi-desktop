@@ -83,7 +83,7 @@ function dialog(title,rows,placeholder=''){
     for(const [ico,label,desc,fn] of rows){
       if(!(label+' '+desc).toLowerCase().includes(query.toLowerCase()))continue
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(fn!==manageFeatures&&fn!==manageUpdates)modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageFeatures,manageUpdates,manageProviders].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
       row.append(b)
@@ -174,9 +174,14 @@ function active(title){
   by('title').textContent=title||''
   input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
-let pendingReload
+let pendingReload,providersChanged=false
 function syncHistory(){
-  if(!pendingReload||busy||opening)return
+  if(busy||opening)return
+  if(providersChanged){
+    providersChanged=false
+    return openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true,false)
+  }
+  if(!pendingReload)return
   const id=pendingReload
   pendingReload=null
   if(chat?.id===id)return openChat(id,0,info.root,true,false)
@@ -267,6 +272,7 @@ function searchResults(query,list){
 function settings(){
   dialog('设置',[
     ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
+    ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
     ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',()=>manageLibrary('project')],
     ['trash-2','回收站','还原、永久删除和自动清理',()=>manageLibrary('trash')],
@@ -402,7 +408,7 @@ by('model').onclick=()=>dialog('选择模型',[
    try{model=await call('model',m);showModel();note();input.focus()}
    catch(e){fail(e)}
    finally{opening=false;ready=true;update();syncHistory()}
- }]),['settings','配置模型服务','登录或刷新模型',settings]
+ }]),['settings','配置模型服务','GPT、Claude、Gemini',manageProviders]
 ],'搜索')
 function attachments(){
   by('attachments').replaceChildren(...files.map((f,i)=>{
@@ -526,6 +532,7 @@ async function finish(){
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='providers-changed'){providersChanged=true;syncHistory();return}
   if(e.type==='update-status'){showUpdateStatus(e.state);return}
   if(e.type==='library-changed'){
     await refreshLibrary()

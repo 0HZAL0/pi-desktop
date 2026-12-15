@@ -21,6 +21,9 @@ exports.setup=async dir=>{
     let body=''
     req.on('data',s=>body+=s)
     req.on('end',()=>{
+      if(req.url==='/v1/models'&&req.headers.authorization==='Bearer demo-secret'){
+        return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'remote-model'}]}))
+      }
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
       res.writeHead(200,{'Content-Type':'text/event-stream'})
       function chunk(delta,finish_reason=null){
@@ -228,6 +231,17 @@ exports.check=async win=>{
       await js('theme('+dark+')')
       if(!await js("getComputedStyle(by('greeting-mark').firstElementChild).fill==='rgb(217, 119, 87)' && by('greeting-mark').getBBox().width>235"))throw Error('Greeting icon mismatch')
     }
+    const endpoint=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'models.json'))).providers.fixture.baseUrl
+    await js("by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()")
+    await wait("document.querySelectorAll('[data-provider]').length===3")
+    await js(`$('[data-provider=gpt]').click();by('provider-url').value='${endpoint}';by('provider-key').value='demo-secret';by('provider-fetch').click()`)
+    await wait("$('#provider-models input')!=null")
+    await js("$('#provider-models input').click();by('provider-id').value='custom-model';by('provider-add').click();by('provider-save').click()")
+    await wait("ready && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && $('[data-provider=gpt]')")
+    if(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8').includes('demo-secret'))throw Error('Plaintext key')
+    await js("$('[data-provider=gpt]').click();by('provider-remove').click();by('provider-remove').click()")
+    await wait("ready && !models.some(m=>m.id==='remote-model') && $('[data-provider=gpt]')")
+    await js("by('close').click()")
     const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)
     await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
