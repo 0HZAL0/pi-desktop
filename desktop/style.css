@@ -78,10 +78,13 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 .project-sessions::before{content:"";position:absolute;inset:4px auto 4px calc(var(--icon-axis) - var(--rail-pad));width:1px;background:var(--line)}
 #history-list .project-sessions .recent-row>button:first-child,.project-empty{padding-left:var(--indent)}
 .project-empty{line-height:32px;color:var(--soft);font-size:13px}
-.recent-row{position:relative}
+.recent-row,.project-row{position:relative}
+#history-list .project-row:is(:hover,:focus-within) .project-toggle{padding-right:38px;background:var(--hover)}
 #history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:38px;background:var(--hover)}
-#history-list .recent-row>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
-#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child){opacity:1;pointer-events:auto}
+#history-list :is(.recent-row,.project-row)>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
+#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child),
+#history-list .project-row:is(:hover,:focus-within) .project-new{opacity:1;pointer-events:auto}
+#history-list .project-new:hover{color:var(--ink)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 .recent-row.menu-open>button:first-child{background:var(--hover)}
 .recent-row>button:first-child svg{vertical-align:-3px;margin-right:7px;color:var(--accent)}

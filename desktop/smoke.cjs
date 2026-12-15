@@ -477,7 +477,26 @@ exports.check=async win=>{
     await libraryButton('删除会话')
     await popAction('删除')
     await wait("!libraryPending && !info.library.chats.length && !chat.title")
-    await js("by('close').click();openChat(null,0,info.library.folders[1])")
+    await js("by('close').click()")
+    await wait("!modal.open && !document.getAnimations().length")
+    const beforeNew=await js("({id:chat.id,mode:chat.mode})")
+    const projectPoint=await js(`(()=>{
+      const r=$('.project-toggle').getBoundingClientRect()
+      return {x:Math.round(r.left+50),y:Math.round(r.top+r.height/2)}
+    })()`)
+    win.webContents.sendInputEvent({type:'mouseMove',...projectPoint})
+    await wait("getComputedStyle($('.project-new')).opacity==='1'")
+    const plusPoint=await js(`(()=>{
+      const r=$('.project-new').getBoundingClientRect()
+      return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+    })()`)
+    for(const type of ['mouseMove','mouseDown','mouseUp']){
+      win.webContents.sendInputEvent({type,...plusPoint,button:'left',clickCount:1})
+    }
+    await wait(`ready && chat.id!==${JSON.stringify(beforeNew.id)} && chat.mode===${beforeNew.mode} &&
+      chat.folder===info.library.folders[1] && !chat.title && !$('.project-sessions').hidden && document.activeElement===input`)
+    win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
+    await wait("getComputedStyle($('.project-new')).opacity==='0'")
     await js("input.value='项目会话';submit()")
     await wait("!busy && article.innerText.includes('Hello Pi')")
     await wait("$('#project-groups .recent-row button')?.textContent==='项目会话' && $('#recent .recent-row button')?.textContent==='项目会话'")

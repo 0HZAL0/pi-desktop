@@ -101,6 +101,7 @@ function sessionRow(c){
 const foldedProjects=new Set()
 function projectGroup(folder,chats){
   const group=el('div','project-group')
+  const header=el('div','project-row')
   const list=el('div','project-sessions')
   const toggle=button('folder',projectName(folder),()=>{
     if(list.hidden)foldedProjects.delete(folder)
@@ -109,7 +110,7 @@ function projectGroup(folder,chats){
     toggle.ariaExpanded=String(!list.hidden)
   })
   toggle.className='project-toggle'
-  toggle.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})
+  header.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})
   toggle.dataset.tip=folder
   if(projectPin(folder))toggle.append(icon('pin'))
   toggle.append(icon('chevron-down'))
@@ -117,7 +118,11 @@ function projectGroup(folder,chats){
   toggle.ariaExpanded=String(!list.hidden)
   if(chats.length)list.append(...chats.map(sessionRow))
   else list.append(el('div','project-empty','暂无会话'))
-  group.append(toggle,list)
+  const add=button('plus','',()=>openChat(null,chat?.mode,folder))
+  add.className='project-new'
+  add.ariaLabel='在此项目中新建会话'
+  header.append(toggle,add)
+  group.append(header,list)
   return group
 }
 function recent(){
