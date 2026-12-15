@@ -49,7 +49,7 @@ function update(){
     by('send').replaceChildren(icon(glyph))
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
-  by('model').disabled=by('folder').disabled=!ready||busy
+  by('model').disabled=!ready||busy
   for(const button of modeButtons)button.disabled=!ready||busy
 }
 function dialog(title,rows,search=false){
@@ -141,7 +141,7 @@ function recent(){
   const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
-  groups.replaceChildren(el('small','','项目'),...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
+  groups.replaceChildren(...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
   by('recent').replaceChildren(...chats.map(sessionRow))
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
@@ -176,9 +176,6 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     })
     if(returning)motion.home()
     syncMode()
-    by('folder').hidden=!chat.mode
-    by('folder').replaceChildren(icon('folder-open'),el('span','',projectName(chat.folder)))
-    by('folder').dataset.tip=chat.folder
     recent();showModel();render(result.messages)
     if(result.warning)note(result.warning)
     if(chat.title)motion.reveal(feed,9,205)
@@ -190,15 +187,6 @@ function searchChats(){
   dialog('搜索对话',visibleChats().map(c=>[
     modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),sessionAction(c,'delete')
   ]),true)
-}
-function projects(mode){
-  dialog('选择项目 · 新对话',[
-    ['folder-plus','打开本地文件夹','',async()=>{
-      const path=await call('folder')
-      if(path){info=await call('info');openChat(null,mode,path,true)}
-    }],
-    ...info.library.folders.map(f=>['folder',projectName(f),f,()=>openChat(null,mode,f,true)])
-  ])
 }
 function settings(){
   dialog('设置',[
@@ -269,7 +257,6 @@ function manageFeatures(){
 applyFeatures()
 motion.home(true)
 by('new').onclick=()=>openChat(null,chat?.mode,chat?.folder)
-by('folder').onclick=()=>projects(chat.mode)
 function syncMode(){
   modeSwitch.style.setProperty('--index',chat.mode)
   modeButtons.forEach((button,i)=>{
@@ -480,7 +467,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if(modal.open||confirmation.open||by('popconfirm')||by('session-menu'))return
+  if($('dialog[open]')||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}

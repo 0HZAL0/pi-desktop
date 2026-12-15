@@ -14,6 +14,10 @@
     <button id="search"><i data-lucide="search"></i>搜索<kbd>Ctrl K</kbd></button>
   </nav>
   <div id="history-list">
+    <div class="project-heading">
+      <small>项目</small>
+      <button id="new-project" aria-label="新建项目" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
+    </div>
     <section id="project-groups" hidden></section>
     <small>最近会话</small>
     <section id="recent"></section>
@@ -39,7 +43,6 @@
       <textarea rows="2" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
       <div id="tools">
         <button id="add" aria-label="添加文本文件或图片"><i data-lucide="plus"></i></button>
-        <button id="folder"></button>
         <button id="model">正在连接 Pi</button>
         <button id="send" aria-label="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>
       </div>
@@ -68,6 +71,27 @@
     <span id="feature-status" role="status"></span>
     <button id="reset-features">恢复默认</button>
   </footer>
+</dialog>
+<dialog id="project-dialog" aria-labelledby="project-heading" closedby="any">
+  <form id="project-form">
+    <header>
+      <strong id="project-heading">新建项目</strong>
+      <button type="button" id="project-close" aria-label="关闭"><i data-lucide="x"></i></button>
+    </header>
+    <label for="project-name">项目名称</label>
+    <input id="project-name" placeholder="输入名称，或使用文件夹名" maxlength="120" autocomplete="off" autofocus>
+    <label for="project-source">项目文件夹</label>
+    <button type="button" id="project-source">
+      <i data-lucide="folder-plus"></i>
+      <span id="project-path">选择本地文件夹</span>
+      <i data-lucide="chevron-right"></i>
+    </button>
+    <div id="project-error" role="alert"></div>
+    <footer>
+      <button type="button" id="project-cancel">取消</button>
+      <button type="submit" id="project-create" class="primary" disabled>创建项目</button>
+    </footer>
+  </form>
 </dialog>
 <script src="../node_modules/lucide/dist/umd/lucide.min.js"></script>
 <script src="../node_modules/marked/lib/marked.umd.js"></script>

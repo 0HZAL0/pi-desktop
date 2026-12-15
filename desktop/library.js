@@ -5,6 +5,70 @@ const projectName=dir=>info.library.projectMeta?.[dir]?.title||folderName(dir)
 const projectPin=dir=>info.library.projectMeta?.[dir]?.pinnedAt||0
 const duration=days=>days?days+' 天':'关闭'
 
+function setupProjectDialog(){
+  const dialog=by('project-dialog'),name=by('project-name'),source=by('project-source')
+  const create=by('project-create'),error=by('project-error'),path=by('project-path')
+  let folder='',suggestion='',pending=false
+  function sync(){
+    source.disabled=pending
+    create.disabled=pending||!folder||!name.value.trim()
+  }
+  async function pick(action,arg){
+    pending=true
+    sync()
+    error.textContent=''
+    dialog.classList.add('picking')
+    try{return await call(action,arg)}
+    catch(e){error.textContent=e.message.split('Error: ').pop()}
+    finally{
+      dialog.classList.remove('picking')
+      pending=false
+      sync()
+    }
+  }
+  by('new-project').onclick=()=>{
+    if(!ready||busy||opening)return note('请先结束当前操作')
+    name.value=folder=suggestion=error.textContent=''
+    path.textContent='选择本地文件夹'
+    sync()
+    dialog.showModal()
+    name.focus()
+  }
+  by('project-close').onclick=by('project-cancel').onclick=()=>dialog.close()
+  name.oninput=sync
+  source.onclick=async()=>{
+    const selected=await pick('chooseProjectFolder')
+    if(!selected)return source.focus()
+    if(selected.error){
+      error.textContent=selected.error
+      folder=''
+      path.textContent='选择本地文件夹'
+      sync()
+      return source.focus()
+    }
+    folder=selected.folder
+    path.textContent=folder
+    const next=folderName(folder).slice(0,name.maxLength)
+    if(!name.value.trim()||name.value===suggestion)name.value=next
+    suggestion=next
+    sync()
+    create.focus()
+  }
+  by('project-form').onsubmit=async e=>{
+    e.preventDefault()
+    if(create.disabled)return
+    const added=await pick('createProject',{folder,title:name.value.trim()})
+    if(!added)return by('project-cancel').focus()
+    dialog.close()
+    await refreshLibrary()
+    await openChat(null,chat.mode,added,true)
+    for(const toggle of document.querySelectorAll('.project-toggle')){
+      if(toggle.dataset.tip===added)toggle.scrollIntoView({block:'nearest'})
+    }
+  }
+}
+setupProjectDialog()
+
 function sessionAction(c,kind,compact=false){
   const archive=kind==='archive'
   const trigger=button(archive?'archive':'trash-2','',()=>confirmSessionAction(c,kind,trigger,compact))
@@ -83,7 +147,6 @@ async function setArchived(id,archived){
 }
 async function refreshLibrary(){
   info=await call('info')
-  if(chat&&$('#folder span'))$('#folder span').textContent=projectName(chat.folder)
   const current=info.library.chats.find(c=>c.id===chat?.id)
   if(current&&chat.title!==current.title){
     chat.title=current.title

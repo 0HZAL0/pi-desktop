@@ -67,6 +67,10 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 #history-list{--scrollbar:var(--s1);flex:1;overflow:auto;scrollbar-gutter:stable;margin-right:calc(-1 * var(--scrollbar));margin-bottom:var(--s4)}
 #history-list button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #history-list button{display:block;height:36px}
+.project-heading{display:flex;align-items:center;justify-content:space-between;margin:var(--s5) 4px 4px var(--rail-text)}
+.project-heading small{margin:0}
+#history-list #new-project{display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft)}
+#history-list #new-project:hover{color:var(--ink)}
 #history-list .project-toggle{display:flex;gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--avatar-gap)}
 .project-toggle span{flex:1;overflow:hidden;text-overflow:ellipsis}
 .project-toggle svg{color:var(--soft)}
@@ -168,10 +172,7 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #tools button{height:var(--control);font-size:13px;gap:6px}
 #add,#send{width:var(--control);justify-content:center;flex:none}
 #add svg,#send svg{height:20px;width:20px}
-#folder{color:var(--soft)}
-#folder,#model{min-width:0}
-#folder{max-width:34%}
-#model{margin-left:auto;max-width:44%}
+#model{margin-left:auto;min-width:0;max-width:44%}
 #tools svg:last-child:not(:first-child){width:14px}
 #send{background:var(--accent);color:white;border-radius:10px}
 #send:disabled{opacity:.48}
@@ -219,6 +220,18 @@ dialog footer button{justify-content:center;min-width:76px;height:40px;padding:0
 dialog footer button.primary{background:var(--accent);border-color:transparent;color:var(--card);font-weight:600}
 dialog footer button.primary:hover{background:color-mix(in srgb,var(--accent),var(--ink) 12%)}
 dialog button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#project-dialog{width:480px}
+#project-dialog.picking,#project-dialog.picking::backdrop{visibility:hidden}
+#project-form label{display:block;margin:var(--s4) 0 var(--s2);font-size:13px;font-weight:500}
+#project-name,#project-source{width:100%;border:1px solid var(--line);border-radius:11px;padding:0 14px}
+#project-name{height:44px;outline:none}
+#project-name:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent)}
+#project-source{min-height:72px;padding-block:12px;gap:12px;background:var(--bg);color:var(--soft)}
+#project-source:hover{background:var(--side)}
+#project-source>svg:first-child{width:36px;height:36px;padding:8px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:10px}
+#project-path{flex:1;overflow-wrap:anywhere;line-height:1.5;max-height:4.5em;overflow:auto;color:var(--ink)}
+#project-error:not(:empty){margin-top:10px;font-size:13px;color:var(--accent);overflow-wrap:anywhere}
+#project-create:disabled{opacity:.5}
 .confirm-icon{display:grid;place-items:center;width:var(--control);height:var(--control);border-radius:11px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .confirm-icon svg{width:21px;height:21px}
 #confirm-warning{line-height:1.8;margin:var(--s4) 0}

@@ -127,6 +127,21 @@ function createRuntime(win,initialId){
   const modelKey=m=>({provider:m.provider,id:m.id})
   const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
+  let projectSource
+  function existingFolder(folder){
+    return library.folders.find(f=>path.relative(f,folder)==='')
+  }
+  async function addProject(folder,title){
+    if(!await pick(win,'project',{start:folder}))return null
+    if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
+    if(existingFolder(folder))throw Error('该文件夹已在项目列表中')
+    library.folders.push(folder)
+    try{
+      if(title)updateProject(folder,{title})
+      else save()
+    }catch(e){library.folders.pop();throw e}
+    return folder
+  }
   const actions={
     info:()=>({library,user:os.userInfo().username,root}),
     async startup(){
@@ -195,12 +210,25 @@ function createRuntime(win,initialId){
     async folder(){
       const folder=await pick(win,'folder',{start:current?.folder||root})
       if(!folder)return null
-      const known=library.folders.find(f=>path.relative(f,folder)==='')
-      if(known)return known
-      if(!await pick(win,'project',{start:folder}))return null
-      library.folders.push(folder)
-      save()
-      return folder
+      return existingFolder(folder)||addProject(folder)
+    },
+    async chooseProjectFolder(){
+      const folder=await pick(win,'folder',{start:current?.folder||root})
+      if(!folder)return null
+      const known=existingFolder(folder)
+      if(known){
+        projectSource=null
+        return {error:known===root?'这是默认工作区，请选择其他文件夹':'该文件夹已在项目列表中'}
+      }
+      projectSource=folder
+      return {folder}
+    },
+    async createProject({folder,title}){
+      if(!projectSource||folder!==projectSource)throw Error('请重新选择项目文件夹')
+      if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的项目名称')
+      const added=await addProject(folder,title.trim())
+      if(added)projectSource=null
+      return added
     },
     attachments:used=>pick(win,'files',{start:current?.folder||root,used}),
     renameProject({folder,title}){
@@ -315,7 +343,7 @@ else {
     if(test)await require('./smoke.cjs').setup(data)
     Menu.setApplicationMenu(null)
     const changes=new Set(['rename','pin','move','branch','folder','archive','remove','restore','purge','retention',
-      'renameProject','pinProject','foldProject','archiveProject'])
+      'createProject','renameProject','pinProject','foldProject','archiveProject'])
     ipcMain.handle('pi',async(event,action,arg)=>{
       const win=BrowserWindow.fromWebContents(event.sender)
       const runtime=windows.get(win)

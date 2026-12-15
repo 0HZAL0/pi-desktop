@@ -12,6 +12,11 @@ module.exports=async(win,dir)=>{
   const original=win.getContentSize()
   await js("document.body.classList.remove('motion');input.blur()")
   await shot('home')
+  await js("by('new-project').click()")
+  await shot('new-project')
+  await js("document.body.classList.add('dark')")
+  await shot('new-project-dark')
+  await js("by('project-dialog').close();document.body.classList.remove('dark')")
   await js(`(()=>{
     const library=info.library
     const folders=[info.root,'D:/work/Pi Desktop','D:/work/很长的项目名称'+'示例'.repeat(12),'D:/work/文档']
@@ -68,6 +73,8 @@ module.exports=async(win,dir)=>{
   }
   win.setMinimumSize(...minimum)
   win.setContentSize(...original)
+  // Let the final resize and queued dialog close events settle before hover tests.
+  await sleep(150)
   await js('motion.sync();input.focus()')
 }
 
@@ -89,7 +96,6 @@ function measure(){
   }
   const originals=['user','greeting'].map(id=>by(id).textContent)
   const name='很长的项目和用户名'.repeat(10)
-  const folder=by('folder')
   for(const dark of [false,true]){
     document.body.classList.toggle('dark',dark)
     for(const collapsed of [false,true]){
@@ -141,20 +147,17 @@ function measure(){
         fit('#profile')
       }
       $('#model span').textContent=name
-      folder.hidden=false
-      folder.querySelector('span').textContent=name
       input.value='多行输入\n'.repeat(20)
       files=Array.from({length:5},()=>new File(['a'],name+'.md'))
       attachments()
       if(r('#input').height<=short||r('#center').top<40||r('#center').bottom>innerHeight)errors.push('multi-line bounds')
       same('text',r('#input').left+parseFloat(getComputedStyle(input).paddingLeft),r('#add svg').left)
       same('attachment',r('#attachments button').left,r('#add svg').left)
-      for(const id of ['add','folder','model'])same(id,y('#'+id),y('#send'))
+      for(const id of ['add','model'])same(id,y('#'+id),y('#send'))
       for(const selector of ['#box','#tools','#attachments','main','#center','aside'])fit(selector)
       input.value=''
       files=[]
       attachments()
-      folder.hidden=true
       by('user').textContent=originals[0]
       by('greeting').textContent=originals[1]
       showModel()
@@ -170,7 +173,13 @@ function measure(){
       active('')
     }
     document.body.classList.remove('collapsed')
-    for(const show of [settings,manageFeatures,searchChats,()=>projects(1),()=>by('model').click()]){
+    by('new-project').click()
+    same('project center',x('#project-dialog'),innerWidth/2)
+    same('project fields',r('#project-source').left,r('#project-name').left)
+    same('project actions',r('#project-source').right,r('#project-create').right)
+    fit('#project-dialog')
+    by('project-dialog').close()
+    for(const show of [settings,manageFeatures,searchChats,()=>by('model').click()]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)
       same('modal Y',y('dialog[open]'),innerHeight/2)
