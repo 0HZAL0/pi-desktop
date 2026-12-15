@@ -168,6 +168,16 @@ function createRuntime(win,initialId){
   const modelKey=m=>({provider:m.provider,id:m.id})
   const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
+  const effortKey=m=>JSON.stringify([mode(),m.provider,m.id])
+  async function activateModel(choice){
+    const {levels}=await rpc('get_available_thinking_levels')
+    const pref=library.efforts?.[effortKey(choice)]
+    const level=pref?.base===choice.defaultLevel&&levels.includes(pref?.level)?pref.level:choice.defaultLevel
+    if(level)await rpc('set_thinking_level',{level})
+    const {thinkingLevel}=await rpc('get_state')
+    activeModel={...choice,levels,thinkingLevel}
+    return activeModel
+  }
   let projectSource
   function existingFolder(folder){
     return library.folders.find(f=>path.relative(f,folder)==='')
@@ -237,9 +247,10 @@ function createRuntime(win,initialId){
       }
       const builtin=choices.models.filter(m=>test?m.provider==='fixture':library.showPi&&!m.provider.startsWith('desktop-'))
         .map(({id,name,provider})=>({id,name,provider,group:'Pi · '+provider}))
-      const added=custom.flatMap(({provider,config})=>config.models
+      const added=custom.flatMap(({provider,config,levels})=>config.models
+        .map((m,i)=>({...m,defaultLevel:levels[i]}))
         .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
-        .map(({id,name})=>({id,name,provider,group:config.name})))
+        .map(({id,name,defaultLevel})=>({id,name,provider,group:config.name,defaultLevel})))
       available=test?[...builtin,...added]:[...added,...builtin]
       const modeModel=library.lastModelByMode[current.mode]
       // Explicit history opens follow the session. Slider switches follow the destination mode.
@@ -250,7 +261,7 @@ function createRuntime(win,initialId){
       if(target){
         try{
           if(!matches(state.model,target))await selectModel(target)
-          activeModel=target
+          await activateModel(target)
           if(!warning&&!current.title)current.selectedModel=modelKey(target)
         }catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
       }
@@ -282,10 +293,24 @@ function createRuntime(win,initialId){
       const choice=modelInfo({provider,id})
       if(!choice)throw Error('模型未启用')
       const selected=await selectModel(choice)
-      activeModel=choice
+      activeModel=null
+      await activateModel(choice)
       library.lastModelByMode[current.mode]=current.selectedModel=modelKey(selected)
       save()
-      return modelInfo(selected)
+      return activeModel
+    },
+    async effort({provider,id,level}){
+      if(writingId||!activeModel||!matches(activeModel,{provider,id})||!activeModel.levels.includes(level))
+        throw Error('当前模型不支持此思考强度')
+      const target=activeModel
+      await rpc('set_thinking_level',{level})
+      const {thinkingLevel}=await rpc('get_state')
+      if(activeModel!==target)throw Error('模型已切换')
+      target.thinkingLevel=thinkingLevel
+      library.efforts??={}
+      library.efforts[effortKey(target)]={level:thinkingLevel,base:target.defaultLevel}
+      save()
+      return target
     },
     async folder(){
       const folder=await pick(win,'folder',{start:current?.folder||root})

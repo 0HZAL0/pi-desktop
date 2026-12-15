@@ -50,6 +50,8 @@ function update(){
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('model').disabled=!ready||busy
+  by('effort').disabled=!ready||busy||!model
+  if(by('effort').disabled&&$('#effort-menu:popover-open'))by('effort-menu').hidePopover()
   if(by('model').disabled&&$('#model-menu:popover-open'))by('model-menu').hidePopover()
   for(const button of modeButtons)button.disabled=!ready||busy
 }
@@ -181,6 +183,34 @@ by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
   by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
   by('model').dataset.tip=model?.group||'选择模型'
+  showEffort()
+}
+function showEffort(){
+  const levels=model?.levels||[]
+  const min=model?.thinkingLevel==='low'||(!levels.includes('minimal')&&levels.includes('low'))?'low':'minimal'
+  const labels={off:'None',[min]:'Min',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
+  const value=model?.thinkingLevel||'off'
+  const trigger=by('effort')
+  trigger.replaceChildren(el('span','',labels[value]),icon('chevron-down'))
+  trigger.dataset.tip='思考强度 · '+labels[value]
+  const track=segments(labels,value,async level=>{
+    if(level===model.thinkingLevel)return
+    track.inert=true
+    const current=model
+    try{
+      const result=await call('effort',{...current,level})
+      if(model!==current)return
+      model=result
+      trigger.firstChild.textContent=labels[result.thinkingLevel]
+      trigger.dataset.tip='思考强度 · '+labels[result.thinkingLevel]
+      if(result.thinkingLevel!==level)showEffort()
+    }catch(e){if(model===current){showEffort();fail(e)}}
+    finally{track.inert=false}
+  })
+  for(const b of track.children)b.disabled=!levels.includes(b.value)
+  by('effort-track').replaceChildren(track)
+  by('effort-hint').textContent=levels.length===1&&levels[0]==='off'?'当前模型不支持调节思考强度':
+    model?.defaultLevel?'可用档位取决于上游模型的实际支持。':'灰色档位为当前模型不支持的选项。'
 }
 function active(title){
   document.body.classList.toggle('active',!!title)
@@ -656,7 +686,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if($('dialog[open],#model-menu:popover-open')||by('popconfirm')||by('session-menu'))return
+  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open')||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}

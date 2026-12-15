@@ -115,6 +115,8 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   for(const id of [...ids,'manual','response']){
     child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+keys[id],modelId:'demo'})+'\n')
     await until('response')
+    child.stdin.write(JSON.stringify({type:'set_thinking_level',level:id==='response'?'xhigh':'off'})+'\n')
+    await until('response')
     child.stdin.write(JSON.stringify({type:'prompt',message:'Hello'})+'\n')
     let e
     do{e=await until('message_end')}while(e.message.role!=='assistant')
@@ -123,7 +125,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   }
   assert.equal(requests.at(-2).pathname,'/proxy/messages')
   assert.equal(requests.at(-1).pathname,'/v1/responses')
-  assert.equal(requests.at(-1).body.reasoning?.effort,'high')
+  assert.equal(requests.at(-1).body.reasoning?.effort,'xhigh')
   assert.equal(requests.at(-1).key,undefined)
 })
 

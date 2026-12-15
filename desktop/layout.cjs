@@ -184,6 +184,11 @@ function measure(){
     same('model menu gap',r('#model-menu').bottom+8,r('#model').top)
     fit('#model-menu')
     by('model-menu').hidePopover()
+    by('effort').click()
+    same('effort menu right',r('#effort-menu').right,r('#effort').right)
+    same('effort menu gap',r('#effort-menu').bottom+8,r('#effort').top)
+    fit('#effort-menu')
+    by('effort-menu').hidePopover()
     for(const show of [settings,manageFeatures,searchChats]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)

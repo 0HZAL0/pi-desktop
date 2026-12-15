@@ -24,10 +24,4 @@ export default async function(pi){
     if(!providers.some(p=>p.anonymous&&p.provider===ctx.model?.provider))return
     for(const name of ['authorization','x-api-key','x-goog-api-key'])headers[name]=null
   })
-  pi.on('before_agent_start',(_,ctx)=>{
-    const entry=providers.find(p=>p.provider===ctx.model?.provider)
-    if(!entry)return
-    const index=entry.config.models.findIndex(m=>m.id===ctx.model.id)
-    if(index>=0)pi.setThinkingLevel(entry.levels[index])
-  })
 }

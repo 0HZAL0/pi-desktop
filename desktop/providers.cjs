@@ -55,7 +55,7 @@ async function discover({id,baseUrl,key},fetch){
   return [...models]
 }
 const {randomUUID}=require('node:crypto')
-const levels=['off','minimal','low','medium','high','xhigh']
+const levels=['off','minimal','low','medium','high','xhigh','max']
 function cleanModel(m){
   if(typeof m==='string')m={id:m}
   const id=modelId(m.id),name=m.name?.trim()||id
@@ -156,7 +156,8 @@ function createProviders(dir,storage,fetch){
         const anthropic=p.protocol==='claude'
         const sdkBase=anthropic?baseUrl.replace(/\/v1$/,''):baseUrl
         const models=p.models.map(m=>({
-          id:m.id,name:m.name,api:apiFor(p,m),reasoning:m.level!=='off',input:m.images?['text','image']:['text'],
+          id:m.id,name:m.name,api:apiFor(p,m),reasoning:true,input:m.images?['text','image']:['text'],
+          thinkingLevelMap:p.protocol==='gemini'?undefined:{xhigh:'xhigh',max:'max'},
           contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
         }))
         return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,

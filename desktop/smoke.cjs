@@ -36,7 +36,7 @@ exports.setup=async dir=>{
   })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   process.env.PI_CODING_AGENT_DIR=dir
-  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local'},{id:'coding',name:'Coding Local'},{id:'alternate',name:'Second Local'}]}}}))
+  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local',reasoning:true,thinkingLevelMap:{xhigh:'xhigh',max:'max'}},{id:'coding',name:'Coding Local'},{id:'alternate',name:'Second Local'}]}}}))
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
@@ -99,7 +99,7 @@ exports.check=async win=>{
     if(selected!==selectable)throw Error('Unexpected drag selection on '+selector)
   }
   async function dragSlider(selector,to){
-    await wait(`!$('${selector}').closest('dialog').getAnimations({subtree:true}).length`)
+    await wait(`!$('${selector}').closest('dialog,[popover]').getAnimations({subtree:true}).length`)
     const {x,y,end,from}=await js(`(()=>{
       const group=$('${selector}'),buttons=[...group.querySelectorAll('button')]
       group.scrollIntoView({block:'nearest'})
@@ -205,6 +205,7 @@ exports.check=async win=>{
     }
     await checkExit('dialog[open]','settings()')
     await checkExit('dialog[open]',"manageLibrary('chat')")
+    await checkExit('#effort-menu',"by('effort').click()")
     await checkExit('#model-menu',"by('model').click()")
     await checkExit('.provider-dialog',"(async()=>{settings();await manageProviders();by('provider-new').click();by('provider-add').click()})()")
     await checkExit('dialog[open]','void 0')
@@ -423,6 +424,9 @@ exports.check=async win=>{
     await wait("ready && model.id==='alternate' && !modal.open")
     await reload()
     await wait("ready && model.provider==='fixture' && model.id==='alternate'")
+    await js("by('effort').click()")
+    await wait("document.querySelectorAll('#effort-track button:disabled').length===5")
+    await js("by('effort-menu').hidePopover()")
     const modelFile=path.join(app.getPath('userData'),'models.json')
     const config=fs.readFileSync(modelFile,'utf8')
     const limited=JSON.parse(config)
@@ -443,6 +447,12 @@ exports.check=async win=>{
     await wait("ready && model.id==='alternate'")
     await js("by('model').click();modelList.querySelectorAll('button')[models.findIndex(m=>m.id==='fixture')].click()")
     await wait("ready && model.id==='fixture'")
+    await js("by('effort').click()")
+    await dragSlider('#effort-track .segments',5)
+    await wait("model.thinkingLevel==='max' && by('effort').textContent==='Max'")
+    await js("by('effort-menu').hidePopover()")
+    await reload()
+    await wait("ready && model.thinkingLevel==='max'")
     await js("by('recent').querySelector('button').click()")
     await wait("ready && article.innerText.includes('Hello Pi') && model.id==='alternate'")
     await js("input.value='slow';submit()")
