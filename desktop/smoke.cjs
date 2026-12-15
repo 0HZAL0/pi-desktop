@@ -348,7 +348,22 @@ exports.check=async win=>{
     await js('theme(false)')
     await clickMode(1)
     await wait("ready && chat.mode===1 && !by('folder') && by('new-project').offsetWidth>0")
-    await js("files=[];attachments();input.value='项目草稿';by('new-project').click()")
+    async function clickHeadingPlus(id){
+      win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
+      await wait("[...document.querySelectorAll('.history-heading button')].every(b=>getComputedStyle(b).opacity==='0')")
+      const point=await js(`(()=>{
+        const b=by('${id}'),r=b.getBoundingClientRect()
+        return {left:Math.round(b.parentElement.getBoundingClientRect().left+30),x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+      })()`)
+      win.webContents.sendInputEvent({type:'mouseMove',x:point.left,y:point.y})
+      await wait(`getComputedStyle(by('${id}')).opacity==='1' && getComputedStyle(by('${id}')).pointerEvents==='auto'`)
+      for(const type of ['mouseMove','mouseDown','mouseUp']){
+        win.webContents.sendInputEvent({type,x:point.x,y:point.y,button:'left',clickCount:1})
+      }
+      win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
+    }
+    await js("files=[];attachments();input.value='项目草稿'")
+    await clickHeadingPlus('new-project')
     await wait("by('project-dialog').open && document.activeElement===by('project-name') && by('project-create').disabled")
     await js("by('project-source').click()")
     const folder=await picker("box.open && current && folderOnly && !loading")
@@ -417,6 +432,9 @@ exports.check=async win=>{
     const codeId=await js('chat.id')
     await js("by('new').click()")
     await wait(`ready && chat.mode===2 && chat.id!==${JSON.stringify(codeId)} && !confirmation.open`)
+    await wait("chat.folder===info.library.folders[1]")
+    await clickHeadingPlus('new-recent')
+    await wait("ready && chat.mode===2 && chat.folder===info.root && !chat.title && !$('dialog[open]') && document.activeElement===input")
     await js("modeButtons[0].click()")
     await wait("ready && chat.mode===0")
     await reload()

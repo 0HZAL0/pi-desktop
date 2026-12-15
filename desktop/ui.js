@@ -257,6 +257,7 @@ function manageFeatures(){
 applyFeatures()
 motion.home(true)
 by('new').onclick=()=>openChat(null,chat?.mode,chat?.folder)
+by('new-recent').onclick=()=>openChat(null,chat?.mode,info.root)
 function syncMode(){
   modeSwitch.style.setProperty('--index',chat.mode)
   modeButtons.forEach((button,i)=>{
