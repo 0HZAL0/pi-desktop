@@ -70,10 +70,8 @@ aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(
 #history-list .project-toggle{display:flex;gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--avatar-gap)}
 .project-toggle span{flex:1;overflow:hidden;text-overflow:ellipsis}
 .project-toggle svg{color:var(--soft)}
-.project-toggle span+svg:not(:last-child){width:15px;color:var(--accent)}
+.project-toggle span+svg{width:15px;color:var(--accent)}
 .project-toggle.menu-open{background:var(--hover)}
-.project-toggle svg:last-child{width:16px;transition:transform .16s ease}
-.project-toggle[aria-expanded=false] svg:last-child{transform:rotate(-90deg)}
 .project-sessions{--indent:calc(var(--label-edge) - var(--rail-pad));position:relative}
 .project-sessions::before{content:"";position:absolute;inset:4px auto 4px calc(var(--icon-axis) - var(--rail-pad));width:1px;background:var(--line)}
 #history-list .project-sessions .recent-row>button:first-child,.project-empty{padding-left:var(--indent)}
@@ -147,7 +145,7 @@ button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
   gap:calc(var(--label-edge) - var(--icon-axis) - var(--avatar)/2);font-weight:500
 }
 #profile::before{content:"";position:absolute;inset:calc(-1 * var(--s2)) 0 auto;height:1px;background:var(--line);pointer-events:none}
-#profile svg{margin-left:auto;width:8px;height:16px}
+#profile svg{width:8px;height:16px}
 .avatar{background:#dad4c5;color:#48443e;border-radius:50%;width:var(--avatar);height:var(--avatar);flex:none;display:grid;place-items:center;font-family:Georgia}
 
 /* One column shared by the start screen, composer and conversation. */

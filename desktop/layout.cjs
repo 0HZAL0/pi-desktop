@@ -20,7 +20,8 @@ module.exports=async(win,dir)=>{
     try{recent()}finally{info.library=library}
     const groups=document.querySelectorAll('.project-group')
     groups[1].querySelector('button').click()
-    if(groups.length!==3||groups[0].querySelectorAll('.recent-row').length!==2||
+    if(groups.length!==3||document.querySelector('.project-toggle [data-lucide="chevron-down"]')||
+      groups[0].querySelectorAll('.recent-row').length!==2||
       groups[0].lastChild.hidden||!groups[1].lastChild.hidden||!groups[2].querySelector('.project-empty')||
       by('recent').children.length!==4||by('history-list').scrollWidth>by('history-list').clientWidth)
       throw Error('Project grouping or overflow')
@@ -112,11 +113,11 @@ function measure(){
           drag.top<r('#mode').bottom && drag.bottom>r('#mode').top)errors.push('mode in native drag region')
       }
       if(!collapsed){
-        same('right edge',r('kbd').right,r('#profile svg').right)
+        same('profile arrow gap',r('#profile svg').left-r('#user').right,6)
+        same('profile arrow center',y('#profile svg'),y('#user'))
         same('rail',x('#hide svg'),x('.avatar'))
         same('profile center',y('#profile'),y('.avatar'))
         same('profile outer gaps',r('#profile').left,innerHeight-r('#profile').bottom)
-        same('profile inner gaps',r('.avatar').left-r('#profile').left,r('#profile').right-r('#profile svg').right)
         const divider=getComputedStyle(by('profile'),'::before')
         same('divider left',parseFloat(divider.left),0)
         same('divider right',parseFloat(divider.right),0)
@@ -135,6 +136,11 @@ function measure(){
       }
       const short=r('#input').height
       by('user').textContent=by('greeting').textContent=name
+      if(!collapsed){
+        same('long name arrow gap',r('#profile svg').left-r('#user').right,6)
+        same('long name right edge',r('kbd').right,r('#profile svg').right)
+        fit('#profile')
+      }
       $('#model span').textContent=name
       folder.hidden=false
       folder.querySelector('span').textContent=name

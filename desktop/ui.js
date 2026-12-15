@@ -113,7 +113,6 @@ function projectGroup(folder,chats){
   header.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})
   toggle.dataset.tip=folder
   if(projectPin(folder))toggle.append(icon('pin'))
-  toggle.append(icon('chevron-down'))
   list.hidden=foldedProjects.has(folder)
   toggle.ariaExpanded=String(!list.hidden)
   if(chats.length)list.append(...chats.map(sessionRow))
