@@ -47,8 +47,10 @@ exports.check=async win=>{
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
+    await wait("by('hide').getBoundingClientRect().left===8 && by('hide').getBoundingClientRect().top===8")
     await js("by('hide').click()")
     await wait("$('aside').inert && Math.abs($('aside').getBoundingClientRect().right)<1")
+    await wait("by('show').getBoundingClientRect().left===8 && by('show').getBoundingClientRect().top===8")
     await js("by('show').click();by('hide').click();by('show').click()")
     await wait("!$('aside').inert && $('aside').getBoundingClientRect().left===0 && !document.getAnimations().length")
     for(let i=0;i<5;i++){
