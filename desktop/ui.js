@@ -23,6 +23,18 @@ function theme(dark){
 }
 theme(localStorage.theme==='dark')
 lucide.createIcons()
+// Trim the empty sides of the Lucide chevrons so the visible strokes align.
+$('#profile svg').setAttribute('viewBox','6 0 12 24')
+function alignRail(){
+  const scale=window.devicePixelRatio
+  const snap=value=>Math.round(value*scale)/scale
+  const root=document.documentElement
+  root.style.setProperty('--rail-pad',snap(5)+'px')
+  // Snap the right edge from the same origin as the avatar's left edge.
+  root.style.setProperty('--rail-end',(snap(9)-snap(5))+'px')
+  matchMedia('(resolution: '+scale+'dppx)').addEventListener('change',alignRail,{once:true})
+}
+alignRail()
 const actions=[
   ['pen-line','写作','帮我起草一篇文章，主题是'],
   ['graduation-cap','学习','用简单的例子帮我理解'],

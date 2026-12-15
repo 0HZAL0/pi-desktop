@@ -25,6 +25,11 @@ module.exports=async(win,dir)=>{
   await sleep(180)
   const full=await wc.capturePage({x:0,y:0,width:252,height:original[1]})
   fs.writeFileSync(path.join(dir,'full.png'),full.toPNG())
+  await js("document.body.classList.add('dark')")
+  await sleep(180)
+  const profile=await wc.capturePage({x:0,y:original[1]-104,width:268,height:104})
+  fs.writeFileSync(path.join(dir,'profile.png'),profile.toPNG())
+  await js("document.body.classList.remove('dark')")
   await js("by('profile').classList.remove('selected');by('new').classList.remove('selected')")
   await js('recent()')
   await js("settings()")
@@ -84,14 +89,19 @@ function measure(){
         same('right edge',r('kbd').right,r('#profile svg').right)
         same('rail',x('#hide svg'),x('.avatar'))
         same('profile center',y('#profile'),y('.avatar'))
+        same('profile outer gaps',r('#profile').left,innerHeight-r('#profile').bottom)
+        same('profile inner gaps',r('.avatar').left-r('#profile').left,r('#profile').right-r('#profile svg').right)
+        const divider=getComputedStyle(by('profile'),'::before')
+        same('divider left',parseFloat(divider.left),0)
+        same('divider right',parseFloat(divider.right),0)
         const recentList=by('recent')
         for(const count of [1,40]){
           recentList.replaceChildren(...Array.from({length:count},()=>button(null,name,()=>{})))
           if((recentList.scrollHeight>recentList.clientHeight)!==(count===40))errors.push('scroll fixture')
           for(const row of document.querySelectorAll('nav button,#recent button,#profile')){
             const rect=row.getBoundingClientRect()
-            same('sidebar left',rect.left,5)
-            same('sidebar right',r('aside').right-rect.right,5)
+            same('sidebar left',rect.left,Math.round(5*devicePixelRatio)/devicePixelRatio)
+            same('sidebar right',r('aside').right-parseFloat(getComputedStyle($('aside')).borderRightWidth)-rect.right,rect.left)
           }
         }
         recent()

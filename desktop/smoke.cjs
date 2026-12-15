@@ -64,7 +64,11 @@ exports.check=async win=>{
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
-    await wait("by('new').offsetLeft===5 && $('aside').clientWidth-by('new').offsetLeft-by('new').offsetWidth===5")
+    await wait(`(()=>{
+      const rail=$('aside'),row=by('new').getBoundingClientRect()
+      const right=rail.getBoundingClientRect().right-parseFloat(getComputedStyle(rail).borderRightWidth)
+      return Math.abs(row.left-(right-row.right))<0.1 && Math.abs(row.left-5)<=0.5
+    })()`)
     await wait(`(()=>{
       const avatar=$('.avatar').getBoundingClientRect()
       const icons=Array.from(document.querySelectorAll('nav svg'),svg=>svg.getBoundingClientRect())
