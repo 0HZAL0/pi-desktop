@@ -3,14 +3,14 @@ let libraryTab,libraryPending=false
 const folderName=dir=>dir.split(/[\\/]/).filter(Boolean).pop()||dir
 const duration=days=>days?days+' 天':'关闭'
 
-function sessionAction(c,kind){
+function sessionAction(c,kind,compact=false){
   const archive=kind==='archive'
-  const trigger=button(archive?'archive':'trash-2','',()=>confirmSessionAction(c,kind,trigger))
+  const trigger=button(archive?'archive':'trash-2','',()=>confirmSessionAction(c,kind,trigger,compact))
   trigger.ariaLabel=archive?'归档会话':'删除会话'
   trigger.setAttribute('aria-haspopup','dialog')
   return trigger
 }
-function confirmSessionAction(c,kind,trigger){
+function confirmSessionAction(c,kind,trigger,compact=false){
   const archive=kind==='archive',label=archive?'归档':'删除'
   const parent=trigger.closest('dialog')
   const managing=parent?.classList.contains('library')
@@ -22,12 +22,6 @@ function confirmSessionAction(c,kind,trigger){
   pop.popover='auto'
   pop.setAttribute('role','dialog')
   pop.setAttribute('aria-label',label+'这条会话？')
-  pop.setAttribute('aria-describedby','pop-title pop-hint')
-  const title=el('div','',c.title)
-  title.id='pop-title'
-  const hint=el('div','',archive?'可在会话管理的「已归档」中找回。':'删除后可在回收站中还原。')
-  hint.id='pop-hint'
-  const actions=el('div','pop-actions')
   const cancel=button(null,'取消',()=>pop.hidePopover())
   const accept=button(null,label,()=>{
     pop.hidePopover()
@@ -35,8 +29,19 @@ function confirmSessionAction(c,kind,trigger){
     parent?.close()
     run().catch(fail)
   })
-  actions.append(cancel,accept)
-  pop.append(icon(archive?'archive':'trash-2'),el('strong','',pop.ariaLabel),title,hint,actions)
+  if(compact){
+    pop.classList.add('compact')
+    pop.append(accept,cancel)
+  }else{
+    pop.setAttribute('aria-describedby','pop-title pop-hint')
+    const title=el('div','',c.title)
+    title.id='pop-title'
+    const hint=el('div','',archive?'可在会话管理的「已归档」中找回。':'删除后可在回收站中还原。')
+    hint.id='pop-hint'
+    const actions=el('div','pop-actions')
+    actions.append(cancel,accept)
+    pop.append(icon(archive?'archive':'trash-2'),el('strong','',pop.ariaLabel),title,hint,actions)
+  }
   ;(parent||document.body).append(pop)
   const controller=new AbortController()
   const dismiss=()=>pop.hidePopover()
@@ -51,8 +56,8 @@ function confirmSessionAction(c,kind,trigger){
   trigger.setAttribute('aria-expanded','true')
   pop.showPopover({source:trigger})
   const r=trigger.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight
-  const x=r.left+(r.width-w)/2
-  const y=r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
+  const x=compact?r.left:r.left+(r.width-w)/2
+  const y=compact?r.top+(r.height-h)/2:r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
   pop.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px'
   pop.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+'px'
   cancel.focus({preventScroll:true})

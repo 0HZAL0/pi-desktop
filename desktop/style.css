@@ -122,6 +122,17 @@ button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 .pop-actions button:last-child:hover{background:color-mix(in srgb,var(--accent),var(--ink) 12%)}
 .motion #popconfirm:popover-open{transition:opacity 130ms ease-out}
 @starting-style{.motion #popconfirm:popover-open{opacity:0}}
+#popconfirm.compact{
+  width:112px;padding:3px;overflow:hidden;white-space:nowrap;border-radius:11px;
+  box-shadow:0 3px 12px #0002,0 1px 3px #0001
+}
+#popconfirm.compact:popover-open{display:flex;gap:4px}
+#popconfirm.compact button{flex:0 0 50px;height:28px;justify-content:center;padding:0;font-size:13px;border-radius:7px}
+#popconfirm.compact button:first-child{background:var(--accent);color:var(--card);font-weight:600}
+#popconfirm.compact button:first-child:hover{background:color-mix(in srgb,var(--accent),var(--ink) 12%)}
+#popconfirm.compact button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.motion #popconfirm.compact:popover-open{transition:width 180ms var(--settle),opacity 90ms ease-out}
+@starting-style{.motion #popconfirm.compact:popover-open{width:28px}}
 #unarchive{flex:none;gap:6px;background:var(--side);color:var(--soft);font-size:12px;padding:6px 10px}
 #unarchive:hover{color:var(--ink);background:var(--hover)}
 #profile{

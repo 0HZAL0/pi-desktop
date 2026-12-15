@@ -98,7 +98,7 @@ function showSessionMenu(event,row,c){
       await openChat(id,0,c.folder,true)
     })
     menu.append(el('hr',''))
-    item('archive','归档',()=>row.querySelector('.archive-action').click())
+    item('archive','归档',()=>confirmSessionAction(c,'archive',row.querySelector('.archive-action')))
     item('trash-2','删除',()=>confirmSessionAction(c,'delete',row.firstElementChild)).className='danger'
     position()
     menu.firstChild.focus({preventScroll:true})

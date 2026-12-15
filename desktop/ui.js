@@ -93,7 +93,7 @@ function sessionRow(c){
   if(c.pinnedAt)b.prepend(icon('pin'))
   b.classList.toggle('selected',chat?.id===c.id)
   b.dataset.tip=c.title
-  const archive=sessionAction(c,'archive')
+  const archive=sessionAction(c,'archive',true)
   archive.className='archive-action'
   row.append(b,archive)
   return row

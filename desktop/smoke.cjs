@@ -424,11 +424,24 @@ exports.check=async win=>{
     await js("document.querySelector('[data-tab=chat]').click()")
     await libraryButton('打开会话')
     await wait("ready && article.innerText.includes('Hello Pi')")
+    const compactArchive=async(accept=true)=>{
+      await wait("$('#popconfirm.compact:popover-open') && !by('popconfirm').getAnimations().length")
+      if(!await js(`(()=>{
+        const pop=by('popconfirm'),r=pop.getBoundingClientRect()
+        const a=$('.archive-action[aria-expanded=true]').getBoundingClientRect()
+        const [yes,no]=pop.children
+        return pop.textContent==='归档取消' && !pop.querySelector('svg') && document.activeElement===no &&
+          Math.abs(r.left-a.left)<1 && Math.abs(r.top+r.height/2-a.top-a.height/2)<1 &&
+          yes.getBoundingClientRect().right<=no.getBoundingClientRect().left && r.right>a.right
+      })()`))throw Error('Compact archive layout')
+      await js(`$('#popconfirm button:${accept?'first':'last'}-child').click()`)
+      await wait("!by('popconfirm')")
+    }
     await js("input.value='draft';$('#recent .archive-action').click()")
-    await popAction('归档',false)
+    await compactArchive(false)
     await wait("by('unarchive').hidden && visibleChats().length===1")
     await js("$('#recent .archive-action').click()")
-    await popAction('归档')
+    await compactArchive()
     await wait("!by('unarchive').hidden && !by('recent').children.length && input.value==='draft' && article.innerText.includes('Hello Pi')")
     await js("by('search').click()")
     if(await js("!!by('list').querySelector('.row')"))throw Error('Archived chat leaked into search')
@@ -470,7 +483,7 @@ exports.check=async win=>{
     await js("$('.project-toggle').click();recent()")
     await wait("$('.project-sessions').hidden && $('#recent .recent-row').offsetHeight>0")
     await js("$('.project-toggle').click();$('#project-groups .archive-action').click()")
-    await popAction('归档')
+    await compactArchive()
     await wait("!by('unarchive').hidden && !$('#project-groups .recent-row') && !by('recent').children.length")
     await libraryPage('项目与会话管理')
     await js("document.querySelector('[data-tab=project]').click()")
