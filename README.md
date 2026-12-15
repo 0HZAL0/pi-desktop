@@ -2,13 +2,27 @@
 
 基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows x64 桌面客户端，支持流式对话、模型切换、本地项目、附件和会话恢复。
 
+**[下载 Windows x64 安装包](https://github.com/0HZAL0/pi-desktop/releases/latest/download/Pi-Desktop-Setup-x64.exe)** · [版本说明与 SHA-256 校验值](https://github.com/0HZAL0/pi-desktop/releases/latest)
+
 ## 界面预览
 
 | 浅色模式 | 深色模式 |
 | :---: | :---: |
 | [![Pi Desktop 浅色模式主页](docs/screenshots/home-light.png)](docs/screenshots/home-light.png) | [![Pi Desktop 深色模式主页](docs/screenshots/home-dark.png)](docs/screenshots/home-dark.png) |
 
-## 快速开始
+## 安装与启动
+
+下载并运行 `Pi-Desktop-Setup-x64.exe`，按向导完成安装，然后从开始菜单打开 Pi Desktop。安装包已内置 Node.js、Electron 和 Pi Coding Agent。编程模式运行 Bash 命令需要可用的 Bash 环境，推荐安装 [Git for Windows](https://git-scm.com/download/win)。
+
+当前安装包未进行代码签名，Windows 可能提示发布者未知。可在下载目录运行以下 PowerShell 命令，将结果与对应版本发布页的 SHA-256 值核对。
+
+```powershell
+Get-FileHash .\Pi-Desktop-Setup-x64.exe -Algorithm SHA256
+```
+
+安装版的默认工作区位于 `%APPDATA%\Pi Desktop\workspace`。首次使用请按下方说明登录或配置模型服务。
+
+## 从源码运行
 
 安装 Git for Windows 和 Node.js 24.x（含 npm），然后在 PowerShell 中运行以下命令。
 
@@ -27,7 +41,7 @@ npm.cmd run desktop
 
 聊天模式禁用工具。查阅模式允许查找和读取文件。编程模式允许直接运行命令、编辑和写入文件。项目文件夹只是工作目录，查阅和编程均没有文件系统沙箱。仅对可信项目使用这些模式。切换模式或项目会新建会话。桌面端关闭扩展、MCP、技能和提示词模板。
 
-附件随消息发给所选服务。支持文本、源码和常用图片，合计上限 5 MB。桌面会话和附件存放于本机用户数据目录的 sessions 下，默认在 %APPDATA%\Pi Desktop。不会自动导入命令行会话。打开侧栏的「搜索」即可查看全部对话、按标题筛选或将会话移到回收站。
+附件随消息发给所选服务。支持文本、源码和常用图片，合计上限 5 MB。桌面会话和附件存放于本机用户数据目录的 sessions 下，默认在 %APPDATA%\Pi Desktop。不会自动导入命令行会话。
 
 侧栏顶部的三段滑块支持点击、拖动和左右方向键。收起侧栏后，滑块保留在窗口左上方。切换模式会保留待发文字和附件，点击当前模式不会重开会话。生成回复时，请先停止或等待完成再切换。
 
@@ -66,12 +80,14 @@ npm.cmd run desktop
 ## 快捷键
 
 - Ctrl + N 新建对话
-- Ctrl + K 搜索标题
+- Ctrl + K 搜索会话与正文
 - Ctrl + B 切换侧栏
 - Enter 发送，Shift + Enter 换行
 - Esc 停止生成
 
 ## 开发
+
+在 Windows x64 上使用 Node.js 24.x 和 npm，执行 `npm ci` 后运行 `npm run dist:win`，生成 `dist/Pi-Desktop-Setup-x64.exe`。打包命令不会自动发布。
 
 使用 Node.js 22.19+ 或 24.x 和 npm，运行 `npm ci` 还原依赖。需要 Git for Windows。运行 `npm test` 启动独立临时配置和回环地址上的模拟模型，检查桌面窗口、真实 Pi RPC、流式输出、中止和会话恢复，并更新 preview.png。测试不会验证线上账号。
 
