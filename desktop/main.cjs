@@ -148,6 +148,15 @@ const actions={
     return folder
   },
   attachments:used=>pick(win,'files',{start:current?.folder||root,used}),
+  archive({id,archived}){
+    const entry=library.chats.find(c=>c.id===id)
+    if(!entry||typeof archived!=='boolean')throw Error('无效的会话或归档状态')
+    if(Boolean(entry.archivedAt)===archived)return
+    const previous=entry.archivedAt
+    if(archived)entry.archivedAt=Date.now()
+    else delete entry.archivedAt
+    try{save()}catch(error){entry.archivedAt=previous;throw error}
+  },
   remove(item){
     if(item.kind==='project'?current?.folder===item.key:current?.id===item.key)
       throw Error('请先退出当前项目或会话')

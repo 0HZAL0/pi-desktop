@@ -18,7 +18,11 @@
   <button id="profile"><span class="avatar"></span><span id="user"></span><i data-lucide="chevrons-up-down"></i></button>
 </aside>
 <main>
-  <header><button id="show" aria-label="展开侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button><span id="title"></span></header>
+  <header>
+    <button id="show" aria-label="展开侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button>
+    <span id="title"></span>
+    <button id="unarchive" hidden aria-label="取消归档"><i data-lucide="archive-restore"></i>已归档</button>
+  </header>
   <div id="feed"><article></article></div>
   <div id="center">
     <h1>

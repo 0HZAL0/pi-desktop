@@ -82,14 +82,24 @@ modal.onclick=e=>{if(e.target===modal){
  const r=modal.getBoundingClientRect()
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()
 }}
+function visibleChats(){
+  return info.library.chats.filter(c=>!c.archivedAt)
+}
 function recent(){
-  by('recent').replaceChildren(...info.library.chats.map(c=>{
+  by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
+  by('recent').replaceChildren(...visibleChats().map(c=>{
+    const row=el('div','recent-row')
     const b=button(null,c.title,()=>openChat(c.id))
     b.classList.toggle('selected',chat?.id===c.id)
     b.dataset.tip=c.title
-    return b
+    const archive=button('archive','',()=>setArchived(c.id,true))
+    archive.className='archive-action'
+    archive.ariaLabel='归档会话'
+    row.append(b,archive)
+    return row
   }))
 }
+by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
   by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
   by('model').dataset.tip=model?.provider||'配置模型'
@@ -125,7 +135,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   finally{opening=false;update()}
 }
 function searchChats(){
-  dialog('搜索对话',info.library.chats.map(c=>[
+  dialog('搜索对话',visibleChats().map(c=>[
     modes[c.mode][1],c.title,c.folder,()=>openChat(c.id),button('trash-2','',async()=>{
       if(busy||opening)return note('请先结束当前操作')
       const query=by('filter').value
@@ -153,7 +163,7 @@ function settings(){
   dialog('设置',[
     ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
-    ['folder-kanban','项目与会话管理','查看项目、搜索会话或移到回收站',()=>manageLibrary('project')],
+    ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',()=>manageLibrary('project')],
     ['trash-2','回收站','还原、永久删除和自动清理',()=>manageLibrary('trash')],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
