@@ -6,12 +6,6 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="motion.css">
 <body>
-<div id="mode" role="radiogroup" aria-label="对话模式">
-  <span id="mode-thumb" aria-hidden="true"></span>
-  <button role="radio" aria-checked="true" disabled>聊天</button>
-  <button role="radio" aria-checked="false" disabled>查阅</button>
-  <button role="radio" aria-checked="false" disabled>编程</button>
-</div>
 <aside>
   <header><button id="hide" title="收起侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button></header>
   <nav>
@@ -49,6 +43,12 @@
     <div id="notice" role="status"></div>
   </div>
 </main>
+<div id="mode" role="radiogroup" aria-label="对话模式">
+  <span id="mode-thumb" aria-hidden="true"></span>
+  <button role="radio" aria-checked="true" disabled>聊天</button>
+  <button role="radio" aria-checked="false" disabled>查阅</button>
+  <button role="radio" aria-checked="false" disabled>编程</button>
+</div>
 <dialog aria-labelledby="heading">
   <header>
     <button id="back" hidden aria-label="返回设置"><i data-lucide="arrow-left"></i></button>

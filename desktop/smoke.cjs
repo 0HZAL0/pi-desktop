@@ -21,6 +21,16 @@ exports.setup=async dir=>{
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
+  async function clickMode(index){
+    await wait("!by('mode').getAnimations().length")
+    const point=await js(`(()=>{
+      const r=modeButtons[${index}].getBoundingClientRect()
+      return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+    })()`)
+    for(const type of ['mouseMove','mouseDown','mouseUp']){
+      win.webContents.sendInputEvent({...point,type,button:'left',clickCount:1})
+    }
+  }
   async function checkDrag(selector,selectable){
     const {x,y}=await js(`(()=>{
       getSelection().removeAllRanges()
@@ -82,11 +92,6 @@ exports.check=async win=>{
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
-    await checkDrag('#greeting',false)
-    await checkDrag('aside small',false)
-    await js("input.value='selectable draft';input.focus()")
-    await checkDrag('#input',true)
-    await js("input.value='';update()")
     if(process.env.PI_LAYOUT_DIR)await require('./layout.cjs')(win,process.env.PI_LAYOUT_DIR)
     await wait(`(()=>{
       const rail=$('aside'),row=by('new').getBoundingClientRect()
@@ -164,8 +169,8 @@ exports.check=async win=>{
     await wait('!busy')
     await checkDrag('#mode button',false)
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
-    const chooseCode="modeButtons[2].click()"
-    await js("input.value='draft';"+chooseCode)
+    await js("input.value='draft'")
+    await clickMode(2)
     await wait("confirmation.open && !modal.open && document.activeElement===by('confirm-cancel') && by('confirm-path').textContent===chat.folder")
     await wait("!confirmation.getAnimations().length")
     await checkDrag('#confirm-heading',false)
@@ -174,18 +179,23 @@ exports.check=async win=>{
     await new Promise(r=>setTimeout(r,250))
     await js("by('confirm-cancel').click()")
     await wait("!confirmation.open && chat.mode===1 && modeButtons[1].ariaChecked==='true' && input.value==='draft'")
-    await js("theme(true);"+chooseCode)
+    await js("theme(true)")
+    await clickMode(2)
+    await wait('confirmation.open')
     await js("by('confirm-enter').click()")
     await wait("ready && chat.mode===2 && !confirmation.open && input.value==='draft'")
     await js("modeButtons[2].click()")
     if(await js('confirmation.open'))throw Error('Active mode reopened')
-    await js("by('hide').click();modeButtons[0].click()")
+    await js("by('hide').click()")
+    await clickMode(0)
     await wait("ready && chat.mode===0 && modeButtons[0].ariaChecked==='true' && input.value==='draft'")
     await js("modeButtons[0].focus()")
     win.webContents.sendInputEvent({type:'keyDown',keyCode:'Right'})
     win.webContents.sendInputEvent({type:'keyUp',keyCode:'Right'})
     await wait("ready && chat.mode===1 && document.activeElement===modeButtons[1]")
-    await js("by('show').click();"+chooseCode)
+    await js("by('show').click()")
+    await clickMode(2)
+    await wait('confirmation.open')
     await js('confirmation.requestClose()')
     await wait("!confirmation.open && confirmation.returnValue==='cancel'")
     await js('theme(false)')

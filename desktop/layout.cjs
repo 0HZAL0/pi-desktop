@@ -90,6 +90,12 @@ function measure(){
       same('mode thumb',x('#mode-thumb'),x('#mode [aria-checked=true]'))
       fit('#mode')
       if(r('#mode').left<=r(collapsed?'#show':'#hide').right)errors.push('mode overlap')
+      for(const header of document.querySelectorAll('header')){
+        if(getComputedStyle(header).webkitAppRegion!=='drag')continue
+        const drag=header.getBoundingClientRect()
+        if(drag.left<r('#mode').right && drag.right>r('#mode').left &&
+          drag.top<r('#mode').bottom && drag.bottom>r('#mode').top)errors.push('mode in native drag region')
+      }
       if(!collapsed){
         same('right edge',r('kbd').right,r('#profile svg').right)
         same('rail',x('#hide svg'),x('.avatar'))

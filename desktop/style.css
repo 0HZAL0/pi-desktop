@@ -18,11 +18,13 @@ button:hover,.selected{background:var(--hover)}
 button:disabled{cursor:default}
 svg{width:18px;height:18px;stroke-width:1.75;flex:none}
 /* Sidebar and title bar */
-header{height:var(--s12);display:flex;align-items:center;justify-content:space-between;-webkit-app-region:drag;flex:none}
+header{height:var(--s12);display:flex;align-items:center;justify-content:space-between;flex:none}
 aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:0 var(--rail-pad) var(--rail-pad)}
 #hide,#show{position:fixed;inset:var(--s2) auto auto var(--s2);width:34px;height:34px;z-index:1}
 .collapsed #hide{display:none}
-.collapsed main header{padding-left:calc(52px + var(--mode-width) + var(--s4))}
+/* A padded draggable header still intercepts native clicks on Windows.
+   Keep its bounds outside the switch, including during sidebar motion. */
+.collapsed main header{margin-left:calc(52px + var(--mode-width))}
 /* Keep the switch accessible when the sidebar becomes inert. */
 #mode{
   --index:0;position:fixed;z-index:2;top:var(--s2);left:calc(var(--rail) - var(--mode-width) - var(--s2));
@@ -64,7 +66,7 @@ aside small{color:var(--soft);font-size:12px;margin:var(--s6) var(--rail-text) v
 
 /* One column shared by the start screen, composer and conversation. */
 main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;container-type:inline-size}
-main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2)}
+main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2);-webkit-app-region:drag}
 .collapsed aside{margin-left:calc(-1 * var(--rail))}
 #show,#feed,.active #center>h1,.active #tips,[hidden]{display:none!important}
 .collapsed #show{display:flex!important}
