@@ -92,9 +92,19 @@ function active(title){
   by('title').textContent=title||''
   input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
+const codeConfirm=by('code-confirm')
+function confirmCode(folder){
+  by('code-path').textContent=folder
+  codeConfirm.returnValue='cancel'
+  return new Promise(resolve=>{
+    codeConfirm.addEventListener('close',()=>resolve(codeConfirm.returnValue==='enter'),{once:true})
+    codeConfirm.showModal()
+  })
+}
 async function openChat(id=null,mode=0,folder=info.root,keep=false){
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
-  if(mode===2&&!id&&!confirm('编程模式允许 Pi 直接读写文件和执行命令，不限于当前目录。仅在信任项目和模型时使用。\n\n工作目录：'+folder+'\n\n进入编程模式？'))return
+  if(codeConfirm.open)return
+  if(mode===2&&!id&&!(await confirmCode(folder)))return
   ready=false;opening=true;note();update()
   try{
     const result=await call('open',{id,mode,folder})
@@ -337,7 +347,7 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if(modal.open)return
+  if(modal.open||codeConfirm.open)return
   if(e.key==='Escape'&&busy)call('abort')
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
