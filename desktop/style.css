@@ -87,7 +87,7 @@ dialog header{-webkit-app-region:no-drag;font-size:17px;padding-left:8px}
 #confirmation #confirm-enter:hover{background:color-mix(in srgb,var(--accent),var(--ink) 12%)}
 #confirmation button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #heading{flex:1}
-#profile{margin-top:auto}
+#profile{margin-top:auto;gap:6px}
 .hide-copy .answer button{display:none}
 dialog.managing{width:510px;padding:12px 20px 10px}
 .managing header{padding:0;gap:6px}

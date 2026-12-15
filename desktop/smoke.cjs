@@ -51,7 +51,12 @@ exports.check=async win=>{
     await wait(`(()=>{
       const avatar=$('.avatar').getBoundingClientRect()
       const icons=Array.from(document.querySelectorAll('nav svg'),svg=>svg.getBoundingClientRect())
-      return avatar.left===innerHeight-avatar.bottom && icons.length>0 &&
+      const labelsAligned=Array.from(document.querySelectorAll('nav button')).every(button=>{
+        const range=document.createRange()
+        range.selectNodeContents(button.firstElementChild.nextSibling)
+        return range.getBoundingClientRect().left===by('user').getBoundingClientRect().left
+      })
+      return labelsAligned && avatar.left===innerHeight-avatar.bottom && icons.length>0 &&
         icons.every(icon=>icon.left+icon.width/2===avatar.left+avatar.width/2)
     })()`)
     await wait("by('hide').getBoundingClientRect().left===8 && by('hide').getBoundingClientRect().top===8")
