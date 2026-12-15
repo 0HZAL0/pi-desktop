@@ -33,6 +33,10 @@ exports.check=async win=>{
       if(await run(`(()=>{
         const t=document.querySelector('#tooltip:popover-open')
         if(!t||t.textContent!==${JSON.stringify(expected)}||getComputedStyle(t).opacity!=='1')return false
+        const style=getComputedStyle(t)
+        const dark=document.body.classList.contains('dark')
+        if(style.backgroundColor!==(dark?'rgb(61, 61, 57)':'rgb(48, 47, 43)')||
+           style.color!==(dark?'rgb(239, 238, 233)':'rgb(255, 254, 250)'))return false
         const r=t.getBoundingClientRect()
         return r.left>=7 && r.top>=7 && r.right<=innerWidth-7 && r.bottom<=innerHeight-7
       })()`))return
@@ -137,6 +141,14 @@ exports.check=async win=>{
     await wait("!$('#tooltip:popover-open') && !by('tooltip').getClientRects().length")
     const fades=await js("tipFades.join(',')")
     if(fades!==(reduced?'':'in,out,in,out,in,out'))throw Error('Unexpected tooltip transitions: '+fades)
+    await checkTip('#hide','收起侧栏 Ctrl+B')
+    await js('theme(true)')
+    await checkTip('#mode button:nth-of-type(2)','查阅')
+    if(process.env.PI_LAYOUT_DIR){
+      const shot=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
+      fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'dark-tip.png'),shot.toPNG())
+    }
+    await js('theme(false)')
     await checkTip('#hide','收起侧栏 Ctrl+B')
     if(process.env.PI_LAYOUT_DIR){
       const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
@@ -271,8 +283,9 @@ exports.check=async win=>{
     await cancelled("get('cancel').click()")
     await waitClosed()
     await wait("files.length===0 && input.value==='draft'")
-    await js("by('add').click()")
+    await js("theme(true);by('add').click()")
     const file=await picker("box.open && current && !loading")
+    if(!await file("document.body.classList.contains('dark')"))throw Error('Picker theme mismatch')
     await panel(file,'#picker')
     const pickerView=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
     await checkTip('#places button',await file('config.start'),pickerView.webContents)
@@ -283,6 +296,7 @@ exports.check=async win=>{
     if(!await file("selected.size===2"))throw Error('Multi-select failed')
     await file("accept.click()")
     await wait("files.length===2 && files.every(f=>f.size>0)")
+    await js('theme(false)')
     await js("files=[];attachments();by('projects').click();by('list').querySelector('button').click()")
     const folder=await picker("box.open && current && folderOnly && !loading")
     await panel(folder,'#picker')

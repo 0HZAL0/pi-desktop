@@ -48,6 +48,10 @@ aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;backgr
   background:var(--ink);color:var(--card);font-size:12px;line-height:18px;
   overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 2px 6px #0002;pointer-events:none
 }
+.dark #tooltip{
+  background:#3d3d39;color:var(--ink);
+  box-shadow:inset 0 0 0 1px #ffffff20,0 3px 10px #0005
+}
 #mode button:enabled:hover{color:var(--ink)}
 #mode button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #mode.dragging button{cursor:grabbing}
