@@ -12,6 +12,21 @@ module.exports=async(win,dir)=>{
   const original=win.getContentSize()
   await js("document.body.classList.remove('motion');input.blur()")
   await shot('home')
+  await js(`(()=>{
+    const library=info.library
+    const folders=[info.root,'D:/work/Pi Desktop','D:/work/很长的项目名称'+'示例'.repeat(12),'D:/work/文档']
+    const chats=['侧栏布局调整','组件库整理','测试会话分组','新功能想法'].map((title,id)=>({id,title,folder:folders[[1,2,1,0][id]]}))
+    info.library={folders,chats}
+    try{recent()}finally{info.library=library}
+    const groups=document.querySelectorAll('.project-group')
+    groups[1].querySelector('button').click()
+    if(groups.length!==3||groups[0].querySelectorAll('.recent-row').length!==2||
+      groups[0].lastChild.hidden||!groups[1].lastChild.hidden||!groups[2].querySelector('.project-empty')||
+      by('recent').children.length!==4||by('history-list').scrollWidth>by('history-list').clientWidth)
+      throw Error('Project grouping or overflow')
+  })()`)
+  await shot('projects')
+  await js("document.querySelectorAll('.project-toggle')[1].click();recent()")
   await js(`for(const title of ['项目目录结构','界面设计调整','长对话标题'.repeat(8)]){
     by('recent').append(button(null,title,()=>{}))
   }
@@ -108,7 +123,8 @@ function measure(){
         const recentList=by('recent')
         for(const count of [1,40]){
           recentList.replaceChildren(...Array.from({length:count},()=>button(null,name,()=>{})))
-          if((recentList.scrollHeight>recentList.clientHeight)!==(count===40))errors.push('scroll fixture')
+          const history=by('history-list')
+          if((history.scrollHeight>history.clientHeight)!==(count===40))errors.push('scroll fixture')
           for(const row of document.querySelectorAll('nav button,#recent button,#profile')){
             const rect=row.getBoundingClientRect()
             same('sidebar left',rect.left,Math.round(5*devicePixelRatio)/devicePixelRatio)

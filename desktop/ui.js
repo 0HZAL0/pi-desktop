@@ -85,20 +85,47 @@ modal.onclick=e=>{if(e.target===modal){
 function visibleChats(){
   return info.library.chats.filter(c=>!c.archivedAt)
 }
+function sessionRow(c){
+  const row=el('div','recent-row')
+  const b=button(null,c.title,()=>openChat(c.id))
+  b.classList.toggle('selected',chat?.id===c.id)
+  b.dataset.tip=c.title
+  const archive=sessionAction(c,'archive')
+  archive.className='archive-action'
+  const remove=sessionAction(c,'delete')
+  remove.className='delete-action'
+  row.append(b,archive,remove)
+  return row
+}
+const foldedProjects=new Set()
+function projectGroup(folder,chats){
+  const group=el('div','project-group')
+  const list=el('div','project-sessions')
+  const toggle=button('folder',folderName(folder),()=>{
+    if(list.hidden)foldedProjects.delete(folder)
+    else foldedProjects.add(folder)
+    list.hidden=!list.hidden
+    toggle.ariaExpanded=String(!list.hidden)
+  })
+  toggle.className='project-toggle'
+  toggle.dataset.tip=folder
+  toggle.append(icon('chevron-down'))
+  list.hidden=foldedProjects.has(folder)
+  toggle.ariaExpanded=String(!list.hidden)
+  if(chats.length)list.append(...chats.map(sessionRow))
+  else list.append(el('div','project-empty','暂无会话'))
+  group.append(toggle,list)
+  return group
+}
 function recent(){
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
-  by('recent').replaceChildren(...visibleChats().map(c=>{
-    const row=el('div','recent-row')
-    const b=button(null,c.title,()=>openChat(c.id))
-    b.classList.toggle('selected',chat?.id===c.id)
-    b.dataset.tip=c.title
-    const archive=sessionAction(c,'archive')
-    archive.className='archive-action'
-    const remove=sessionAction(c,'delete')
-    remove.className='delete-action'
-    row.append(b,archive,remove)
-    return row
-  }))
+  const chats=visibleChats()
+  const groups=by('project-groups')
+  const folders=info.library.folders.filter(folder=>folder!==info.root)
+  const sessions=Map.groupBy(chats,c=>c.folder)
+  groups.hidden=!folders.length
+  groups.replaceChildren(el('small','','项目'),...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
+  by('recent').replaceChildren(...chats.map(sessionRow))
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
@@ -163,7 +190,7 @@ function settings(){
 function applyFeatures(){
   motion.sync()
   by('tips').hidden=!features.enabled('tips')
-  by('recent').hidden=$('aside small').hidden=!features.enabled('recent')
+  by('history-list').hidden=!features.enabled('recent')
   by('add').hidden=!features.enabled('attachments')
   document.body.classList.toggle('hide-copy',!features.enabled('copy'))
   update()

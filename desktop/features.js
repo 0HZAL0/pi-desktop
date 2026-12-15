@@ -3,7 +3,7 @@ const features = (() => {
   const catalog = [
     {id:'motion', icon:'waves', name:'界面动效', detail:'平滑切换页面和侧栏，跟随系统减少动态效果设置。', defaultOn:true},
     {id:'tips', icon:'sparkles', name:'首页快捷提示', detail:'在输入框下方显示写作、学习等快捷入口。', defaultOn:true},
-    {id:'recent', icon:'history', name:'侧栏最近对话', detail:'隐藏后，仍可通过搜索和对话列表查看历史。', defaultOn:true},
+    {id:'recent', icon:'history', name:'侧栏项目与最近会话', detail:'隐藏后，仍可通过搜索和会话管理查看历史。', defaultOn:true},
     {id:'attachments', icon:'paperclip', name:'文件与图片附件', detail:'允许选择、拖入文件或粘贴图片。', defaultOn:true},
     {id:'enter', icon:'corner-down-left', name:'回车发送', detail:'关闭后，Enter 换行，Ctrl + Enter 发送。', defaultOn:true},
     {id:'copy', icon:'copy', name:'复制回答', detail:'在每条回答下方显示一键复制按钮。', defaultOn:true}

@@ -56,24 +56,33 @@ aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;backgr
 #mode button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #mode.dragging button{cursor:grabbing}
 nav{margin-top:var(--s3)}
-nav button,#recent button{width:100%;height:40px;padding:0 var(--rail-text)}
+nav button,#history-list button{width:100%;height:40px;padding:0 var(--rail-text)}
 nav button{gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--rail-end,var(--avatar-gap))}
 nav b{background:var(--accent);border-radius:50%;color:white;display:grid;place-items:center;width:20px;height:20px;margin:0 -1px}
 nav b svg{width:15px;stroke-width:2.5}
 kbd{margin-left:auto;font:11px "Segoe UI";color:var(--soft);opacity:0}
 button:hover kbd{opacity:1}
-aside small{color:var(--soft);font-size:12px;margin:var(--s6) var(--rail-text) var(--s2);line-height:var(--s5)}
+aside small{display:block;color:var(--soft);font-size:12px;margin:var(--s6) var(--rail-text) var(--s2);line-height:var(--s5)}
 /* Put the scrollbar in the outer gutter so every row keeps the same hit area. */
-#recent{--scrollbar:var(--s1);flex:1;overflow:auto;scrollbar-gutter:stable;margin-right:calc(-1 * var(--scrollbar));margin-bottom:var(--s4)}
-#recent button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#recent button{display:block;height:36px}
+#history-list{--scrollbar:var(--s1);flex:1;overflow:auto;scrollbar-gutter:stable;margin-right:calc(-1 * var(--scrollbar));margin-bottom:var(--s4)}
+#history-list button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#history-list button{display:block;height:36px}
+#history-list .project-toggle{display:flex;gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--avatar-gap)}
+.project-toggle span{flex:1;overflow:hidden;text-overflow:ellipsis}
+.project-toggle svg{color:var(--soft)}
+.project-toggle svg:last-child{width:16px;transition:transform .16s ease}
+.project-toggle[aria-expanded=false] svg:last-child{transform:rotate(-90deg)}
+.project-sessions{--indent:calc(var(--label-edge) - var(--rail-pad));position:relative}
+.project-sessions::before{content:"";position:absolute;inset:4px auto 4px calc(var(--icon-axis) - var(--rail-pad));width:1px;background:var(--line)}
+#history-list .project-sessions .recent-row>button:first-child,.project-empty{padding-left:var(--indent)}
+.project-empty{line-height:32px;color:var(--soft);font-size:13px}
 .recent-row{position:relative}
-#recent .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:68px;background:var(--hover)}
-#recent .recent-row>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
-#recent .recent-row>button.archive-action{right:34px}
-#recent .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child){opacity:1;pointer-events:auto}
-#recent .recent-row>button.delete-action:hover{color:var(--accent)}
-#recent .recent-row svg,#unarchive svg{width:16px;height:16px}
+#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:68px;background:var(--hover)}
+#history-list .recent-row>button:not(:first-child){position:absolute;right:4px;top:4px;display:grid;place-items:center;width:28px;height:28px;padding:0;color:var(--soft);opacity:0;pointer-events:none}
+#history-list .recent-row>button.archive-action{right:34px}
+#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child){opacity:1;pointer-events:auto}
+#history-list .recent-row>button.delete-action:hover{color:var(--accent)}
+#history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 #popconfirm{
   position:fixed;inset:auto;margin:0;width:min(280px,100vw - 16px);padding:16px;

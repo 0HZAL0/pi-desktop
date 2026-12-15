@@ -50,7 +50,7 @@ function sessionAction(c,kind){
     pop.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px'
     pop.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+'px'
     cancel.focus({preventScroll:true})
-    observer.observe(parent||by('recent'),{childList:true,subtree:true})
+    observer.observe(parent||by('history-list'),{childList:true,subtree:true})
     const options={signal:controller.signal,capture:true}
     window.addEventListener('resize',dismiss,options)
     window.addEventListener('blur',dismiss,{signal:controller.signal})
@@ -211,6 +211,6 @@ function renderLibrary(){
   if(!list.children.length)list.append(el('p','',query?'没有匹配的结果':bin?'回收站为空':archived?'暂无归档会话':'暂无会话'))
   libraryStatus.textContent=bin
     ?retention?'移入 '+duration(retention)+' 后永久删除。应用关闭期间到期的内容将在下次启动时清理。':'已关闭自动删除。回收站中的内容会保留到手动删除。'
-    :archived?'归档会话不参与自动清理。取消归档后会重新显示在最近对话和搜索中。'
+    :archived?'归档会话不参与自动清理。取消归档后会重新显示在侧栏和搜索中。'
     :'删除后可在回收站还原。磁盘上的项目文件会保留。'
 }
