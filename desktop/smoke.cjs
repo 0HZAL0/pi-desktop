@@ -48,7 +48,12 @@ exports.check=async win=>{
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
     await wait("by('new').offsetLeft===5 && $('aside').clientWidth-by('new').offsetLeft-by('new').offsetWidth===5")
-    await wait("$('.avatar').getBoundingClientRect().left===14 && innerHeight-$('.avatar').getBoundingClientRect().bottom===14")
+    await wait(`(()=>{
+      const avatar=$('.avatar').getBoundingClientRect()
+      const icons=Array.from(document.querySelectorAll('nav svg'),svg=>svg.getBoundingClientRect())
+      return avatar.left===innerHeight-avatar.bottom && icons.length>0 &&
+        icons.every(icon=>icon.left+icon.width/2===avatar.left+avatar.width/2)
+    })()`)
     await wait("by('hide').getBoundingClientRect().left===8 && by('hide').getBoundingClientRect().top===8")
     await js("by('hide').click()")
     await wait("$('aside').inert && Math.abs($('aside').getBoundingClientRect().right)<1")
