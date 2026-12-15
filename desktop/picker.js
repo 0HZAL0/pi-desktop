@@ -4,7 +4,6 @@ const accept=get('accept'),message=get('message')
 const selected=new Set()
 let config,folderOnly,current,loading=false,submitting=false,sequence=0
 document.body.classList.toggle('dark',localStorage.theme==='dark')
-document.body.classList.toggle('motion',features.enabled('motion')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
 function row(name,icon,click){
   const b=document.createElement('button')
   const label=document.createElement('span')
@@ -76,12 +75,14 @@ async function browse(dir){
     address.select()
     return
   }
+  const changed=current&&current.dir!==result.dir
   current=result
   address.value=current.dir
   address.scrollLeft=address.scrollWidth
   find.value=''
   for(const b of get('places').children)b.classList.toggle('selected',b.dataset.dir===current.dir)
   render()
+  if(changed)motion.reveal(entries,5,185)
   update()
 }
 async function init(){

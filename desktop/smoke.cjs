@@ -265,7 +265,19 @@ exports.check=async win=>{
     await js("$('.provider-dialog input[type=checkbox]').click()")
     await js("$('.remote-models input').click();$('.provider-dialog .primary').click()")
     await wait("!$('.provider-dialog')")
-    await js("by('provider-add').click();by('provider-id').value='custom-model';by('model-name').value='Custom';$('.provider-dialog summary').click();$('.model-api [value=responses]').click();$('.model-level [value=high]').click();$('.provider-dialog .primary').click();by('provider-save').click()")
+    await js("by('provider-add').click();by('provider-id').value='custom-model';by('model-name').value='Custom'")
+    const checkFold=async(selector,trigger,property)=>{
+      const animated=await js(`(()=>{
+        const node=$('${selector}')
+        void node.offsetHeight
+        ${trigger}
+        return node.getAnimations({subtree:true}).some(a=>a.transitionProperty==='${property}')
+      })()`)
+      if(animated===reduced)throw Error('Unexpected fold motion '+selector)
+    }
+    await checkFold('#model-advanced',"by('model-advanced').previousElementSibling.click()",'grid-template-rows')
+    await wait("by('model-advanced').offsetHeight>0 && !by('model-advanced').getAnimations({subtree:true}).length")
+    await js("$('.model-api [value=responses]').click();$('.model-level [value=high]').click();$('.provider-dialog .primary').click();by('provider-save').click()")
     await wait("ready && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && !models.some(m=>m.id==='ignored') && $('[data-provider]')")
     if(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8').includes('demo-secret'))throw Error('Plaintext key')
     const custom=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'providers.json'),'utf8'))[0].models[1]
@@ -284,6 +296,7 @@ exports.check=async win=>{
     }
     await js("by('autoCheck').click();by('autoUpdate').click()")
     await wait("!updateState.autoCheck && updateState.autoUpdate && !$('#update-frequency button:enabled')")
+    await wait("!$('#update-frequency').closest('.fold-region').offsetHeight")
     await js("by('back').click();by('close').click()")
     const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('插件与功能')).click()"
     await js(manage)
@@ -312,6 +325,7 @@ exports.check=async win=>{
     await wait("by('autoCheck').ariaChecked==='false' && by('autoUpdate').ariaChecked==='true' && updateState.phase==='current'")
     await js("by('autoCheck').click();by('autoUpdate').click();by('update-action').click()")
     await wait("updateState.autoCheck && !updateState.autoUpdate && updateState.phase==='current' && $('#update-frequency [aria-pressed=true]:enabled').dataset.days==='3'")
+    if(!await js("$('#update-frequency').closest('.fold-region').offsetHeight>0 && !$('#update-frequency').closest('.fold-region').getAnimations().length"))throw Error('Disabled frequency motion')
     await js("by('back').click();by('close').click()")
     console.log('PASS manual update check and independent update preferences across reload')
     await js(manage)
@@ -620,14 +634,14 @@ exports.check=async win=>{
     const checkFolderIcon=expanded=>wait(`$('.project-toggle').ariaExpanded==='${expanded}' &&
       $('.project-toggle').firstElementChild.isEqualNode(icon('${expanded?'folder-open':'folder'}'))`)
     await checkFolderIcon(true)
-    await js("$('.project-toggle').click()")
+    await checkFold('.project-sessions',"$('.project-toggle').click()",'height')
     await checkFolderIcon(false)
     await js("recent()")
     await checkFolderIcon(false)
     await js("refreshLibrary()")
     await checkFolderIcon(false)
     await wait("$('.project-sessions').hidden && $('#recent .recent-row').offsetHeight>0")
-    await js("$('.project-toggle').click()")
+    await checkFold('.project-sessions',"$('.project-toggle').click()",'height')
     await js("refreshLibrary()")
     await checkFolderIcon(true)
     await js("$('#project-groups .archive-action').click()")

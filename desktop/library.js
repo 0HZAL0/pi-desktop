@@ -165,6 +165,9 @@ async function moveToTrash(kind,key){
   await refreshLibrary()
 }
 function manageLibrary(tab){
+  const resized=motion.measure(modal)
+  const direction=['project','chat','archive','trash']
+  const back=modal.classList.contains('library')&&direction.indexOf(tab)<direction.indexOf(libraryTab)
   libraryTab=tab
   modal.classList.remove('managing','chat-search')
   modal.classList.add('library')
@@ -177,9 +180,10 @@ function manageLibrary(tab){
   filter.value=''
   filter.placeholder=tab==='trash'?'搜索已删除的项目或会话':tab==='archive'?'搜索归档会话或路径':'搜索项目、会话或路径'
   filter.oninput=renderLibrary
-  renderLibrary()
+  renderLibrary(true)
   if(!modal.open)modal.showModal()
-  motion.page(1)
+  resized()
+  motion.page(back?-1:1)
   by('back').focus()
 }
 async function libraryAction(fn){
@@ -191,7 +195,9 @@ async function libraryAction(fn){
     libraryStatus.textContent=e.message
   }finally{libraryPending=false}
 }
-function renderLibrary(){
+function renderLibrary(navigating=false){
+  const resized=navigating===true?null:motion.measure(modal)
+  const slide=motion.selection(libraryTools.querySelector('.library-options'))
   const {folders,chats,trash,retention}=info.library
   const list=by('list'),query=by('filter').value.trim().toLowerCase()
   const match=text=>text.toLowerCase().includes(query)
@@ -202,6 +208,7 @@ function renderLibrary(){
   const group=el('div','library-options')
   function option(label,active,fn){
     const b=button(null,label,fn)
+    b.append(el('i','option-marker'))
     b.setAttribute('aria-pressed',String(active))
     group.append(b)
     return b
@@ -298,4 +305,6 @@ function renderLibrary(){
     ?retention?'移入 '+duration(retention)+' 后永久删除。应用关闭期间到期的内容将在下次启动时清理。':'已关闭自动删除。回收站中的内容会保留到手动删除。'
     :archived?'归档会话不参与自动清理。取消归档后会重新显示在侧栏和搜索中。'
     :'删除后可在回收站还原。磁盘上的项目文件会保留。'
+  resized?.()
+  slide(group)
 }

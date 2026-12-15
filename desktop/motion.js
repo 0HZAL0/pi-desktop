@@ -23,7 +23,7 @@ const motion = (() => {
     cancel(node)
     const animation=node.animate(frames,{duration,delay,easing:settle,fill:'backwards'})
     running.set(node,animation)
-    animation.onfinish=()=>{if(running.get(node)===animation)running.delete(node)}
+    animation.onfinish=animation.oncancel=()=>{if(running.get(node)===animation)running.delete(node)}
   }
   function reveal(node,y=8,duration=185,delay=0){
     play(node,[{opacity:0,translate:'0 '+y+'px'},{opacity:1,translate:'0 0'}],duration,delay)
@@ -55,5 +55,41 @@ const motion = (() => {
     list.scrollTop=0
     play(list,[{opacity:.2,translate:(direction*18)+'px 0'},{opacity:1,translate:'0 0'}],195)
   }
-  return {sync,home,layout,reveal,page}
+  // Measure before a synchronous render. A second render starts at the current
+  // animated dimensions, while the content always uses its natural font size.
+  function measure(node,position){
+    if(!document.body.classList.contains('motion')||!node?.offsetWidth||node.open===false)return position||(()=>{})
+    const width=node.offsetWidth,height=node.offsetHeight,left=node.offsetLeft,top=node.offsetTop
+    return ()=>{
+      cancel(node)
+      if(!node.offsetWidth||node.open===false)return
+      const from={},to={}
+      const dimensions=[['width',width,node.offsetWidth],['height',height,node.offsetHeight]]
+      if(position){
+        position()
+        dimensions.push(['left',left,node.offsetLeft],['top',top,node.offsetTop])
+      }
+      for(const [key,start,end] of dimensions){
+        if(Math.abs(start-end)<2)continue
+        from[key]=start+'px'
+        to[key]=end+'px'
+      }
+      if(Object.keys(from).length)play(node,[from,to],235)
+    }
+  }
+  function selection(group){
+    const active=group?.querySelector('[aria-pressed=true]')
+    if(!active||!document.body.classList.contains('motion'))return ()=>{}
+    const rect=active.querySelector('.option-marker').getBoundingClientRect()
+    const x=rect.left-group.getBoundingClientRect().left
+    return next=>{
+      const target=next.querySelector('[aria-pressed=true]')
+      if(!target||target===active||!rect.width||!target.offsetWidth)return
+      const dx=x-target.offsetLeft
+      if(Math.abs(dx)<1)return
+      const marker=target.querySelector('.option-marker')
+      play(marker,[{translate:dx+'px 0',scale:(rect.width/target.offsetWidth)+' 1'},{translate:'0 0',scale:'1 1'}],205)
+    }
+  }
+  return {sync,home,layout,reveal,page,measure,selection}
 })()

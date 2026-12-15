@@ -39,6 +39,7 @@ function showSidebarMenu(event,row,{session,folder}){
     await refreshLibrary()
   }
   function rename(){
+    const resized=motion.measure(menu,position)
     menu.setAttribute('role','group')
     menu.replaceChildren()
     const form=el('form','')
@@ -58,7 +59,7 @@ function showSidebarMenu(event,row,{session,folder}){
     }
     form.append(field,save)
     menu.append(form)
-    position()
+    resized()
     field.focus({preventScroll:true})
     field.select()
   }
@@ -74,6 +75,7 @@ function showSidebarMenu(event,row,{session,folder}){
     if(chat.id===session.id)await openChat(session.id,0,folder,true)
   }
   function destinations(){
+    const resized=motion.measure(menu,position)
     menu.replaceChildren()
     item('arrow-left','移至项目',main,true)
     menu.append(el('hr',''))
@@ -84,17 +86,18 @@ function showSidebarMenu(event,row,{session,folder}){
       b.disabled=folder===session.folder
       b.lastChild.append(el('em','',folder))
     }
-    position()
+    resized()
     menu.firstChild.focus({preventScroll:true})
   }
   function main(){
+    const resized=menu.childElementCount?motion.measure(menu,position):position
     menu.setAttribute('role','menu')
     menu.replaceChildren()
     item('pencil','重命名',rename,true)
     item(pinned?'pin-off':'pin',pinned?'取消置顶':'置顶',()=>change('pin',{pinned:!pinned}))
     if(project)projectItems()
     else sessionItems(session)
-    position()
+    resized()
     menu.firstChild.focus({preventScroll:true})
   }
   function projectItems(){

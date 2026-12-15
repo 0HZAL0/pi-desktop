@@ -43,12 +43,17 @@ function showUpdateStatus(state){
   meter.hidden=phase!=='downloading'
   meter.value=progress
   for(const key of ['autoCheck','autoUpdate'])by(key).ariaChecked=String(state[key])
-  for(const option of by('update-frequency').children){
+  const group=by('update-frequency')
+  const slide=motion.selection(group)
+  group.closest('.fold-region').inert=!state.autoCheck
+  for(const option of group.children){
     option.disabled=!state.autoCheck
     option.setAttribute('aria-pressed',String(Number(option.dataset.days)===state.intervalDays))
   }
+  slide(group)
 }
 function manageUpdates(){
+  const resized=motion.measure(modal)
   modal.classList.remove('chat-search','library')
   modal.classList.add('managing')
   by('back').hidden=false
@@ -89,14 +94,19 @@ function manageUpdates(){
           catch{by('update-message').textContent='无法保存检查频率，请重试'}
         })
         option.dataset.days=days
+        option.append(el('i','option-marker'))
         group.append(option)
       }
-      list.append(group)
+      const fold=el('div','fold-region'),inner=el('div','')
+      inner.append(group)
+      fold.append(inner)
+      list.append(fold)
     }
   }
   list.append(button('external-link','查看 GitHub 发布页',()=>call('updateReleases')))
   if(!updateState.installed)list.append(el('p','update-hint','当前为非安装版，可检查版本并前往发布页下载。自动安装仅在 Windows 安装版生效。'))
   showUpdateStatus(updateState)
+  resized()
   motion.page(1)
   by('back').focus()
   if(!['downloading','ready','installing'].includes(updateState.phase))call('checkUpdates')

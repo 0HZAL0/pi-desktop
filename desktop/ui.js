@@ -53,6 +53,7 @@ function update(){
   for(const button of modeButtons)button.disabled=!ready||busy
 }
 function dialog(title,rows,placeholder=''){
+  const resized=motion.measure(modal)
   const dynamic=typeof rows==='function'
   by('back').hidden=by('feature-footer').hidden=true
   modal.classList.remove('managing','library')
@@ -70,12 +71,16 @@ function dialog(title,rows,placeholder=''){
     if(dynamic){
       if(!query)return
       const update=rows(query,list)
-      const current=()=>modal.open&&q.oninput===render&&token===revision
+      const current=()=>modal.open&&q.oninput===filterRows&&token===revision
       timer=setTimeout(async()=>{
         if(!current())return
         try{
           const hits=await call('search',query)
-          if(current())update(hits)
+          if(current()){
+            const finish=motion.measure(modal)
+            update(hits)
+            finish()
+          }
         }catch{if(current())update(null)}
       },120)
       return
@@ -86,7 +91,7 @@ function dialog(title,rows,placeholder=''){
       if(group&&group!==lastGroup)list.append(el('p','model-group',group))
       lastGroup=group
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageFeatures,manageUpdates,manageProviders].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageFeatures,manageUpdates,manageProviders,projectSettings,trashSettings].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
       row.append(b)
@@ -94,8 +99,14 @@ function dialog(title,rows,placeholder=''){
     }
     if(!list.children.length)list.append(el('p','','暂无结果'))
   }
-  q.oninput=render
+  function filterRows(){
+    const finish=motion.measure(modal)
+    render()
+    finish()
+  }
+  q.oninput=filterRows
   render()
+  resized()
   if(modal.open){motion.page(-1);by('close').focus()}
   else modal.showModal()
   if(placeholder)q.focus()
@@ -134,7 +145,9 @@ function projectGroup(folder,chats){
   list.hidden=info.library.projectMeta?.[folder]?.folded===true
   const folderIcon=()=>list.hidden?'folder':'folder-open'
   const toggle=button(folderIcon(),projectName(folder),async()=>{
+    group.classList.add('expanding')
     list.hidden=!list.hidden
+    list.inert=list.hidden
     toggle.firstElementChild.replaceWith(icon(folderIcon()))
     toggle.ariaExpanded=String(!list.hidden)
     const meta=info.library.projectMeta??={}
@@ -272,13 +285,15 @@ function searchResults(query,list){
     if(!shown.size)list.append(el('p','','暂无结果'))
   }
 }
+function projectSettings(){manageLibrary('project')}
+function trashSettings(){manageLibrary('trash')}
 function settings(){
   dialog('设置',[
     ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
     ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
-    ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',()=>manageLibrary('project')],
-    ['trash-2','回收站','还原、永久删除和自动清理',()=>manageLibrary('trash')],
+    ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
+    ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
     ['download','检查更新',updateSummary(),manageUpdates],
@@ -294,6 +309,7 @@ function applyFeatures(){
   update()
 }
 function manageFeatures(){
+  const resized=motion.measure(modal)
   modal.classList.remove('chat-search')
   modal.classList.add('managing')
   by('back').hidden=by('feature-footer').hidden=false
@@ -338,6 +354,7 @@ function manageFeatures(){
   by('reset-features').onclick=()=>change(features.reset)
   refresh()
   if(!modal.open)modal.showModal()
+  resized()
   motion.page(1)
   by('back').focus()
 }

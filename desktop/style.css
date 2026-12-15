@@ -252,9 +252,11 @@ dialog:not(.library) :is(#library-tools,#library-status){display:none}
 #library-tools{font-size:13px;flex:none}
 #library-tools>button{margin-left:auto;color:var(--soft)}
 #library-tools button:disabled{opacity:.45}
-.library-options{background:var(--side);padding:3px;border-radius:10px;gap:2px}
-.library-options button{padding:6px 12px;color:var(--soft)}
-.library-options [aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0002}
+.library-options{position:relative;background:var(--side);padding:3px;border-radius:10px;gap:2px}
+.library-options button{position:relative;isolation:isolate;padding:6px 12px;color:var(--soft)}
+.library-options [aria-pressed=true]{color:var(--ink);background:none}
+.option-marker{display:none}
+[aria-pressed=true]>.option-marker{display:block;position:absolute;inset:0;z-index:-1;pointer-events:none;transform-origin:left;background:var(--card);border-radius:inherit;box-shadow:0 1px 3px #0002}
 .library-row{padding:var(--s3) var(--s2);min-height:64px;gap:var(--s2)}
 .library-row+.library-row{border-top:1px solid var(--line)}
 .library-row>svg,.library-row button{color:var(--soft)}
@@ -276,12 +278,13 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 .managing #list button{position:relative}
 .managing #list button+button::before{content:"";position:absolute;inset:0 var(--s2) auto;height:1px;background:var(--line)}
 .managing #list svg{color:var(--soft)}
-.update-card{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:16px;margin:0 8px 8px;border-radius:13px;background:var(--side)}
+.update-card{display:grid;grid-template-columns:1fr auto;column-gap:12px;align-items:center;padding:16px;margin:0 8px 8px;border-radius:13px;background:var(--side)}
 #update-message,.update-hint{font-size:12px;line-height:1.6;color:var(--soft);margin-top:5px}
 .managing #list #update-action{width:auto;padding:8px 12px;white-space:nowrap;background:var(--accent);color:var(--card);font-weight:600;font-size:13px}
 #update-action:hover{filter:brightness(.94)}
 #update-action:disabled{opacity:.6}
 #update-progress{grid-column:1/-1;width:100%;height:6px;accent-color:var(--accent)}
+#update-progress:not([hidden]){margin-top:12px}
 #update-frequency{margin:0 8px 8px}
 #list #update-frequency button{flex:1;justify-content:center;padding:7px 0;font-size:13px}
 #list #update-frequency button span{flex:none}
@@ -289,11 +292,11 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 #update-frequency button:disabled{opacity:.5}
 .provider-panel,.provider-fields,.provider-dialog[open]{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .provider-panel{padding:2px 8px}
-#provider-api{display:grid;grid-template-rows:1fr}
-#provider-api>div{overflow:clip;min-height:0}
+.fold-region{display:grid;grid-template-rows:1fr}
+.fold-region>div{overflow:clip;min-height:0}
 #provider-api label{padding-top:14px}
-#provider-api[inert]{grid-template-rows:0fr}
-#provider-api[inert] label{opacity:0;translate:0 -5px}
+.fold-region[inert]{grid-template-rows:0fr}
+.fold-region[inert]>div>*{opacity:0;translate:0 -5px}
 .provider-panel small,.provider-dialog small,#list .model-group{font-size:12px;color:var(--soft)}
 #list .model-group{margin:12px 0 3px}
 .provider-empty{padding:32px 0 6px;color:var(--soft);text-align:center}
@@ -320,8 +323,10 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 .segments button[aria-pressed=true]{color:var(--ink);font-weight:600}
 .provider-dialog[open]{display:flex;flex-direction:column}
 .provider-dialog header,.provider-dialog footer{flex:none}
-.provider-dialog summary{cursor:pointer;color:var(--soft);padding:5px 0}
-.provider-dialog details .provider-fields{margin-top:10px}
+.provider-dialog [aria-controls=model-advanced]{color:var(--soft);padding:5px 0;gap:5px}
+.provider-dialog [aria-controls=model-advanced] svg{width:15px;transition:rotate 205ms var(--settle)}
+.provider-dialog [aria-expanded=true] svg{rotate:90deg}
+#model-advanced .provider-fields{padding:10px 3px 3px}
 .provider-dialog>.provider-fields{overflow:auto;padding:3px}
 .remote-models{overflow:auto;padding-block:3px;scrollbar-gutter:stable}
 .provider-dialog>label.provider-line{margin-right:var(--scrollbar)}

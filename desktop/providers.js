@@ -71,11 +71,17 @@ function providerPanel(title,back){
   const panel=el('div','provider-panel')
   by('list').replaceChildren(panel)
   by('list').scrollTop=0
-  motion.page(back===settings?-1:1)
   by('back').focus()
   return panel
 }
 async function manageProviders(){
+  const previous=by('list').firstChild
+  let data
+  try{data=await call('providers')}catch(e){fail(e);return}
+  if(!modal.open||previous!==by('list').firstChild)return
+  const resized=motion.measure(modal)
+  const returning=!!by('provider-name')
+  const refreshing=!!by('provider-new')
   const panel=providerPanel('模型服务',settings)
   const status=el('small','provider-status')
   panel.append(status)
@@ -87,7 +93,7 @@ async function manageProviders(){
     }catch(e){panel.inert=false;status.textContent=providerError(e)}
   }
   try{
-    const {items,showPi}=await call('providers')
+    const {items,showPi}=data
     const add=button('plus','添加提供商',()=>editProvider({name:'',enabled:true,protocol:'gpt',api:'chat',url:providerUrls.gpt,models:[]}))
     add.id='provider-new'
     if(!items.length)panel.append(el('div','provider-empty','暂无模型提供商'))
@@ -101,6 +107,8 @@ async function manageProviders(){
     },next=>save({order:next.map(p=>p.id)})),add,
     providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),status)
   }catch(e){status.textContent=providerError(e)}
+  resized()
+  if(!refreshing)motion.page(returning?-1:1)
 }
 function providerDialog(title){
   const d=el('dialog','provider-dialog')
@@ -157,7 +165,11 @@ function chooseRemote(ids,existing,add){
     if(!matches.length)list.append(el('small','','没有匹配的模型'))
     refresh()
   }
-  query.oninput=render
+  query.oninput=()=>{
+    const resized=motion.measure(d)
+    render()
+    resized()
+  }
   render()
   d.showModal()
   query.focus()
@@ -169,7 +181,8 @@ function modelEditor(item,index,done){
   fields.innerHTML=`
     <label>模型 ID<input id="provider-id" placeholder="上游提供的模型 ID" spellcheck="false"></label>
     <label>显示名称<input id="model-name" placeholder="默认使用模型 ID"></label>
-    <details><summary>高级参数</summary>
+    <div><button aria-expanded="false" aria-controls="model-advanced">高级参数</button>
+      <div class="fold-region" id="model-advanced" inert><div>
       <div class="provider-fields">
         <div class="provider-line">
           <label>上下文长度<input id="context-window" type="number" min="1"></label>
@@ -179,8 +192,15 @@ function modelEditor(item,index,done){
         <label class="model-level">推理档位</label>
         <label class="model-api">接口类型</label>
       </div>
-    </details>`
+      </div></div>
+    </div>`
   d.append(fields)
+  const advanced=by('model-advanced'),toggle=advanced.previousElementSibling
+  toggle.prepend(icon('chevron-right'))
+  toggle.onclick=()=>{
+    advanced.inert=!advanced.inert
+    toggle.ariaExpanded=String(!advanced.inert)
+  }
   const id=by('provider-id'),name=by('model-name'),context=by('context-window'),max=by('max-tokens')
   id.value=m.id
   name.value=m.name===m.id?'':m.name
@@ -213,12 +233,13 @@ function modelEditor(item,index,done){
 }
 
 function editProvider(item){
+  const resized=motion.measure(modal)
   const panel=providerPanel(item.id?'编辑提供商':'添加提供商',manageProviders)
   panel.innerHTML=`
     <label>名称<input id="provider-name" placeholder="提供商名称" maxlength="80"></label>
     <div>
       <label id="provider-protocol">接口协议</label>
-      <div id="provider-api"><div><label>接口类型</label></div></div>
+      <div id="provider-api" class="fold-region"><div><label>接口类型</label></div></div>
     </div>
     <label>API 地址<input id="provider-url" spellcheck="false" autocomplete="off"></label>
     <div class="provider-fields"><label for="provider-key">API 密钥</label>
@@ -272,6 +293,7 @@ function editProvider(item){
   }
   const current=()=>panel.isConnected&&modal.open
   function render(){
+    const finish=motion.measure(modal)
     count.textContent='模型列表 · '+item.models.length
     rows.replaceChildren(sortable(item.models,(m,i)=>{
       const edit=button(null,m.name,()=>modelEditor(item,i,model=>{item.models[i]=model;render()}))
@@ -295,6 +317,7 @@ function editProvider(item){
       return [edit,test,del]
     },next=>{item.models=next;render()}))
     status.textContent=''
+    finish()
   }
   const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()}))
   add.id='provider-add'
@@ -327,5 +350,7 @@ function editProvider(item){
   remove.onblur=()=>{delete remove.dataset.confirm;remove.textContent='删除提供商'}
   modal.addEventListener('close',()=>{key.value='';panel.remove()},{once:true})
   render()
+  resized()
+  motion.page(1)
   name.focus()
 }
