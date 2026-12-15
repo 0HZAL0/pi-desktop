@@ -43,6 +43,10 @@ function showUpdateStatus(state){
   meter.hidden=phase!=='downloading'
   meter.value=progress
   for(const key of ['autoCheck','autoUpdate'])by(key).ariaChecked=String(state[key])
+  for(const option of by('update-frequency').children){
+    option.disabled=!state.autoCheck
+    option.setAttribute('aria-pressed',String(Number(option.dataset.days)===state.intervalDays))
+  }
 }
 function manageUpdates(){
   modal.classList.remove('chat-search','library')
@@ -60,7 +64,7 @@ function manageUpdates(){
     <progress id="update-progress" max="100" hidden></progress>`
   list.append(card)
   for(const [key,symbol,label,detail] of [
-    ['autoCheck','refresh-cw','自动检查更新','启动时及运行期间每 6 小时检查一次'],
+    ['autoCheck','refresh-cw','自动检查更新','按所选频率检查 GitHub 正式版'],
     ['autoUpdate','download','自动更新','发现新版本时自动下载，退出应用后安装']
   ]){
     const b=button(symbol,label,async()=>{
@@ -73,6 +77,22 @@ function manageUpdates(){
     b.lastChild.append(el('em','',detail))
     b.append(el('span','toggle'))
     list.append(b)
+    if(key==='autoCheck'){
+      const group=el('div','library-options')
+      group.id='update-frequency'
+      group.setAttribute('role','group')
+      group.ariaLabel='自动检查频率'
+      for(const [days,text] of [[0,'每次启动'],[1,'每天'],[3,'每三天'],[7,'每周']]){
+        const option=button(null,text,async()=>{
+          if(updateState.intervalDays===days)return
+          try{await call('updateSettings',{key:'intervalDays',value:days})}
+          catch{by('update-message').textContent='无法保存检查频率，请重试'}
+        })
+        option.dataset.days=days
+        group.append(option)
+      }
+      list.append(group)
+    }
   }
   list.append(button('external-link','查看 GitHub 发布页',()=>call('updateReleases')))
   if(!updateState.installed)list.append(el('p','update-hint','当前为非安装版，可检查版本并前往发布页下载。自动安装仅在 Windows 安装版生效。'))

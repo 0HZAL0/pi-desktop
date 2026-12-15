@@ -231,8 +231,12 @@ exports.check=async win=>{
     const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)
     await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
+    for(const days of [0,1,7,3]){
+      await js(`$('#update-frequency [data-days="${days}"]').click()`)
+      await wait(`updateState.intervalDays===${days} && $('#update-frequency [aria-pressed=true]').dataset.days==='${days}'`)
+    }
     await js("by('autoCheck').click();by('autoUpdate').click()")
-    await wait("!updateState.autoCheck && updateState.autoUpdate")
+    await wait("!updateState.autoCheck && updateState.autoUpdate && !$('#update-frequency button:enabled')")
     await js("by('back').click();by('close').click()")
     const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('插件与功能')).click()"
     await js(manage)
@@ -256,11 +260,11 @@ exports.check=async win=>{
     if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
     await reload()
     await wait("ready && model.provider==='fixture' && features.catalog.every(f=>!features.enabled(f.id))")
-    await wait("!updateState.autoCheck && updateState.autoUpdate")
+    await wait("!updateState.autoCheck && updateState.autoUpdate && updateState.intervalDays===3")
     await js(updates)
     await wait("by('autoCheck').ariaChecked==='false' && by('autoUpdate').ariaChecked==='true' && updateState.phase==='current'")
     await js("by('autoCheck').click();by('autoUpdate').click();by('update-action').click()")
-    await wait("updateState.autoCheck && !updateState.autoUpdate && updateState.phase==='current'")
+    await wait("updateState.autoCheck && !updateState.autoUpdate && updateState.phase==='current' && $('#update-frequency [aria-pressed=true]:enabled').dataset.days==='3'")
     await js("by('back').click();by('close').click()")
     console.log('PASS manual update check and independent update preferences across reload')
     await js(manage)

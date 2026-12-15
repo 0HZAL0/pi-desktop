@@ -45,7 +45,7 @@ test('auto update checks the fixed repository and installs only on quit',async t
 test('manual check and explicit installation work with both preferences off',async t=>{
   const {updater,calls,installed,saved}=fixture(t)
   for(const key of ['autoCheck','autoUpdate'])updater.configure({key,value:false})
-  assert.deepEqual(saved.at(-1),{autoCheck:false,autoUpdate:false})
+  assert.deepEqual(saved.at(-1),{autoCheck:false,autoUpdate:false,intervalDays:0,checkedAt:0})
   assert.throws(()=>updater.configure({key:'url',value:true}))
   await updater.check()
   assert.equal(calls.length,0)
@@ -56,6 +56,48 @@ test('manual check and explicit installation work with both preferences off',asy
   updater.quit()
   assert.equal(installed.length,1)
 })
+test('startup checks run once per launch, even with a recent saved check',async t=>{
+  const {updater,calls}=fixture(t,{preferences:{checkedAt:Date.now(),intervalDays:6}})
+  assert.equal(updater.status().intervalDays,0)
+  assert.throws(()=>updater.configure({key:'intervalDays',value:2}))
+  assert.throws(()=>updater.configure({key:'checkedAt',value:0}))
+  await updater.scheduledCheck()
+  assert.equal(calls.length,0)
+  await updater.scheduledCheck(true)
+  await updater.scheduledCheck(true)
+  await updater.scheduledCheck()
+  assert.equal(calls.length,1)
+})
+for(const intervalDays of [1,3,7]){
+  test('check every '+intervalDays+' days across restarts and manual checks',async t=>{
+    let time=Date.now()
+    const now=()=>time
+    const first=fixture(t,{now,preferences:{intervalDays}})
+    await first.updater.scheduledCheck(true)
+    assert.equal(first.calls.length,1)
+    const interval=intervalDays*86400000
+    time+=interval-1
+    const {updater,calls,saved}=fixture(t,{now,preferences:first.saved.at(-1)})
+    await updater.scheduledCheck(true)
+    assert.equal(calls.length,0)
+    time++
+    await updater.scheduledCheck()
+    assert.equal(calls.length,1)
+    time+=interval/2
+    await updater.check(true)
+    time+=interval/2
+    await updater.scheduledCheck()
+    assert.equal(calls.length,2)
+    updater.configure({key:'autoCheck',value:false})
+    time+=interval
+    await updater.scheduledCheck(true)
+    assert.equal(calls.length,2)
+    updater.configure({key:'autoCheck',value:true})
+    await updater.scheduledCheck()
+    assert.equal(calls.length,3)
+    assert.equal(saved.at(-1).intervalDays,intervalDays)
+  })
+}
 test('corrupt or modified files never launch',async t=>{
   for(const tamper of [false,true]){
     const {dir,updater,installed}=fixture(t,{fetch:async url=>url.endsWith('/latest')?

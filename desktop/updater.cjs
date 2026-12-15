@@ -8,6 +8,8 @@ const repo='0HZAL0/pi-desktop'
 const latest='https://api.github.com/repos/'+repo+'/releases/latest'
 const installer='Pi-Desktop-Setup-x64.exe'
 const releases='https://github.com/'+repo+'/releases'
+const intervals=[0,1,3,7] // 0 = once per application launch
+const day=86400000
 
 function versionParts(version){
   if(!/^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(version))
@@ -37,7 +39,7 @@ function verify(file,release){
   }finally{fs.closeSync(fd)}
 }
 
-function createUpdater({version,dir,preferences={},save,notify,fetch,install}){
+function createUpdater({version,dir,preferences={},save,notify,fetch,install,now=Date.now}){
   // A running Windows installer cannot remove its own executable.
   function cleanup(){
     if(!install||!fs.existsSync(dir))return
@@ -47,9 +49,12 @@ function createUpdater({version,dir,preferences={},save,notify,fetch,install}){
       }
     }catch{ /* An installer may still be in use. Retry on the next startup. */ }
   }
-  const prefs={autoCheck:preferences.autoCheck!==false,autoUpdate:preferences.autoUpdate===true}
+  const prefs={autoCheck:preferences.autoCheck!==false,autoUpdate:preferences.autoUpdate===true,
+    intervalDays:intervals.includes(preferences.intervalDays)?preferences.intervalDays:0}
   let release,file,controller,automatic=false
-  const state={version,installed:!!install,phase:'idle',progress:0,error:'',checkedAt:0}
+  let lastAttempt=0
+  const checkedAt=Number.isSafeInteger(preferences.checkedAt)&&preferences.checkedAt>0?preferences.checkedAt:0
+  const state={version,installed:!!install,phase:'idle',progress:0,error:'',checkedAt}
   const status=()=>({...state,...prefs,latest:release?.version,size:release?.size})
   function publish(phase,error=''){
     Object.assign(state,{phase,error})
@@ -59,16 +64,30 @@ function createUpdater({version,dir,preferences={},save,notify,fetch,install}){
     if(file)try{fs.unlinkSync(file)}catch{}
     file=null
   }
+  function scheduledCheck(startup=false){
+    if(!prefs.autoCheck)return
+    if(prefs.intervalDays===0){
+      if(!startup||lastAttempt)return
+    }else{
+      const previous=Math.max(state.checkedAt,lastAttempt)
+      const time=now()
+      if(previous&&time>=previous&&time-previous<prefs.intervalDays*day)return
+    }
+    return check()
+  }
   async function check(manual=false){
     if(!manual&&!prefs.autoCheck)return
     if(['checking','downloading','ready'].includes(state.phase))return
+    lastAttempt=now()
     publish('checking')
     try{
       const response=await fetch(latest,{headers:{Accept:'application/vnd.github+json','User-Agent':'Pi-Desktop/'+version},
         cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)})
       if(!response.ok)throw Error('GitHub 请求失败（HTTP '+response.status+'）')
       release=releaseInfo(await response.json(),version)
-      state.checkedAt=Date.now()
+      state.checkedAt=now()
+      try{save({...prefs,checkedAt:state.checkedAt})}
+      catch(e){console.error('无法保存检查时间',e.message)}
       publish(release?'available':'current')
       if(release&&install&&prefs.autoUpdate&&(manual||prefs.autoCheck))await download(true)
     }catch(e){
@@ -108,8 +127,8 @@ function createUpdater({version,dir,preferences={},save,notify,fetch,install}){
     }finally{controller=null}
   }
   function configure({key,value}){
-    if(!Object.hasOwn(prefs,key)||typeof value!=='boolean')throw Error('无效的更新设置')
-    save({...prefs,[key]:value})
+    if(!Object.hasOwn(prefs,key)||(key==='intervalDays'?!intervals.includes(value):typeof value!=='boolean'))throw Error('无效的更新设置')
+    save({...prefs,checkedAt:state.checkedAt,[key]:value})
     prefs[key]=value
     notify(status())
     if(key==='autoUpdate'&&!value&&automatic)controller?.abort()
@@ -133,6 +152,6 @@ function createUpdater({version,dir,preferences={},save,notify,fetch,install}){
     controller?.abort()
     if(!apply())removeFile()
   }
-  return {status,configure,check,download,cancel:()=>controller?.abort(),apply,quit,cleanup}
+  return {status,configure,check,scheduledCheck,download,cancel:()=>controller?.abort(),apply,quit,cleanup}
 }
 module.exports={createUpdater,releaseInfo,releases}

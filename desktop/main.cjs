@@ -392,8 +392,8 @@ else {
     })
     await createWindow()
     if(!test){
-      setTimeout(()=>updater.check(),5000).unref()
-      setInterval(()=>updater.check(),6*60*60*1000).unref()
+      setTimeout(()=>updater.scheduledCheck(true),5000).unref()
+      setInterval(()=>updater.scheduledCheck(),60000).unref()
     }
   })
 }
