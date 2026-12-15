@@ -235,6 +235,20 @@ exports.check=async win=>{
     await js("by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()")
     await wait("by('provider-new') && !$('[data-provider]')")
     await js("by('provider-new').click()")
+    if(!await js(`(()=>{
+      const url=by('provider-url'),toggle=by('provider-suffix')
+      if(url.value||url.placeholder!=='https://api.openai.com'||toggle.ariaChecked!=='true')return false
+      toggle.click()
+      if(url.value||url.placeholder!=='https://api.openai.com/v1')return false
+      url.value='https://example.org/proxy'
+      $('#provider-protocol [value=gemini]').click()
+      toggle.click()
+      const ok=url.value==='https://example.org/proxy'&&toggle.textContent.includes('/v1beta')
+        &&toggle.getBoundingClientRect().left>=url.getBoundingClientRect().right
+      $('#provider-protocol [value=gpt]').click()
+      url.value=''
+      return ok
+    })()`))throw Error('API suffix control or placeholder mismatch')
     await wait("!document.getAnimations().length")
     const fold=await js(`(()=>{
       const row=by('provider-api'),height=()=>row.offsetHeight

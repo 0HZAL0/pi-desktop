@@ -1,5 +1,5 @@
 const providerTypes={gpt:'OpenAI',claude:'Anthropic',gemini:'Gemini'}
-const providerUrls={gpt:'https://api.openai.com/v1',claude:'https://api.anthropic.com',gemini:'https://generativelanguage.googleapis.com/v1beta'}
+const providerUrls={gpt:'https://api.openai.com',claude:'https://api.anthropic.com',gemini:'https://generativelanguage.googleapis.com'}
 const providerApis={chat:'Chat Completions',responses:'Responses'}
 const providerError=e=>e.message.split('Error: ').pop()
 
@@ -94,7 +94,7 @@ async function manageProviders(){
   }
   try{
     const {items,showPi}=data
-    const add=button('plus','添加提供商',()=>editProvider({name:'',enabled:true,protocol:'gpt',api:'chat',url:providerUrls.gpt,models:[]}))
+    const add=button('plus','添加提供商',()=>editProvider({name:'',enabled:true,protocol:'gpt',api:'chat',url:'',autoSuffix:true,models:[]}))
     add.id='provider-new'
     if(!items.length)panel.append(el('div','provider-empty','暂无模型提供商'))
     panel.append(sortable(items,p=>{
@@ -241,7 +241,9 @@ function editProvider(item){
       <label id="provider-protocol">接口协议</label>
       <div id="provider-api" class="fold-region"><div><label>接口类型</label></div></div>
     </div>
-    <label>API 地址<input id="provider-url" spellcheck="false" autocomplete="off"></label>
+    <div class="provider-fields"><label for="provider-url">API 地址</label>
+      <div class="provider-line"><input id="provider-url" spellcheck="false" autocomplete="off"></div>
+    </div>
     <div class="provider-fields"><label for="provider-key">API 密钥</label>
       <div class="provider-line"><input id="provider-key" type="password" autocomplete="off"></div>
     </div>
@@ -256,6 +258,20 @@ function editProvider(item){
   panel.prepend(enabled)
   name.value=item.name
   url.value=item.url
+  const suffixSwitch=providerSwitch('自动补全',item.autoSuffix,on=>{
+    item.autoSuffix=on
+    suffixSwitch.ariaChecked=String(on)
+    updateSuffix()
+  })
+  suffixSwitch.id='provider-suffix'
+  url.after(suffixSwitch)
+  function updateSuffix(){
+    const suffix=item.protocol==='gemini'?'/v1beta':'/v1'
+    url.placeholder=providerUrls[item.protocol]+(item.autoSuffix?'':suffix)
+    suffixSwitch.firstChild.textContent='自动补全 '+suffix
+    suffixSwitch.dataset.tip='开启后自动补全版本后缀，关闭后按填写的地址请求'
+  }
+  updateSuffix()
   key.placeholder=item.hasKey?'已加密保存 · 留空沿用':'可留空'
   const eye=button('eye','',()=>{
     key.type=key.type==='password'?'text':'password'
@@ -278,8 +294,8 @@ function editProvider(item){
   api.querySelector('label').append(segments(providerApis,item.api,v=>item.api=v))
   by('provider-protocol').append(segments(providerTypes,item.protocol,v=>{
     if(v===item.protocol)return
-    if(!url.value||url.value===providerUrls[item.protocol])url.value=providerUrls[v]
     item.protocol=v
+    updateSuffix()
     api.inert=v!=='gpt'
   }))
   const args=()=>({...item,name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})

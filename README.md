@@ -48,11 +48,13 @@ npm.cmd run desktop
 
 点击左下角账户，打开「设置 → 模型服务 → 添加提供商」，填写名称并选择协议。初始列表为空，同一协议可添加多个提供商，也可以先保存提供商，稍后添加模型。支持 HTTPS 和本机回环 HTTP 地址。第三方网关请按服务商说明保留路径前缀。
 
-| 协议 | 默认接口地址 |
+新建提供商时，API 地址栏里的灰色示例仅供参考，请填写实际地址。右侧「自动补全」默认开启，OpenAI 和 Anthropic 会补上 `/v1`，Gemini 会补上 `/v1beta`。已填写的版本号会保留。如果网关不需要版本号，可关闭开关。每个提供商单独保存此设置。
+
+| 协议 | 开启自动补全时的地址示例 |
 | --- | --- |
-| OpenAI · Chat Completions 或 Responses | `https://api.openai.com/v1` |
+| OpenAI · Chat Completions 或 Responses | `https://api.openai.com` |
 | Claude · Anthropic Messages | `https://api.anthropic.com` |
-| Gemini · Google GenerateContent | `https://generativelanguage.googleapis.com/v1beta` |
+| Gemini · Google GenerateContent | `https://generativelanguage.googleapis.com` |
 
 点击「获取模型」，在弹出的窗口右侧勾选模型，再点击「添加」。搜索时全选仅作用于当前结果。关闭窗口后会丢弃未添加的候选项。也可点击模型列表旁的加号手动添加。点击模型可修改显示名称，展开「高级参数」可设置上下文长度、最大输出、图片支持及推理档位。OpenAI 模型可继承提供商的接口类型，也可单独指定 Chat Completions 或 Responses。请根据实际模型能力设置参数。
 

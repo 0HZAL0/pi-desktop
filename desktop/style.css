@@ -315,6 +315,8 @@ dialog[aria-labelledby="heading"][open]{display:flex;flex-direction:column;gap:v
 .provider-rows .drop{background:var(--hover);border-color:var(--accent)}
 .provider-panel [role=switch],.model-images button{padding:6px 0;width:100%;background:none}
 .provider-rows [role=switch]{width:auto;padding:8px}
+#provider-url::placeholder{color:var(--soft);opacity:.78}
+#provider-suffix{width:auto;white-space:nowrap;font-size:12px;color:var(--soft);margin-left:4px}
 .provider-panel footer,.provider-dialog footer{margin-top:2px}
 #provider-remove,.provider-dialog footer small{margin-right:auto;color:var(--soft)}
 .segments{position:relative;display:flex;padding:3px;background:var(--side);border-radius:10px}

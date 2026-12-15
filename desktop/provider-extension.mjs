@@ -6,7 +6,19 @@ export default async function(pi){
     process.send('providers')
   })
   process.disconnect()
-  for(const {provider,config} of providers)pi.registerProvider(provider,config)
+  for(const {provider,config,manualAnthropic} of providers){
+    if(manualAnthropic){
+      // Anthropic's SDK adds /v1 even when the gateway uses an unversioned path.
+      const {streamSimple}=await import('@earendil-works/pi-ai/api/anthropic-messages')
+      config.streamSimple=(model,context,options)=>streamSimple(model,context,{
+        ...options,fetch:(url,init)=>{
+          const endpoint=String(url).replace(/\/v1\/messages(?=\?|$)/,'/messages')
+          return (options.fetch??fetch)(endpoint,init)
+        }
+      })
+    }
+    pi.registerProvider(provider,config)
+  }
   // Pi requires a non-empty credential for registration. Remove the placeholder on the wire.
   pi.on('before_provider_headers',({headers},ctx)=>{
     if(!providers.some(p=>p.anonymous&&p.provider===ctx.model?.provider))return

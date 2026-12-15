@@ -5,7 +5,7 @@ const protocols={
   claude:{name:'Claude',api:'anthropic-messages',url:'https://api.anthropic.com'},
   gemini:{name:'Gemini',api:'google-generative-ai',url:'https://generativelanguage.googleapis.com/v1beta'}
 }
-function normalize(id,value){
+function normalize(id,value,autoSuffix=true){
   if(!Object.hasOwn(protocols,id))throw Error('未知协议')
   let url
   try{url=new URL(value.trim())}catch{throw Error('请输入有效的接口地址')}
@@ -13,9 +13,10 @@ function normalize(id,value){
   if(url.protocol!=='https:'&&!(local&&url.protocol==='http:'))throw Error('请使用 HTTPS 或本机 HTTP 地址')
   if(url.username||url.password||/[?#$]/.test(url.href))throw Error('地址不能包含凭据、查询参数、变量或片段')
   let base=url.href.replace(/\/+$/,'')
-  if(id==='claude')base=base.replace(/\/v1(?:\/messages)?$/,'')
+  if(id==='claude')base=base.replace(/\/messages$/,'')
   if(id==='gpt')base=base.replace(/\/(?:chat\/completions|responses)$/,'')
-  if(base===url.origin&&id!=='claude')base+=id==='gpt'?'/v1':'/v1beta'
+  if(autoSuffix&&!/\/v\d+(?:\.\d+)?(?:alpha|beta|preview)?\d*$/i.test(new URL(base).pathname))
+    base+=id==='gemini'?'/v1beta':'/v1'
   return base
 }
 function modelId(value){
@@ -30,7 +31,7 @@ function auth(id,key){
 }
 async function discover({id,baseUrl,key},fetch){
   const headers=auth(id,key)
-  const url=new URL(baseUrl+(id==='claude'?'/v1/models':'/models'))
+  const url=new URL(baseUrl+'/models')
   const signal=AbortSignal.timeout(20000),models=new Set(),seen=new Set()
   for(;;){
     let response
@@ -73,7 +74,7 @@ async function probe({id,baseUrl,key},api,model,fetch){
   const messages=[{role:'user',content:'Reply OK'}]
   const [suffix,body]=api==='openai-responses'?['/responses',{model,input:'Reply OK',max_output_tokens:16,store:false}]
     :id==='gemini'?['/models/'+encodeURIComponent(model)+':generateContent',{contents:[{parts:[{text:'Reply OK'}]}],generationConfig:{maxOutputTokens:16}}]
-    :id==='claude'?['/v1/messages',{model,messages,max_tokens:16}]
+    :id==='claude'?['/messages',{model,messages,max_tokens:16}]
     :['/chat/completions',{model,messages,max_completion_tokens:16}]
   let response
   try{response=await fetch(baseUrl+suffix,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(25000),redirect:'error'})}
@@ -88,20 +89,26 @@ function createProviders(dir,storage,fetch){
   function read(){
     if(!fs.existsSync(file))return []
     const data=JSON.parse(fs.readFileSync(file,'utf8'))
-    if(Array.isArray(data))return data
     // Keep legacy provider identifiers so existing session preferences remain valid.
-    return Object.entries(data).map(([id,p])=>({id,protocol:id,name:protocols[id].name,enabled:true,
+    const items=Array.isArray(data)?data:Object.entries(data).map(([id,p])=>({id,protocol:id,name:protocols[id].name,enabled:true,
       api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(cleanModel)}))
+    // Older Anthropic entries stored the SDK root, other entries the effective base.
+    return items.map(p=>{
+      if(typeof p.autoSuffix==='boolean')return p
+      const url=p.baseUrl,baseUrl=p.protocol==='claude'?url+'/v1':url
+      return {...p,url,baseUrl,autoSuffix:normalize(p.protocol,url)===baseUrl}
+    })
   }
   function write(items){
     fs.writeFileSync(file+'.tmp',JSON.stringify(items),{mode:0o600})
     fs.renameSync(file+'.tmp',file)
   }
   async function resolve(arg,saved){
-    const id=arg.protocol,baseUrl=normalize(id,arg.url)
+    const id=arg.protocol,baseUrl=normalize(id,arg.url,arg.autoSuffix??saved?.autoSuffix)
     let key=arg.key?.trim()||''
     if(!key&&saved?.secret&&!arg.clearKey){
-      if(saved.baseUrl!==baseUrl||saved.protocol!==id)throw Error('地址或协议已变更，请重新填写密钥或选择清除密钥')
+      const sameInput=normalize(id,arg.url,false)===normalize(id,saved.url,false)
+      if((saved.baseUrl!==baseUrl&&!sameInput)||saved.protocol!==id)throw Error('地址或协议已变更，请重新填写密钥或选择清除密钥')
       key=(await storage.decryptStringAsync(Buffer.from(saved.secret,'base64'))).result
     }
     if(key&&(!/^[!-~]+$/.test(key)||key.includes('$')||key.startsWith('!')))throw Error('密钥格式无效')
@@ -109,7 +116,7 @@ function createProviders(dir,storage,fetch){
   }
   const find=id=>read().find(p=>p.id===id)
   return {
-    list:()=>read().map(({secret,baseUrl,...item})=>({...item,url:baseUrl,hasKey:!!secret})),
+    list:()=>read().map(({secret,baseUrl,...item})=>({...item,hasKey:!!secret})),
     discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),
     async test(arg){
       const m=cleanModel(arg.model)
@@ -137,6 +144,7 @@ function createProviders(dir,storage,fetch){
       const all=read()
       if(all.some(p=>p.name===name&&p.id!==arg.id))throw Error('提供商名称已存在')
       const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,
+        url:arg.url.trim(),autoSuffix:arg.autoSuffix??prev?.autoSuffix??true,
         api:arg.api==='responses'?'responses':'chat',baseUrl,secret,models}
       if(prev)write(all.map(p=>p.id===prev.id?item:p))
       else write([...all,item])
@@ -144,13 +152,16 @@ function createProviders(dir,storage,fetch){
     },
     runtime(){
       return Promise.all(read().filter(p=>p.enabled&&p.models.length).map(async p=>{
-        const {baseUrl,key}=await resolve({protocol:p.protocol,url:p.baseUrl},p)
+        const {baseUrl,key}=await resolve(p,p)
+        const anthropic=p.protocol==='claude'
+        const sdkBase=anthropic?baseUrl.replace(/\/v1$/,''):baseUrl
         const models=p.models.map(m=>({
           id:m.id,name:m.name,api:apiFor(p,m),reasoning:m.level!=='off',input:m.images?['text','image']:['text'],
           contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
         }))
         return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,
-          config:{name:p.name,api:apiFor(p,{}),baseUrl,apiKey:key||'local',models}}
+          manualAnthropic:anthropic&&sdkBase===baseUrl,
+          config:{name:p.name,api:apiFor(p,{}),baseUrl:sdkBase,apiKey:key||'local',models}}
       }))
     }
   }

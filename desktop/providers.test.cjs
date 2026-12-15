@@ -4,6 +4,39 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {spawn}=require('node:child_process')
 const {createProviders}=require('./providers.cjs')
 
+test('automatic suffix, manual paths, saved addresses and key reuse',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-suffix-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const urls=[]
+  const store=createProviders(dir,{
+    encryptStringAsync:async s=>Buffer.from(s),decryptStringAsync:async b=>({result:b.toString()}),
+    isAsyncEncryptionAvailable:async()=>true
+  },async url=>{
+    urls.push(url)
+    return Response.json({models:[],data:[],choices:[{}],content:[{}],candidates:[{}]})
+  })
+  for(const [protocol,suffix,route] of [['gpt','/v1','/chat/completions'],['claude','/v1','/messages'],['gemini','/v1beta','/models/demo:generateContent']]){
+    const url='https://example.org/gateway/'
+    const args={protocol,url,name:protocol,autoSuffix:true,models:['demo']}
+    await assert.rejects(store.discover({...args,url:''}),/有效的接口地址/)
+    const id=await store.save({...args,key:'secret'})
+    assert.equal(store.list().find(p=>p.id===id).url,url)
+    for(const [input,on,expected] of [[url,true,suffix],[url+suffix.slice(1),true,suffix],[url+'v2',true,'/v2'],[url,false,'']]){
+      const data={...args,id,url:input,autoSuffix:on,key:'secret'}
+      await store.discover(data)
+      await store.test({...data,model:{id:'demo'}})
+      const base=url.slice(0,-1)+expected
+      assert.deepEqual(urls.slice(-2),[base+'/models',base+route])
+    }
+    await store.save({...args,id,autoSuffix:false})
+    const saved=store.list().find(p=>p.id===id)
+    assert.equal(saved.autoSuffix,false)
+    await store.discover(saved)
+    assert.equal(urls.at(-1),url+'models')
+    await assert.rejects(store.discover({...saved,url:'https://other.example.org'}),/密钥/)
+  }
+})
+
 test('discover, save, select and stream from all three protocols', {timeout:30000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-protocols-'))
   const requests=[]
@@ -22,7 +55,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     requests.push({pathname,body:JSON.parse(body),key})
     res.writeHead(200,{'Content-Type':'text/event-stream'})
     const send=data=>res.write((data.type?'event: '+data.type+'\n':'')+'data: '+JSON.stringify(data)+'\n\n')
-    if(pathname==='/v1/messages'){
+    if(pathname==='/v1/messages'||pathname==='/proxy/messages'){
       send({type:'message_start',message:{id:'a',role:'assistant',content:[],usage:{input_tokens:1,output_tokens:0}}})
       send({type:'content_block_start',index:0,content_block:{type:'text',text:''}})
       send({type:'content_block_delta',index:0,delta:{type:'text_delta',text:key}})
@@ -60,6 +93,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     await assert.rejects(store.discover({id:keys[id],protocol:id,url:url+'/changed'}),/密钥/)
   }
   keys.response=await store.save({protocol:'gpt',name:'second',url,models:[{id:'demo',api:'responses',level:'high'}]})
+  keys.manual=await store.save({protocol:'claude',name:'custom',url:url+'/proxy',autoSuffix:false,key:'manual-test',models:['demo']})
   const providers=await store.runtime()
   const child=spawn('node_modules/node-win-x64/bin/node.exe',[
     'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js','--mode','rpc',
@@ -78,7 +112,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
       if(e.type===type)return e
     }
   }
-  for(const id of [...ids,'response']){
+  for(const id of [...ids,'manual','response']){
     child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+keys[id],modelId:'demo'})+'\n')
     await until('response')
     child.stdin.write(JSON.stringify({type:'prompt',message:'Hello'})+'\n')
@@ -87,6 +121,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     assert.equal(e.message.content[0]?.text,id+'-test',e.message.errorMessage)
     await until('agent_settled')
   }
+  assert.equal(requests.at(-2).pathname,'/proxy/messages')
   assert.equal(requests.at(-1).pathname,'/v1/responses')
   assert.equal(requests.at(-1).body.reasoning?.effort,'high')
   assert.equal(requests.at(-1).key,undefined)
