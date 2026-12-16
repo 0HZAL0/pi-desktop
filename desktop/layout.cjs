@@ -151,9 +151,11 @@ function measure(){
       files=Array.from({length:5},()=>new File(['a'],name+'.md'))
       attachments()
       if(r('#input').height<=short||r('#center').top<40||r('#center').bottom>innerHeight)errors.push('multi-line bounds')
-      same('text',r('#input').left+parseFloat(getComputedStyle(input).paddingLeft),r('#add svg').left)
-      same('attachment',r('#attachments button').left,r('#add svg').left)
-      for(const id of ['add','model'])same(id,y('#'+id),y('#send'))
+      same('attachment',r('#attachments button').left,r('#input').left+parseFloat(getComputedStyle(input).paddingLeft))
+      same('add icon left',r('#add svg').left+4,r('#attachments button').left)
+      same('add icon width',r('#add svg').width,20)
+      same('add icon height',r('#add svg').height,20)
+      for(const id of ['add','model','effort'])same(id,r('#'+id).bottom,r('#send').bottom)
       for(const selector of ['#box','#tools','#attachments','main','#center','aside'])fit(selector)
       input.value=''
       files=[]
