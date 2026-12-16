@@ -206,7 +206,7 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #quick-menu.wheel .segments::before{display:none}
 #quick-menu .segments>span{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;height:32px;font-size:12px;color:var(--soft);padding:0 8px}
 #quick-menu .segments>span.current{color:var(--ink);font-weight:600}
-#quick-menu.models .segments>span{justify-content:space-between}
+#quick-menu.models:not(.wheel) .segments>span{justify-content:space-between}
 #quick-menu .segments span span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #quick-menu .provider{max-width:40%;color:var(--soft);font-weight:400}
 #tools :is(#model,#effort){touch-action:none;position:relative;overflow:clip}

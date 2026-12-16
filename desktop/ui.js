@@ -525,7 +525,7 @@ function startQuickPick(h){
   for(const o of options){
     const row=el('span','')
     row.append(el('span','',pickingModel?o.name||o.id:o.textContent))
-    if(pickingModel)row.append(el('span','provider',o.group||o.provider))
+    if(pickingModel&&!h.wheel)row.append(el('span','provider',o.group||o.provider))
     h.track.append(row)
   }
   if(!h.wheel)h.trigger.classList.add('dragging')

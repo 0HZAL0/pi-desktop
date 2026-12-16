@@ -155,7 +155,7 @@ exports.check=async win=>{
       const moving=quickMenu.getAnimations().some(a=>a.transitionProperty==='--wheel-offset')
       const slot=getComputedStyle(quickMenu,'::before')
       const center=quickMenu.getBoundingClientRect().top+parseFloat(getComputedStyle(quickMenu).borderTopWidth)+parseFloat(slot.top)+parseFloat(slot.height)/2
-      return Math.abs(center-${y})<1 && moving===${animate} && !$('#tooltip:popover-open') && row.firstChild.textContent===by('${id}').firstChild.textContent
+      return Math.abs(center-${y})<1 && moving===${animate} && !$('#tooltip:popover-open,#quick-menu .provider') && row.firstChild.textContent===by('${id}').firstChild.textContent
     })()`))throw Error('Wheel slider mismatch for '+id)
     await wait(`(()=>{const r=quickMenu.querySelector('.current').getBoundingClientRect();return Math.abs(r.top+r.height/2-${y})<1})()`)
     await wait("!$('#quick-menu:popover-open') && !quickMenu.offsetHeight")
