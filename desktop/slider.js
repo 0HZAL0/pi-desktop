@@ -1,5 +1,8 @@
 // Shared by the mode switch, provider settings and variable-width library tabs.
 function bindSlider(group,choose){
+  const vertical=group.classList.contains('vertical')
+  const axis=vertical?'clientY':'clientX'
+  const previous=vertical?'ArrowUp':'ArrowLeft',nextKey=vertical?'ArrowDown':'ArrowRight'
   const buttons=Array.from(group.querySelectorAll('button'))
   const last=buttons.length-1
   let drag
@@ -12,14 +15,14 @@ function bindSlider(group,choose){
   }
   buttons.forEach((button,i)=>{
     button.onkeydown=e=>{
-      const next={ArrowLeft:i?i-1:last,ArrowRight:i===last?0:i+1,Home:0,End:last}[e.key]
+      const next={[previous]:i?i-1:last,[nextKey]:i===last?0:i+1,Home:0,End:last}[e.key]
       if(next===undefined)return
       e.preventDefault()
       select(next,true)
     }
     button.onpointerdown=e=>{
       if(e.button!==0||!e.isPrimary||button.disabled)return
-      drag={id:e.pointerId,start:e.clientX}
+      drag={id:e.pointerId,start:e[axis]}
       button.setPointerCapture(e.pointerId)
     }
   })
@@ -31,12 +34,13 @@ function bindSlider(group,choose){
     }
   },true)
   group.onpointermove=e=>{
-    if(drag?.id!==e.pointerId||(!drag.moved&&Math.abs(e.clientX-drag.start)<4))return
+    const position=e[axis]
+    if(drag?.id!==e.pointerId||(!drag.moved&&Math.abs(position-drag.start)<4))return
     const rects=buttons.map(b=>b.getBoundingClientRect())
-    const centers=rects.map(r=>r.left+r.width/2)
+    const centers=rects.map(r=>vertical?r.top+r.height/2:r.left+r.width/2)
     let i=0
-    while(i<last-1&&e.clientX>centers[i+1])i++
-    const fraction=Math.max(0,Math.min(1,(e.clientX-centers[i])/(centers[i+1]-centers[i])))
+    while(i<last-1&&position>centers[i+1])i++
+    const fraction=Math.max(0,Math.min(1,(position-centers[i])/(centers[i+1]-centers[i])))
     if(!Number.isFinite(fraction))return
     drag.moved=true
     drag.position=i+fraction

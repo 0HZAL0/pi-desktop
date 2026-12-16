@@ -13,8 +13,9 @@ function providerSwitch(label,on,change){
   b.append(el('span','toggle'))
   return b
 }
-function segments(options,initial,change){
+function segments(options,initial,change,orientation='horizontal'){
   const control=el('div','segments'),keys=Object.keys(options)
+  if(orientation==='vertical')control.classList.add('vertical')
   control.style.setProperty('--count',keys.length)
   function select(value){
     control.style.setProperty('--index',keys.indexOf(value))

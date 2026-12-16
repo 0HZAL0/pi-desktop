@@ -197,6 +197,7 @@ function showEffort(){
   trigger.dataset.tip='思考强度 · '+labels[value]
   const track=segments(labels,value,async level=>{
     if(level===model.thinkingLevel)return
+    const focused=track.contains(document.activeElement)?document.activeElement:null
     track.inert=true
     const current=model
     try{
@@ -207,9 +208,11 @@ function showEffort(){
       trigger.dataset.tip='思考强度 · '+labels[result.thinkingLevel]
       if(result.thinkingLevel!==level)showEffort()
     }catch(e){if(model===current){showEffort();fail(e)}}
-    finally{track.inert=false}
-  })
-  by('effort-menu').style.width=(Object.keys(labels).length*64+8)+'px'
+    finally{
+      track.inert=false
+      if(focused&&document.activeElement===document.body&&track.closest(':popover-open'))focused.focus({preventScroll:true})
+    }
+  },'vertical')
   by('effort-track').replaceChildren(track)
 }
 function active(title){

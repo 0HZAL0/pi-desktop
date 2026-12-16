@@ -183,7 +183,7 @@ body:has(#model-menu:popover-open) #model svg,body:has(#effort-menu:popover-open
   padding:6px;background:var(--card);color:var(--ink);border:1px solid var(--line);
   border-radius:14px;box-shadow:0 8px 30px #0002,0 2px 6px #0001;overflow:hidden;transform-origin:bottom right
 }
-#effort-menu{position-anchor:--effort-trigger;padding:0;border-radius:11px;background:var(--side)}
+#effort-menu{position-anchor:--effort-trigger;width:max(84px,anchor-size(width,88px));padding:0;border-radius:11px;background:var(--side)}
 #effort-track button{font-size:12px;min-width:0}
 #effort-track button:disabled{opacity:.35}
 #effort-track button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -356,6 +356,8 @@ dialog[aria-labelledby="heading"][open]{display:flex}
 .segments::before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--count));transform:translateX(calc(100% * var(--drag-index,var(--index))));background:var(--card);border-radius:8px;box-shadow:0 1px 4px #0002;pointer-events:none}
 .segments button{position:relative;flex:1;justify-content:center;white-space:nowrap;font-size:13px;padding:7px 0;background:none;color:var(--soft)}
 .segments button[aria-pressed=true]{color:var(--ink);font-weight:600}
+.segments.vertical{flex-direction:column;height:calc(6px + var(--count)*32px)}
+.segments.vertical::before{inset:3px 3px auto;width:auto;height:calc((100% - 6px)/var(--count));transform:translateY(calc(100% * var(--drag-index,var(--index))))}
 .provider-dialog{gap:14px;flex-direction:column}
 .provider-dialog[open]{display:flex}
 .provider-dialog header,.provider-dialog footer{flex:none}

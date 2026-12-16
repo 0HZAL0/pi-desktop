@@ -100,21 +100,21 @@ exports.check=async win=>{
   }
   async function dragSlider(selector,to){
     await wait(`!$('${selector}').closest('dialog,[popover]').getAnimations({subtree:true}).length`)
-    const {x,y,end,from}=await js(`(()=>{
+    const {x,y,end,endY,from}=await js(`(()=>{
       const group=$('${selector}'),buttons=[...group.querySelectorAll('button')]
       group.scrollIntoView({block:'nearest'})
       const from=buttons.findIndex(b=>b.ariaPressed==='true')
       const a=buttons[from].getBoundingClientRect(),b=buttons[${to}].getBoundingClientRect()
-      return {x:Math.round(a.left+a.width/2),y:Math.round(a.top+a.height/2),end:Math.round(b.left+b.width/2),from}
+      return {x:Math.round(a.left+a.width/2),y:Math.round(a.top+a.height/2),end:Math.round(b.left+b.width/2),endY:Math.round(b.top+b.height/2),from}
     })()`)
-    const mouse=(type,x,pressed)=>win.webContents.sendInputEvent({
+    const mouse=(type,x,y,pressed)=>win.webContents.sendInputEvent({
       type,x,y,button:'left',clickCount:1,modifiers:pressed?['leftButtonDown']:[]
     })
-    mouse('mouseMove',x,false)
-    mouse('mouseDown',x,true)
+    mouse('mouseMove',x,y,false)
+    mouse('mouseDown',x,y,true)
     await new Promise(resolve=>setTimeout(resolve,180))
-    mouse('mouseMove',Math.round((x+end)/2),true)
-    mouse('mouseMove',end,true)
+    mouse('mouseMove',Math.round((x+end)/2),Math.round((y+endY)/2),true)
+    mouse('mouseMove',end,endY,true)
     try{
       await wait(`$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${from}].ariaPressed==='true'`)
       if(!await js(`(()=>{
@@ -124,9 +124,10 @@ exports.check=async win=>{
           return Math.abs(r.left+r.width/2-${end})<2
         }
         const css=getComputedStyle(g,'::before')
+        if(g.classList.contains('vertical'))return Math.abs(new DOMMatrix(css.transform).m42-parseFloat(css.height)*${to})<2
         return Math.abs(new DOMMatrix(css.transform).m41-parseFloat(css.width)*${to})<2
       })()`))throw Error('Slider did not follow pointer '+selector)
-    }finally{mouse('mouseUp',end,false)}
+    }finally{mouse('mouseUp',end,endY,false)}
     await wait(`!$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${to}].ariaPressed==='true'`)
   }
   const panel=async (run,selector)=>{
@@ -512,7 +513,7 @@ exports.check=async win=>{
     await js("by('model').click();modelList.querySelectorAll('button')[models.findIndex(m=>m.id==='fixture')].click()")
     await wait("ready && model.id==='fixture'")
     await js("by('effort').click()")
-    await dragSlider('#effort-track .segments',5)
+    await dragSlider('#effort-track .segments.vertical',5)
     await wait("model.thinkingLevel==='max' && by('effort').textContent==='Max'")
     await js("by('effort-menu').hidePopover()")
     await reload()
