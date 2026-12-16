@@ -531,10 +531,15 @@ function startQuickPick(h){
   if(!h.wheel)h.trigger.classList.add('dragging')
   quickMenu.classList.remove('wheel')
   quickMenu.classList.toggle('models',pickingModel)
+  const fitModels=pickingModel&&h.wheel
+  quickMenu.classList.toggle('fit-models',fitModels)
+  quickMenu.style.width=fitModels?'max-content':''
   quickMenu.replaceChildren(h.track)
   quickMenu.showPopover()
   const button=h.trigger.getBoundingClientRect()
   const width=quickMenu.getBoundingClientRect().width
+  // Measure every name at the selected weight once, then keep the frame steady.
+  if(fitModels)quickMenu.style.width=width+'px'
   quickMenu.style.left=Math.max(6,Math.min(innerWidth-width-6,button.left+(button.width-width)/2))+'px'
   h.step=h.track.firstChild.getBoundingClientRect().height
   h.origin=button.top+button.height/2-h.start*h.step
