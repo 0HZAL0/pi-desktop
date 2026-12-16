@@ -1,0 +1,183 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+const {randomUUID}=require('node:crypto')
+const {createBackups}=require('./backups.cjs')
+const {pack,unpack,readable}=require('./backup-format.cjs')
+const {createProviders}=require('./providers.cjs')
+const chats=require('./backup-chats.cjs')
+const storage={
+  encryptStringAsync:async s=>Buffer.from(s),decryptStringAsync:async b=>({result:b.toString()}),
+  isAsyncEncryptionAvailable:async()=>true
+}
+const password='not-a-real-password'
+const provider={name:'服务',url:'https://example.org',protocol:'gpt',key:'old-key',models:['demo']}
+const all={format:'pichat',scope:'all',modes:[0,1,2],archived:true,trash:true,attachments:true}
+function create(t){
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'pi-backup-'))
+  t.after(()=>fs.rmSync(data,{recursive:true,force:true}))
+  const root=path.join(data,'workspace')
+  fs.mkdirSync(root)
+  const library={projectsByMode:[0,1,2].map(()=>({folders:[root],lastFolder:root,projectMeta:{}})),chats:[],trash:[]}
+  const ctx={data,root,library,storage,providers:createProviders(data,storage),toneFile:path.join(data,'audio'),
+    catalog:{status:()=>({auto:true,aliases:[]}),importSettings(){}},updater:{status:()=>({autoCheck:true,autoUpdate:false,intervalDays:0}),importSettings(){}},
+    busy:()=>false,version:'1.2.0',pick:async()=>data,save(){},changed(){},progress(){}}
+  const service=createBackups(ctx),win={isDestroyed:()=>false}
+  const op=(kind,action,args)=>service.handle(win,{...args,kind,op:action})
+  const config=(action,args)=>op('config',action,args)
+  const chat=(action,args)=>op('chat',action,args)
+  return {...ctx,ctx,config,chat}
+}
+function add({library,root,data},folder=root,mode=0){
+  const c={id:randomUUID(),mode,title:'测试',folder,pinnedAt:1,selectedModel:{provider:'demo',id:'x'}}
+  const g=library.projectsByMode[mode]
+  if(!g.folders.includes(folder))g.folders.push(folder)
+  library.chats.push(c)
+  const dir=path.join(data,'sessions',c.id)
+  fs.mkdirSync(dir,{recursive:true})
+  const entries=[{type:'session',version:3,timestamp:new Date().toISOString()},
+    {type:'message',id:'a1234567',parentId:null,message:{role:'user',content:[{type:'text',text:'Hello\n\n附件 a.txt\nsecret'},{type:'image',mimeType:'image/png',data:'YQ=='}],timestamp:1}},
+    {type:'message',id:'b1234567',parentId:'a1234567',message:{role:'assistant',content:[{type:'text',text:'**reply** <script>alert(1)</script>'}],timestamp:2}}]
+  fs.writeFileSync(path.join(dir,'session.jsonl'),chats.writeSession(entries,folder))
+  return c
+}
+test('authenticated backups reject corruption, wrong type and wrong passwords',async()=>{
+  const p={keys:[{key:'secret'}]}
+  await assert.rejects(pack('config',p),/密码/)
+  const b=await pack('config',p,password)
+  assert.ok(!b.includes('secret'))
+  await assert.rejects(unpack(b,'config','wrong'),/密码/)
+  assert.deepEqual((await unpack(b,'config',password)).payload,p)
+  b[b.length-1]^=1
+  await assert.rejects(unpack(b,'config',password),/损坏/)
+  const plain=await pack('chat',{})
+  await assert.rejects(unpack(plain,'config'),/类型/)
+  plain[39]^=1
+  await assert.rejects(unpack(plain,'chat'),/完整性/)
+})
+test('provider-only and key-only imports preserve unrelated settings; secrets cannot change endpoints',async t=>{
+  const src=create(t),dest=create(t)
+  await src.providers.save(provider)
+  src.library.attachmentMB=37
+  const basic=await src.config('export',{format:'piconfig'})
+  const bytes=fs.readFileSync(basic.file)
+  assert.equal((await unpack(bytes,'config')).payload.providers,undefined)
+  const noKey=await src.config('export',{format:'piconfig',includeProviders:true})
+  assert.ok(!JSON.stringify((await unpack(fs.readFileSync(noKey.file),'config')).payload).includes('old-key'))
+  const out=await src.config('export',{format:'piconfig',includeProviders:true,includeKeys:true,password})
+  const locked=await dest.config('preview',{bytes:fs.readFileSync(out.file)})
+  assert.equal(locked.locked,true)
+  const preview=await dest.config('unlock',{password})
+  assert.equal(preview.keys,1)
+  assert.ok(!JSON.stringify(preview).includes('old-key'))
+  await dest.config('apply',{token:preview.token,includeProviders:true,policy:'merge'})
+  assert.equal(dest.providers.list()[0].hasKey,false)
+  const again=()=>dest.config('preview',{bytes:fs.readFileSync(out.file),password})
+  let result=await dest.config('apply',{token:(await again()).token,includeKeys:true,policy:'overwrite'})
+  assert.equal(result.secrets,1)
+  assert.equal(dest.library.attachmentMB,undefined)
+  assert.equal((await dest.providers.runtime())[0].config.apiKey,'old-key')
+  const point=(await dest.config('list')).points[0]
+  await dest.config('restore',{point:point.id})
+  assert.equal(dest.providers.list()[0].hasKey,false)
+  await dest.providers.save({...provider,id:dest.providers.list()[0].id,url:'https://other.example',key:'different'})
+  result=await dest.config('apply',{token:(await again()).token,includeKeys:true,policy:'overwrite'})
+  assert.equal(result.secrets,0)
+  assert.equal((await dest.providers.runtime())[0].config.apiKey,'different')
+  await dest.config('apply',{token:(await again()).token,includeSettings:true,policy:'overwrite'})
+  assert.equal(dest.library.attachmentMB,37)
+  assert.equal((await dest.providers.runtime())[0].config.apiKey,'different')
+})
+test('chat migration, selection, offline projects, branches, duplicate handling and restore',async t=>{
+  const src=create(t),dest=create(t)
+  const project=path.join(src.data,'sample')
+  const a=add(src,project,2),b=add(src,project,2)
+  b.archivedAt=1;b.parentChat=a.id
+  add(src)
+  const out=await src.chat('export',{...all,modes:[2],password})
+  const args={bytes:fs.readFileSync(out.file),password}
+  const preview=()=>dest.chat('preview',args)
+  const apply=async policy=>dest.chat('apply',{policy,token:(await preview()).token})
+  assert.equal((await preview()).unlinked,1)
+  assert.equal((await apply('skip')).imported,2)
+  const local=dest.library.chats[0]
+  assert.notEqual(local.folder,project)
+  assert.equal(dest.library.projectsByMode[2].projectMeta[local.folder].unlinked,project)
+  assert.equal(chats.offlineMessages(dest.data,local).length,2)
+  assert.equal((await apply('skip')).skipped,2)
+  await apply('copy')
+  assert.equal(dest.library.chats.length,4)
+  assert.equal(dest.library.chats[1].parentChat,dest.library.chats[0].id)
+  local.title='before'
+  await apply('overwrite')
+  assert.equal(dest.library.chats[0].title,a.title)
+  const point=(await dest.chat('list')).points[0]
+  await dest.chat('restore',{point:point.id})
+  assert.equal(dest.library.chats.find(c=>c.id===a.id).title,'before')
+  await dest.chat('delete',{point:point.id})
+  assert.ok(!(await dest.chat('list')).points.some(p=>p.id===point.id))
+  const {file}=await src.chat('export',{...all,scope:'chats',chats:[a.id],attachments:false})
+  const archive=(await unpack(fs.readFileSync(file),'chat')).payload
+  assert.equal(archive.chats.length,1)
+  assert.ok(!JSON.stringify(archive).includes('secret'))
+  for(const fmt of ['html','md','json','txt']){
+    const text=readable(archive,fmt)
+    assert.ok(text.includes('Hello'))
+    if(fmt==='html')assert.ok(!text.includes('<script>'))
+  }
+})
+test('invalid session IDs, cyclic branches and interrupted writes leave existing history intact',async t=>{
+  const c=create(t),entry=add(c),progress=async()=>{}
+  const payload=await chats.snapshot(c,all,progress)
+  const bad=structuredClone(payload)
+  bad.chats[0].id='../outside'
+  assert.throws(()=>chats.preview(c,bad))
+  bad.chats[0].id=entry.id
+  bad.chats[0].entries[1].parentId='a1234567'
+  assert.throws(()=>chats.preview(c,bad))
+  const before=chats.sessionFile(c.data,entry)
+  await assert.rejects(chats.apply(c,payload,'overwrite',async()=>{throw Error('cancelled')}))
+  await assert.rejects(chats.apply({...c,save(){throw Error('disk full')}},payload,'overwrite',progress))
+  assert.equal(chats.sessionFile(c.data,entry),before)
+})
+
+test('trash items, archived records and empty projects remain independently selectable',async t=>{
+  const src=create(t),dest=create(t)
+  const folder=path.join(src.data,'old-project')
+  const item=add(src,folder,1)
+  const trash=require('./trash.cjs')(src)
+  trash.remove({kind:'project',key:folder},1)
+  const archived=add(src)
+  archived.archivedAt=5
+  const hidden=await chats.snapshot(src,{...all,archived:false,trash:false},async()=>{})
+  assert.equal(hidden.chats.length,0)
+  const key=chats.projectKey(1,folder)
+  const selected=await chats.snapshot(src,{...all,scope:'projects',projects:[key]},async()=>{})
+  assert.deepEqual(selected.chats.map(c=>c.id),[item.id])
+  await chats.apply(dest,selected,'skip',async()=>{})
+  assert.equal(dest.library.chats.length,0)
+  const [deleted]=dest.library.trash
+  require('./trash.cjs')(dest).restore(deleted.id,1)
+  assert.equal(dest.library.projectsByMode[1].projectMeta[deleted.folder].unlinked,folder)
+  assert.equal(chats.offlineMessages(dest.data,dest.library.chats[0]).length,2)
+  const empty=path.join(src.data,'empty')
+  src.library.projectsByMode[1].folders.push(empty)
+  trash.remove({kind:'project',key:empty},1)
+  const result=await chats.snapshot(src,all,async()=>{})
+  assert.equal(chats.preview(dest,result).count,2)
+  assert.ok(result.trash.some(t=>t.folder===empty&&!t.chats.length))
+})
+test('configuration does not disclose project paths and retains five local checkpoints',async t=>{
+  const c=create(t)
+  add(c,path.join(c.data,'private-project'))
+  const {file}=await c.config('export',{format:'piconfig',ui:{theme:'dark','sidebar.fold.0.recent-fold':'1'}})
+  const bytes=fs.readFileSync(file)
+  const {payload}=await unpack(bytes,'config')
+  assert.equal(JSON.stringify(payload).includes('private-project'),false)
+  for(let i=0;i<6;i++){
+    const {token}=await c.config('preview',{bytes})
+    const result=await c.config('apply',{policy:'overwrite',token,includeSettings:true})
+    assert.equal(result.ui.theme,'dark')
+  }
+  assert.equal((await c.config('list')).points.length,5)
+  assert.equal((await c.chat('list')).points.length,0)
+})

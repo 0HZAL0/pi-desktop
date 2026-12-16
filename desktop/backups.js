@@ -1,0 +1,307 @@
+const configBackup=()=>backupPage('config')
+const chatBackup=selection=>backupPage('chat',selection)
+const featureKey='pi.desktop.features.v1'
+const backupUIKey=k=>k==='theme'||k===featureKey||k.startsWith('sidebar.fold.')
+function backupUI(){
+  return Object.fromEntries(Object.entries(localStorage).filter(([key])=>backupUIKey(key)))
+}
+function applyBackupUI(ui){
+  for(const key of Object.keys(localStorage))if(backupUIKey(key)&&!(key in ui))localStorage.removeItem(key)
+  for(const [key,value] of Object.entries(ui))if(backupUIKey(key))localStorage.setItem(key,value)
+  theme(ui.theme==='dark')
+  features.replace(JSON.parse(ui[featureKey]||'{}'))
+  applyFeatures()
+}
+function backupProgress({stage,i,n}){
+  const meter=by('backup-meter')
+  if(!meter)return
+  by('backup-step').textContent=stage+(n?' · '+i+' / '+n:'')
+  if(n){meter.max=n;meter.value=i}
+  else meter.removeAttribute('value')
+}
+function backupPage(kind,selection={}){
+  const isConfig=kind==='config'
+  const ext=isConfig?'piconfig':'pichat'
+  const request=(op,values={})=>call('backup',{...values,op,kind})
+  const resize=motion.measure(modal)
+  const panel=providerPanel(isConfig?'软件配置备份':'聊天记录备份',leave)
+  panel.classList.add('backup-panel')
+  if(!modal.open)modal.showModal()
+  const content=el('div','backup-content')
+  const status=el('small','backup-status')
+  status.setAttribute('role','status')
+  const progress=el('div','backup-progress')
+  const step=el('small',''),meter=el('progress','')
+  step.id='backup-step';meter.id='backup-meter'
+  progress.append(step,meter,button(null,'取消',()=>request('cancel')))
+  progress.hidden=true
+  let running=false,tab='export',inventory
+  const tabs=segments({export:'导出',import:'导入',points:'恢复点'},tab,t=>{
+    if(t===tab)return
+    tab=t
+    request('discard')
+    draw()
+  })
+  tabs.id='backup-tabs'
+  panel.append(tabs,content,progress,status)
+  const summary=el('small','backup-count')
+  const opts={format:ext,scope:selection.id?'chats':selection.folder?'projects':'all',
+    modes:selection.mode==null?[0,1,2]:[selection.mode],projects:[],chats:selection.id?[selection.id]:[],
+    archived:true,trash:false,attachments:true,includeProviders:false,includeKeys:false,encrypted:false}
+  const hint=text=>el('small','',text)
+  const date=time=>new Date(time).toLocaleString('zh-CN',{hour12:false})
+  function leave(){
+    if(running)return
+    modal.removeEventListener('close',cleanup)
+    cleanup()
+    settings()
+  }
+  function cleanup(){
+    if(running)request('cancel')
+    request('discard')
+  }
+  modal.addEventListener('close',cleanup,{once:true})
+  function message(text='',error=false){
+    status.textContent=text
+    status.classList.toggle('error',error)
+    if(text)status.scrollIntoView({block:'nearest'})
+  }
+  function action(label,run){
+    const b=button(null,label,run)
+    b.className='primary'
+    const footer=el('footer','')
+    footer.append(b)
+    return footer
+  }
+  function toggle(target,key,label,onchange){
+    const control=providerSwitch(label,!!target[key],on=>{
+      target[key]=on
+      control.ariaChecked=String(on)
+      onchange?.(on)
+    })
+    control.dataset.option=key
+    return control
+  }
+  function lock(value){
+    running=value
+    tabs.inert=content.inert=by('back').disabled=value
+    progress.hidden=!value
+    if(value){
+      backupProgress({stage:'准备中'})
+      progress.scrollIntoView({block:'nearest'})
+    }
+  }
+  async function run(op,args={},done){
+    if(running)return
+    message()
+    lock(true)
+    try{
+      const result=await request(op,{...args,ui:backupUI()})
+      if(result&&panel.isConnected&&modal.open)await done?.(result)
+    }catch(e){message(providerError(e),true)}
+    finally{lock(false)}
+  }
+  function password(confirmation){
+    const area=el('div','backup-password')
+    const field=el('input','')
+    Object.assign(field,{type:'password',placeholder:'备份密码（至少 8 位）',autocomplete:confirmation?'new-password':'current-password',ariaLabel:'备份密码'})
+    area.append(field)
+    const repeat=field.cloneNode()
+    if(confirmation){
+      repeat.placeholder=repeat.ariaLabel='再次输入备份密码'
+      area.append(repeat,hint('请妥善保管密码，遗失后无法恢复。'))
+    }
+    function read(){
+      if(field.value.length<8){message('密码至少需要 8 位',true);return}
+      if(confirmation&&field.value!==repeat.value){message('两次输入的密码不一致',true);return}
+      return field.value
+    }
+    return {area,read}
+  }
+  function exportOptions(){
+    const passwordBox=password(true)
+    const refreshPassword=()=>passwordBox.area.hidden=!(isConfig?opts.includeKeys:opts.format===ext&&opts.encrypted)
+    if(isConfig){
+      const card=el('div','backup-card')
+      card.append(el('strong','','软件设置'),hint('包含外观与侧栏、插件、通知与音频、附件限制、更新和回收站设置，以及模型偏好与匹配规则。不含聊天记录和登录凭据。'))
+      const keys=toggle(opts,'includeKeys','包含 API 密钥',refreshPassword)
+      keys.hidden=!opts.includeProviders
+      content.append(card,toggle(opts,'includeProviders','包含提供商配置',on=>{
+        keys.hidden=!on
+        if(!on){opts.includeKeys=false;keys.ariaChecked='false'}
+        refreshPassword()
+      }),keys)
+    }else{
+      const selectionArea=el('div','backup-selection')
+      const modesBar=el('div','backup-chips')
+      function eligible(item){
+        return opts.modes.includes(item.mode)&&(!item.deleted||opts.trash)&&(!item.archived||opts.archived)
+      }
+      function updateCount(){
+        const chats=inventory.chats.filter(c=>eligible(c)&&(opts.scope==='all'||(opts.scope==='projects'?opts.projects.includes(c.key):opts.chats.includes(c.id))))
+        const groups=inventory.projects.filter(p=>eligible(p)&&(opts.scope==='all'||(opts.scope==='projects'?opts.projects.includes(p.key):chats.some(c=>c.key===p.key))))
+        summary.textContent=groups.filter(p=>p.folder!==info.root).length+' 个项目 · '+chats.length+' 个会话'
+      }
+      function choose(){
+        selectionArea.replaceChildren()
+        selectionArea.hidden=opts.scope==='all'
+        if(!selectionArea.hidden){
+          const projects=opts.scope==='projects'
+          const selected=opts[opts.scope]
+          for(const item of inventory[opts.scope].filter(eligible)){
+            const key=projects?item.key:item.id
+            const label=projects?item.name:item.title
+            const b=button(null,label||'未命名',()=>{
+              if(selected.includes(key))selected.splice(selected.indexOf(key),1)
+              else selected.push(key)
+              b.ariaPressed=String(selected.includes(key))
+              updateCount()
+            })
+            b.ariaPressed=String(selected.includes(key))
+            const name=inventory.projects.find(p=>p.key===item.key)?.name
+            b.append(el('small','',[modes[item.mode][0],!projects&&name,item.deleted?'回收站':item.archived?'归档':''].filter(Boolean).join(' · ')))
+            selectionArea.append(b)
+          }
+          if(!selectionArea.childElementCount)selectionArea.append(hint('当前范围没有记录'))
+        }
+        updateCount()
+      }
+      for(const [i,[name,glyph]] of modes.entries()){
+        const b=button(glyph,name,()=>{
+          opts.modes=opts.modes.includes(i)?opts.modes.filter(m=>m!==i):[...opts.modes,i]
+          b.ariaPressed=String(opts.modes.includes(i))
+          choose()
+        })
+        b.ariaPressed=String(opts.modes.includes(i))
+        modesBar.append(b)
+      }
+      const encryption=toggle(opts,'encrypted','使用密码加密',refreshPassword)
+      const detail=hint('')
+      function formatHint(){
+        encryption.hidden=opts.format!==ext
+        detail.textContent=opts.format===ext?'完整备份可导入 Pi Desktop。文件与工具结果可能含有隐私内容。':'阅读格式不能重新导入，且不加密。分享前请检查聊天和工具输出。'
+        refreshPassword()
+      }
+      content.append(segments({all:'全部记录',projects:'按项目',chats:'按会话'},opts.scope,v=>{opts.scope=v;choose()}),
+        modesBar,selectionArea,summary,toggle(opts,'archived','包含归档会话',choose),toggle(opts,'trash','包含回收站',choose),
+        toggle(opts,'attachments','包含已保存的附件'),hint('导出格式'),
+        segments({pichat:'备份',md:'MD',html:'HTML',json:'JSON',txt:'TXT'},opts.format,v=>{opts.format=v;formatHint()}),detail,encryption)
+      choose()
+      formatHint()
+    }
+    refreshPassword()
+    content.append(passwordBox.area,action(isConfig?'导出软件配置':'导出聊天记录',()=>{
+      const password=passwordBox.area.hidden?'':passwordBox.read()
+      if(password===undefined)return
+      if(!isConfig&&opts.scope!=='all'&&!opts[opts.scope].length)return message('请先选择要导出的内容',true)
+      run('export',{...opts,password},result=>{
+        message('导出成功 · '+result.file)
+        for(const field of passwordBox.area.querySelectorAll('input'))field.value=''
+      })
+    }))
+  }
+  function preview(result){
+    const finish=motion.measure(modal)
+    content.replaceChildren()
+    if(result.locked){
+      const box=password(false)
+      const unlock=()=>{
+        const value=box.read()
+        if(value)run('unlock',{password:value},preview)
+      }
+      box.area.onkeydown=e=>{if(e.key==='Enter')unlock()}
+      content.append(hint('备份已加密，请输入导出时设置的密码。'),box.area,action('解锁并预览',unlock))
+      finish()
+      return
+    }
+    const card=el('div','backup-card')
+    card.append(el('strong','','导入预览'),hint(date(result.date)+' · Pi Desktop v'+result.version))
+    const options={token:result.token,policy:isConfig?'merge':'skip',includeSettings:true,includeProviders:false,includeKeys:false}
+    content.append(card)
+    if(isConfig){
+      card.append(hint(result.providers.length+' 个提供商 · '+result.models+' 个模型 · '+result.keys+' 个 API 密钥'))
+      if(result.providers.length){
+        const list=el('details','backup-providers')
+        list.append(el('summary','','查看接口地址'))
+        for(const p of result.providers)list.append(hint(p.name+' · '+p.protocol+' · '+p.url))
+        card.append(list)
+      }
+      content.append(toggle(options,'includeSettings','软件设置'))
+      if(result.hasProviders)content.append(toggle(options,'includeProviders','提供商配置'))
+      if(result.keys)content.append(toggle(options,'includeKeys','API 密钥'))
+      content.append(hint('密钥可单独导入，仅匹配相同协议与接口地址。未选择的内容保持不变。'),segments({merge:'合并配置',overwrite:'覆盖配置'},'merge',v=>options.policy=v),
+        hint('合并保留本地已有设置，覆盖更新同名或相同标识的项目。只导入可信来源的备份。'))
+    }else{
+      card.append(hint(result.projects+' 个项目 · '+result.count+' 个会话'),hint('新增 '+(result.count-result.duplicates)+' · 重复 '+result.duplicates+' · 待关联目录 '+result.unlinked))
+      content.append(hint('重复会话处理'),segments({skip:'跳过重复',overwrite:'覆盖已有',copy:'保留两份'},'skip',v=>options.policy=v),
+        hint('未关联项目可查阅历史记录。右键项目关联本机文件夹后才能继续对话。'))
+    }
+    content.append(hint('覆盖前自动创建本地恢复点。'),action('确认导入',()=>run('apply',options,async r=>{
+      const resultText=isConfig?(options.includeSettings?'软件设置 · ':'')+r.imported+' 个提供商 · '+r.secrets+' 个密钥':r.imported+' 个会话'
+      inventory=await request('list')
+      draw()
+      message('导入完成 · '+resultText+' · 跳过 '+r.skipped+' · 失败 0')
+    })))
+    content.append(button('arrow-left','重新选择文件',()=>{request('discard');draw()}))
+    finish()
+  }
+  function importOptions(){
+    const drop=button('file-up','选择 .'+ext+' 备份文件',()=>run('preview',{},preview))
+    drop.className='backup-drop'
+    drop.append(hint('或将文件拖到这里'))
+    drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
+    drop.ondragleave=()=>drop.classList.remove('over')
+    drop.ondrop=async e=>{
+      e.preventDefault()
+      e.stopPropagation()
+      drop.classList.remove('over')
+      const file=e.dataTransfer.files[0]
+      if(!file?.name.toLowerCase().endsWith('.'+ext)||file.size>257*1024*1024)return message('请选择有效的 .'+ext+' 文件',true)
+      try{await run('preview',{bytes:new Uint8Array(await file.arrayBuffer())},preview)}
+      catch(error){message(providerError(error),true)}
+    }
+    content.append(drop,hint('导入前会先校验文件并显示预览，确认后才会写入。'))
+  }
+  function recovery(){
+    content.append(hint('覆盖前在本机自动保存最近 5 份恢复点。恢复会替换当前'+(isConfig?'软件设置与全部提供商':'项目、会话与回收站记录')+'，并先备份当前数据。'))
+    if(!inventory.points.length)content.append(hint('暂无恢复点'))
+    for(const p of inventory.points){
+      const row=el('div','backup-point')
+      row.append(el('span','',date(p.date)))
+      for(const [op,text] of [['restore','恢复'],['delete','删除']]){
+        const b=button(null,text,()=>{
+          row.replaceChildren(el('span','','确认'+text+'此恢复点？'),button(null,'取消',draw),button(null,'确认'+text,async()=>{
+            await run(op,{point:p.id})
+            if(status.classList.contains('error'))return
+            await load()
+            message('已'+text+'恢复点')
+          }))
+        })
+        row.append(b)
+      }
+      content.append(row)
+    }
+  }
+  function draw(){
+    const finish=motion.measure(modal)
+    content.replaceChildren()
+    message()
+    if(tab==='export')exportOptions()
+    else if(tab==='import')importOptions()
+    else recovery()
+    finish()
+    motion.reveal(content,5,160)
+  }
+  async function load(){
+    tabs.inert=true
+    try{
+      inventory=await request('list')
+      if(selection.folder)opts.projects=inventory.projects.filter(p=>p.mode===selection.mode&&p.folder===selection.folder).map(p=>p.key)
+      if(panel.isConnected)draw()
+    }catch(e){message(providerError(e),true)}
+    finally{tabs.inert=false}
+  }
+  resize()
+  motion.page(1)
+  load()
+}

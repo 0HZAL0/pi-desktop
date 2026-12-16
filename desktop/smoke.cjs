@@ -1038,10 +1038,10 @@ exports.check=async win=>{
         win.webContents.sendInputEvent({...point,type,button:'right',clickCount:1})
       }
       const project=selector==='.project-toggle'
-      await wait(`$('#session-menu:popover-open')?.children.length===${project?8:9} && !by('session-menu').getAnimations().length`)
+      await wait(`$('#session-menu:popover-open')?.children.length===${project?9:10} && !by('session-menu').getAnimations().length`)
       if(!await js(`(()=>{
         const m=by('session-menu'),r=m.getBoundingClientRect()
-        return [${project?'2,4,6':'4,6'}].every(i=>m.children[i].tagName==='HR') &&
+        return [${project?'2,5,7':'4,7'}].every(i=>m.children[i].tagName==='HR') &&
           Math.abs(r.left-${point.x}-2)<1 && r.bottom<=innerHeight &&
           (Math.abs(r.top-${point.y}-2)<1 || r.bottom<=${point.y})
       })()`))throw Error('Session menu placement')
@@ -1194,7 +1194,7 @@ exports.check=async win=>{
     await compactAction('归档',true,true)
     await wait("!visibleChats().length && !!$('.project-empty') && !by('unarchive').hidden && by('pinned-group').hidden")
     await projectMenu()
-    await wait("by('session-menu').children[5].disabled")
+    await wait("by('session-menu').children[6].disabled")
     await chooseMenu('移除项目')
     await compactAction('移除',false,true)
     await chooseMenu('移除项目')

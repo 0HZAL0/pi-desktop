@@ -43,14 +43,14 @@ for(const [ico,label,prompt] of actions)by('tips').append(button(ico,label,()=>{
   input.value+=prompt;input.focus();update()
 }))
 function update(){
-  by('send').disabled=!busy&&(!ready||(!input.value.trim()&&!files.length))
+  by('send').disabled=!busy&&(!ready||chat?.unlinked||(!input.value.trim()&&!files.length))
   const glyph=busy?'square':'arrow-up'
   if(by('send').dataset.glyph!==glyph){
     by('send').dataset.glyph=glyph
     by('send').replaceChildren(icon(glyph))
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
-  by('model').disabled=!ready||busy
+  by('model').disabled=!ready||busy||!!chat?.unlinked
   by('effort').disabled=!ready||busy||!model
   if(!ready||busy)endQuickPick()
   if(by('effort').disabled&&$('#effort-menu:popover-open'))by('effort-menu').hidePopover()
@@ -92,7 +92,7 @@ function dialog(title,rows,placeholder=''){
     }
     for(const [ico,label,desc,fn] of rows){
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageFeatures,manageAttachments,manageUpdates,manageProviders,projectSettings,trashSettings].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageFeatures,manageAttachments,manageUpdates,manageProviders,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
       if(fn===manageAttachments)b.querySelector('em').id='attachment-summary'
@@ -146,7 +146,8 @@ function projectGroup(folder,chats){
   const list=el('div','project-sessions')
   list.hidden=info.library.projectMeta?.[folder]?.folded===true
   const folderIcon=()=>list.hidden?'folder':'folder-open'
-  const toggle=button(folderIcon(),projectName(folder),async()=>{
+  const original=info.library.projectMeta?.[folder]?.unlinked
+  const toggle=button(folderIcon(),projectName(folder)+(original?' · 未关联':''),async()=>{
     group.classList.add('expanding')
     list.hidden=!list.hidden
     list.inert=list.hidden
@@ -159,15 +160,15 @@ function projectGroup(folder,chats){
   })
   toggle.className='project-toggle'
   header.oncontextmenu=e=>showSidebarMenu(e,toggle,{folder})
-  toggle.dataset.tip=folder
+  toggle.dataset.tip=original?'未关联 · '+original:folder
   if(projectPin(folder))toggle.append(icon('pin'))
   toggle.ariaExpanded=String(!list.hidden)
   const unpinned=chats.filter(c=>!c.pinnedAt)
   if(unpinned.length)list.append(...unpinned.map(sessionRow))
   else list.append(el('div','project-empty',chats.length?'会话均已置顶':'暂无会话'))
-  const add=button('plus','',()=>openChat(null,chat?.mode,folder))
+  const add=button(original?'link':'plus','',()=>original?call('associate',folder).catch(fail):openChat(null,chat?.mode,folder))
   add.className='project-new'
-  add.ariaLabel='在此项目中新建会话'
+  add.ariaLabel=original?'关联文件夹':'在此项目中新建会话'
   header.append(toggle,add)
   group.append(header,list)
   return group
@@ -358,6 +359,8 @@ function settings(){
     ['paperclip','附件大小限制',attachmentSummary(),manageAttachments],
     ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
+    ['settings-2','软件配置备份','导入或导出设置、提供商与 API 密钥',configBackup],
+    ['archive','聊天记录备份','按模式、项目或会话导入导出聊天记录',chatBackup],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
     ['download','检查更新',updateSummary(),manageUpdates],
@@ -469,7 +472,7 @@ function manageFeatures(){
 }
 applyFeatures()
 motion.home(true)
-by('new').onclick=()=>openChat(null,chat?.mode,chat?.folder)
+by('new').onclick=()=>openChat(null,chat?.mode,chat?.unlinked?info.root:chat?.folder)
 by('new-recent').onclick=()=>openChat(null,chat?.mode,info.root)
 function syncMode(){
   modeSwitch.style.setProperty('--index',chat.mode)
@@ -797,7 +800,7 @@ by('add').onclick=async()=>{
   if(picked?.length)addFiles(picked.map(f=>new File([f.bytes],f.name,{type:f.type})))
 }
 document.ondragover=e=>e.preventDefault()
-document.ondrop=e=>{e.preventDefault();addFiles(e.dataTransfer.files)}
+document.ondrop=e=>{e.preventDefault();if(!modal.open)addFiles(e.dataTransfer.files)}
 input.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}}
 function markdown(n,t){
   n.innerHTML=DOMPurify.sanitize(marked.parse(t),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
@@ -895,6 +898,17 @@ async function finish(){
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='backup-progress')return backupProgress(e.progress)
+  if(e.type==='backup-imported'){
+    if(e.ui)applyBackupUI(e.ui)
+    if(e.settings)remindersUI.sync(e.settings)
+    const next=await call('info')
+    const entry=next.library.chats.find(c=>c.id===chat?.id)
+    const folder=next.library.folders.includes(chat?.folder)?chat.folder:next.root
+    await openChat(entry?.id||null,next.mode,folder,true,false)
+    if(modal.open&&modal.classList.contains('library'))renderLibrary()
+    return
+  }
   if(e.type==='reminder-settings')return remindersUI.sync(e.settings)
   if(e.type==='reminder-sound'){
     try{await remindersUI.play(e)}
@@ -936,6 +950,7 @@ window.pi.listen(async e=>{
 })
 async function submit(){
   if(busy)return call('abort')
+  if(chat?.unlinked)return note('请先右键项目关联文件夹')
   const raw=input.value.trim()
   if(!ready||(!raw&&!files.length))return
   const attachmentBytes=attachmentSize(files)

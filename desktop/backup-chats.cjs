@@ -1,0 +1,235 @@
+const fs=require('node:fs'),path=require('node:path')
+const {randomUUID}=require('node:crypto')
+const session=()=>require('../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js')
+const uuid=id=>typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)
+const modes=[0,1,2]
+const projectKey=(mode,folder)=>JSON.stringify([mode,folder])
+const allChats=library=>[...library.chats,...library.trash.flatMap(t=>t.chats)]
+const metadata=m=>({title:m?.title?.trim()||undefined,folded:m?.folded===true,pinnedAt:Number(m?.pinnedAt)||null})
+function inventory(library,root){
+  const projects=[],chats=[]
+  for(const mode of modes){
+    const {folders,projectMeta}=library.projectsByMode[mode]
+    for(const folder of folders)projects.push({mode,folder,key:projectKey(mode,folder),name:folder===root?'默认工作区':projectMeta[folder]?.title||path.basename(folder)})
+  }
+  function deletedProject(mode,folder,trash){
+    const key=projectKey(mode,folder)
+    if(!projects.some(p=>p.key===key))projects.push({mode,key,folder,name:trash.projectMeta?.title||path.basename(folder),deleted:true,meta:trash.projectMeta})
+  }
+  function add(c,trash){
+    const mode=c.mode??0,key=projectKey(mode,c.folder)
+    if(trash)deletedProject(mode,c.folder,trash)
+    chats.push({mode,key,title:c.title,id:c.id,archived:!!c.archivedAt,deleted:!!trash})
+  }
+  library.chats.forEach(c=>add(c))
+  for(const t of library.trash){
+    if(t.kind==='project')deletedProject(t.mode??0,t.folder,t)
+    for(const c of t.chats)add(c,t)
+  }
+  return {projects,chats}
+}
+function sessionFile(data,c){
+  if(!uuid(c.id))throw Error('无效的会话 ID')
+  const dir=path.join(data,'sessions',c.id)
+  if(fs.lstatSync(dir,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('无法读取链接目录')
+  const file=session().findMostRecentSession(dir,c.folder)
+  if(file&&fs.lstatSync(file).isSymbolicLink())throw Error('无法读取链接文件')
+  return file
+}
+function transcript(data,c){
+  const file=sessionFile(data,c)
+  if(!file)return []
+  return session().loadEntriesFromFile(file)
+}
+function offlineMessages(data,c){
+  return session().buildSessionContext(transcript(data,c).filter(e=>e.type!=='session')).messages
+}
+function omitAttachments(entry){
+  const msg=entry.message
+  if(!msg)return entry
+  const redact=p=>{
+    if(p.type==='image')return {type:'text',text:'[已省略图片]'}
+    if(msg.role==='user'&&p.type==='text')return {...p,text:p.text.split('\n\n附件 ')[0]}
+    return p
+  }
+  if(Array.isArray(msg.content))msg.content=msg.content.map(redact)
+  else if(typeof msg.content==='string')msg.content=redact({type:'text',text:msg.content}).text
+  return entry
+}
+async function snapshot({library,root,data},opts,progress){
+  const {projects,chats}=inventory(library,root)
+  const wanted=p=>opts.modes.includes(p.mode)&&(opts.scope!=='projects'||opts.projects.includes(p.key))
+  const selected=chats.filter(c=>wanted(c)&&(!c.deleted||opts.trash)&&(!c.archived||opts.archived)&&
+    (opts.scope!=='chats'||opts.chats.includes(c.id)))
+  const ids=new Set(selected.map(c=>c.id))
+  const selectedGroups=projects.filter(p=>wanted(p)&&(!p.deleted||opts.trash)&&(opts.scope!=='chats'||selected.some(c=>c.key===p.key)))
+  const groups=selectedGroups.map(p=>{
+    const meta=library.projectsByMode[p.mode].projectMeta[p.folder]||p.meta
+    return {...p,meta,original:meta?.unlinked||p.folder}
+  })
+  const items=allChats(library).filter(c=>ids.has(c.id))
+  const records=[]
+  for(const [i,c] of items.entries()){
+    await progress(i,items.length)
+    const entries=transcript(data,c)
+    if(!opts.attachments)entries.forEach(omitAttachments)
+    const header=entries[0]
+    const parent=header?.parentSession&&path.basename(path.dirname(header.parentSession))
+    records.push({...c,mode:c.mode??0,parentChat:c.parentChat||(uuid(parent)&&parent!==c.id?parent:undefined),entries})
+  }
+  const trash=[]
+  if(opts.trash)for(const t of library.trash){
+    const members=t.chats.filter(c=>ids.has(c.id))
+    for(const mode of modes){
+      const group=members.filter(c=>(c.mode??0)===mode)
+      if(group.length||(!t.chats.length&&mode===(t.mode??0)&&opts.scope!=='chats'&&wanted({mode,key:projectKey(mode,t.folder)})))
+        trash.push({...t,mode,chats:group.map(c=>c.id)})
+    }
+  }
+  return {root,projects:groups,chats:records,trash}
+}
+function verify(payload){
+  const {root,chats,projects,trash}=payload
+  if(typeof root!=='string'||![chats,projects,trash].every(Array.isArray))throw Error('聊天备份结构无效')
+  const keys=new Set(),ids=new Map(),deleted=new Set()
+  for(const p of projects){
+    const key=projectKey(p.mode,p.folder)
+    if(!modes.includes(p.mode)||typeof p.folder!=='string'||typeof p.original!=='string'||!p.original||!p.folder||keys.has(key))throw Error('无效的项目记录')
+    keys.add(key)
+  }
+  for(const c of chats){
+    if(!uuid(c.id)||ids.has(c.id)||!keys.has(projectKey(c.mode,c.folder))||typeof c.title!=='string'||!Array.isArray(c.entries))
+      throw Error('会话标识、项目或标题无效')
+    ids.set(c.id,c)
+    const seen=new Set()
+    for(const [i,e] of c.entries.entries()){
+      if(!i){if(e.type!=='session')throw Error('无效的会话头');continue}
+      if(e.type==='session'||typeof e.id!=='string'||seen.has(e.id)||e.parentId&&!seen.has(e.parentId))throw Error('会话分支结构无效')
+      if(e.type==='message'&&(!e.message||typeof e.message.role!=='string'||!(typeof e.message.content==='string'||Array.isArray(e.message.content))))throw Error('消息格式无效')
+      seen.add(e.id)
+    }
+  }
+  for(const t of trash){
+    if(!['chat','project'].includes(t.kind)||!keys.has(projectKey(t.mode,t.folder))||!Array.isArray(t.chats)||t.kind==='chat'&&t.chats.length!==1)
+      throw Error('回收站记录无效')
+    for(const id of t.chats){
+      if(deleted.has(id)||ids.get(id)?.folder!==t.folder||ids.get(id)?.mode!==t.mode)throw Error('回收站归属无效')
+      deleted.add(id)
+    }
+  }
+}
+function resolveProject(ctx,p,sourceRoot){
+  if(p.folder===sourceRoot)return ctx.root
+  const g=ctx.library.projectsByMode[p.mode]
+  return g.folders.find(f=>f!==ctx.root&&(g.projectMeta[f]?.unlinked===p.original||f===p.original&&fs.existsSync(f)))
+}
+function preview(ctx,payload){
+  verify(payload)
+  const existing=new Set(allChats(ctx.library).map(c=>c.id))
+  const projects=payload.projects.filter(p=>p.folder!==payload.root)
+  return {count:payload.chats.length,duplicates:payload.chats.filter(c=>existing.has(c.id)).length,
+    projects:projects.length,unlinked:projects.filter(p=>!resolveProject(ctx,p,payload.root)).length}
+}
+function writeSession(entries,folder,parentSession){
+  if(!entries.length)return ''
+  const first=entries[0]
+  const header={type:'session',version:first.version,id:randomUUID(),timestamp:first.timestamp,cwd:folder,parentSession}
+  return [header,...entries.slice(1)].map(e=>JSON.stringify(e)).join('\n')+'\n'
+}
+// Only generated names and validated UUIDs ever become filesystem paths.
+async function apply(ctx,payload,policy,progress,restore=false){
+  verify(payload)
+  const {library,data,root,save}=ctx
+  const existing=new Set(allChats(library).map(c=>c.id))
+  const mapping=new Map(),folders=new Map(),records=new Map(),files=new Map()
+  const groups=restore?modes.map(()=>({folders:[root],projectMeta:{},lastFolder:root})):structuredClone(library.projectsByMode)
+  let skipped=0
+  for(const c of payload.chats){
+    const duplicate=!restore&&existing.has(c.id)
+    if(duplicate&&policy==='skip'){skipped++;continue}
+    mapping.set(c.id,duplicate&&policy==='copy'?randomUUID():c.id)
+  }
+  const trashed=new Set(payload.trash.flatMap(t=>t.chats))
+  for(const p of payload.projects){
+    const group=groups[p.mode],match=restore?(p.folder===payload.root?root:p.folder):resolveProject(ctx,p,payload.root)
+    const folder=match||path.join(data,'unlinked',randomUUID())
+    const meta=metadata(p.meta)
+    if(!match||restore&&p.meta?.unlinked||group.projectMeta[folder]?.unlinked){
+      meta.title||=path.basename(p.original)||'未关联项目'
+      meta.unlinked=p.original
+    }
+    folders.set(projectKey(p.mode,p.folder),{folder,meta})
+    if(folder===root||p.deleted&&payload.trash.some(t=>t.kind==='project'&&t.folder===p.folder&&t.mode===p.mode))continue
+    if(!group.folders.includes(folder)){
+      group.folders.push(folder)
+      group.projectMeta[folder]=meta
+    }else if(policy==='overwrite'&&folder!==root)group.projectMeta[folder]={...group.projectMeta[folder],...meta}
+  }
+  const sessionDir=path.join(data,'sessions')
+  fs.mkdirSync(sessionDir,{recursive:true})
+  if(fs.lstatSync(sessionDir).isSymbolicLink())throw Error('会话目录不可为链接')
+  const staging=fs.mkdtempSync(path.join(data,'import-'))
+  const undo=[]
+  let rollbackFailed=false
+  try{
+    for(const c of payload.chats){
+      const id=mapping.get(c.id)
+      if(!id)continue
+      const {folder}=folders.get(projectKey(c.mode,c.folder))
+      const record={id,mode:c.mode,folder,title:c.title+(id===c.id?'':' · 副本'),pinnedAt:Number(c.pinnedAt)||null,archivedAt:Number(c.archivedAt)||null}
+      if(typeof c.selectedModel?.id==='string'&&typeof c.selectedModel.provider==='string')record.selectedModel={id:c.selectedModel.id,provider:c.selectedModel.provider}
+      if(uuid(c.parentChat))record.parentChat=mapping.get(c.parentChat)||c.parentChat
+      records.set(c.id,record)
+      files.set(id,path.join(sessionDir,id,'imported-'+randomUUID()+'.jsonl'))
+    }
+    const active=[]
+    let i=0
+    for(const c of payload.chats){
+      const record=records.get(c.id)
+      if(!record)continue
+      await progress(i++,records.size)
+      if(!trashed.has(c.id))active.push(record)
+      const dir=path.join(staging,record.id)
+      fs.mkdirSync(dir)
+      const parent=files.get(record.parentChat)
+      if(c.entries.length)fs.writeFileSync(path.join(dir,path.basename(files.get(record.id))),writeSession(c.entries,record.folder,parent))
+    }
+    const trash=restore?[]:library.trash.map(t=>({...t,chats:t.chats.filter(c=>!files.has(c.id))}))
+      .filter((t,i)=>t.chats.length||!library.trash[i].chats.length)
+    for(const t of payload.trash){
+      const chats=t.chats.map(id=>records.get(id)).filter(Boolean)
+      if(!chats.length&&t.chats.length)continue
+      const {folder,meta}=folders.get(projectKey(t.mode,t.folder))
+      trash.push({kind:t.kind,folder,mode:t.mode,id:randomUUID(),chats,deletedAt:Number(t.deletedAt)||Date.now(),
+        projectMeta:{...meta,...metadata(t.projectMeta),title:t.projectMeta?.title||meta.title}})
+    }
+    await progress(i,records.size)
+    const before={...library}
+    const replace=new Set(files.keys())
+    if(restore)for(const id of existing)replace.add(id)
+    for(const id of replace){
+      if(!uuid(id))throw Error('本地会话 ID 无效')
+      const target=path.join(sessionDir,id),old=path.join(staging,'prior-'+id)
+      if(fs.existsSync(target)){
+        if(!existing.has(id)||fs.lstatSync(target).isSymbolicLink())throw Error('会话目录冲突')
+        fs.renameSync(target,old)
+        undo.push(()=>fs.renameSync(old,target))
+      }
+      if(files.has(id)){
+        const staged=path.join(staging,id)
+        fs.renameSync(staged,target)
+        undo.push(()=>fs.renameSync(target,staged))
+      }
+    }
+    library.chats=active.concat(restore?[]:library.chats.filter(c=>!files.has(c.id)))
+    library.projectsByMode=groups
+    library.trash=trash
+    try{save()}catch(error){Object.assign(library,before);throw error}
+    return {imported:records.size,skipped}
+  }catch(error){
+    for(const revert of undo.reverse())try{revert()}catch{rollbackFailed=true}
+    if(rollbackFailed)throw Error('回滚未完成，原文件保留在 '+staging)
+    throw error
+  }finally{if(!rollbackFailed)fs.rmSync(staging,{recursive:true,force:true})}
+}
+module.exports={inventory,snapshot,preview,apply,offlineMessages,transcript,writeSession,projectKey,sessionFile}

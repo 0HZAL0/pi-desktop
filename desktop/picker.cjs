@@ -3,6 +3,7 @@ const fs=require('node:fs/promises'), path=require('node:path')
 const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
 function mime(name,kind){
+  if(kind==='piconfig'||kind==='pichat')return path.extname(name).toLowerCase()==='.'+kind?'backup':null
   if(kind==='sound')return /\.(mp3|wav|ogg|flac)$/i.test(name)?'audio':null
   return images[path.extname(name).toLowerCase()] || (text.test(name)?'text/plain':null)
 }
@@ -56,13 +57,19 @@ ipcMain.handle('picker',async(event,op,value)=>{
       if(op==='accept')finish(true)
       return
     }
-    if(op==='browse')return await browse(value,config.kind)
+    if(op==='browse')return await browse(value,config.kind==='destination'?'folder':config.kind)
     if(config.kind==='sound'&&op==='decoded'&&session.audio){
       finish(session.audio)
       return
     }
     if(op==='accept'){
-      if(config.kind==='folder'){
+      if(config.kind==='piconfig'||config.kind==='pichat'){
+        const file=local(value[0])
+        const stat=await fs.lstat(file)
+        if(!stat.isFile()||!mime(file,config.kind))throw Error('请选择对应类型的备份文件')
+        if(stat.size>257*1024*1024)throw Error('备份文件过大')
+        finish(file)
+      }else if(config.kind==='folder'||config.kind==='destination'){
         const folder=local(value)
         if(!(await fs.stat(folder)).isDirectory())throw Error('请选择文件夹')
         finish(folder)

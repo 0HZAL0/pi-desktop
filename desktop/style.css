@@ -471,3 +471,31 @@ dialog[aria-labelledby="heading"][open]{display:flex}
 .tone-volume output{min-width:36px;color:var(--soft);text-align:right}
 .tone-volume svg,.tone-file svg{width:16px;height:16px;flex:none}
 #reminder-error:not(:empty){display:block;padding:8px;color:var(--accent)}
+
+/* Independent backup and recovery pages share the existing settings controls. */
+.backup-content,.backup-selection,.backup-card,.backup-password,.backup-progress{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.backup-panel small{line-height:1.65;overflow-wrap:anywhere}
+.backup-panel svg{width:17px;height:17px;flex:none}
+.backup-card{background:var(--side);border-radius:12px;padding:14px 16px;gap:5px}
+.backup-panel .backup-content [role=switch]{padding:4px 0}
+.backup-content footer .primary{width:100%;justify-content:center}
+.backup-chips,.backup-point{display:flex;gap:6px;align-items:center}
+.backup-chips button{flex:1;justify-content:center}
+.backup-chips button,.backup-selection button{font-size:13px;border:1px solid var(--line);color:var(--soft)}
+.backup-chips [aria-pressed=true],.backup-selection [aria-pressed=true]{background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.backup-selection{max-height:175px;overflow:auto;gap:5px;padding:2px}
+.backup-selection button{justify-content:space-between;min-width:0;overflow-wrap:anywhere}
+.backup-selection small{flex:none;max-width:47%}
+.backup-drop{display:flex;flex-direction:column;justify-content:center;min-height:132px;border:1px dashed var(--line);border-radius:13px;background:var(--side)}
+.backup-drop svg{width:24px;height:24px;color:var(--accent)}
+.backup-drop.over,.backup-drop:hover{border-color:var(--accent)}
+.backup-point{padding:6px 0;border-bottom:1px solid var(--line)}
+.backup-point span:first-child{flex:1}
+.backup-point button:last-child,.backup-panel .error{color:var(--accent)}
+.backup-panel .backup-status{user-select:text}
+.backup-status:empty{display:none}
+.backup-providers{font-size:13px;overflow-wrap:anywhere}
+.backup-providers summary{cursor:pointer}
+.backup-providers small{display:block;margin-top:6px}
+.backup-progress progress{width:100%;accent-color:var(--accent)}
+.backup-progress button{justify-self:end}

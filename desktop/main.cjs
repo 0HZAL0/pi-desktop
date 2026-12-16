@@ -108,6 +108,18 @@ const reminders=alerts.reminders({
     if(target&&!target.isDestroyed())target.webContents.send('pi-event',{type:'reminder-sound',tone,volume})
   }
 })
+const historyBackup=require('./backup-chats.cjs')
+const backups=require('./backups.cjs').createBackups({
+  library,root,data,storage:safeStorage,version:require('../package.json').version,providers,updater,catalog,toneFile,save,
+  busy:()=>[...windows.values()].some(r=>r.busy()),
+  pick:(win,kind)=>pick(win,kind,{start:app.getPath('downloads')}),
+  progress:(win,progress)=>win.webContents.send('pi-event',{type:'backup-progress',progress}),
+  changed(kind,ui){
+    for(const runtime of windows.values())runtime.reset()
+    reminders.check()
+    broadcast({type:'backup-imported',kind,ui,settings:reminderSettings()})
+  }
+})
 function changeChat(entry,changes){
   const before={...entry}
   Object.assign(entry,changes)
@@ -129,6 +141,7 @@ function createRuntime(win,initialId){
   let proc,current,serial=0,writingId,stale=false,reply,cancelled
   const mode=()=>current?.mode??0
   const projects=()=>library.projectsByMode[mode()]
+  const unlinked=folder=>!!projects().projectMeta[folder]?.unlinked
   function requireProject(folder){
     if(folder===root||!projects().folders.includes(folder))throw Error('当前模式下找不到项目')
   }
@@ -277,6 +290,38 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
+    backup:opts=>backups.handle(win,opts),
+    async associate(folder){
+      requireProject(folder)
+      if(!unlinked(folder))throw Error('项目已关联')
+      const owner=mode(),group=projects()
+      const dest=await pick(win,'folder',{start:root})
+      if(!dest||!await pick(win,'project',{start:dest}))return
+      if(group!==projects()||owner!==mode()||backups.locked())throw Error('项目已变化，请重试')
+      if(existingFolder(dest)||!fs.statSync(dest).isDirectory())throw Error('请选择尚未关联的有效目录')
+      const created=[],meta={...group.projectMeta}
+      meta[dest]={...meta[folder]}
+      delete meta[dest].unlinked
+      delete meta[folder]
+      const before={...library}
+      try{
+        const move=c=>{
+          if(!inMode(c)||c.folder!==folder)return c
+          if(historyBackup.sessionFile(data,c))created.push(copyHistory(c,c.id,dest))
+          return {...c,folder:dest}
+        }
+        library.chats=library.chats.map(move)
+        library.trash=library.trash.map(t=>t.folder===folder&&t.mode===owner?{...t,folder:dest,chats:t.chats.map(move)}:t)
+        saveProjects({folders:group.folders.map(f=>f===folder?dest:f),projectMeta:meta})
+      }catch(e){
+        Object.assign(library,before)
+        for(const file of created)fs.rmSync(file,{force:true})
+        throw e
+      }
+      for(const runtime of windows.values())if(runtime.uses({kind:'project',key:folder},owner))runtime.reset()
+      broadcast({type:'backup-imported',kind:'chat'})
+      return dest
+    },
     reminderSettings,
     setReminder:({key,value})=>saveReminder(key,value),
     async chooseReminderTone(){
@@ -348,6 +393,14 @@ function createRuntime(win,initialId){
           ??{id:randomUUID(),folder,mode}
       }
       stale=false
+      if(!projects().folders.includes(current.folder))throw Error('请先关联项目目录')
+      if(unlinked(current.folder)){
+        stop()
+        activeModel=null
+        available=[]
+        return {chat:{...current,unlinked:true},info:info(),model:null,models:[],
+          messages:historyBackup.offlineMessages(data,current),warning:'此项目仅可查阅。请右键项目选择「关联文件夹」后继续对话。'}
+      }
       const custom=await providers.runtime()
       activeModel=null
       start(current,custom)
@@ -381,6 +434,7 @@ function createRuntime(win,initialId){
       return {chat:current,info:info(),model:activeModel,models:available,messages:history.messages,warning}
     },
     async prompt({message,images,title,attachmentBytes=0}){
+      if(unlinked(current.folder))throw Error('请先关联项目目录')
       const limit=attachmentLimit()
       if(!Number.isSafeInteger(attachmentBytes)||attachmentBytes<0||attachmentBytes>limit.bytes)
         throw Error('附件总大小不能超过 '+limit.mb+' MB')
@@ -477,6 +531,7 @@ function createRuntime(win,initialId){
     },
     async revealProject(folder){
       requireProject(folder)
+      if(unlinked(folder))throw Error('请先关联项目目录')
       if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
       if(!test&&await shell.openPath(folder))throw Error('无法在资源管理器中打开该项目')
     },
@@ -517,7 +572,7 @@ function createRuntime(win,initialId){
     branch(id){
       const entry=findChat(id)
       if([...windows.values()].some(r=>r.writing(id)))throw Error('请等待回复完成后再创建分支')
-      const branch={id:randomUUID(),folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
+      const branch={id:randomUUID(),parentChat:id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         title:entry.title.slice(0,115)+' · 分支'}
       const file=copyHistory(entry,branch.id,branch.folder)
       library.chats.unshift(branch)
@@ -555,6 +610,7 @@ function createRuntime(win,initialId){
     }
   }
   return {actions,stop,busy:()=>!!writingId,writing:id=>writingId===id,
+    reset(){stop();stale=true;activeModel=null},
     invalidate(id){if(current?.id===id)stale=true},
     uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
 }
@@ -571,7 +627,7 @@ else {
     if(migrateProjects)save()
     updater.cleanup()
     function cleanup(){
-      try{if(trash.expire())broadcast({type:'trash-changed'})}
+      try{if(!backups.locked()&&trash.expire())broadcast({type:'trash-changed'})}
       catch(e){console.error('回收站清理失败',e.message)}
     }
     cleanup()
@@ -590,6 +646,8 @@ else {
       const runtime=windows.get(win)
       if(!runtime||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return
       if(!Object.hasOwn(runtime.actions,action))return
+      if(backups.locked()&&!['backup','copy','theme','info','history','abort','updateStatus','reminderSettings'].includes(action))
+        throw Error('正在处理备份，请稍后再试')
       const result=await runtime.actions[action](arg)
       if(changes.has(action))broadcast({type:'library-changed'},win)
       return result
@@ -610,7 +668,7 @@ async function createWindow(initialId){
   win.webContents.on('will-navigate',e=>e.preventDefault())
   const runtime=createRuntime(win,initialId)
   windows.set(win,runtime)
-  win.once('closed',()=>{windows.delete(win);runtime.stop()})
+  win.once('closed',()=>{backups.cancel(win);windows.delete(win);runtime.stop()})
   const painted=new Promise(resolve=>win.once('ready-to-show',resolve))
   await Promise.all([painted,win.loadFile(path.join(__dirname,'index.html'))])
   if(win.isDestroyed())return

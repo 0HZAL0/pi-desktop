@@ -142,6 +142,56 @@ function createProviders(dir,storage,fetch,catalog){
   }
   const find=id=>read().find(p=>p.id===id)
   return {
+    async backup(includeKeys){
+      const providers=[],keys=[]
+      for(const {secret,baseUrl,...p} of read()){
+        providers.push(p)
+        if(includeKeys&&secret)keys.push({id:p.id,key:(await storage.decryptStringAsync(Buffer.from(secret,'base64'))).result})
+      }
+      return includeKeys?{providers,keys}:{providers}
+    },
+    async prepareImport(data,{includeProviders,includeKeys,overwrite,restore}){
+      const items=restore?[]:read(),ids=new Map(),names=new Set()
+      let imported=0,secrets=0,skipped=0
+      for(const p of data.providers){
+        if(!/^(gpt|claude|gemini|[0-9a-f-]{36})$/.test(p.id)||ids.has(p.id)||!p.name?.trim()||names.has(p.name.trim()))
+          throw Error('提供商名称或标识无效')
+        names.add(p.name.trim())
+        const autoSuffix=p.autoSuffix!==false
+        const baseUrl=normalize(p.protocol,p.url,autoSuffix)
+        const prev=items.find(i=>i.id===p.id)||items.find(i=>i.name===p.name.trim())
+        const id=prev?.id||p.id
+        if([...ids.values()].includes(id))throw Error('提供商匹配冲突')
+        ids.set(p.id,id)
+        const same=prev&&prev.protocol===p.protocol&&prev.baseUrl===baseUrl
+        const key=includeKeys&&data.keys?.find(k=>k.id===p.id)?.key
+        const apply=includeProviders&&(!prev||overwrite)
+        if(!apply&&!same){skipped++;continue}
+        if(apply&&prev?.secret&&!same&&!key)throw Error('提供商「'+p.name+'」的接口发生变化，无法安全保留原密钥')
+        let item=prev
+        if(apply){
+          const models=p.models.map(cleanModel)
+          for(const m of models)m.supportedLevels=supportedLevels(m,p.protocol)
+          if(new Set(models.map(m=>m.id)).size!==models.length||items.some(i=>i.id!==id&&i.name===p.name.trim()))throw Error('提供商名称或模型 ID 冲突')
+          item={id,name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,
+            api:p.api==='responses'?'responses':'chat',models,secret:same?prev.secret:''}
+          if(prev)items[items.indexOf(prev)]=item
+          else items.push(item)
+          imported++
+        }
+        if(key&&(overwrite||!item.secret)){
+          await resolve({...item,key})
+          if(!await storage.isAsyncEncryptionAvailable())throw Error('系统加密服务不可用')
+          item.secret=(await storage.encryptStringAsync(key)).toString('base64')
+          secrets++
+        }else if(!apply)skipped++
+      }
+      if(includeProviders&&overwrite){
+        const order=[...ids.values()]
+        items.sort((a,b)=>(order.indexOf(a.id)+1||Infinity)-(order.indexOf(b.id)+1||Infinity))
+      }
+      return {ids,imported,secrets,skipped,commit:()=>write(items)}
+    },
     list:()=>read().map(({secret,baseUrl,...item})=>({...item,hasKey:!!secret,
       models:item.models.map(m=>({...m,supportedLevels:supportedLevels(m,item.protocol)}))})),
     discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),

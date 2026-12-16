@@ -81,6 +81,7 @@ function showSidebarMenu(event,row,{session,folder}){
     menu.append(el('hr',''))
     item('folder-plus','打开本地文件夹',()=>move())
     for(const folder of info.library.folders){
+      if(info.library.projectMeta[folder]?.unlinked)continue
       const label=folder===info.root?'默认工作区':projectName(folder)
       const b=item(folder===session.folder?'check':'folder',label,()=>move(folder))
       b.disabled=folder===session.folder
@@ -102,7 +103,9 @@ function showSidebarMenu(event,row,{session,folder}){
   }
   function projectItems(){
     menu.append(el('hr',''))
-    item('folder-open','在资源管理器中打开',()=>call('revealProject',folder))
+    if(info.library.projectMeta[folder]?.unlinked)item('link','关联文件夹',()=>call('associate',folder))
+    else item('folder-open','在资源管理器中打开',()=>call('revealProject',folder))
+    item('download','导出项目聊天记录',()=>chatBackup({folder,mode:info.mode}))
     menu.append(el('hr',''))
     const archive=item('archive','归档聊天',()=>confirmAction(archive,'archive','归档',async()=>{
       await call('archiveProject',folder)
@@ -124,6 +127,7 @@ function showSidebarMenu(event,row,{session,folder}){
       await refreshLibrary()
       await openChat(id,0,c.folder,true)
     })
+    item('download','导出会话',()=>chatBackup({id:c.id,mode:info.mode}))
     menu.append(el('hr',''))
     const archive=item('archive','归档',()=>confirmSessionAction(c,'archive',archive,true),true)
     const remove=item('trash-2','删除',()=>confirmSessionAction(c,'delete',remove,true),true)

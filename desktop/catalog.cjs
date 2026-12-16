@@ -134,7 +134,13 @@ function createCatalog(dir,fetch){
   function update(){
     return pending??=download().finally(()=>{pending=null})
   }
-  return {status,configure,update,
+  function importSettings({auto,aliases}){
+    if(typeof auto!=='boolean'||!Array.isArray(aliases)||aliases.some(a=>!validId(a.alias)||!validId(a.target)))throw Error('模型匹配规则无效')
+    const next={...settings,auto,aliases:aliases.map(({alias,target})=>({alias,target}))}
+    write(prefs,next)
+    settings=next
+  }
+  return {status,configure,update,importSettings,
     automatic:()=>{if(settings.auto&&Date.now()-(settings.checked||0)>=86400000)return update()},
     records:()=>({...status(),github:current.models,supplements:current.supplements,pi:builtins()})}
 }

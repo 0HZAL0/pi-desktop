@@ -152,6 +152,11 @@ function createUpdater({version,dir,preferences={},save,notify,fetch,install,now
     controller?.abort()
     if(!apply())removeFile()
   }
-  return {status,configure,check,scheduledCheck,download,cancel:()=>controller?.abort(),apply,quit,cleanup}
+  function importSettings({autoCheck,autoUpdate,intervalDays}){
+    if(!intervals.includes(intervalDays)||typeof autoCheck!=='boolean'||typeof autoUpdate!=='boolean')throw Error('更新设置无效')
+    Object.assign(prefs,{autoCheck,autoUpdate,intervalDays})
+    notify(status())
+  }
+  return {status,configure,check,scheduledCheck,download,cancel:()=>controller?.abort(),apply,quit,cleanup,importSettings}
 }
 module.exports={createUpdater,releaseInfo,releases}

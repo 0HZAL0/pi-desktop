@@ -1,0 +1,150 @@
+const fs=require('node:fs'),path=require('node:path')
+const {randomUUID,randomBytes}=require('node:crypto')
+const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads')
+const format=require('./backup-format.cjs')
+const config=require('./backup-settings.cjs'),chat=require('./backup-chats.cjs')
+const all={scope:'all',modes:[0,1,2],archived:true,trash:true,attachments:true}
+const extensions={config:['piconfig'],chat:['pichat','html','md','txt','json']}
+if(!isMainThread){
+  const {op,args}=workerData
+  Promise.resolve().then(()=>format[op](...args.map(a=>a instanceof Uint8Array?Buffer.from(a):a)))
+    .then(value=>parentPort.postMessage({value}),error=>parentPort.postMessage({error:error.message}))
+}
+function runWorker(job,op,...args){
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker(__filename,{workerData:{op,args}})
+    job.worker=worker
+    worker.once('message',({value,error})=>error?reject(Error(error)):resolve(value))
+    worker.once('error',reject)
+    worker.once('exit',()=>{if(job.worker===worker)job.worker=null;reject(Error(job.cancel?'操作已取消':'处理备份失败'))})
+  })
+}
+function createBackups(ctx){
+  const {data,storage,version,library,root}=ctx
+  const dir=path.join(data,'restore-points')
+  const previews=new WeakMap()
+  let current
+  const points=kind=>!fs.existsSync(dir)?[]:fs.readdirSync(dir).filter(f=>new RegExp('^'+kind+'-[0-9]{13}-[a-f0-9-]{36}[.]point$').test(f)).sort().reverse()
+  function pointFile(kind,id){
+    if(!points(kind).includes(id))throw Error('找不到恢复点')
+    return path.join(dir,id)
+  }
+  async function checkpoint(job,kind,ui,progress){
+    const payload=kind==='config'?await config.snapshot(ctx,{includeProviders:true,includeKeys:true,ui}):await chat.snapshot(ctx,all,progress)
+    const password=randomBytes(32).toString('hex')
+    const key=await storage.encryptStringAsync(password)
+    const bytes=await runWorker(job,'pack',kind,payload,password,version)
+    const length=Buffer.alloc(4)
+    length.writeUInt32LE(key.length)
+    fs.mkdirSync(dir,{recursive:true})
+    const target=path.join(dir,kind+'-'+Date.now()+'-'+randomUUID()+'.point')
+    fs.writeFileSync(target,Buffer.concat([length,key,bytes]),{flag:'wx',mode:0o600})
+    for(const old of points(kind).slice(5))fs.unlinkSync(path.join(dir,old))
+  }
+  function cancel(win){
+    if(current?.win===win){current.cancel=true;current.worker?.terminate()}
+  }
+  async function handle(win,opts){
+    const {kind,op}=opts
+    if(!Object.hasOwn(extensions,kind))throw Error('未知备份类型')
+    const module=kind==='config'?config:chat
+    if(op==='cancel'){cancel(win);return}
+    if(op==='discard'){previews.delete(win);return}
+    if(op==='list')return {points:points(kind).map(id=>({id,date:Number(id.split('-')[1])})),
+      ...(kind==='chat'?chat.inventory(library,root):{})}
+    if(current)throw Error('已有备份任务，请稍后再试')
+    if(op==='delete'){fs.unlinkSync(pointFile(kind,opts.point));return}
+    if(ctx.busy())throw Error('请等待对话完成后再操作')
+    const job=current={win}
+    let stage=''
+    const tick=async(i=0,n=0)=>{
+      if(job.cancel||win.isDestroyed())throw Error('操作已取消')
+      ctx.progress(win,{stage,i,n})
+      if(i%4===0)await new Promise(resolve=>setImmediate(resolve))
+      if(job.cancel||win.isDestroyed())throw Error('操作已取消')
+    }
+    const step=message=>{stage=message;return tick()}
+    try{
+      if(op==='export'){
+        const ext=opts.format
+        if(!extensions[kind].includes(ext))throw Error('导出格式无效')
+        if(kind==='chat'&&!opts.modes?.length)throw Error('请选择对话模式')
+        const folder=await ctx.pick(win,'destination')
+        if(!folder)return
+        await step('整理数据')
+        const payload=await module.snapshot(ctx,opts,tick)
+        if(kind==='chat'&&!payload.chats.length&&!payload.projects.some(p=>p.folder!==root))throw Error('没有可导出的项目或会话')
+        await step('生成文件')
+        const bytes=ext===extensions[kind][0]?await runWorker(job,'pack',kind,payload,opts.password||'',version):await runWorker(job,'readable',payload,ext)
+        await step('写入备份')
+        const now=new Date()
+        const stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().replace(/[-:]/g,'').replace('T','-').slice(0,15)
+        const name='Pi-'+(kind==='chat'?'Chat':'Config')+'-'+stamp
+        let file=path.join(folder,name+'.'+ext)
+        for(let i=2;fs.existsSync(file);i++)file=path.join(folder,name+'-'+i+'.'+ext)
+        const temp=file+'.'+randomUUID()+'.tmp'
+        try{
+          await fs.promises.writeFile(temp,bytes,{flag:'wx',mode:0o600})
+          await tick()
+          await fs.promises.copyFile(temp,file,fs.constants.COPYFILE_EXCL)
+        }finally{fs.rmSync(temp,{force:true})}
+        return {file,count:payload.chats?.length}
+      }
+      if(op==='preview'){
+        previews.delete(win)
+        const file=opts.bytes?null:await ctx.pick(win,extensions[kind][0])
+        if(!file&&!opts.bytes)return
+        await step('校验备份')
+        const bytes=opts.bytes?Buffer.from(opts.bytes):await fs.promises.readFile(file)
+        if(bytes.length>format.limit+1048576)throw Error('备份文件过大')
+        if(bytes[5]===1&&!opts.password){
+          previews.set(win,{bytes,kind})
+          return {locked:true}
+        }
+        return await preview(bytes)
+      }
+      if(op==='unlock'){
+        const pending=previews.get(win)
+        if(!pending?.bytes||pending.kind!==kind)throw Error('请重新选择文件')
+        return await preview(pending.bytes)
+      }
+      async function preview(bytes){
+        await step('解析备份')
+        const {payload,version,date}=await runWorker(job,'unpack',bytes,kind,opts.password||'')
+        const summary=kind==='config'?config.preview(payload):chat.preview(ctx,payload)
+        await tick()
+        const token=randomUUID()
+        previews.set(win,{payload,kind,token})
+        return {...summary,token,version,date}
+      }
+      const restore=op==='restore'
+      let payload
+      if(restore){
+        await step('读取恢复点')
+        const file=await fs.promises.readFile(pointFile(kind,opts.point))
+        const end=4+file.readUInt32LE()
+        const key=(await storage.decryptStringAsync(file.subarray(4,end))).result
+        payload=(await runWorker(job,'unpack',file.subarray(end),kind,key)).payload
+      }else{
+        const pending=previews.get(win)
+        if(op!=='apply'||!pending?.payload||pending.kind!==kind||pending.token!==opts.token)throw Error('请重新预览备份')
+        payload=pending.payload
+      }
+      await step('检查冲突')
+      const overwrite=restore||opts.policy==='overwrite'
+      if(!restore&&!(kind==='config'?['merge','overwrite']:['skip','copy','overwrite']).includes(opts.policy))throw Error('请选择导入方式')
+      const commit=kind==='config'?await config.prepare(ctx,payload,{...opts,restore,overwrite,...(restore?{includeSettings:true,includeProviders:true,includeKeys:true}:{})}):null
+      if(overwrite){
+        await step('创建本地恢复点')
+        await checkpoint(job,kind,opts.ui,tick)
+      }
+      await step('正在写入')
+      const result=commit?commit():await chat.apply(ctx,payload,restore?'overwrite':opts.policy,tick,restore)
+      previews.delete(win)
+      ctx.changed(kind,result.ui)
+      return result
+    }finally{current=null}
+  }
+  return {handle,cancel,locked:()=>!!current}
+}
+module.exports={createBackups}

@@ -1,0 +1,126 @@
+const fs=require('node:fs'),path=require('node:path')
+const {createHash}=require('node:crypto')
+const alerts=require('./reminders.cjs')
+const folderKey=folder=>createHash('sha256').update(folder.toLowerCase()).digest('hex')
+function uiValues(input={}){
+  const out={}
+  for(const [key,value] of Object.entries(input)){
+    if(key==='theme'&&['light','dark'].includes(value))out[key]=value
+    if(/^sidebar\.fold\.[012]\.(pinned|projects|recent)-fold$/.test(key)&&['0','1'].includes(value))out[key]=value
+    if(key==='pi.desktop.features.v1'){
+      const values=JSON.parse(value)
+      out[key]=JSON.stringify(Object.fromEntries(Object.entries(values).filter(([k,v])=>/^[a-z]+$/i.test(k)&&typeof v==='boolean')))
+    }
+  }
+  return out
+}
+function settings(ctx,ui){
+  const {library:l,root,updater,catalog,toneFile}=ctx
+  const {autoCheck,autoUpdate,intervalDays}=updater.status()
+  const {auto,aliases}=catalog.status()
+  const state={ui:uiValues(ui),attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
+    updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,
+    retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
+    lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},
+    folders:l.projectsByMode.flatMap((g,mode)=>g.folders.filter(f=>f!==root).map(folder=>({mode,key:folderKey(folder),folded:!!g.projectMeta[folder]?.folded})))}
+  if(l.reminderFile&&fs.existsSync(toneFile))state.tone={name:l.reminderFile,bytes:fs.readFileSync(toneFile).toString('base64')}
+  return state
+}
+async function snapshot(ctx,opts){
+  const out={settings:settings(ctx,opts.ui)}
+  if(opts.includeProviders)Object.assign(out,await ctx.providers.backup(opts.includeKeys))
+  return out
+}
+function preview(payload){
+  if(!payload?.settings||payload.providers&&!Array.isArray(payload.providers)||payload.keys&&!Array.isArray(payload.keys))throw Error('软件配置格式无效')
+  const list=payload.providers||[]
+  return {providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
+    models:list.reduce((n,p)=>n+p.models.length,0),keys:payload.keys?.length||0,hasProviders:!!payload.providers}
+}
+function mergeUI(local,incoming){
+  const key='pi.desktop.features.v1'
+  const out={...incoming,...local}
+  if(local[key]&&incoming[key])out[key]=JSON.stringify({...JSON.parse(incoming[key]),...JSON.parse(local[key])})
+  return out
+}
+async function prepare(ctx,payload,opts){
+  const {library:l,providers,catalog,updater,root,toneFile,data,save}=ctx
+  const {includeSettings,includeProviders,includeKeys,overwrite,restore}=opts
+  if(!includeSettings&&!includeProviders&&!includeKeys)throw Error('请至少选择一项配置')
+  if(includeProviders&&!payload.providers||includeKeys&&!payload.keys)throw Error('备份不包含所选内容')
+  const plan=includeProviders||includeKeys?await providers.prepareImport(payload,opts):null
+  const old=settings(ctx,opts.ui)
+  const s=payload.settings
+  const ui=includeSettings?overwrite?uiValues(s.ui):mergeUI(old.ui,uiValues(s.ui)):null
+  const next={...l}
+  let audio,rules
+  if(includeSettings){
+    if(![0,1,2].includes(s.mode)||!Number.isInteger(s.attachmentMB)||s.attachmentMB<1||s.attachmentMB>100||
+      !Array.isArray(s.retention)||s.retention.length!==3||s.retention.some(d=>![0,1,7,30].includes(d)))throw Error('配置内容无效')
+    if(overwrite||l.attachmentMB==null)next.attachmentMB=s.attachmentMB
+    if(overwrite||l.showPi==null)next.showPi=!!s.showPi
+    if(overwrite||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
+    next.retentionByMode=Object.fromEntries(s.retention.map((d,i)=>[i,overwrite?d:l.retentionByMode?.[i]??d]))
+    const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
+    const models={},efforts={}
+    for(const [mode,m] of Object.entries(s.lastModelByMode)){
+      if(!/^[012]$/.test(mode)||typeof m?.provider!=='string'||typeof m.id!=='string')throw Error('模型偏好无效')
+      models[mode]={provider:provider(m.provider),id:m.id}
+    }
+    for(const [key,v] of Object.entries(s.efforts)){
+      const [mode,p,id]=JSON.parse(key)
+      if(![0,1,2].includes(mode)||typeof p!=='string'||typeof id!=='string'||!['off','minimal','low','medium','high','xhigh','max'].includes(v.level))throw Error('思考强度配置无效')
+      efforts[JSON.stringify([mode,provider(p),id])]={level:v.level}
+    }
+    next.lastModelByMode=overwrite?models:{...models,...l.lastModelByMode}
+    next.efforts=overwrite?efforts:{...efforts,...l.efforts}
+    if(overwrite||!l.reminders){
+      next.reminders=alerts.preferences(s.reminders)
+      if(s.tone){
+        audio=Buffer.from(s.tone.bytes,'base64')
+        if(audio.length>10485760||!audio.length)throw Error('提示音文件无效')
+        next.reminderFile=path.basename(s.tone.name)
+      }else{
+        delete next.reminderFile
+        if(next.reminders.tone==='custom')next.reminders.tone='soft'
+      }
+    }
+    if(overwrite||!l.updates)next.updates={checkedAt:l.updates?.checkedAt,autoCheck:s.updates.autoCheck,autoUpdate:s.updates.autoUpdate,intervalDays:s.updates.intervalDays}
+    const aliases=old.catalog.aliases
+    rules=overwrite?s.catalog:{auto:fs.existsSync(path.join(data,'catalog-settings.json'))?old.catalog.auto:s.catalog.auto,
+      aliases:aliases.concat(s.catalog.aliases.filter(a=>!aliases.some(b=>b.alias.toLowerCase()===a.alias.toLowerCase())))}
+    next.projectsByMode=structuredClone(l.projectsByMode)
+    for(const {mode,key,folded} of s.folders){
+      if(![0,1,2].includes(mode))throw Error('侧栏设置无效')
+      const g=next.projectsByMode[mode]
+      const folder=g.folders.find(f=>f!==root&&folderKey(f)===key)
+      if(folder&&(overwrite||g.projectMeta[folder]?.folded==null))
+        g.projectMeta[folder]={...g.projectMeta[folder],folded:!!folded}
+    }
+  }
+  function commit(){
+    const before={...l},file=path.join(data,'providers.json')
+    const files=[...(plan?[file]:[]),...(includeSettings?[toneFile]:[])].map(f=>[f,fs.existsSync(f)?fs.readFileSync(f):null])
+    try{
+      if(includeSettings){
+        catalog.importSettings(rules)
+        if(next.updates)updater.importSettings(next.updates)
+        if(audio)fs.writeFileSync(toneFile,audio)
+        else if(!next.reminderFile)fs.rmSync(toneFile,{force:true})
+      }
+      plan?.commit()
+      if(!next.reminderFile)delete l.reminderFile
+      Object.assign(l,next)
+      save()
+    }catch(error){
+      for(const k of Object.keys(l))if(!Object.hasOwn(before,k))delete l[k]
+      Object.assign(l,before)
+      for(const [f,bytes] of files)if(bytes)fs.writeFileSync(f,bytes);else fs.rmSync(f,{force:true})
+      if(includeSettings){catalog.importSettings(old.catalog);updater.importSettings(old.updates)}
+      throw error
+    }
+    return {ui,imported:plan?.imported||0,secrets:plan?.secrets||0,skipped:plan?.skipped||0}
+  }
+  return commit
+}
+module.exports={snapshot,prepare,preview}

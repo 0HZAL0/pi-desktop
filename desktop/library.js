@@ -281,7 +281,9 @@ function renderLibrary(navigating=false){
       const members=chats.filter(c=>c.folder===folder)
       const count=members.length,hidden=members.filter(c=>c.archivedAt).length
       const summary=count+' 条会话'+(hidden?'（含 '+hidden+' 条已归档）':'')
-      const line=row('folder',projectName(folder)+' · '+summary,folder)
+      const original=info.library.projectMeta?.[folder]?.unlinked
+      const line=row('folder',projectName(folder)+' · '+summary,original?'未关联 · '+original:folder)
+      if(original)action(line,'link','关联文件夹',()=>call('associate',folder))
       if(folder===info.root)line.append(el('span','default-workspace','默认工作区'))
       else action(line,'trash-2','删除项目',async()=>{
         if(await ask('removeProject',folder+'\n包含 '+summary))await moveToTrash('project',folder)

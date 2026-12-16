@@ -24,6 +24,7 @@ const features = (() => {
   }
   return {
     catalog,enabled,
+    replace:save,
     set(id,on){
       if(!catalog.some(item=>item.id===id)||typeof on!=='boolean')throw Error('无效的功能开关')
       save({...values,[id]:on})
