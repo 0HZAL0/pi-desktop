@@ -209,9 +209,8 @@ function showEffort(){
     }catch(e){if(model===current){showEffort();fail(e)}}
     finally{track.inert=false}
   })
-  by('effort-menu').style.width=Math.max(220,levels.length*64+32)+'px'
+  by('effort-menu').style.width=(Object.keys(labels).length*64+8)+'px'
   by('effort-track').replaceChildren(track)
-  by('effort-hint').textContent=levels.length===1?'当前模型仅支持这一档。':'按当前模型和对话模式分别记忆。'
 }
 function active(title){
   document.body.classList.toggle('active',!!title)
