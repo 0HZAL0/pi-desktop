@@ -232,9 +232,8 @@ function showEffort(){
       model=result
       motion.rollLabel(trigger,labels[result.thinkingLevel],direction)
       trigger.dataset.tip='思考强度 · '+labels[result.thinkingLevel]
-      if(result.thinkingLevel!==level)showEffort()
-      else if(direction)flashTip(trigger,trigger.dataset.tip)
-    }catch(e){if(model===current){showEffort();fail(e)}}
+      if(result.thinkingLevel!==level){closeWheelPick();showEffort()}
+    }catch(e){if(model===current){closeWheelPick();showEffort();fail(e)}}
     finally{
       track.inert=false
       if(focused&&document.activeElement===document.body&&track.closest(':popover-open'))focused.focus({preventScroll:true})
@@ -260,6 +259,7 @@ function syncHistory(){
   if(chat?.id===id)return openChat(id,0,info.root,true,false)
 }
 async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true,slot){
+  closeWheelPick()
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
   if(confirmation.open&&!(keep&&!remember))return
   if(!id)modeSwitch.style.setProperty('--index',mode)
@@ -508,30 +508,27 @@ by('show').onclick=by('hide').onclick=()=>{
 }
 const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
 const quickMenu=by('quick-menu')
-function startQuickPick(h,direction=0){
+let wheelPick
+function startQuickPick(h){
   const pickingModel=h.trigger===by('model')
   const options=pickingModel?models:[...by('effort-track').querySelectorAll('button')]
   if(!options.length||h.trigger.disabled||by('effort-track').firstChild?.inert)return
   const selected=options.findIndex(o=>pickingModel?
     o.provider===model?.provider&&o.id===model.id:o.ariaPressed==='true')
   h.index=h.start=Math.max(0,selected)
-  h.commit=i=>pickingModel?chooseModel(options[i],direction):
+  h.commit=(i,direction=0)=>pickingModel?chooseModel(options[i],direction):
     options[i].parentElement.selectOption(options[i].value,direction)
-  if(direction){
-    const next=h.start+direction
-    if(options[next])h.commit(next)
-    return
-  }
   for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
-  h.track=el('div','segments vertical dragging')
+  h.track=el('div',h.wheel?'segments vertical':'segments vertical dragging')
   h.track.style.setProperty('--count',options.length)
+  h.track.style.setProperty('--index',h.start)
   for(const o of options){
     const row=el('span','')
     row.append(el('span','',pickingModel?o.name||o.id:o.textContent))
     if(pickingModel)row.append(el('span','provider',o.group||o.provider))
     h.track.append(row)
   }
-  h.trigger.classList.add('dragging')
+  if(!h.wheel)h.trigger.classList.add('dragging')
   quickMenu.classList.toggle('models',pickingModel)
   quickMenu.replaceChildren(h.track)
   quickMenu.showPopover()
@@ -541,8 +538,57 @@ function startQuickPick(h,direction=0){
   h.step=h.track.firstChild.getBoundingClientRect().height
   h.origin=button.top+button.height/2-h.start*h.step
   h.inset=(h.track.getBoundingClientRect().height-options.length*h.step)/2+parseFloat(getComputedStyle(quickMenu).borderTopWidth)
+  if(h.wheel){
+    // Keep the frame fixed while the thumb travels, even near the bottom edge.
+    const rows=Math.min(7,options.length)
+    const first=Math.max(0,Math.min(options.length-rows,h.start-3))
+    const height=rows*h.step+2*h.inset
+    const top=h.origin+(first-.5)*h.step-h.inset
+    quickMenu.style.top=Math.max(6,Math.min(innerHeight-height-6,top))+'px'
+    quickMenu.style.height=height+'px'
+    quickMenu.scrollTop=first*h.step
+    h.track.children[h.start].classList.add('current')
+    return
+  }
   previewQuickPick(button.top+button.height/2)
 }
+function closeWheelPick(){
+  if(!wheelPick)return
+  clearTimeout(wheelPick.timer)
+  document.removeEventListener('wheel',wheelPick.forward,true)
+  wheelPick=null
+  quickMenu.hidePopover()
+}
+function stepWheelPick(trigger,direction){
+  if(wheelPick?.trigger!==trigger){
+    closeWheelPick()
+    const h={trigger,wheel:true}
+    startQuickPick(h)
+    if(!h.track)return
+    // The label may shrink out from under the pointer while the slider is open.
+    h.forward=e=>{
+      if(e.target.closest('#model,#effort'))return
+      const r=quickMenu.getBoundingClientRect()
+      if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)
+        trigger.onwheel(e)
+    }
+    document.addEventListener('wheel',h.forward,{capture:true,passive:false})
+    wheelPick=h
+  }
+  const h=wheelPick
+  clearTimeout(h.timer)
+  h.timer=setTimeout(closeWheelPick,900)
+  const next=h.index+direction
+  const row=h.track.children[next]
+  if(!row||by('effort-track').firstChild?.inert)return
+  h.track.children[h.index].classList.remove('current')
+  h.track.style.setProperty('--index',next)
+  h.index=next
+  row.classList.add('current')
+  row.scrollIntoView({block:'nearest',behavior:'instant'})
+  h.commit(next,direction)
+}
+for(const event of ['pointerdown','keydown','blur','resize'])window.addEventListener(event,closeWheelPick)
 function previewQuickPick(y){
   const {track,index,origin,step,inset}=hold
   const last=track.childElementCount-1
@@ -577,7 +623,7 @@ function endQuickPick(commit=false){
 for(const trigger of [by('model'),by('effort')]){
   let suppressClick=false
   let delta=0,lastWheel=0
-  trigger.addEventListener('wheel',e=>{
+  trigger.onwheel=e=>{
     if(trigger.disabled||hold||e.buttons||e.ctrlKey||e.metaKey||e.shiftKey||!e.deltaY||
       Math.abs(e.deltaX)>Math.abs(e.deltaY)||$('#model-menu:popover-open,#effort-menu:popover-open'))return
     e.preventDefault()
@@ -587,8 +633,8 @@ for(const trigger of [by('model'),by('effort')]){
     delta+=e.deltaY
     if(e.deltaMode===WheelEvent.DOM_DELTA_PIXEL&&Math.abs(delta)<32)return
     delta=0
-    startQuickPick({trigger},Math.sign(e.deltaY))
-  },{passive:false})
+    stepWheelPick(trigger,Math.sign(e.deltaY))
+  }
   trigger.onpointerdown=e=>{
     if(e.button!==0||!e.isPrimary||hold)return
     suppressClick=false
@@ -643,10 +689,9 @@ async function chooseModel(m,direction=0){
     model=await call('model',m)
     showModel(direction)
     note()
-    if(direction)flashTip(by('model'),model.name||model.id)
-    else input.focus()
+    if(!direction)input.focus()
   }
-  catch(e){fail(e)}
+  catch(e){closeWheelPick();fail(e)}
   finally{opening=false;ready=true;update();syncHistory()}
 }
 function renderModels(){

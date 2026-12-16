@@ -143,17 +143,19 @@ exports.check=async win=>{
     if(await js(`by('${id}').textContent`)!==before)throw Error('Short drag changed '+id)
     win.webContents.sendInputEvent({type:'mouseMove',x,y})
     win.webContents.sendInputEvent({type:'mouseWheel',x,y,deltaX:0,deltaY:-direction*100,canScroll:true})
-    await wait(`ready && !$('#quick-menu:popover-open,#model-menu:popover-open,#effort-menu:popover-open') && ${expected}`)
+    await wait(`ready && !!$('#quick-menu:popover-open .current') && ${expected}`)
     if(!await js(`(()=>{
       const [label,previous]=by('${id}').children
       if(!${animate})return !previous&&!label.getAnimations().length
       const offset=(node,i)=>parseFloat(node?.getAnimations()[0]?.effect.getKeyframes()[i].translate.split(' ')[1])
       return offset(label,0)*${direction}<0 && offset(previous,1)*${direction}>0
     })()`))throw Error('Incorrect wheel label motion for '+id)
-    if(changed){
-      await wait(`$('#tooltip:popover-open')?.textContent.includes(by('${id}').firstChild.textContent)`)
-      await wait("!$('#tooltip:popover-open')")
-    }
+    if(!await js(`(()=>{
+      const row=quickMenu.querySelector('.current')
+      const moving=quickMenu.getAnimations({subtree:true}).some(a=>a.transitionProperty==='transform')
+      return moving===${animate} && !$('#tooltip:popover-open') && row.firstChild.textContent===by('${id}').firstChild.textContent
+    })()`))throw Error('Wheel slider mismatch for '+id)
+    await wait("!$('#quick-menu:popover-open') && !quickMenu.offsetHeight")
   }
   async function quickPick(id,index,cancel=false){
     const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
