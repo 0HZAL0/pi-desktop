@@ -133,13 +133,21 @@ exports.check=async win=>{
   async function dragOneStep(id,direction,expected){
     const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
     const mouse=(type,offset)=>win.webContents.sendInputEvent({type,x,y:y+direction*offset,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
+    const animate=await js(`document.body.classList.contains('motion') && !(${expected})`)
     mouse('mouseDown',0)
     try{
       mouse('mouseMove',10)
       await wait('ready && '+expected)
+      if(!await js(`(()=>{
+        const [label,previous]=by('${id}').children
+        if(!${animate})return !previous&&!label.getAnimations().length
+        const offset=(node,i)=>parseFloat(node?.getAnimations()[0]?.effect.getKeyframes()[i].translate.split(' ')[1])
+        return offset(label,0)*${direction}<0 && offset(previous,1)*${direction}>0
+      })()`))throw Error('Incorrect drag label motion for '+id)
       mouse('mouseMove',76)
       await new Promise(resolve=>setTimeout(resolve,360))
       if(await js("!!$('#quick-menu:popover-open')"))throw Error('Drag triggered long press')
+      if(!await js(`by('${id}').childElementCount===1`))throw Error('Stale label after drag')
     }finally{mouse('mouseUp',76)}
     await wait(`ready && !$('#quick-menu:popover-open,#model-menu:popover-open,#effort-menu:popover-open') && ${expected}`)
   }

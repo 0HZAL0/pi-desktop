@@ -24,6 +24,28 @@ const motion = (() => {
     const animation=node.animate(frames,{duration,delay,easing:settle,fill:'backwards'})
     running.set(node,animation)
     animation.onfinish=animation.oncancel=()=>{if(running.get(node)===animation)running.delete(node)}
+    return animation
+  }
+  function rollLabel(button,text,direction){
+    const previous=button.firstElementChild
+    const label=document.createElement('span')
+    label.textContent=text
+    const roll=direction&&previous&&document.body.classList.contains('motion')
+    const resize=roll&&measure(button)
+    for(const child of button.children)cancel(child)
+    button.replaceChildren(label)
+    if(!roll)return
+    resize()
+    previous.setAttribute('aria-hidden','true')
+    button.append(previous)
+    const distance=direction*button.clientHeight
+    const center={translate:'0 0',opacity:1}
+    const away=y=>({translate:'0 '+y+'px',opacity:0})
+    play(label,[away(-distance),center],205)
+    const exit=play(previous,[center,away(distance)],205)
+    if(!exit)return previous.remove()
+    const remove=()=>previous.remove()
+    exit.finished.then(remove,remove)
   }
   function reveal(node,y=8,duration=185,delay=0){
     play(node,[{opacity:0,translate:'0 '+y+'px'},{opacity:1,translate:'0 0'}],duration,delay)
@@ -96,5 +118,5 @@ const motion = (() => {
     if(exits.length)await Promise.allSettled(exits.map(a=>a.finished))
     if(!dialog.open)cleanup()
   }
-  return {sync,home,layout,reveal,page,measure,selection,afterClose}
+  return {sync,home,layout,reveal,page,measure,selection,afterClose,rollLabel}
 })()

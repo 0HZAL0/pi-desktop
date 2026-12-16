@@ -209,8 +209,8 @@ function recent(){
   by('recent').replaceChildren(...chats.filter(c=>!c.pinnedAt).map(sessionRow))
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
-function showModel(){
-  by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'))
+function showModel(direction=0){
+  motion.rollLabel(by('model'),model?.name||model?.id||'选择模型',direction)
   by('model').dataset.tip=model?.group||'选择模型'
   showEffort()
 }
@@ -223,6 +223,7 @@ function showEffort(){
   trigger.dataset.tip='思考强度 · '+labels[value]
   const track=segments(labels,value,async level=>{
     if(level===model.thinkingLevel)return
+    const direction=hold?.direction||0
     const focused=track.contains(document.activeElement)?document.activeElement:null
     track.inert=true
     const current=model
@@ -230,7 +231,7 @@ function showEffort(){
       const result=await call('effort',{...current,level})
       if(model!==current)return
       model=result
-      trigger.firstChild.textContent=labels[result.thinkingLevel]
+      motion.rollLabel(trigger,labels[result.thinkingLevel],direction)
       trigger.dataset.tip='思考强度 · '+labels[result.thinkingLevel]
       if(result.thinkingLevel!==level)showEffort()
     }catch(e){if(model===current){showEffort();fail(e)}}
@@ -515,7 +516,8 @@ function startQuickPick(direction=0){
   const selected=options.findIndex(o=>pickingModel?
     o.provider===model?.provider&&o.id===model.id:o.ariaPressed==='true')
   h.index=h.start=Math.max(0,selected)
-  h.commit=i=>pickingModel?chooseModel(options[i]):options[i].click()
+  h.direction=direction
+  h.commit=i=>pickingModel?chooseModel(options[i],direction):options[i].click()
   for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
   if(direction){
     const next=h.start+direction
@@ -625,10 +627,10 @@ window.addEventListener('keydown',e=>{
     endQuickPick()
   }
 },true)
-async function chooseModel(m){
+async function chooseModel(m,direction=0){
   modelMenu.hidePopover()
   opening=true;ready=false;update()
-  try{model=await call('model',m);showModel();note();input.focus()}
+  try{model=await call('model',m);showModel(direction);note();input.focus()}
   catch(e){fail(e)}
   finally{opening=false;ready=true;update();syncHistory()}
 }

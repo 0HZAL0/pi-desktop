@@ -197,7 +197,8 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #quick-menu.models .segments>span{justify-content:space-between}
 #quick-menu .segments span span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #quick-menu .provider{max-width:40%;color:var(--soft);font-weight:400}
-#tools :is(#model,#effort){touch-action:none}
+#tools :is(#model,#effort){touch-action:none;position:relative;overflow:clip}
+#tools :is(#model,#effort)>span[aria-hidden]{position:absolute;inset-inline:var(--s1);text-align:center;pointer-events:none}
 #tools :is(#model,#effort).dragging{cursor:ns-resize;background:var(--hover)}
 #effort-track button{font-size:12px;min-width:0}
 #effort-track button:disabled{opacity:.35}
