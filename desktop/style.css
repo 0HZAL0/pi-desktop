@@ -178,7 +178,7 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #add svg,#send svg{height:20px;width:20px}
 #tools :is(#model,#effort){align-self:flex-end;height:28px;padding:0 var(--s1);justify-content:center}
 #tools #model{margin-left:auto;min-width:0;max-width:44%;anchor-name:--model-trigger;color:var(--ink)}
-#tools #model,#quick-menu.fit-models .segments>span{font-size:14px}
+#tools #model,#quick-menu.models .segments>span{font-size:14px}
 #tools #effort{anchor-name:--effort-trigger;flex:none;color:var(--soft);font-size:12px;margin-left:calc(-1 * var(--s1))}
 /* Give the smaller label the model text's baseline without moving either button. */
 #effort span::before{content:"\200b";font-size:14px}
@@ -192,7 +192,7 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 }
 #effort-menu,#quick-menu{position-anchor:--effort-trigger;width:max(84px,anchor-size(width,88px));padding:0;border-radius:11px;background:var(--side)}
 #quick-menu{position-area:none;position-anchor:auto;place-self:auto;margin:0;pointer-events:none;width:84px;max-height:none}
-#quick-menu.models{width:280px}
+#quick-menu.models{width:max-content}
 @property --wheel-offset{syntax:"<length>";inherits:true;initial-value:0px}
 /* Clip the list at either end without moving the selection away from the button. */
 #quick-menu.wheel{
@@ -207,11 +207,9 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #quick-menu.wheel .segments::before{display:none}
 #quick-menu .segments>span{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;height:32px;font-size:12px;color:var(--soft);padding:0 8px}
 #quick-menu .segments>span.current{color:var(--ink);font-weight:600}
-#quick-menu.fit-models .segments>span{padding-inline:5px}
-#quick-menu.fit-models:not(.wheel) .segments>span{font-weight:600}
-#quick-menu.models:not(.wheel) .segments>span{justify-content:space-between}
+#quick-menu.models .segments>span{padding-inline:5px}
+#quick-menu.models .measuring>span{font-weight:600}
 #quick-menu .segments span span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#quick-menu .provider{max-width:40%;color:var(--soft);font-weight:400}
 #tools :is(#model,#effort){touch-action:none;position:relative;overflow:clip}
 #tools :is(#model,#effort)>span[aria-hidden]{position:absolute;inset-inline:var(--s1);text-align:center;pointer-events:none}
 #tools :is(#model,#effort).dragging{cursor:ns-resize;background:var(--hover)}
