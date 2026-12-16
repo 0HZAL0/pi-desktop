@@ -507,7 +507,7 @@ by('show').onclick=by('hide').onclick=()=>{
 }
 const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
 const quickMenu=by('quick-menu')
-function startQuickPick(){
+function startQuickPick(direction=0){
   const h=hold
   const pickingModel=h.trigger===by('model')
   const options=pickingModel?models:[...by('effort-track').querySelectorAll('button')]
@@ -516,6 +516,12 @@ function startQuickPick(){
     o.provider===model?.provider&&o.id===model.id:o.ariaPressed==='true')
   h.index=h.start=Math.max(0,selected)
   h.commit=i=>pickingModel?chooseModel(options[i]):options[i].click()
+  for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
+  if(direction){
+    const next=h.start+direction
+    if(options[next])h.commit(next)
+    return
+  }
   h.track=el('div','segments vertical dragging')
   h.track.style.setProperty('--count',options.length)
   for(const o of options){
@@ -524,7 +530,6 @@ function startQuickPick(){
     if(pickingModel)row.append(el('span','provider',o.group||o.provider))
     h.track.append(row)
   }
-  for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
   h.trigger.classList.add('dragging')
   quickMenu.classList.toggle('models',pickingModel)
   quickMenu.replaceChildren(h.track)
@@ -579,8 +584,17 @@ for(const trigger of [by('model'),by('effort')]){
       suppressClick=!!hold.track
     },320)}
   }
+  function stepOnDrag(e){
+    const dy=e.clientY-hold.y
+    if(Math.abs(dy)<8)return
+    // Consume the gesture once, even at the first or last option.
+    suppressClick=true
+    startQuickPick(Math.sign(dy))
+    endQuickPick()
+  }
   trigger.onpointermove=e=>{
-    if(hold?.id!==e.pointerId||!hold.track)return
+    if(hold?.id!==e.pointerId)return
+    if(!hold.track)return stepOnDrag(e)
     const h=hold
     h.y=Math.max(12,Math.min(innerHeight-12,e.clientY))
     previewQuickPick(h.y)
@@ -596,7 +610,9 @@ for(const trigger of [by('model'),by('effort')]){
     },180)
   }
   trigger.onpointerup=trigger.onpointercancel=trigger.onlostpointercapture=e=>{
-    if(hold?.id===e.pointerId)endQuickPick(e.type==='pointerup')
+    if(hold?.id!==e.pointerId)return
+    if(e.type==='pointerup'&&!hold.track)stepOnDrag(e)
+    endQuickPick(e.type==='pointerup')
   }
   trigger.onclick=e=>{
     if(e.detail&&suppressClick)e.preventDefault()

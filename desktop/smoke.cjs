@@ -130,6 +130,19 @@ exports.check=async win=>{
     }finally{mouse('mouseUp',end,endY,false)}
     await wait(`!$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${to}].ariaPressed==='true'`)
   }
+  async function dragOneStep(id,direction,expected){
+    const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
+    const mouse=(type,offset)=>win.webContents.sendInputEvent({type,x,y:y+direction*offset,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
+    mouse('mouseDown',0)
+    try{
+      mouse('mouseMove',10)
+      await wait('ready && '+expected)
+      mouse('mouseMove',76)
+      await new Promise(resolve=>setTimeout(resolve,360))
+      if(await js("!!$('#quick-menu:popover-open')"))throw Error('Drag triggered long press')
+    }finally{mouse('mouseUp',76)}
+    await wait(`ready && !$('#quick-menu:popover-open,#model-menu:popover-open,#effort-menu:popover-open') && ${expected}`)
+  }
   async function quickPick(id,index,cancel=false){
     const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
     const mouse=(type,y)=>win.webContents.sendInputEvent({type,x,y,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
@@ -239,6 +252,10 @@ exports.check=async win=>{
     await wait("model.id==='alternate'")
     await quickPick('model',await js("models.findIndex(m=>m.id==='fixture')"))
     await wait("model.id==='fixture'")
+    const currentIndex=await js("models.findIndex(m=>m.id==='fixture')")
+    const direction=currentIndex===0?1:-1
+    await dragOneStep('model',direction,`model.id===models[${currentIndex+direction}].id`)
+    await dragOneStep('model',-direction,"model.id==='fixture'")
     await checkExit('.provider-dialog',"(async()=>{settings();await manageProviders();by('provider-new').click();by('provider-add').click()})()")
     await checkExit('dialog[open]','void 0')
     console.log('PASS stable exit layout for settings, library, model menu, provider and model editors')
@@ -550,6 +567,9 @@ exports.check=async win=>{
     await js("by('effort-menu').hidePopover()")
     await quickPick('effort',1,true)
     if(!await js("model.thinkingLevel==='max'"))throw Error('Cancelled effort changed')
+    await dragOneStep('effort',-1,"model.thinkingLevel==='max'")
+    await dragOneStep('effort',1,"model.thinkingLevel==='xhigh'")
+    await dragOneStep('effort',-1,"model.thinkingLevel==='max'")
     await quickPick('effort',1)
     await wait("model.thinkingLevel==='xhigh'")
     await quickPick('effort',0)
