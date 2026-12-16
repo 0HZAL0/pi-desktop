@@ -221,9 +221,8 @@ function showEffort(){
   const trigger=by('effort')
   trigger.replaceChildren(el('span','',labels[value]))
   trigger.dataset.tip='思考强度 · '+labels[value]
-  const track=segments(labels,value,async level=>{
+  const track=segments(labels,value,async (level,direction)=>{
     if(level===model.thinkingLevel)return
-    const direction=hold?.direction||0
     const focused=track.contains(document.activeElement)?document.activeElement:null
     track.inert=true
     const current=model
@@ -234,6 +233,7 @@ function showEffort(){
       motion.rollLabel(trigger,labels[result.thinkingLevel],direction)
       trigger.dataset.tip='思考强度 · '+labels[result.thinkingLevel]
       if(result.thinkingLevel!==level)showEffort()
+      else if(direction)flashTip(trigger,trigger.dataset.tip)
     }catch(e){if(model===current){showEffort();fail(e)}}
     finally{
       track.inert=false
@@ -508,22 +508,21 @@ by('show').onclick=by('hide').onclick=()=>{
 }
 const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
 const quickMenu=by('quick-menu')
-function startQuickPick(direction=0){
-  const h=hold
+function startQuickPick(h,direction=0){
   const pickingModel=h.trigger===by('model')
   const options=pickingModel?models:[...by('effort-track').querySelectorAll('button')]
   if(!options.length||h.trigger.disabled||by('effort-track').firstChild?.inert)return
   const selected=options.findIndex(o=>pickingModel?
     o.provider===model?.provider&&o.id===model.id:o.ariaPressed==='true')
   h.index=h.start=Math.max(0,selected)
-  h.direction=direction
-  h.commit=i=>pickingModel?chooseModel(options[i],direction):options[i].click()
-  for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
+  h.commit=i=>pickingModel?chooseModel(options[i],direction):
+    options[i].parentElement.selectOption(options[i].value,direction)
   if(direction){
     const next=h.start+direction
     if(options[next])h.commit(next)
     return
   }
+  for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
   h.track=el('div','segments vertical dragging')
   h.track.style.setProperty('--count',options.length)
   for(const o of options){
@@ -577,26 +576,36 @@ function endQuickPick(commit=false){
 }
 for(const trigger of [by('model'),by('effort')]){
   let suppressClick=false
+  let delta=0,lastWheel=0
+  trigger.addEventListener('wheel',e=>{
+    if(trigger.disabled||hold||e.buttons||e.ctrlKey||e.metaKey||e.shiftKey||!e.deltaY||
+      Math.abs(e.deltaX)>Math.abs(e.deltaY)||$('#model-menu:popover-open,#effort-menu:popover-open'))return
+    e.preventDefault()
+    // Accumulate small trackpad deltas without carrying over a previous gesture.
+    if(e.timeStamp-lastWheel>180||Math.sign(delta)!==Math.sign(e.deltaY))delta=0
+    lastWheel=e.timeStamp
+    delta+=e.deltaY
+    if(e.deltaMode===WheelEvent.DOM_DELTA_PIXEL&&Math.abs(delta)<32)return
+    delta=0
+    startQuickPick({trigger},Math.sign(e.deltaY))
+  },{passive:false})
   trigger.onpointerdown=e=>{
     if(e.button!==0||!e.isPrimary||hold)return
     suppressClick=false
     trigger.setPointerCapture(e.pointerId)
     hold={trigger,id:e.pointerId,y:e.clientY,timer:setTimeout(()=>{
-      startQuickPick()
+      startQuickPick(hold)
       suppressClick=!!hold.track
     },320)}
   }
-  function stepOnDrag(e){
-    const dy=e.clientY-hold.y
-    if(Math.abs(dy)<8)return
-    // Consume the gesture once, even at the first or last option.
+  function cancelDrag(e){
+    if(Math.abs(e.clientY-hold.y)<8)return
     suppressClick=true
-    startQuickPick(Math.sign(dy))
     endQuickPick()
   }
   trigger.onpointermove=e=>{
     if(hold?.id!==e.pointerId)return
-    if(!hold.track)return stepOnDrag(e)
+    if(!hold.track)return cancelDrag(e)
     const h=hold
     h.y=Math.max(12,Math.min(innerHeight-12,e.clientY))
     previewQuickPick(h.y)
@@ -613,7 +622,7 @@ for(const trigger of [by('model'),by('effort')]){
   }
   trigger.onpointerup=trigger.onpointercancel=trigger.onlostpointercapture=e=>{
     if(hold?.id!==e.pointerId)return
-    if(e.type==='pointerup'&&!hold.track)stepOnDrag(e)
+    if(e.type==='pointerup'&&!hold.track)cancelDrag(e)
     endQuickPick(e.type==='pointerup')
   }
   trigger.onclick=e=>{
@@ -630,7 +639,13 @@ window.addEventListener('keydown',e=>{
 async function chooseModel(m,direction=0){
   modelMenu.hidePopover()
   opening=true;ready=false;update()
-  try{model=await call('model',m);showModel(direction);note();input.focus()}
+  try{
+    model=await call('model',m)
+    showModel(direction)
+    note()
+    if(direction)flashTip(by('model'),model.name||model.id)
+    else input.focus()
+  }
   catch(e){fail(e)}
   finally{opening=false;ready=true;update();syncHistory()}
 }

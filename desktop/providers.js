@@ -21,8 +21,9 @@ function segments(options,initial,change,orientation='horizontal'){
     control.style.setProperty('--index',keys.indexOf(value))
     for(const b of control.children)b.ariaPressed=String(b.value===value)
   }
+  control.selectOption=(value,direction=0)=>{select(value);change(value,direction)}
   for(const [value,label] of Object.entries(options)){
-    const b=button(null,label,()=>{select(value);change(value)})
+    const b=button(null,label,()=>control.selectOption(value))
     b.value=value
     control.append(b)
   }
