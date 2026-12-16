@@ -3,6 +3,7 @@ const call=window.pi.call, input=by('input'), modal=$('dialog'), feed=by('feed')
 const modes=[['聊天','message-circle','仅对话，不使用工具'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
 let info,chat,models=[],model,ready=false,busy=false,files=[],live,status,stream='',opening=false
+let hold
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
   return lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
@@ -51,6 +52,7 @@ function update(){
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('model').disabled=!ready||busy
   by('effort').disabled=!ready||busy||!model
+  if(!ready||busy)endQuickPick()
   if(by('effort').disabled&&$('#effort-menu:popover-open'))by('effort-menu').hidePopover()
   if(by('model').disabled&&$('#model-menu:popover-open'))by('model-menu').hidePopover()
   for(const button of modeButtons)button.disabled=!ready||busy
@@ -504,6 +506,92 @@ by('show').onclick=by('hide').onclick=()=>{
   if(document.activeElement!==input)by(collapsed?'show':'hide').focus({preventScroll:true})
 }
 const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
+const quickMenu=by('quick-menu')
+function startQuickPick(){
+  const h=hold
+  const pickingModel=h.trigger===by('model')
+  const options=pickingModel?models:[...by('effort-track').querySelectorAll('button')]
+  if(!options.length||h.trigger.disabled||by('effort-track').firstChild?.inert)return
+  const selected=options.findIndex(o=>pickingModel?
+    o.provider===model?.provider&&o.id===model.id:o.ariaPressed==='true')
+  h.index=h.start=Math.max(0,selected)
+  h.commit=i=>pickingModel?chooseModel(options[i]):options[i].click()
+  h.track=el('div','segments vertical dragging')
+  h.track.style.setProperty('--count',options.length)
+  for(const o of options){
+    const row=el('span','')
+    row.append(el('span','',pickingModel?o.name||o.id:o.textContent))
+    if(pickingModel)row.append(el('span','provider',o.group||o.provider))
+    h.track.append(row)
+  }
+  for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
+  h.trigger.classList.add('dragging')
+  quickMenu.classList.toggle('models',pickingModel)
+  quickMenu.replaceChildren(h.track)
+  quickMenu.showPopover()
+  h.step=h.track.firstChild.offsetHeight
+  previewQuickPick(h.start)
+}
+function previewQuickPick(position){
+  const {track,index}=hold
+  const value=Math.max(0,Math.min(track.childElementCount-1,position))
+  track.style.setProperty('--index',value)
+  track.children[index].classList.remove('current')
+  hold.index=Math.round(value)
+  const row=track.children[hold.index]
+  row.classList.add('current')
+  quickMenu.scrollTop=row.offsetTop+(row.offsetHeight-quickMenu.clientHeight)/2
+}
+function endQuickPick(commit=false){
+  if(!hold)return
+  const h=hold
+  hold=null
+  clearTimeout(h.timer)
+  clearInterval(h.repeat)
+  if(!h.track)return
+  h.trigger.classList.remove('dragging')
+  quickMenu.hidePopover()
+  if(commit&&!h.trigger.disabled&&h.index!==h.start)h.commit(h.index)
+}
+for(const trigger of [by('model'),by('effort')]){
+  let suppressClick=false
+  trigger.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary||hold)return
+    suppressClick=false
+    trigger.setPointerCapture(e.pointerId)
+    hold={trigger,id:e.pointerId,y:e.clientY,timer:setTimeout(()=>{
+      startQuickPick()
+      suppressClick=!!hold.track
+    },320)}
+  }
+  trigger.onpointermove=e=>{
+    if(hold?.id!==e.pointerId||!hold.track)return
+    const h=hold
+    previewQuickPick(h.start+(e.clientY-h.y)/h.step)
+    // Keep long lists reachable even when the composer is at the window bottom.
+    const edge=e.clientY<=6?-1:e.clientY>=innerHeight-6?1:0
+    if(edge===h.edge)return
+    clearInterval(h.repeat)
+    h.edge=edge
+    if(edge)h.repeat=setInterval(()=>{
+      previewQuickPick(h.index+edge)
+      h.y=e.clientY-(h.index-h.start)*h.step
+    },180)
+  }
+  trigger.onpointerup=trigger.onpointercancel=trigger.onlostpointercapture=e=>{
+    if(hold?.id===e.pointerId)endQuickPick(e.type==='pointerup')
+  }
+  trigger.onclick=e=>{
+    if(e.detail&&suppressClick)e.preventDefault()
+  }
+}
+window.addEventListener('blur',()=>endQuickPick())
+window.addEventListener('keydown',e=>{
+  if(hold&&e.key==='Escape'){
+    e.preventDefault()
+    endQuickPick()
+  }
+},true)
 async function chooseModel(m){
   modelMenu.hidePopover()
   opening=true;ready=false;update()

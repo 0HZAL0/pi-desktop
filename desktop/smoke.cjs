@@ -130,6 +130,24 @@ exports.check=async win=>{
     }finally{mouse('mouseUp',end,endY,false)}
     await wait(`!$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${to}].ariaPressed==='true'`)
   }
+  async function quickPick(id,index,cancel=false){
+    const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
+    const mouse=(type,y)=>win.webContents.sendInputEvent({type,x,y,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
+    mouse('mouseDown',y)
+    let end=y
+    try{
+      await wait("!!$('#quick-menu:popover-open .current')")
+      const from=await js("Array.from(quickMenu.firstChild.children).indexOf(quickMenu.querySelector('.current'))")
+      end=y+(index-from)*32
+      mouse('mouseMove',end)
+      await wait(`quickMenu.firstChild.children[${index}]?.classList.contains('current')`)
+      if(cancel){
+        for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode:'Escape'})
+        await wait("!$('#quick-menu:popover-open')")
+      }
+    }finally{mouse('mouseUp',end)}
+    await wait("!$('#quick-menu:popover-open,#model-menu:popover-open,#effort-menu:popover-open') && ready")
+  }
   const panel=async (run,selector)=>{
     if(!process.env.PI_LAYOUT_DIR)return
     await new Promise(resolve=>setTimeout(resolve,300))
@@ -208,6 +226,10 @@ exports.check=async win=>{
     await checkExit('dialog[open]',"manageLibrary('chat')")
     await checkExit('#effort-menu',"by('effort').click()")
     await checkExit('#model-menu',"by('model').click()")
+    await quickPick('model',await js("models.findIndex(m=>m.id==='alternate')"))
+    await wait("model.id==='alternate'")
+    await quickPick('model',await js("models.findIndex(m=>m.id==='fixture')"))
+    await wait("model.id==='fixture'")
     await checkExit('.provider-dialog',"(async()=>{settings();await manageProviders();by('provider-new').click();by('provider-add').click()})()")
     await checkExit('dialog[open]','void 0')
     console.log('PASS stable exit layout for settings, library, model menu, provider and model editors')
@@ -517,6 +539,12 @@ exports.check=async win=>{
     await dragSlider('#effort-track .segments.vertical',0)
     await wait("model.thinkingLevel==='max' && by('effort').textContent==='Max'")
     await js("by('effort-menu').hidePopover()")
+    await quickPick('effort',1,true)
+    if(!await js("model.thinkingLevel==='max'"))throw Error('Cancelled effort changed')
+    await quickPick('effort',1)
+    await wait("model.thinkingLevel==='xhigh'")
+    await quickPick('effort',0)
+    await wait("model.thinkingLevel==='max'")
     await reload()
     await wait("ready && model.thinkingLevel==='max'")
     await js("by('recent').querySelector('button').click()")
