@@ -9,11 +9,12 @@
     "pi": ".\\pi.cmd",
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
-    "test": "node --test desktop/catalog.test.cjs desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs && electron . --smoke"
+    "test": "node --test desktop/catalog.test.cjs desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs desktop/reminders.test.cjs && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
     "dompurify": "^3.5.1",
+    "koffi": "3.5.0",
     "lucide": "^1.91.0",
     "marked": "^18.4.1",
     "node-win-x64": "24.24.0"

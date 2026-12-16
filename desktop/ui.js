@@ -100,6 +100,7 @@ function dialog(title,rows,placeholder=''){
       list.append(row)
     }
     if(!list.children.length)list.append(el('p','','暂无结果'))
+    if(title==='设置')remindersUI.render()
   }
   function filterRows(){
     const finish=motion.measure(modal)
@@ -894,6 +895,12 @@ async function finish(){
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='reminder-settings')return remindersUI.sync(e.settings)
+  if(e.type==='reminder-sound'){
+    try{await remindersUI.play(e)}
+    catch(error){console.warn('提示音播放失败',error);await remindersUI.play({...e,tone:'soft'})}
+    return
+  }
   if(e.type==='attachment-limit'){
     if(info)info.attachmentLimit=e.limit
     if(by('attachment-summary'))by('attachment-summary').textContent=attachmentSummary()
@@ -985,6 +992,7 @@ document.onkeydown=e=>{
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
 }
 async function init(){
+  remindersUI.sync(await call('reminderSettings'))
   showUpdateStatus(await call('updateStatus'))
   info=await call('info')
   by('user').textContent=info.user

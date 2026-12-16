@@ -1,4 +1,5 @@
-const {app,BrowserWindow,ipcMain,shell,Menu,net,safeStorage}=require('electron')
+const {app,BrowserWindow,ipcMain,shell,Menu,net,safeStorage,Notification}=require('electron')
+const alerts=require('./reminders.cjs')
 const {createUpdater,releases}=require('./updater.cjs')
 const pick=require('./picker.cjs')
 const search=require('./search.cjs')
@@ -11,6 +12,10 @@ const windowColors=dark=>dark
   :{color:'#faf9f5',symbolColor:'#444'}
 const test=process.argv.includes('--smoke')
 app.setName('Pi Desktop')
+if(process.platform==='win32'){
+  app.setAppUserModelId('io.github.0hzal0.pi-desktop')
+  app.setToastActivatorCLSID('{53B8AC4A-2432-4851-AFC6-CB494EF8E425}')
+}
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
 const data=app.getPath('userData'), index=path.join(data,'library.json')
 // Keep the installed application immutable and work in a user-owned directory.
@@ -57,6 +62,52 @@ const updater=createUpdater({
 function broadcast(event,except){
   for(const win of windows.keys())if(win!==except&&!win.isDestroyed())win.webContents.send('pi-event',event)
 }
+let signals
+const windowsSignals=()=>signals??=require('./windows-signals.cjs')()
+const toneFile=path.join(data,'reminder-audio')
+const reminderSettings=()=>({...alerts.preferences(library.reminders),file:library.reminderFile||''})
+function saveReminder(key,value,file){
+  if(key==='tone'&&value==='custom'&&!file&&!library.reminderFile)throw Error('请先选择提示音文件')
+  const next=alerts.change(alerts.preferences(library.reminders),key,value)
+  const old=[library.reminders,library.reminderFile]
+  library.reminders=next
+  if(file)library.reminderFile=file
+  try{save()}catch(e){[library.reminders,library.reminderFile]=old;throw e}
+  broadcast({type:'reminder-settings',settings:reminderSettings()})
+  reminders.check()
+  return reminderSettings()
+}
+function focusReminder(id){
+  for(const [win,runtime] of windows){
+    if(win.isDestroyed()||!runtime.uses({kind:'chat',key:id}))continue
+    if(win.isMinimized())win.restore()
+    win.show()
+    win.focus()
+    return
+  }
+  if(library.chats.some(c=>c.id===id))createWindow(id).catch(console.error)
+}
+const reminders=alerts.reminders({
+  settings:reminderSettings,
+  gaming(){
+    if(test||process.platform!=='win32')return false
+    try{return windowsSignals().gaming()}catch(e){console.warn('无法检测游戏状态',e.message);return false}
+  },
+  notify({id,title,body}){
+    if(test||!Notification.isSupported())return
+    try{
+      const toast=new Notification({title,body,silent:true})
+      toast.once('click',()=>focusReminder(id))
+      toast.once('failed',(_,reason)=>console.warn('桌面通知未送达',reason))
+      toast.show()
+    }catch(e){console.warn('桌面通知不可用',e.message)}
+  },
+  play({tone,volume}){
+    if(test)return
+    const target=BrowserWindow.getFocusedWindow()||windows.keys().next().value
+    if(target&&!target.isDestroyed())target.webContents.send('pi-event',{type:'reminder-sound',tone,volume})
+  }
+})
 function changeChat(entry,changes){
   const before={...entry}
   Object.assign(entry,changes)
@@ -75,7 +126,7 @@ function copyHistory(entry,id,folder){
   return SessionManager.forkFrom(source,folder,path.join(data,'sessions',id)).getSessionFile()
 }
 function createRuntime(win,initialId){
-  let proc,current,serial=0,writingId,stale=false
+  let proc,current,serial=0,writingId,stale=false,reply,cancelled
   const mode=()=>current?.mode??0
   const projects=()=>library.projectsByMode[mode()]
   function requireProject(folder){
@@ -105,8 +156,18 @@ function createRuntime(win,initialId){
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
   }
-  function settled(){
+  function settled(outcome){
     if(!writingId)return
+    if(outcome&&!cancelled&&reply?.stopReason!=='aborted'){
+      const entry=library.chats.find(c=>c.id===writingId)
+      if(entry){
+        const project=entry.folder===root?'':projects().projectMeta[entry.folder]?.title||path.basename(entry.folder)
+        const preview=Array.isArray(reply?.content)?reply.content.filter(p=>p.type==='text').map(p=>p.text).join(' '):''
+        const foreground=[...windows].some(([w,r])=>!w.isDestroyed()&&w.isFocused()&&!w.isMinimized()&&r.uses({kind:'chat',key:writingId}))
+        reminders.finish({id:writingId,title:entry.title,project,preview,failed:outcome==='error'||reply?.stopReason==='error'||!!reply?.errorMessage},foreground)
+      }
+    }
+    reply=null
     for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(writingId)
     broadcast({type:'library-changed',reload:writingId},win)
     writingId=null
@@ -151,6 +212,7 @@ function createRuntime(win,initialId){
     p.stderr.setEncoding('utf8').on('data',s=>err=(err+s).slice(-900))
     function died(e){
       if(proc!==p)return
+      settled('error')
       stop()
       send({type:'failure',error:e?.message||err||'Pi 进程已退出'})
     }
@@ -172,7 +234,8 @@ function createRuntime(win,initialId){
         }else if(e.type==='message_update'&&e.assistantMessageEvent?.type==='text_delta'){
           send({type:'text',delta:e.assistantMessageEvent.delta})
         }else if(e.type==='tool_execution_start')send({type:'tool',name:e.toolName})
-        else if(e.type==='agent_settled'){settled();send({type:'done'})}
+        else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId)reply=e.message
+        else if(e.type==='agent_settled'){settled(e.aborted?null:'done');send({type:'done'})}
         else if(e.type==='extension_ui_request')p.stdin.write(JSON.stringify({type:'extension_ui_response',id:e.id,cancelled:true})+'\n')
       }
     })
@@ -214,6 +277,21 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
+    reminderSettings,
+    setReminder:({key,value})=>saveReminder(key,value),
+    async chooseReminderTone(){
+      const files=await pick(win,'sound',{start:app.getPath('music'),attachmentLimit:()=>({mb:10,bytes:10485760})})
+      if(!files)return null
+      const [file]=files
+      fs.writeFileSync(toneFile+'.tmp',file.bytes)
+      fs.renameSync(toneFile+'.tmp',toneFile)
+      return saveReminder('tone','custom',file.name)
+    },
+    reminderAudio(tone){
+      if(tone==='system')return windowsSignals().systemTone()
+      if(tone==='custom'&&library.reminderFile)return fs.readFileSync(toneFile)
+      throw Error('请选择提示音文件')
+    },
     providers:()=>({items:providers.list(),showPi:!!library.showPi,catalog:catalog.records()}),
     catalogStatus:catalog.status,
     catalogRecords:catalog.records,
@@ -310,6 +388,8 @@ function createRuntime(win,initialId){
       if(stale)throw Error('其他窗口已更新会话，请重新打开后再发送')
       if(!activeModel)throw Error('请先选择已启用的模型')
       writingId=current.id
+      cancelled=false
+      reply=null
       try{
         if(test){
           const {model}=await rpc('get_state')
@@ -322,10 +402,10 @@ function createRuntime(win,initialId){
         const result=await rpc('prompt',{message,images})
         if(result?.disposition==='handled')settled()
         return result
-      }catch(e){settled();throw e}
+      }catch(e){settled('error');throw e}
     },
     history:async()=> (await rpc('get_messages')).messages,
-    abort:()=>rpc('abort'),
+    abort:()=>{cancelled=true;return rpc('abort')},
     model:async({provider,id})=>{
       if(test&&provider!=='fixture')throw Error('Local test only')
       const choice=modelInfo({provider,id})
@@ -485,7 +565,7 @@ else {
     if(win?.isMinimized())win.restore()
     if(win?.isVisible())win.focus()
   })
-  app.on('before-quit',()=>{for(const r of windows.values())r.stop()})
+  app.on('before-quit',()=>{reminders.clear();for(const r of windows.values())r.stop()})
   app.once('will-quit',()=>updater.quit())
   app.whenReady().then(async()=>{
     if(migrateProjects)save()

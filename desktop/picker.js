@@ -15,6 +15,7 @@ function row(name,icon,click){
 }
 function update(error){
   message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 '+config.limitMB+' MB')
+  if(!error&&!loading&&config.kind==='sound')message.textContent=selected.size?'已选择一个音频文件':'MP3、WAV、OGG、FLAC · 不超过 10 MB'
   message.classList.toggle('error',!!error)
   accept.disabled=submitting||loading||(folderOnly?(!current||address.value!==current.dir):!selected.size)
   get('up').disabled=!current||current.parent===current.dir||loading
@@ -32,7 +33,11 @@ function render(){
     }else{
       const b=row(item.name,/\.(png|jpe?g|gif|webp)$/i.test(item.name)?'Image':'FileText',()=>{
         if(selected.has(full))selected.delete(full)
-        else selected.add(full)
+        else{
+          if(config.kind==='sound')selected.clear()
+          selected.add(full)
+        }
+        if(config.kind==='sound'){render();update();return}
         mark()
         update()
       })
@@ -93,7 +98,11 @@ async function init(){
     return
   }
   folderOnly=config.kind==='folder'
-  if(!folderOnly){
+  if(config.kind==='sound'){
+    get('symbol').dataset.lucide='music'
+    get('pick-title').textContent='选择提示音'
+    accept.textContent='使用提示音'
+  }else if(!folderOnly){
     get('symbol').dataset.lucide='paperclip'
     get('pick-title').textContent='添加附件'
     accept.textContent='添加所选文件'
@@ -115,12 +124,22 @@ async function init(){
   address.oninput=()=>update()
   get('up').onclick=()=>browse(current.parent)
   find.oninput=render
-  get('dismiss').onclick=get('cancel').onclick=()=>box.close()
+  // The main process owns the overlay. Do not wait for a dialog animation frame.
+  get('dismiss').onclick=get('cancel').onclick=()=>window.pick('cancel')
   box.onclose=()=>window.pick('cancel')
   accept.onclick=async()=>{
     submitting=true
     update()
     const result=await window.pick('accept',folderOnly?current.dir:[...selected])
+    if(result?.audio){
+      try{
+        const decoder=new OfflineAudioContext(1,1,22050)
+        await decoder.decodeAudioData(new Uint8Array(result.audio).buffer)
+        return window.pick('decoded')
+      }catch{
+        result.error='无法播放该音频，请选择其他文件'
+      }
+    }
     submitting=false
     if(result?.error)update(result.error)
   }

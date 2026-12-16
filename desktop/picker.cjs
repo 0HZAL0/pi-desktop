@@ -2,34 +2,36 @@ const {app,WebContentsView,ipcMain}=require('electron')
 const fs=require('node:fs/promises'), path=require('node:path')
 const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
-function mime(name){
+function mime(name,kind){
+  if(kind==='sound')return /\.(mp3|wav|ogg|flac)$/i.test(name)?'audio':null
   return images[path.extname(name).toLowerCase()] || (text.test(name)?'text/plain':null)
 }
 function local(value){
   if(typeof value!=='string'||!/^[a-z]:[\\/]/i.test(value)||value.slice(2).includes(':'))throw Error('请输入本机绝对路径')
   return path.normalize(value)
 }
-async function browse(value,folderOnly){
+async function browse(value,kind){
   const dir=local(value)
   const items=await fs.readdir(dir,{withFileTypes:true})
   const entries=[]
   for(const item of items){
     if(item.isDirectory())entries.push({name:item.name,dir:true})
-    else if(!folderOnly&&item.isFile()&&mime(item.name))entries.push({name:item.name,dir:false})
+    else if(kind!=='folder'&&item.isFile()&&mime(item.name,kind))entries.push({name:item.name,dir:false})
   }
   entries.sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
   return {dir,parent:path.dirname(dir),entries}
 }
-async function readFiles(paths,used,limit){
+async function readFiles(paths,used,limit,kind){
   if(!Array.isArray(paths)||!paths.length)throw Error('请选择文件')
+  if(kind==='sound'&&paths.length!==1)throw Error('请选择一个音频文件')
   const files=[]
   for(const value of paths){
-    const full=local(value),name=path.basename(full),type=mime(name)
+    const full=local(value),name=path.basename(full),type=mime(name,kind)
     if(!type||!(await fs.lstat(full)).isFile())throw Error('请选择支持的文件')
     const file=await fs.open(full,'r')
     try{
       const {size}=await file.stat()
-      if(size+used>limit.bytes)throw Error('附件总大小不能超过 '+limit.mb+' MB')
+      if(size+used>limit.bytes)throw Error('文件总大小不能超过 '+limit.mb+' MB')
       const bytes=Buffer.alloc(size)
       const read=await file.read(bytes,0,size,0)
       if(read.bytesRead!==size)throw Error('文件内容已改变，请重新选择')
@@ -54,13 +56,24 @@ ipcMain.handle('picker',async(event,op,value)=>{
       if(op==='accept')finish(true)
       return
     }
-    if(op==='browse')return await browse(value,config.kind==='folder')
+    if(op==='browse')return await browse(value,config.kind)
+    if(config.kind==='sound'&&op==='decoded'&&session.audio){
+      finish(session.audio)
+      return
+    }
     if(op==='accept'){
       if(config.kind==='folder'){
         const folder=local(value)
         if(!(await fs.stat(folder)).isDirectory())throw Error('请选择文件夹')
         finish(folder)
-      }else finish(await readFiles(value,session.used,session.attachmentLimit()))
+      }else{
+        const files=await readFiles(value,session.used,session.attachmentLimit(),config.kind)
+        if(config.kind==='sound'){
+          session.audio=files
+          return {audio:files[0].bytes}
+        }
+        finish(files)
+      }
     }
   }catch(e){
     return {error:({ENOENT:'找不到文件或目录',ENOTDIR:'请输入文件夹路径',EACCES:'没有访问权限',EPERM:'没有访问权限',EBUSY:'文件正在使用中'})[e.code]||e.message}
