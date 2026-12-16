@@ -529,18 +529,33 @@ function startQuickPick(){
   quickMenu.classList.toggle('models',pickingModel)
   quickMenu.replaceChildren(h.track)
   quickMenu.showPopover()
-  h.step=h.track.firstChild.offsetHeight
-  previewQuickPick(h.start)
+  const button=h.trigger.getBoundingClientRect()
+  const width=quickMenu.getBoundingClientRect().width
+  quickMenu.style.left=Math.max(6,Math.min(innerWidth-width-6,button.left+(button.width-width)/2))+'px'
+  h.step=h.track.firstChild.getBoundingClientRect().height
+  h.origin=button.top+button.height/2-h.start*h.step
+  h.inset=(h.track.getBoundingClientRect().height-options.length*h.step)/2+parseFloat(getComputedStyle(quickMenu).borderTopWidth)
+  previewQuickPick(button.top+button.height/2)
 }
-function previewQuickPick(position){
-  const {track,index}=hold
-  const value=Math.max(0,Math.min(track.childElementCount-1,position))
+function previewQuickPick(y){
+  const {track,index,origin,step,inset}=hold
+  const last=track.childElementCount-1
+  const value=Math.max(0,Math.min(last,(y-origin)/step))
   track.style.setProperty('--index',value)
   track.children[index].classList.remove('current')
   hold.index=Math.round(value)
-  const row=track.children[hold.index]
-  row.classList.add('current')
-  quickMenu.scrollTop=row.offsetTop+(row.offsetHeight-quickMenu.clientHeight)/2
+  track.children[hold.index].classList.add('current')
+  // Clip the list, never shift the row under the pointer to fit the window.
+  const first=Math.max(0,Math.min(last-6,hold.index-3))
+  if(first===hold.first&&origin===hold.renderedOrigin)return
+  hold.first=first
+  hold.renderedOrigin=origin
+  const start=origin-step/2-inset
+  const top=Math.max(6,start+first*step)
+  const bottom=Math.min(innerHeight-6,start+Math.min(first+7,last+1)*step+2*inset)
+  quickMenu.style.top=top+'px'
+  quickMenu.style.height=(bottom-top)+'px'
+  quickMenu.scrollTop=top-start
 }
 function endQuickPick(commit=false){
   if(!hold)return
@@ -567,15 +582,17 @@ for(const trigger of [by('model'),by('effort')]){
   trigger.onpointermove=e=>{
     if(hold?.id!==e.pointerId||!hold.track)return
     const h=hold
-    previewQuickPick(h.start+(e.clientY-h.y)/h.step)
+    h.y=Math.max(12,Math.min(innerHeight-12,e.clientY))
+    previewQuickPick(h.y)
     // Keep long lists reachable even when the composer is at the window bottom.
-    const edge=e.clientY<=6?-1:e.clientY>=innerHeight-6?1:0
+    const edge=h.y<=12?-1:h.y>=innerHeight-12?1:0
     if(edge===h.edge)return
     clearInterval(h.repeat)
     h.edge=edge
     if(edge)h.repeat=setInterval(()=>{
-      previewQuickPick(h.index+edge)
-      h.y=e.clientY-(h.index-h.start)*h.step
+      if(h.index+edge<0||h.index+edge>=h.track.childElementCount)return
+      h.origin-=edge*h.step
+      previewQuickPick(h.y)
     },180)
   }
   trigger.onpointerup=trigger.onpointercancel=trigger.onlostpointercapture=e=>{

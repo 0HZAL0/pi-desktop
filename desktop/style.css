@@ -190,8 +190,8 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
   border-radius:14px;box-shadow:0 8px 30px #0002,0 2px 6px #0001;overflow:hidden;transform-origin:bottom right
 }
 #effort-menu,#quick-menu{position-anchor:--effort-trigger;width:max(84px,anchor-size(width,88px));padding:0;border-radius:11px;background:var(--side)}
-#quick-menu{pointer-events:none}
-#quick-menu.models{position-anchor:--model-trigger;width:280px;max-height:min(232px,100% - 56px)}
+#quick-menu{position-area:none;position-anchor:auto;place-self:auto;margin:0;pointer-events:none;width:84px;max-height:none}
+#quick-menu.models{width:280px}
 #quick-menu .segments>span{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;height:32px;font-size:12px;color:var(--soft);padding:0 8px}
 #quick-menu .segments>span.current{color:var(--ink);font-weight:600}
 #quick-menu.models .segments>span{justify-content:space-between}

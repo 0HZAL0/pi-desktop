@@ -137,10 +137,19 @@ exports.check=async win=>{
     let end=y
     try{
       await wait("!!$('#quick-menu:popover-open .current')")
+      if(!await js(`(()=>{
+        const row=quickMenu.querySelector('.current').getBoundingClientRect()
+        return Math.abs(row.top+row.height/2-${y})<1 && row.left<=${x} && row.right>=${x}
+      })()`))throw Error('Quick picker did not open over '+id)
       const from=await js("Array.from(quickMenu.firstChild.children).indexOf(quickMenu.querySelector('.current'))")
       end=y+(index-from)*32
       mouse('mouseMove',end)
       await wait(`quickMenu.firstChild.children[${index}]?.classList.contains('current')`)
+      if(!await js(`(()=>{
+        const track=quickMenu.firstChild,thumb=getComputedStyle(track,'::before')
+        const center=track.firstChild.getBoundingClientRect().top+parseFloat(thumb.height)/2+new DOMMatrix(thumb.transform).m42
+        return Math.abs(center-${end})<1
+      })()`))throw Error('Quick picker lost pointer alignment for '+id)
       if(cancel){
         for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode:'Escape'})
         await wait("!$('#quick-menu:popover-open')")
