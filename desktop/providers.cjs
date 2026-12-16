@@ -97,7 +97,7 @@ async function probe({id,baseUrl,key},api,model,fetch){
   const output=api==='openai-responses'?result?.output:id==='gemini'?result?.candidates:id==='claude'?result?.content:result?.choices
   if(result?.error||!Array.isArray(output)||!output.length)throw Error('没有收到有效的模型回复')
 }
-function createProviders(dir,storage,fetch){
+function createProviders(dir,storage,fetch,catalog){
   const file=path.join(dir,'providers.json')
   function read(){
     if(!fs.existsSync(file))return []
@@ -105,9 +105,21 @@ function createProviders(dir,storage,fetch){
     // Keep legacy provider identifiers so existing session preferences remain valid.
     const items=Array.isArray(data)?data:Object.entries(data).map(([id,p])=>({id,protocol:id,name:protocols[id].name,enabled:true,
       api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(cleanModel)}))
-    // Older Anthropic entries stored the SDK root, other entries the effective base.
+    let match
     return items.map(p=>{
-      for(const m of p.models)if(m.level==='minimal')m.level='low'
+      for(const m of p.models){
+        if(m.level==='minimal')m.level='low'
+        if(m.supportedLevels!==undefined)continue
+        // Before per-model controls, level was a preference, not a capability list.
+        // Resolve missing capabilities before list() or runtime() can synthesize all levels.
+        match??=require('./matcher.js')((catalog??require('./catalog.cjs').createCatalog(dir)).records())
+        const record=match(m.id,p.protocol)
+        m.supportedLevels=record.supportedLevels
+        // Preserve legacy values which differ from the old add-model defaults on rematch.
+        const defaults={name:m.id,contextWindow:128000,maxTokens:8192,images:true,api:''}
+        m.manual??=Object.keys(defaults).filter(k=>m[k]!=null&&m[k]!==defaults[k])
+      }
+      // Older Anthropic entries stored the SDK root, other entries the effective base.
       if(typeof p.autoSuffix==='boolean')return p
       const url=p.baseUrl,baseUrl=p.protocol==='claude'?url+'/v1':url
       return {...p,url,baseUrl,autoSuffix:normalize(p.protocol,url)===baseUrl}

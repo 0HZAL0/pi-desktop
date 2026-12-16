@@ -111,6 +111,24 @@ test('versioned cache, update scheduling, rollback protection and corrupt cache'
   catalog.configure({auto:false})
   assert.equal(createCatalog(dir).status().auto,false)
 })
+test('legacy Astra with off preference derives the five supported levels before editing and at runtime',async t=>{
+  const dir=temp(t),file=path.join(dir,'providers.json')
+  const astra={id:'gpt-6.3-astra',name:'gpt-6.3-astra',contextWindow:128000,maxTokens:8192,images:true,level:'off',api:''}
+  const saved=JSON.stringify([{id:'test',protocol:'gpt',name:'Demo',enabled:true,url:'https://example.com',
+    autoSuffix:true,baseUrl:'https://example.com/v1',api:'responses',models:[
+      astra,{...astra,id:'openai/gpt-6.3-astra',name:'Custom',maxTokens:64000},
+      {...astra,id:'gpt-5.5',supportedLevels:['medium','high'],manual:['supportedLevels']}
+    ]}])
+  fs.writeFileSync(file,saved)
+  const store=createProviders(dir),[a,b,c]=store.list()[0].models
+  assert.deepEqual(a.supportedLevels,['low','medium','high','xhigh','max'])
+  assert.deepEqual(a.manual,[])
+  assert.deepEqual(b.manual,['name','maxTokens'])
+  assert.deepEqual(c.supportedLevels,['medium','high'])
+  const [runtime]=await store.runtime()
+  assert.equal(runtime.config.models[0].thinkingLevelMap.off,null)
+  assert.equal(fs.readFileSync(file,'utf8'),saved)
+})
 test('persist manual fields and migrate minimal to low at runtime',async t=>{
   const store=createProviders(temp(t))
   await store.save({name:'Demo',protocol:'gpt',enabled:true,url:'https://example.com',

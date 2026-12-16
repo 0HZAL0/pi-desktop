@@ -28,8 +28,8 @@ function save(){
 }
 const trash=require('./trash.cjs')({library,root,data,save})
 const windows=new Map()
-const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args))
 const catalog=require('./catalog.cjs').createCatalog(data,(...args)=>net.fetch(...args))
+const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args),catalog)
 const installed=app.isPackaged&&!test&&process.platform==='win32'&&
   fs.existsSync(path.join(path.dirname(process.execPath),'Uninstall Pi Desktop.exe'))
 const updater=createUpdater({
