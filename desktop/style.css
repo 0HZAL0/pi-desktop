@@ -63,8 +63,7 @@ nav b{background:var(--accent);border-radius:50%;color:white;display:grid;place-
 nav b svg{width:15px;stroke-width:2.5}
 kbd{margin-left:auto;font:11px "Segoe UI";color:var(--soft);opacity:0}
 button:hover kbd{opacity:1}
-.history-heading{position:relative;display:flex;align-items:center;height:36px;margin-top:var(--s4)}
-#pinned-group:not([hidden]) + .history-heading,#projects-fold + .history-heading{margin-top:var(--s2)}
+.history-heading{position:relative;display:flex;align-items:center;height:36px;margin-top:var(--s2)}
 #history-list .history-toggle{display:flex;gap:5px;color:var(--soft);font-size:12px;line-height:var(--s5)}
 #history-list .history-toggle:hover{color:var(--ink);background:none}
 .history-toggle svg{width:14px;height:14px;opacity:0}
