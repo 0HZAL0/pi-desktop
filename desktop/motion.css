@@ -10,6 +10,8 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 .motion :is(.segments,.library-options) button{transition:color 140ms,background-color 140ms}
 /* Fold the spacing with the row so the centered dialog follows the slider. */
 .motion .fold-region{transition:grid-template-rows 235ms var(--settle)}
+.motion .history-toggle svg{transition:rotate 235ms var(--settle)}
+.motion .history-toggle{transition:color 140ms}
 .motion #model-rematch{transition:background-color 140ms,scale 140ms var(--settle)}
 .motion #model-rematch svg{transition:rotate 235ms var(--settle)}
 .motion .fold-region>div>*{transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms}

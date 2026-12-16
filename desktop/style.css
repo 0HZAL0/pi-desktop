@@ -63,8 +63,12 @@ nav b{background:var(--accent);border-radius:50%;color:white;display:grid;place-
 nav b svg{width:15px;stroke-width:2.5}
 kbd{margin-left:auto;font:11px "Segoe UI";color:var(--soft);opacity:0}
 button:hover kbd{opacity:1}
-.history-heading{position:relative;display:flex;align-items:center;height:36px;margin-top:var(--s4);padding-left:var(--rail-text)}
-.history-heading small{color:var(--soft);font-size:12px;line-height:var(--s5)}
+.history-heading{position:relative;display:flex;align-items:center;height:36px;margin-top:var(--s4)}
+#history-list .history-toggle{display:flex;gap:5px;color:var(--soft);font-size:12px;line-height:var(--s5)}
+#history-list .history-toggle:hover{color:var(--ink);background:none}
+.history-toggle svg{width:14px;height:14px}
+.history-toggle[aria-expanded=true] svg{rotate:90deg}
+#history-list .fold-region{grid-template-columns:minmax(0,1fr)}
 /* Put the scrollbar in the outer gutter so every row keeps the same hit area. */
 #history-list{--scrollbar:var(--s1);flex:1;overflow:auto;scrollbar-gutter:stable;margin-right:calc(-1 * var(--scrollbar));margin-bottom:var(--s4)}
 #history-list button,#user,#title,#greeting,#tools span,#attachments span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

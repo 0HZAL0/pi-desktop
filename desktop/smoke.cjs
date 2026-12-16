@@ -653,7 +653,7 @@ exports.check=async win=>{
     await wait("ready && chat.mode===1 && !by('folder') && by('new-project').offsetWidth>0")
     async function clickHeadingPlus(id){
       win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
-      await wait("[...document.querySelectorAll('.history-heading button')].every(b=>getComputedStyle(b).opacity==='0')")
+      await wait("[...document.querySelectorAll('.history-heading button:not(.history-toggle)')].every(b=>getComputedStyle(b).opacity==='0')")
       const point=await js(`(()=>{
         const b=by('${id}'),r=b.getBoundingClientRect()
         return {left:Math.round(b.parentElement.getBoundingClientRect().left+30),x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
@@ -900,7 +900,8 @@ exports.check=async win=>{
     await wait(`(()=>{
       const a=$('#recent .archive-action'),b=$('#recent .recent-row button'),pin=$('#recent .pin-action')
       const edges=b.getBoundingClientRect()
-      return !$('#history-list [aria-label="删除会话"]') && getComputedStyle(a).opacity==='1' &&
+      return by('history-list').scrollWidth===by('history-list').clientWidth &&
+        !$('#history-list [aria-label="删除会话"]') && getComputedStyle(a).opacity==='1' &&
         Math.abs(edges.right-a.getBoundingClientRect().right-4)<1 &&
         getComputedStyle(pin).opacity==='1' && pin.getBoundingClientRect().right<=a.getBoundingClientRect().left &&
         edges.right-parseFloat(getComputedStyle(b).paddingRight)<=pin.getBoundingClientRect().left
@@ -952,6 +953,16 @@ exports.check=async win=>{
     await wait(`ready && chat.id!==${JSON.stringify(sourceId)} && chat.title==='新标题 · 分支' && article.innerText.includes('Hello Pi')`)
     await js("input.value='仅分支：请检查项目里的搜索功能，确认搜索结果可以高亮关键词。保留 <b> 和 a+b。'+'\\n测试行'.repeat(55);submit()")
     await wait("!busy && article.querySelectorAll('.question').length===2 && $('#pinned .recent-row button span').textContent==='新标题'")
+    for(const id of ['pinned-fold','projects-fold','recent-fold']){
+      const trigger=`$('[aria-controls=${id}]').click()`
+      await checkFold('#'+id,trigger,'grid-template-rows')
+      await wait(`by('${id}').inert && !by('${id}').offsetHeight && $('[aria-controls=${id}]').ariaExpanded==='false'`)
+      await js('recent()')
+      if(!await js(`by('${id}').inert && historyToggles.filter(b=>b.ariaExpanded==='true').length===2`))throw Error('Sidebar group state lost')
+      await checkFold('#'+id,trigger,'grid-template-rows')
+      await wait(`!by('${id}').inert && by('${id}').offsetHeight>0 && !by('${id}').getAnimations({subtree:true}).length`)
+    }
+    console.log('PASS independent sidebar group folding and motion')
     await js("by('search').click()")
     await filterChats('聊天项目')
     await wait("by('list').querySelectorAll('.row em mark').length===2")

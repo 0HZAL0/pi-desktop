@@ -169,8 +169,31 @@ function projectGroup(folder,chats){
   group.append(header,list)
   return group
 }
+const historyToggles=Array.from(document.querySelectorAll('.history-toggle'))
+function foldKey(region){
+  return 'sidebar.fold.'+(info?.mode??0)+'.'+region.id
+}
+function syncHistoryFolds(){
+  for(const toggle of historyToggles){
+    const region=by(toggle.getAttribute('aria-controls'))
+    const folded=localStorage.getItem(foldKey(region))==='1'
+    region.inert=folded
+    toggle.ariaExpanded=String(!folded)
+  }
+}
+for(const toggle of historyToggles){
+  toggle.onclick=()=>{
+    const region=by(toggle.getAttribute('aria-controls'))
+    localStorage.setItem(foldKey(region),region.inert?'0':'1')
+    syncHistoryFolds()
+  }
+}
+window.addEventListener('storage',e=>{
+  if(e.key?.startsWith('sidebar.fold.'))syncHistoryFolds()
+})
 function recent(){
   by('session-menu')?.hidePopover()
+  syncHistoryFolds()
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
   const chats=visibleChats()
   const pinned=chats.filter(c=>c.pinnedAt).sort((a,b)=>b.pinnedAt-a.pinnedAt)
