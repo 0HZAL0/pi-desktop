@@ -173,7 +173,9 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #add svg,#send svg{height:20px;width:20px}
 #tools #model{margin-left:auto;min-width:0;max-width:44%;anchor-name:--model-trigger;color:var(--ink);font-size:14px}
 #tools :is(#model,#effort){height:28px;padding:0 7px;justify-content:center}
-#tools #effort{anchor-name:--effort-trigger;flex:none;color:var(--soft);font-size:12px;margin-left:-2px}
+#tools #effort{anchor-name:--effort-trigger;flex:none;color:var(--soft);font-size:12px;margin-left:calc(-1 * var(--s1))}
+/* Give the smaller label the model text's baseline without moving either button. */
+#effort span::before{content:"\200b";font-size:14px}
 #effort:disabled{opacity:.55}
 body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #effort{background:var(--hover)}
 #model-menu,#effort-menu{
