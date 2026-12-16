@@ -50,6 +50,68 @@ const motion = (() => {
   function reveal(node,y=8,duration=185,delay=0){
     play(node,[{opacity:0,translate:'0 '+y+'px'},{opacity:1,translate:'0 0'}],duration,delay)
   }
+  const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'})
+  function streamFade(){
+    // Markdown replaces the DOM on every delta. Keep the original start time
+    // for each still-fading range, measured in rendered text, not Markdown.
+    const duration=260,stagger=24,maxDelay=300
+    const pending=new Set()
+    let length=0,ranges=[]
+    return node=>{
+      // The previous spans are detached. Don't keep animating discarded DOM.
+      for(const span of pending)cancel(span)
+      pending.clear()
+      // Marked adds a trailing newline after blocks. It must not consume the
+      // first character of the next delta, especially for one-character tokens.
+      const now=performance.now(),content=node.textContent,next=content.trimEnd().length
+      if(!document.body.classList.contains('motion')){
+        length=next;ranges=[]
+        return
+      }
+      ranges=ranges.filter(r=>now-r.time<duration&&r.start<next)
+      if(next>length){
+        // A delta may complete the preceding emoji or combining character.
+        const tail=length&&graphemes.segment(content).containing(length-1)
+        const offset=tail?tail.index+tail.segment.length:0
+        const starts=Array.from(graphemes.segment(content.slice(offset,next)),s=>offset+s.index)
+        // Compress the stagger on bursts rather than building a long queue.
+        const last=ranges.at(-1)?.time??now-stagger
+        const step=Math.min(stagger,(now+maxDelay-Math.max(last,now))/Math.max(1,starts.length))
+        const first=Math.max(now,last+step)
+        for(const [i,start] of starts.entries()){
+          ranges.push({start,time:first+i*step})
+        }
+      }
+      length=next
+      if(!ranges.length)return
+      // Walk only the tail, keeping inline formatting and code blocks intact.
+      const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT)
+      let text=walker.lastChild()
+      let end=content.length,i=ranges.length-1
+      while(text&&i>=0){
+        const previous=walker.previousNode()
+        const start=end-text.length
+        if(start>=next){end=start;text=previous;continue}
+        while(i>=0&&end>start){
+          const range=ranges[i],from=Math.max(start,range.start)
+          const part=from===start?text:text.splitText(from-start)
+          if(from===range.start)i--
+          end=from
+          if(!part.data.trim())continue
+          const span=document.createElement('span')
+          part.replaceWith(span);span.append(part)
+          const fade=span.animate([{opacity:0},{opacity:1}],{
+            duration,delay:Math.max(0,range.time-now),fill:'backwards',easing:'ease-out'
+          })
+          fade.currentTime=Math.max(0,now-range.time)
+          pending.add(span)
+          running.set(span,fade)
+          fade.onfinish=fade.oncancel=()=>{pending.delete(span);running.delete(span);span.replaceWith(part)}
+        }
+        text=previous
+      }
+    }
+  }
   function home(initial=false){
     const find=id=>document.getElementById(id)
     play(find('greeting-mark'),[
@@ -118,5 +180,5 @@ const motion = (() => {
     if(exits.length)await Promise.allSettled(exits.map(a=>a.finished))
     if(!dialog.open)cleanup()
   }
-  return {sync,home,layout,reveal,page,measure,selection,afterClose,rollLabel}
+  return {sync,home,layout,reveal,streamFade,page,measure,selection,afterClose,rollLabel}
 })()

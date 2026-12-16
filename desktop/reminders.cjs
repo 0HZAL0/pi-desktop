@@ -12,10 +12,20 @@ function valid(key,value){
   return choices[key]?choices[key].includes(value):typeof value==='boolean'
 }
 function preferences(saved){
-  return Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,valid(k,saved?.[k])?saved[k]:v]))
+  const prefs=Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,valid(k,saved?.[k])?saved[k]:v]))
+  // Older settings can have sound disabled while still storing a nonzero volume.
+  const previous=valid('volume',saved?.lastVolume)&&saved.lastVolume>0?saved.lastVolume:defaults.volume
+  prefs.lastVolume=prefs.volume||previous
+  if(!prefs.sound)prefs.volume=0
+  prefs.sound=prefs.volume>0
+  return prefs
 }
 function change(settings,key,value){
   if(!valid(key,value))throw Error('提醒设置无效')
+  if(key==='sound'||key==='volume'){
+    const volume=key==='volume'?value:(value?settings.lastVolume:0)
+    return {...settings,volume,sound:volume>0,lastVolume:volume||settings.lastVolume}
+  }
   return {...settings,[key]:value}
 }
 function payload(item,content){

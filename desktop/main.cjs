@@ -7,13 +7,15 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const appDir=path.resolve(__dirname,'..')
+const appId='io.github.0hzal0.pi-desktop'
+const appIcon=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(appDir,'build','icon.ico')
 const windowColors=dark=>dark
   ?{color:'#262624',symbolColor:'#eee'}
   :{color:'#faf9f5',symbolColor:'#444'}
 const test=process.argv.includes('--smoke')
 app.setName('Pi Desktop')
 if(process.platform==='win32'){
-  app.setAppUserModelId('io.github.0hzal0.pi-desktop')
+  app.setAppUserModelId(appId)
   app.setToastActivatorCLSID('{53B8AC4A-2432-4851-AFC6-CB494EF8E425}')
 }
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
@@ -39,6 +41,8 @@ function attachmentLimit(){
   return {mb,bytes:mb*1024*1024,defaultMB,maxMB}
 }
 const windows=new Map()
+const systemUser=os.userInfo().username
+const displayName=()=>library.displayName||systemUser
 const catalog=require('./catalog.cjs').createCatalog(data,(...args)=>net.fetch(...args))
 const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args),catalog)
 const installed=app.isPackaged&&!test&&process.platform==='win32'&&
@@ -164,7 +168,7 @@ function createRuntime(win,initialId){
   function info(){
     const chats=library.chats.filter(inMode)
     const {folders,projectMeta}=projects()
-    return {user:os.userInfo().username,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
+    return {user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
@@ -245,9 +249,12 @@ function createRuntime(win,initialId){
           pending.delete(e.id)
           if(job)e.success?job.resolve(e.data):job.reject(Error(e.error))
         }else if(e.type==='message_update'&&e.assistantMessageEvent?.type==='text_delta'){
-          send({type:'text',delta:e.assistantMessageEvent.delta})
+          send({type:'text',delta:e.assistantMessageEvent.delta,startedAt:e.message?.timestamp})
         }else if(e.type==='tool_execution_start')send({type:'tool',name:e.toolName})
-        else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId)reply=e.message
+        else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
+          reply=e.message
+          send({type:'answer-end',durationMs:reply.durationMs})
+        }
         else if(e.type==='agent_settled'){settled(e.aborted?null:'done');send({type:'done'})}
         else if(e.type==='extension_ui_request')p.stdin.write(JSON.stringify({type:'extension_ui_response',id:e.id,cancelled:true})+'\n')
       }
@@ -290,6 +297,27 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
+    async chooseAvatar(){
+      const files=await pick(win,'avatar',{start:app.getPath('pictures'),attachmentLimit:()=>({mb:10,bytes:10485760})})
+      return files?.[0]
+    },
+    setAccount({name:value=displayName(),avatar=library.avatar||''}){
+      const name=typeof value==='string'?value.trim():''
+      if(!name||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)||!name.replace(/[\p{Cf}\s]/gu,''))
+        throw Error('请输入有效的显示名称')
+      if(name!==systemUser&&Array.from(name).length>32)throw Error('显示名称最多 32 个字符')
+      if(typeof avatar!=='string'||avatar.length>131072||avatar&&!/^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(avatar))
+        throw Error('头像格式无效，请重新选择图片')
+      const previous=[library.displayName,library.avatar]
+      if(avatar)library.avatar=avatar
+      else delete library.avatar
+      if(name===systemUser)delete library.displayName
+      else library.displayName=name
+      try{save()}catch(e){[library.displayName,library.avatar]=previous;throw e}
+      const account={name:displayName(),avatar}
+      broadcast({type:'account-changed',account},win)
+      return account
+    },
     backup:opts=>backups.handle(win,opts),
     async associate(folder){
       requireProject(folder)
@@ -569,15 +597,37 @@ function createRuntime(win,initialId){
       try{changeChat(entry,{folder})}catch(e){fs.unlinkSync(file);throw e}
       if(current?.id===id)stale=true
     },
-    branch(id){
+    branch(id,operation){
       const entry=findChat(id)
       if([...windows.values()].some(r=>r.writing(id)))throw Error('请等待回复完成后再创建分支')
+      let snapshot
+      if(operation){
+        if(current?.id!==id||stale||unlinked(entry.folder))throw Error('请重新打开已关联的会话')
+        snapshot=require('./message-branch.cjs')(historyBackup.transcript(data,entry),operation)
+        if(snapshot.replay){
+          if(!activeModel)throw Error('请先选择模型')
+          const size=snapshot.replay.images.reduce((n,p)=>n+Buffer.byteLength(p.data,'base64'),0)
+          if(size>attachmentLimit().bytes)throw Error('图片超过当前附件大小限制')
+          snapshot.replay.attachmentBytes=size
+        }
+      }
       const branch={id:randomUUID(),parentChat:id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         title:entry.title.slice(0,115)+' · 分支'}
-      const file=copyHistory(entry,branch.id,branch.folder)
+      let file
+      if(snapshot){
+        if(activeModel)branch.selectedModel=modelKey(activeModel)
+        const dir=path.join(data,'sessions',branch.id)
+        const contents=historyBackup.writeSession(snapshot.entries,entry.folder,historyBackup.sessionFile(data,entry))
+        fs.mkdirSync(dir,{recursive:true})
+        file=path.join(dir,'branch-'+randomUUID()+'.jsonl')
+        fs.writeFileSync(file,contents,{flag:'wx'})
+      }else file=copyHistory(entry,branch.id,branch.folder)
       library.chats.unshift(branch)
       try{save()}catch(e){library.chats.shift();fs.unlinkSync(file);throw e}
-      return branch.id
+      return snapshot?{id:branch.id,replay:snapshot.replay}:branch.id
+    },
+    messageBranch(operation){
+      return actions.branch(operation.id,operation)
     },
     archive({id,archived}){
       const entry=findChat(id)
@@ -639,7 +689,7 @@ else {
       setInterval(refreshCatalog,3600000).unref()
     }
     Menu.setApplicationMenu(null)
-    const changes=new Set(['rename','pin','move','branch','folder','archive','remove','restore','purge','retention',
+    const changes=new Set(['rename','pin','move','branch','messageBranch','folder','archive','remove','restore','purge','retention',
       'createProject','renameProject','pinProject','foldProject','archiveProject'])
     ipcMain.handle('pi',async(event,action,arg)=>{
       const win=BrowserWindow.fromWebContents(event.sender)
@@ -661,9 +711,14 @@ else {
 }
 async function createWindow(initialId){
   const initial=windowColors(true)
-  const win=new BrowserWindow({show:false,width:1240,height:820,minWidth:760,minHeight:550,backgroundColor:initial.color,titleBarStyle:'hidden',
+  const win=new BrowserWindow({show:false,icon:appIcon,width:1240,height:820,minWidth:760,minHeight:550,backgroundColor:initial.color,titleBarStyle:'hidden',
     titleBarOverlay:{height:38,...initial},
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,disableDialogs:true}})
+  if(process.platform==='win32'){
+    // Windows also needs a relaunch icon and command when pinning the development build.
+    win.setAppDetails({appId,appIconPath:appIcon,appIconIndex:0,relaunchDisplayName:app.getName(),
+      relaunchCommand:app.isPackaged?`"${process.execPath}"`:`"${process.execPath}" "${appDir}"`})
+  }
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   const runtime=createRuntime(win,initialId)

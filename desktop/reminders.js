@@ -81,7 +81,7 @@ const remindersUI=(()=>{
       }
     }
     by('reminder-file').textContent=prefs.file||'选择本地音频'
-    by('reminder-volume').value=prefs.volume
+    by('reminder-volume').setValue(prefs.volume)
     by('reminder-percent').textContent=prefs.volume+'%'
   }
   function choices(key,items){
@@ -110,56 +110,42 @@ const remindersUI=(()=>{
     file.lastChild.id='reminder-file'
     file.className='tone-file'
     const volume=el('div','tone-volume')
-    const slider=el('input','')
-    Object.assign(slider,{type:'range',min:0,max:100,id:'reminder-volume',ariaLabel:'提示音音量'})
     const percent=el('output','')
     percent.id='reminder-percent'
-    slider.oninput=()=>{percent.textContent=slider.value+'%'}
-    slider.onchange=()=>set('volume',slider.valueAsNumber)
+    const slider=numberSlider({id:'reminder-volume',min:0,max:100,value:prefs.volume,unit:'%',
+      oninput:value=>{
+        percent.textContent=value+'%'
+        by('reminder-sound').ariaChecked=String(value>0)
+      },onchange:value=>set('volume',value)})
+    slider.ariaLabel='提示音音量'
     const preview=button('play','试听',()=>{
       by('reminder-error').textContent=''
-      play({...prefs,volume:slider.valueAsNumber}).catch(error)
+      play({...prefs,volume:Number(slider.ariaValueNow)}).catch(error)
     })
     preview.id='reminder-play'
     volume.append(el('span','','音量'),slider,percent,preview)
     panel.append(grid,file,volume,el('small','','查看当前会话时'),choices('foreground',foreground))
   }
-  function render(){
+  function render(list){
     const section=el('section','reminder-settings')
     section.ariaLabel='对话完成提醒'
     for(const [key,glyph,label] of rows){
-      const row=el('div','row')
-      const fold=el('div','fold-region'),inner=el('div',''),panel=el('div','reminder-panel')
-      fold.id='options-'+key
-      fold.inert=true
-      const expand=button(glyph,label,()=>{
-        fold.inert=!fold.inert
-        expand.ariaExpanded=String(!fold.inert)
-      })
-      expand.ariaExpanded='false'
-      expand.setAttribute('aria-controls',fold.id)
-      const summary=el('em','')
-      summary.id='summary-'+key
-      expand.lastChild.append(summary)
-      expand.append(icon('chevron-down'))
+      const {row,panel}=settingsDrawer(section,key,glyph,label)
       const toggle=button(null,'',()=>set(key,!prefs[key]))
       toggle.setAttribute('role','switch')
       toggle.ariaLabel=label
       toggle.id='reminder-'+key
       toggle.append(el('span','toggle'))
-      row.append(expand,toggle)
+      row.append(toggle)
       if(key==='desktop')panel.append(choices('content',contents),el('small','','整轮回复完成或失败时通知，主动停止时不提醒。点击通知打开对应会话。'))
       if(key==='sound')buildSound(panel)
       if(key==='game')panel.append(choices('duringGame',duringGame),el('small','','自动识别全屏游戏。退出全屏后恢复提醒，汇总模式只补发一次。'))
-      inner.append(panel)
-      fold.append(inner)
-      section.append(row,fold)
     }
     const status=el('small','provider-status')
     status.id='reminder-error'
     status.setAttribute('role','status')
     section.append(status)
-    by('attachment-summary').closest('.row').after(section)
+    list.append(section)
     sync(prefs)
   }
   return {render,sync,play}

@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s), by=id=>document.getElementById(id)
 const call=window.pi.call, input=by('input'), modal=$('dialog'), feed=by('feed'), article=$('article')
 const modes=[['聊天','message-circle','仅对话，不使用工具'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
-let info,chat,models=[],model,ready=false,busy=false,files=[],live,status,stream='',opening=false
+let info,chat,models=[],model,ready=false,busy=false,files=[],live,fadeOutput,status,stream='',opening=false
 let hold
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
@@ -43,6 +43,7 @@ for(const [ico,label,prompt] of actions)by('tips').append(button(ico,label,()=>{
   input.value+=prompt;input.focus();update()
 }))
 function update(){
+  article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   by('send').disabled=!busy&&(!ready||chat?.unlinked||(!input.value.trim()&&!files.length))
   const glyph=busy?'square':'arrow-up'
   if(by('send').dataset.glyph!==glyph){
@@ -90,17 +91,18 @@ function dialog(title,rows,placeholder=''){
       },120)
       return
     }
-    for(const [ico,label,desc,fn] of rows){
+    for(const item of rows){
+      if(typeof item==='function'){item(list);continue}
+      const [ico,label,desc,fn]=item
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageFeatures,manageAttachments,manageUpdates,manageProviders,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageAccount,manageFeatures,manageUpdates,manageProviders,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
+      if(fn===manageAccount)b.querySelector('em').id='account-summary'
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
-      if(fn===manageAttachments)b.querySelector('em').id='attachment-summary'
       row.append(b)
       list.append(row)
     }
     if(!list.children.length)list.append(el('p','','暂无结果'))
-    if(title==='设置')remindersUI.render()
   }
   function filterRows(){
     const finish=motion.measure(modal)
@@ -212,6 +214,7 @@ function recent(){
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(direction=0){
+  updatePlaceholder()
   motion.rollLabel(by('model'),model?.name||model?.id||'选择模型',direction)
   by('model').dataset.tip=model?.group||'选择模型'
   showEffort()
@@ -246,7 +249,12 @@ function showEffort(){
 function active(title){
   document.body.classList.toggle('active',!!title)
   by('title').textContent=title||''
-  input.placeholder=title?'回复 Pi…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
+  updatePlaceholder()
+}
+function updatePlaceholder(){
+  const name=assistantName(model)
+  input.placeholder=chat.title?(name?'回复 '+name+'…':'回复…'):
+    ['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
 let pendingReload,providersChanged=false
 function syncHistory(){
@@ -353,10 +361,11 @@ function projectSettings(){manageLibrary('project')}
 function trashSettings(){manageLibrary('trash')}
 function settings(){
   dialog('设置',[
-    ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
+    ['user-round','本地账户',info.user,manageAccount],
     ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
-    ['paperclip','附件大小限制',attachmentSummary(),manageAttachments],
+    attachmentDrawer,
+    remindersUI.render,
     ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
     ['settings-2','软件配置备份','导入或导出设置、提供商与 API 密钥',configBackup],
@@ -367,50 +376,167 @@ function settings(){
     ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').ariaLabel,()=>input.focus()]
   ])
 }
-function attachmentSummary(){
-  return '每条消息的附件合计不超过 '+info.attachmentLimit.mb+' MB'
+const nameSegments=new Intl.Segmenter(undefined,{granularity:'grapheme'})
+const avatarLetter=name=>nameSegments.segment(name).containing(0)?.segment.toUpperCase()||'·'
+function paintAvatar(node,name,avatar){
+  if(!avatar){node.textContent=avatarLetter(name);return}
+  if(node.firstElementChild?.src===avatar)return
+  const img=new Image()
+  img.alt=''
+  img.onerror=()=>{if(img.parentNode===node)node.textContent=avatarLetter(name)}
+  img.src=avatar
+  node.replaceChildren(img)
 }
-function manageAttachments(){
-  const resize=motion.measure(modal)
-  const panel=providerPanel('附件大小限制',settings)
-  const {mb,defaultMB,maxMB}=info.attachmentLimit
-  const label=el('label','','每条消息的附件总大小（MB）')
+function showAccount({name,avatar}){
+  info.user=name
+  info.avatar=avatar
+  by('user').textContent=by('user').dataset.tip=name
+  paintAvatar($('#profile .avatar'),name,avatar)
+  if(by('account-summary'))by('account-summary').textContent=name
+  const h=new Date().getHours()
+  by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+name
+  by('greeting').dataset.tip=by('greeting').textContent
+}
+function manageAccount(){
+  const resize=motion.measure(modal),panel=providerPanel('本地账户',settings)
+  const original=info.user,initialAvatar=info.avatar
+  let photo=initialAvatar
+  const label=el('label','','显示名称')
+  const line=el('div','account-photo'),avatar=el('span','avatar')
   const field=el('input','')
-  Object.assign(field,{id:'attachment-limit',type:'number',min:1,max:maxMB,step:1,required:true,value:mb})
+  Object.assign(field,{id:'display-name',value:original,placeholder:'输入显示名称',autocomplete:'off'})
+  avatar.setAttribute('aria-hidden','true')
   label.append(field)
-  const detail=el('small','','可设置 1–'+maxMB+' MB，所有对话模式共用。模型服务可能有更低的限制。')
+  const preview=button(null,'',choosePhoto)
+  preview.id='avatar-preview'
+  preview.append(avatar)
+  const upload=button('image-plus','上传头像',choosePhoto)
+  upload.id='avatar-upload'
+  const remove=button('trash-2','移除头像',()=>{photo='';refresh();upload.focus()})
+  remove.ariaLabel='移除头像'
+  remove.id='avatar-remove'
+  line.append(preview,upload,remove)
   const status=el('small','provider-status')
   status.setAttribute('role','status')
-  const footer=el('footer','')
-  const reset=button('rotate-ccw','恢复默认',()=>{field.value=defaultMB;refresh()})
-  reset.dataset.tip='恢复为 '+defaultMB+' MB'
+  const login=button('terminal','打开 Pi 终端登录模型服务',()=>call('login'))
+  login.dataset.tip='在终端中输入 /login'
+  const reset=button('rotate-ccw','恢复默认名称',()=>{field.value=info.systemUser;refresh();field.select()})
   const save=button(null,'保存',()=>persist(settings))
-  save.id='save-attachment-limit'
-  save.className='primary'
+  save.className='primary';save.id='save-display-name'
+  const footer=el('footer','')
+  footer.append(reset,save)
+  async function choosePhoto(){
+    panel.inert=true
+    try{
+      const file=await call('chooseAvatar')
+      if(!file)return
+      const cropped=await cropAvatar(file)
+      if(!cropped)return
+      photo=cropped
+      refresh()
+      motion.reveal(avatar,3,155)
+    }catch(e){status.textContent=providerError(e)}
+    finally{panel.inert=false;upload.focus()}
+  }
   function refresh(){
-    reset.disabled=field.valueAsNumber===defaultMB
-    status.textContent=field.validity.valid?'':'请输入 1 至 '+maxMB+' 之间的整数'
+    const name=field.value.trim()
+    paintAvatar(avatar,name,photo)
+    preview.ariaLabel=upload.lastChild.textContent=photo?'更换头像':'上传头像'
+    remove.hidden=!photo
+    reset.disabled=name===info.systemUser
+    status.textContent=!name.replace(/[\p{Cf}\s]/gu,'')?'请输入显示名称':
+      name!==info.systemUser&&Array.from(name).length>32?'显示名称最多 32 个字符':''
   }
   async function persist(exit){
     refresh()
-    if(!field.validity.valid)return field.focus()
+    if(status.textContent)return field.focus()
     panel.inert=true
     try{
-      info.attachmentLimit=await call('setAttachmentLimit',field.valueAsNumber)
+      const changes={}
+      if(field.value.trim()!==original)changes.name=field.value
+      if(photo!==initialAvatar)changes.avatar=photo
+      showAccount(await call('setAccount',changes))
       if(panel.isConnected&&modal.open)exit()
     }catch(e){status.textContent=providerError(e)}
     finally{panel.inert=false}
   }
-  const leave=guardChanges(modal,panel,()=>field.valueAsNumber!==mb,persist,'附件大小限制尚未保存。')
+  const leave=guardChanges(modal,panel,()=>field.value.trim()!==original||photo!==initialAvatar,persist,'本地账户的更改尚未保存。')
   by('back').onclick=()=>leave(settings)
   field.oninput=refresh
-  field.onkeydown=e=>{if(e.key==='Enter')save.click()}
-  footer.append(reset,save)
-  panel.append(label,detail,status,footer)
-  refresh()
-  resize()
-  motion.page(1)
-  field.select()
+  field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)save.click()}
+  panel.append(line,label,status,el('small','','头像和名称仅在本机的 Pi Desktop 中显示，不会更改 Windows 账户。'),login,footer)
+  refresh();resize();motion.page(1);field.select()
+}
+function settingsDrawer(parent,key,glyph,label){
+  const row=el('div','row settings-drawer')
+  const fold=el('div','fold-region'),inner=el('div',''),panel=el('div','drawer-panel')
+  fold.id='options-'+key
+  fold.inert=true
+  const expand=button(glyph,label,()=>{
+    fold.inert=!fold.inert
+    expand.ariaExpanded=String(!fold.inert)
+  })
+  expand.ariaExpanded='false'
+  expand.setAttribute('aria-controls',fold.id)
+  const summary=el('em','')
+  summary.id='summary-'+key
+  expand.lastChild.append(summary)
+  expand.append(icon('chevron-down'))
+  row.append(expand)
+  inner.append(panel)
+  fold.append(inner)
+  parent.append(row,fold)
+  return {row,summary,panel}
+}
+function attachmentDrawer(list){
+  const {panel,summary}=settingsDrawer(list,'attachment','paperclip','附件大小限制')
+  summary.id='attachment-summary'
+  const {mb,defaultMB,maxMB}=info.attachmentLimit
+  const group=el('div','attachment-size')
+  const field=el('input','')
+  const bounds={min:1,max:maxMB,value:mb}
+  const slider=numberSlider({id:'attachment-limit-range',...bounds,unit:' MB',
+    oninput:value=>{field.value=value;refresh()},onchange:persist})
+  slider.ariaLabel='附件大小限制'
+  Object.assign(field,{id:'attachment-limit',type:'number',...bounds,step:1,required:true,ariaLabel:'附件大小限制（MB）'})
+  const detail=el('small','','可设置 1–'+maxMB+' MB，所有对话模式共用。模型服务可能有更低的限制。')
+  const status=el('small','provider-status')
+  status.setAttribute('role','status')
+  const reset=button('rotate-ccw','',()=>{field.value=defaultMB;refresh();persist(defaultMB)})
+  reset.id='reset-attachment-limit'
+  reset.ariaLabel='恢复默认值 '+defaultMB+' MB'
+  function refresh(){
+    if(field.validity.valid&&!slider.classList.contains('dragging'))slider.setValue(field.valueAsNumber)
+    reset.disabled=field.valueAsNumber===defaultMB&&info.attachmentLimit.mb===defaultMB
+    status.textContent=field.validity.valid?'':'请输入 1 至 '+maxMB+' 之间的整数'
+  }
+  async function persist(value){
+    try{await call('setAttachmentLimit',value)}
+    catch(e){field.value=info.attachmentLimit.mb;refresh();status.textContent=providerError(e)}
+  }
+  summary.sync=()=>{
+    summary.textContent='每条消息的附件合计不超过 '+info.attachmentLimit.mb+' MB'
+    if(document.activeElement!==field&&!slider.classList.contains('dragging')){
+      field.value=info.attachmentLimit.mb
+      refresh()
+    }
+  }
+  field.oninput=refresh
+  field.onblur=()=>{
+    if(!field.validity.valid)field.value=info.attachmentLimit.mb
+    refresh()
+    if(field.valueAsNumber!==info.attachmentLimit.mb)persist(field.valueAsNumber)
+  }
+  field.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){
+      e.preventDefault()
+      if(field.validity.valid)field.blur()
+      else refresh()
+    }
+  }
+  group.append(slider,field,el('span','','MB'),reset)
+  panel.append(group,status,detail)
+  summary.sync()
 }
 function applyFeatures(){
   motion.sync()
@@ -859,7 +985,106 @@ function locateMessage(query,hit){
   if(hit)note('当前会话中未找到这条消息')
   else bottom()
 }
-function render(messages,follow=true){
+async function branchMessage(m,action,text){
+  if(!ready||busy||opening||chat.unlinked)return
+  if((action==='retry'||m.role==='user')&&!model)return note('请先选择模型')
+  opening=true;ready=false;update()
+  let result
+  try{
+    result=await call('messageBranch',{id:chat.id,role:m.role,timestamp:m.timestamp,action,text})
+  }catch(e){ready=true;fail(e);return}
+  finally{opening=false;update()}
+  await openChat(result.id,chat.mode,chat.folder,true)
+  if(!ready||chat.id!==result.id)return
+  if(result.replay){
+    if(!model)return note('请先选择模型，再从原会话重试')
+    await submit(result.replay)
+  }
+}
+function editMessage(n,bar,m,text){
+  if(!ready||busy||chat.unlinked)return
+  const existing=article.querySelector('.message-editor')
+  if(existing)return existing.querySelector('textarea').focus()
+  const user=m.role==='user'
+  const form=el('form','message-editor'),field=el('textarea',''),footer=el('div','edit-actions')
+  field.value=text
+  field.ariaLabel=user?'编辑消息':'编辑回答'
+  function close(){
+    form.remove();n.hidden=bar.hidden=false
+    bar.querySelector('.edit-message').focus({preventScroll:true})
+  }
+  const cancel=button(null,'取消',close),save=button(null,user?'发送':'保存')
+  cancel.type='button';save.type='submit'
+  footer.append(el('span','','将在新分支中'+(user?'发送':'保存')),cancel,save)
+  form.append(field,footer)
+  form.onsubmit=e=>{
+    e.preventDefault()
+    if(field.value.trim()&&field.value!==text)branchMessage(m,'edit',field.value)
+  }
+  field.oninput=()=>{save.disabled=!field.value.trim()||field.value===text}
+  field.oninput()
+  field.onkeydown=e=>{
+    if(e.isComposing)return
+    if(e.key==='Escape'){e.preventDefault();close()}
+    if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();form.requestSubmit()}
+  }
+  n.before(form);n.hidden=bar.hidden=true
+  field.focus();motion.reveal(form,4,150)
+}
+function copyMessage(text,label){
+  const copy=button('copy','',async()=>{
+    await call('copy',text)
+    copy.replaceChildren(icon('check'));copy.ariaLabel='已复制'
+    setTimeout(()=>{copy.replaceChildren(icon('copy'));copy.ariaLabel=label},1400)
+  })
+  copy.ariaLabel=label
+  copy.className='copy-message'
+  return copy
+}
+function messageActions(n,m,text){
+  const user=m.role==='user'
+  const bar=el('div','message-actions'+(user?' user-actions':''))
+  function add(glyph,label,fn){
+    const b=button(glyph,'',fn)
+    b.ariaLabel=label;bar.append(b)
+    return b
+  }
+  if(text){
+    bar.append(copyMessage(text,user?'复制消息':'复制回答'))
+    add('pencil',user?'编辑消息':'编辑回答',()=>editMessage(n,bar,m,text)).className='edit-message'
+  }
+  add(user?'send':'refresh-cw',user?'重新发送':'重新生成',()=>branchMessage(m,'retry'))
+  if(!user&&text)add('git-branch','创建分支',()=>branchMessage(m,'branch'))
+  return bar
+}
+function elapsedLabel(ms){
+  const tenths=Math.round(ms/100)
+  if(tenths<1)return '用时不足 0.1 秒'
+  if(tenths<600)return '用时 '+(tenths/10).toFixed(1)+' 秒'
+  const seconds=Math.round(ms/1000)
+  return '用时 '+Math.floor(seconds/60)+' 分 '+seconds%60+' 秒'
+}
+function answerTime(ms){
+  const row=el('div','answer-time')
+  row.append(icon('clock'),el('span','',elapsedLabel(ms)))
+  return row
+}
+let answerTimer
+function startAnswerTimer(startedAt){
+  const start=Number.isFinite(startedAt)?startedAt:Date.now()
+  const elapsed=()=>Math.max(0,Date.now()-start)
+  const row=answerTime(elapsed())
+  live.before(row)
+  const tick=setInterval(()=>{row.lastChild.textContent=elapsedLabel(elapsed())},100)
+  answerTimer={tick,row}
+}
+function stopAnswerTimer(durationMs){
+  if(!answerTimer)return
+  clearInterval(answerTimer.tick)
+  if(Number.isFinite(durationMs)&&durationMs>=0)answerTimer.row.lastChild.textContent=elapsedLabel(durationMs)
+  answerTimer=null
+}
+function render(messages,follow=true,completed=null){
   CSS.highlights.delete('search-hit')
   article.replaceChildren()
   for(const m of messages){
@@ -868,20 +1093,23 @@ function render(messages,follow=true){
     if(m.role==='user'){
       const question=el('div','question',text+(parts.some(p=>p.type==='image')?'\n[图片]':''))
       question.dataset.messageKey=m.role+':'+m.timestamp
-      article.append(question)
+      article.append(question,messageActions(question,m,text))
     }
     if(m.role!=='assistant')continue
     if(text){
-      const n=el('div','answer')
+      if(Number.isFinite(m.durationMs)&&m.durationMs>=0)article.append(answerTime(m.durationMs))
+      // Keep the last delta fading while the completed reply gains its actions.
+      const reuse=completed&&m===messages.at(-1)&&text===stream
+      const n=reuse?completed:el('div','answer')
       n.dataset.messageKey=m.role+':'+m.timestamp
-      markdown(n,text)
-      const copy=button('copy','',async()=>{await call('copy',text);copy.replaceChildren(icon('check'));copy.ariaLabel='已复制'})
-      copy.ariaLabel='复制回答'
-      n.append(copy);article.append(n)
+      if(!reuse)markdown(n,text)
+      n.append(messageActions(n,m,text));article.append(n)
     }
     for(const p of parts)if(p.type==='toolCall')article.append(el('div','status','使用工具 · '+p.name))
     if(m.errorMessage){
-      article.append(el('div','status',m.errorMessage))
+      const error=el('div','status',m.errorMessage)
+      if(!text)error.append(messageActions(null,m,''))
+      article.append(error)
       if(/401|403|api key|authentication|unauthorized/i.test(m.errorMessage))
         article.append(button('key-round','认证失败，打开登录与模型设置',settings))
     }
@@ -889,15 +1117,20 @@ function render(messages,follow=true){
   if(follow)bottom()
 }
 async function finish(){
+  stopAnswerTimer()
   try{
     const messages=await call('history')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
-    render(messages,follow)
+    render(messages,follow,live)
     info=await call('info');recent()
   }
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='account-changed'){
+    if(info)showAccount(e.account)
+    return
+  }
   if(e.type==='backup-progress')return backupProgress(e.progress)
   if(e.type==='backup-imported'){
     if(e.ui)applyBackupUI(e.ui)
@@ -917,7 +1150,7 @@ window.pi.listen(async e=>{
   }
   if(e.type==='attachment-limit'){
     if(info)info.attachmentLimit=e.limit
-    if(by('attachment-summary'))by('attachment-summary').textContent=attachmentSummary()
+    by('attachment-summary')?.sync()
     return
   }
   if(e.type==='providers-changed'){providersChanged=true;syncHistory();return}
@@ -932,33 +1165,44 @@ window.pi.listen(async e=>{
   }
   if(e.type==='trash-changed'){refreshLibrary();return}
   if(e.type==='failure'){
+    stopAnswerTimer()
     if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
     busy=ready=false;update();fail(e.error);return
   }
   if(!busy)return
+  if(e.type==='answer-end')return stopAnswerTimer(e.durationMs)
   if(e.type==='done')return finish()
   if(e.type==='tool')status.textContent='使用工具 · '+e.name
   if(e.type==='text'){
-    const firstDelta=!stream&&e.delta
+    if(!e.delta)return
     status.classList.remove('thinking')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     status.textContent=''
+    if(!answerTimer){
+      // A tool can separate multiple assistant messages in the same turn.
+      if(stream){
+        stream='';live=el('div','answer');fadeOutput=motion.streamFade()
+        status.before(live)
+      }
+      startAnswerTimer(e.startedAt)
+    }
     stream+=e.delta;markdown(live,stream)
-    if(firstDelta)motion.reveal(live,5,155)
+    fadeOutput(live)
     if(follow)bottom()
   }
 })
-async function submit(){
+async function submit(replay){
   if(busy)return call('abort')
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
-  const raw=input.value.trim()
-  if(!ready||(!raw&&!files.length))return
-  const attachmentBytes=attachmentSize(files)
+  const raw=replay?.message??input.value.trim()
+  if(!ready||(!raw&&!(replay?replay.images.length:files.length)))return
+  const attachmentBytes=replay?.attachmentBytes??attachmentSize(files)
   if(exceedsLimit(attachmentBytes))return
   if(!model)return models.length?by('model').click():settings()
-  const selected=[...files],images=[]
+  const assistant=assistantName(model)
+  const selected=replay?[]:[...files],images=replay?.images??[]
   let message=raw||'请分析附件。'
-  const title=(raw||selected[0].name).slice(0,42)
+  const title=(raw||selected[0]?.name||'图片').slice(0,42)
   busy=true;update();note()
   try{
     for(const f of selected){
@@ -972,22 +1216,28 @@ async function submit(){
     }
     const first=!chat.title
     chat.title ||= title
-    stream='';live=el('div','answer');status=el('div','status thinking','Pi 正在思考…')
-    const question=el('div','question',[raw,...selected.map(f=>f.name)].join('\n'))
+    stream='';live=el('div','answer');fadeOutput=motion.streamFade()
+    status=el('div','status thinking',(assistant?assistant+' ':'')+'正在思考…')
+    const question=el('div','question',[raw,...selected.map(f=>f.name),...(replay&&images.length?['[图片]']:[])].join('\n'))
+    const pendingBar=el('div','message-actions user-actions')
+    pendingBar.append(copyMessage(message,'复制消息'))
     motion.layout(()=>{
       active(chat.title)
-      article.append(question,live,status)
-      input.value='';files=[];attachments();bottom()
+      article.append(question,pendingBar,live,status)
+      if(!replay){input.value='';files=[];attachments()}
+      bottom()
     })
     motion.reveal(question,first?16:7,first?240:165)
     const r=await call('prompt',{message,images,title,attachmentBytes})
     if(r?.disposition==='handled')await finish()
   }catch(e){
-    busy=false;input.value=raw;files=features.enabled('attachments')?selected:[];attachments();fail(e);syncHistory()
+    stopAnswerTimer()
+    if(!replay){input.value=raw;files=features.enabled('attachments')?selected:[];attachments()}
+    busy=false;update();fail(e);syncHistory()
     if(status){status.classList.remove('thinking');status.textContent='发送失败'}
   }
 }
-by('send').onclick=submit
+by('send').onclick=()=>submit()
 article.onclick=e=>{
   const a=e.target.closest('a')
   if(!a)return
@@ -1010,12 +1260,7 @@ async function init(){
   remindersUI.sync(await call('reminderSettings'))
   showUpdateStatus(await call('updateStatus'))
   info=await call('info')
-  by('user').textContent=info.user
-  by('user').dataset.tip=info.user
-  $('.avatar').textContent=info.user[0].toUpperCase()
-  const h=new Date().getHours()
-  by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+info.user
-  by('greeting').dataset.tip=by('greeting').textContent
+  showAccount({name:info.user,avatar:info.avatar})
   const last=await call('startup')
   if(last?.id)return openChat(last.id,0,info.root,false,false)
   if(last?.unavailable){

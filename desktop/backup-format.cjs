@@ -1,4 +1,5 @@
 const crypto=require('node:crypto')
+const assistantName=require('./assistant-name.js')
 const {promisify}=require('node:util')
 const {gzip,gunzip}=require('node:zlib')
 const compress=promisify(gzip),expand=promisify(gunzip),scrypt=promisify(crypto.scrypt)
@@ -66,8 +67,10 @@ function readable(data,format){
     chunks.push(html?'<h1>'+esc(title)+'</h1>':(md?'# ':'')+title)
     for(const {message:m} of chat.entries){
       if(!m)continue
-      const role=({user:'用户',assistant:'Pi',toolResult:'工具结果'})[m.role]||m.role
-      chunks.push(html?'<h3>'+esc(role)+'</h3>':(md?'### ':'')+role)
+      const role=m.role==='assistant'?(assistantName({name:m.modelName,id:m.model})||'助手'):
+        ({user:'用户',toolResult:'工具结果'})[m.role]||m.role
+      const label=String(role).replace(/[\r\n]+/g,' ')
+      chunks.push(html?'<h3>'+esc(label)+'</h3>':md?'### '+esc(label).replace(/[\\*_`\[\]]/g,'\\$&'):label)
       for(const p of Array.isArray(m.content)?m.content:[{text:m.content}]){
         if(p.type==='image'){
           const src=/^image\/(png|jpeg|webp|gif)$/.test(p.mimeType)?'data:'+p.mimeType+';base64,'+p.data:''

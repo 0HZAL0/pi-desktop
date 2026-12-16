@@ -3,6 +3,16 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {createCatalog,validate}=require('./catalog.cjs')
 const bundled=require('./catalog.json')
 const matcher=require('./matcher.js')
+const assistantName=require('./assistant-name.js')
+test('assistant labels prefer a recognized display family, then ID, then original text',()=>{
+  for(const [name,id,expected] of [
+    ['Gemini 4 Neon','gpt-5.4','Gemini'],['小助手','google/gemini-4-neon','Gemini'],
+    ['GPT-6.3 Astra','','GPT'],['Claude Opus 4.6','','Claude'],['','deepseek-v3.2','DeepSeek'],
+    ['QWEN3.5-Plus','','Qwen'],['','x-ai/grok-4','Grok'],['小助手','custom','小助手'],
+    ['  ','custom','custom'],['MyGPTTools','test','MyGPTTools'],[null,null,'']
+  ])assert.equal(assistantName({name,id}),expected)
+  assert.equal(assistantName(null),'')
+})
 const {createProviders,discover}=require('./providers.cjs')
 function temp(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-test-'))

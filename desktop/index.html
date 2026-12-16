@@ -90,6 +90,33 @@
     <button id="reset-features">恢复默认</button>
   </footer>
 </dialog>
+<dialog id="avatar-crop" aria-labelledby="crop-title" closedby="any">
+  <form method="dialog">
+    <header>
+      <strong id="crop-title">裁剪头像</strong>
+      <button value="cancel" aria-label="关闭"><i data-lucide="x"></i></button>
+    </header>
+    <p id="crop-hint">拖动图片调整位置，滚动鼠标滚轮缩放。</p>
+    <div class="crop-layout">
+      <canvas id="crop-stage" width="720" height="720" tabindex="0" autofocus
+        aria-label="头像裁剪区域，可用方向键移动，加减键缩放" aria-describedby="crop-hint"></canvas>
+      <div class="crop-sidebar">
+        <canvas id="crop-preview" width="192" height="192" aria-label="圆形头像预览"></canvas>
+        <span>头像预览</span>
+        <div class="crop-zoom">
+          <button type="button" id="crop-out" aria-label="缩小"><i data-lucide="minus"></i></button>
+          <output id="crop-percent">100%</output>
+          <button type="button" id="crop-in" aria-label="放大"><i data-lucide="plus"></i></button>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" id="crop-reset"><i data-lucide="rotate-ccw"></i>重置</button>
+      <button value="cancel">取消</button>
+      <button value="apply" id="crop-apply" class="primary">使用头像</button>
+    </footer>
+  </form>
+</dialog>
 <dialog id="unsaved" aria-labelledby="unsaved-title" aria-describedby="unsaved-detail" closedby="any">
   <form method="dialog">
     <header><strong id="unsaved-title">保存更改？</strong></header>
@@ -135,6 +162,8 @@
 <script src="providers.js"></script>
 <script src="reminders.js"></script>
 <script src="backups.js"></script>
+<script src="assistant-name.js"></script>
+<script src="avatar-crop.js"></script>
 <script src="ui.js"></script>
 <script src="library.js"></script>
 <script src="session-menu.js"></script>

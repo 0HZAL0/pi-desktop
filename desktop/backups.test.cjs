@@ -3,8 +3,35 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {randomUUID}=require('node:crypto')
 const {createBackups}=require('./backups.cjs')
 const {pack,unpack,readable}=require('./backup-format.cjs')
+test('reading exports label each reply using its own model',()=>{
+  const entries=['google/gemini-4-neon','gpt-5.4',undefined].map(model=>({message:{role:'assistant',model,content:'hello'}}))
+  for(const format of ['html','md','txt']){
+    const output=readable({chats:[{title:'test',entries}]},format)
+    assert.match(output,/Gemini.*GPT.*助手/s)
+  }
+})
 const {createProviders}=require('./providers.cjs')
 const chats=require('./backup-chats.cjs')
+const messageBranch=require('./message-branch.cjs')
+test('message branches keep only the chosen path, images and complete tool calls',()=>{
+  const image={type:'image',mimeType:'image/png',data:'YQ=='}
+  const row=(id,parentId,role,content,extra)=>({type:'message',id,parentId,message:{role,content,timestamp:id,...extra}})
+  const entries=[{type:'session'},row(1,null,'user',[{type:'text',text:'first'},image]),
+    row(2,1,'assistant','discarded'),
+    row(3,1,'assistant',[{type:'text',text:'checking'},{type:'toolCall',id:'tool'}]),
+    row(4,3,'toolResult','result',{toolCallId:'tool'}),row(5,4,'assistant','answer'),
+    row(6,5,'user','next'),row(7,6,'assistant','more')]
+  const request=(role,timestamp,action,text)=>messageBranch(entries,{role,timestamp,action,text})
+  const edit=request('user',1,'edit','changed')
+  assert.deepEqual(edit.replay,{message:'changed',images:[image]})
+  assert.equal(edit.entries.length,1)
+  assert.deepEqual(request('assistant',5,'retry').replay,{message:'first',images:[image]})
+  assert.deepEqual(request('assistant',7,'retry').entries.slice(1).map(e=>e.id),[1,3,4,5])
+  assert.deepEqual(request('assistant',3,'branch').entries.slice(1).map(e=>e.id),[1,3,4])
+  assert.throws(()=>request('assistant',2,'branch'))
+  assert.equal(request('assistant',5,'edit','revised').entries.at(-1).message.content[0].text,'revised')
+  assert.equal(entries[5].message.content,'answer')
+})
 const storage={
   encryptStringAsync:async s=>Buffer.from(s),decryptStringAsync:async b=>({result:b.toString()}),
   isAsyncEncryptionAvailable:async()=>true

@@ -230,6 +230,19 @@ exports.check=async win=>{
     }
     throw Error('Picker timeout '+condition)
   }
+  async function dropIntoPicker(paths){
+    await picker("box.open && !loading && !box.getAnimations().length")
+    const view=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
+    const debug=view.webContents.debugger
+    debug.attach('1.3')
+    try{
+      const {width,height}=view.getBounds()
+      for(const type of ['dragEnter','dragOver','drop']){
+        await debug.sendCommand('Input.dispatchDragEvent',{type,x:width/2,y:height/2,
+          data:{items:[],files:paths,dragOperationsMask:1}})
+      }
+    }finally{debug.detach()}
+  }
   const wait=async (condition,retry)=>{
     for(let i=0;i<100;i++){
       if(await js(condition))return
@@ -296,9 +309,41 @@ exports.check=async win=>{
     await waitClosed()
     await wait("by('reminder-file').textContent==='test.wav' && !by('reminder-error').textContent")
     await js("by('close').click()")
-    for(const [key,value] of Object.entries(require('./reminders.cjs').preferences()))
-      await js(`call('setReminder',${JSON.stringify({key,value})})`)
+    for(const [key,value] of Object.entries(require('./reminders.cjs').preferences())){
+      if(key!=='lastVolume')await js(`call('setReminder',${JSON.stringify({key,value})})`)
+    }
     console.log('PASS reminder switches, policy selection, persistence and custom audio')
+    await js("settings();by('account-summary').click();by('avatar-upload').click()")
+    const avatarPicker=await picker("box.open && config.kind==='avatar' && !loading")
+    const avatarFile=path.join(app.getPath('userData'),'avatar.png')
+    fs.writeFileSync(avatarFile,(await win.webContents.capturePage({x:0,y:0,width:120,height:80})).toPNG())
+    await dropIntoPicker([avatarFile])
+    await picker(`!loading && selected.has(${JSON.stringify(avatarFile)}) && entries.querySelector('.located')?.dataset.tip==='avatar.png'`)
+    await avatarPicker('accept.click()')
+    await waitClosed()
+    await wait("by('avatar-crop').open && !$('#avatar-preview img')")
+    await wait("!by('avatar-crop').getAnimations().length")
+    const [cx,cy]=await js(`(()=>{
+      const rect=by('crop-stage').getBoundingClientRect()
+      return [Math.round(rect.x+rect.width/2),Math.round(rect.y+rect.height/2)]
+    })()`)
+    win.webContents.sendInputEvent({type:'mouseWheel',x:cx,y:cy,deltaY:120,deltaX:0,canScroll:true})
+    await wait("by('crop-percent').textContent!=='100%'")
+    await js("by('crop-reset').click()")
+    await wait("by('crop-percent').textContent==='100%'")
+    const expectedAvatar=await js("by('crop-preview').toDataURL('image/webp',.9)")
+    await js("by('crop-apply').click()")
+    await wait("$('#avatar-preview img')?.naturalWidth===192 && !$('#profile img')")
+    if(await js("$('#avatar-preview img').src")!==expectedAvatar)throw Error('Avatar crop changed after confirmation')
+    await js("by('save-display-name').click()")
+    await wait("$('#profile img')?.naturalWidth===192")
+    fs.unlinkSync(avatarFile)
+    await reload()
+    await wait("ready && $('#profile img')?.naturalWidth===192")
+    await js("settings();by('account-summary').click();by('avatar-remove').click();by('save-display-name').click()")
+    await wait("!!by('account-summary') && $('#profile .avatar').textContent===avatarLetter(info.user)")
+    await js("by('close').click()")
+    console.log('PASS local avatar preview, persistence and removal')
     await checkExit('dialog[open]',"manageLibrary('chat')")
     await checkExit('#effort-menu',"by('effort').click()")
     await checkExit('#model-menu',"by('model').click()")
@@ -604,12 +649,36 @@ exports.check=async win=>{
     fs.writeFileSync(modelFile,config)
     await js('openChat()')
     await wait("ready && model.id==='alternate' && !by('notice').textContent")
+    const streamOK=await js(`(async()=>{
+      const answer=el('div','answer'),fade=motion.streamFade()
+      const push=text=>{markdown(answer,text);fade(answer)}
+      article.append(answer)
+      try{
+        push('**第一**')
+        await new Promise(resolve=>setTimeout(resolve,340))
+        push('**第一**句话👩‍💻')
+        const spans=Array.from(answer.querySelectorAll('p>span'))
+        if(document.body.classList.contains('motion')){
+          if(spans.map(s=>s.textContent).join('|')!=='句|话|👩‍💻')return false
+          const delays=spans.map(s=>s.getAnimations()[0].effect.getTiming().delay)
+          if(!(delays[0]<delays[1]&&delays[1]<delays[2]))return false
+        }else if(spans.length)return false
+        push('**第一**句话👩‍💻。')
+        return !answer.querySelector('strong span')&&answer.textContent.trim()==='第一句话👩‍💻。'
+      }finally{answer.remove()}
+    })()`)
+    if(!streamOK)throw Error('Streaming text fade mismatch')
     const moved=await js("input.value='test';submit();by('box').getAnimations().some(a=>a.effect.getKeyframes().some(k=>k.translate))")
     if(moved===reduced)throw Error('Composer motion mismatch')
     await wait("!busy && article.innerText.includes('Hello Pi')")
+    await wait("!answerTimer && call('history').then(rows=>$('.answer')?.previousElementSibling?.textContent===elapsedLabel(rows.at(-1).durationMs))")
     await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
     await checkDrag('.answer p',true)
     await checkTip('.answer button','复制回答')
+    await js("chooseModel(models.find(m=>m.id==='fixture'))")
+    await wait("ready && input.placeholder==='回复 Pi Local…'")
+    await js("chooseModel(models.find(m=>m.id==='alternate'))")
+    await wait("ready && input.placeholder==='回复 Second Local…'")
     await js('openChat()')
     await wait("ready && model.id==='alternate'")
     await js("by('model').click();modelList.querySelectorAll('button')[models.findIndex(m=>m.id==='fixture')].click()")
@@ -632,11 +701,13 @@ exports.check=async win=>{
     await wait("ready && model.thinkingLevel==='max'")
     await js("by('recent').querySelector('button').click()")
     await wait("ready && article.innerText.includes('Hello Pi') && model.id==='alternate'")
-    await js("input.value='slow';submit()")
-    await wait("busy && stream.includes('Hello')")
+    await wait("!!$('.answer-time + .answer')")
+    await wait("input.placeholder==='回复 Second Local…'")
+    if(!await js("input.value='slow';submit();status.textContent==='Second Local 正在思考…'"))throw Error('Wrong assistant name')
+    await wait("busy && stream.includes('Hello') && answerTimer?.row===live.previousElementSibling")
     if(!await js("modeButtons.every(b=>b.disabled)"))throw Error('Mode controls enabled while streaming')
     await js("by('send').click()")
-    await wait('!busy')
+    await wait('!busy && !answerTimer')
     await checkDrag('#mode button',false,await js("modeButtons[0].offsetWidth"))
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
     if(!await js("model.id==='fixture'"))throw Error('History changed the preferred model')
@@ -722,14 +793,32 @@ exports.check=async win=>{
     await popAction('删除')
     await wait("!libraryPending && !info.library.chats.length")
     await js("by('close').click();settings();by('attachment-summary').click()")
-    await wait("by('attachment-limit')?.value==='5'")
-    await js("by('attachment-limit').value='1.5';by('save-attachment-limit').click()")
-    await wait("$('.provider-status').textContent.includes('整数')")
-    await js("by('attachment-limit').value=2;by('save-attachment-limit').click()")
+    await wait("by('attachment-limit')?.value==='5' && !by('options-attachment').inert && by('heading').textContent==='设置'")
+    await wait(`(()=>{
+      const aligned=(selector,edge)=>{
+        const positions=[...modal.querySelectorAll(selector)].map(node=>node.getBoundingClientRect()[edge])
+        return positions.length>1 && Math.max(...positions)-Math.min(...positions)<1
+      }
+      return aligned('#reset-attachment-limit svg,.settings-drawer [aria-expanded]>svg:last-child','right')
+        && aligned('.settings-drawer em,.attachment-size,.tone-options','left')
+        && aligned('.settings-drawer .toggle','right')
+        && [...modal.querySelectorAll('.settings-drawer [role=switch]')].every(toggle=>
+          toggle.getBoundingClientRect().right < toggle.previousElementSibling.lastElementChild.getBoundingClientRect().left)
+        && by('list').scrollWidth===by('list').clientWidth
+    })()`)
+    await js("by('attachment-limit-range').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
+    await wait("by('attachment-limit').value==='100' && info.attachmentLimit.mb===100")
+    await js("by('attachment-limit').value=32;by('attachment-limit').dispatchEvent(new Event('input'))")
+    await wait("by('attachment-limit-range').ariaValueNow==='32'")
+    await js("by('reset-attachment-limit').click()")
+    await wait("by('attachment-limit-range').ariaValueNow==='5' && by('attachment-limit').value==='5' && info.attachmentLimit.mb===5")
+    await js("by('attachment-limit').focus();by('attachment-limit').value='1.5';by('attachment-limit').dispatchEvent(new Event('input'))")
+    await wait("$('#options-attachment .provider-status').textContent.includes('整数')")
+    await js("by('attachment-limit').value=2;by('attachment-limit').blur()")
     await wait("by('attachment-summary')?.textContent.includes('2 MB')")
     await js("by('close').click();addFiles([new File([new Uint8Array(2097152)],'limit.txt'),new File(['x'],'extra.txt')])")
     await wait("files.length===1 && by('notice').textContent.includes('2 MB')")
-    await js("settings();by('attachment-summary').click();by('attachment-limit').value=1;by('save-attachment-limit').click()")
+    await js("settings();by('attachment-summary').click();by('attachment-limit').focus();by('attachment-limit').value=1;by('attachment-limit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")
     await wait("by('attachment-summary')?.textContent.includes('1 MB')")
     await js("by('close').click();submit()")
     await wait("!busy && files.length===1 && by('notice').textContent.includes('1 MB')")
@@ -742,8 +831,10 @@ exports.check=async win=>{
     await cancelled("get('cancel').click()")
     await waitClosed()
     await wait("files.length===0 && input.value==='draft'")
-    await js("settings();by('attachment-summary').click();$('.provider-panel footer button').click();by('save-attachment-limit').click()")
+    await js("settings();by('attachment-summary').click();by('reset-attachment-limit').click()")
     await wait("by('attachment-summary')?.textContent.includes('5 MB')")
+    await js("by('attachment-summary').click()")
+    await wait("by('options-attachment').inert && !by('options-attachment').offsetHeight")
     await js("by('close').click()")
     console.log('PASS attachment limits, combined size, existing drafts, picker and reset')
     await js("theme(true);by('add').click()")
@@ -788,6 +879,12 @@ exports.check=async win=>{
     await picker("!loading && current.dir.endsWith('desktop')")
     await folder("get('up').click()")
     await picker("!loading && current.dir===config.start")
+    await dropIntoPicker([path.resolve('desktop','ui.js')])
+    await picker("!loading && current.dir.endsWith('desktop') && !droppedFolder")
+    await dropIntoPicker([path.resolve('desktop')])
+    await picker("!loading && current.dir===config.start && droppedFolder?.endsWith('desktop')")
+    await folder("get('places').firstChild.click()")
+    await picker("!loading && !droppedFolder && current.dir===config.start")
     await folder("accept.click()")
     await wait("by('project-error').textContent.includes('默认工作区') && by('project-create').disabled")
     await js("by('project-cancel').click()")
@@ -1221,6 +1318,27 @@ exports.check=async win=>{
     await wait(`ready && chat.id==='${reviewId}' && visibleChats().length===1 && article.textContent.includes('review-only') && !article.textContent.includes('code-only')`)
     await clickMode(0)
     await wait("ready && chat.mode===0 && info.library.chats.length===2 && !visibleChats().length")
+    await js("openChat()")
+    await wait('ready && !chat.title')
+    for(const text of ['first','later']){
+      await js(`input.value='${text}';submit()`)
+      await wait("!busy && !!$('.answer button')")
+    }
+    const originalChat=await js('chat.id')
+    for(const label of ['创建分支','编辑回答','编辑消息','重新发送','重新生成']){
+      await js(`article.querySelector('[aria-label="${label}"]').click()`)
+      if(label.startsWith('编辑'))await js(`(()=>{
+        const field=$('.message-editor textarea')
+        field.value='edited';field.oninput();field.form.requestSubmit()
+      })()`)
+      await wait(`ready && !busy && chat.id!=='${originalChat}' && !!$('.answer button')`)
+      if(!await js(`article.querySelectorAll('.question').length===1 &&
+        $('.question').textContent==='${label==='编辑消息'?'edited':'first'}' &&
+        $('.answer p').textContent==='${label==='编辑回答'?'edited':'Hello Pi'}'`))throw Error('Wrong branch for '+label)
+      await js(`openChat('${originalChat}')`)
+      await wait("ready && article.querySelectorAll('.question').length===2")
+    }
+    console.log('PASS message editing, replay, regeneration and branching without changing the original')
     console.log('PASS isolated mode lists, drafts, attachments, search, archive and restored context')
     console.log('PASS project context menu, display name, pin, bulk archive, remove and restore')
     console.log('PASS session menu, rename, pin, move with history, branch isolation and new window')

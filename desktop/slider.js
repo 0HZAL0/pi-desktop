@@ -5,7 +5,6 @@ function bindSlider(group,choose){
   const previous=vertical?'ArrowUp':'ArrowLeft',nextKey=vertical?'ArrowDown':'ArrowRight'
   const buttons=Array.from(group.querySelectorAll('button'))
   const last=buttons.length-1
-  let drag
   function select(index,keyboard){
     const b=buttons[index]
     if(!b||b.disabled||b.closest('[inert]'))return
@@ -20,31 +19,15 @@ function bindSlider(group,choose){
       e.preventDefault()
       select(next,true)
     }
-    button.onpointerdown=e=>{
-      if(e.button!==0||!e.isPrimary||button.disabled)return
-      drag={id:e.pointerId,start:e[axis]}
-      button.setPointerCapture(e.pointerId)
-    }
   })
-  // Pointer capture sends the trailing click to the original button after release.
-  group.addEventListener('click',e=>{
-    if(e.detail&&drag?.moved){
-      e.preventDefault()
-      e.stopPropagation()
-    }
-  },true)
-  group.onpointermove=e=>{
-    const position=e[axis]
-    if(drag?.id!==e.pointerId||(!drag.moved&&Math.abs(position-drag.start)<4))return
+  bindSliderDrag(group,buttons,axis,(drag,position)=>{
     const rects=buttons.map(b=>b.getBoundingClientRect())
     const centers=rects.map(r=>vertical?r.top+r.height/2:r.left+r.width/2)
     let i=0
     while(i<last-1&&position>centers[i+1])i++
     const fraction=Math.max(0,Math.min(1,(position-centers[i])/(centers[i+1]-centers[i])))
     if(!Number.isFinite(fraction))return
-    drag.moved=true
     drag.position=i+fraction
-    group.classList.add('dragging')
     const marker=group.querySelector('[aria-pressed=true]>.option-marker')
     if(marker){
       // Interpolate the marker width between adjacent tabs without stretching text.
@@ -57,6 +40,37 @@ function bindSlider(group,choose){
       marker.style.translate=(lerp('left')-origin.left)+'px 0'
       marker.style.scale=(lerp('width')/origin.width)+' 1'
     }else group.style.setProperty('--drag-index',drag.position)
+  },(drag,commit)=>{
+    if(drag.marker){
+      drag.marker.style.removeProperty('translate')
+      drag.marker.style.removeProperty('scale')
+    }
+    if(commit&&Number.isFinite(drag.position))select(Math.round(drag.position),false)
+  })
+}
+
+function bindSliderDrag(group,targets,axis,preview,finish,grabOffset=()=>0){
+  let drag
+  for(const target of targets){
+    target.onpointerdown=e=>{
+      if(e.button!==0||!e.isPrimary||target.disabled)return
+      drag={id:e.pointerId,start:e[axis],offset:grabOffset(e)}
+      target.setPointerCapture(e.pointerId)
+    }
+  }
+  // Pointer capture sends the trailing click to the original button after release.
+  group.addEventListener('click',e=>{
+    if(e.detail&&drag?.moved){
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  },true)
+  group.onpointermove=e=>{
+    const position=e[axis]
+    if(drag?.id!==e.pointerId||(!drag.moved&&Math.abs(position-drag.start)<4))return
+    drag.moved=true
+    group.classList.add('dragging')
+    preview(drag,position-drag.offset)
   }
   group.onpointerup=group.onpointercancel=group.onlostpointercapture=e=>{
     if(drag?.id!==e.pointerId)return
@@ -64,10 +78,67 @@ function bindSlider(group,choose){
     if(!drag.moved)return
     group.classList.remove('dragging')
     group.style.removeProperty('--drag-index')
-    if(drag.marker){
-      drag.marker.style.removeProperty('translate')
-      drag.marker.style.removeProperty('scale')
-    }
-    if(e.type==='pointerup')select(Math.round(drag.position),false)
+    finish(drag,e.type==='pointerup')
   }
+}
+
+function numberSlider({id,min,max,value,unit,oninput,onchange}){
+  const track=el('div','number-slider'),thumb=el('span','number-thumb')
+  Object.assign(track,{id,tabIndex:0,role:'slider',ariaValueMin:String(min),ariaValueMax:String(max)})
+  track.append(thumb)
+  const marks=[min,25,50,75,max]
+  const ticks=marks.map(n=>{
+    const tick=el('span','number-tick',String(n))
+    tick.setAttribute('aria-hidden','true')
+    track.append(tick)
+    return tick
+  })
+  track.style.setProperty('--count',marks.length)
+  const clamp=n=>Math.max(min,Math.min(max,Math.round(n)))
+  // Attachments start at 1 MB, volume starts at 0%.
+  const firstStep=marks[1]-min
+  const index=n=>n<=25?(n-min)/firstStep:n/25
+  function display(n){
+    track.ariaValueNow=String(n)
+    track.ariaValueText=n+unit
+    ticks.forEach((tick,i)=>tick.classList.toggle('current',marks[i]===n))
+  }
+  track.setValue=n=>{
+    value=clamp(n)
+    track.style.setProperty('--index',index(value))
+    display(value)
+  }
+  function commit(n){
+    const previous=value
+    track.setValue(n)
+    oninput(value)
+    if(value!==previous)onchange?.(value)
+  }
+  function position(x){
+    const rect=ticks[0].getBoundingClientRect()
+    return (x-rect.left)/rect.width-.5
+  }
+  function offset(e){
+    const rect=thumb.getBoundingClientRect()
+    return e.clientX>=rect.left&&e.clientX<=rect.right?e.clientX-rect.left-rect.width/2:0
+  }
+  track.onclick=e=>{
+    if(e.detail)commit(marks[Math.max(0,Math.min(marks.length-1,Math.round(position(e.clientX))))])
+  }
+  track.onkeydown=e=>{
+    const next={ArrowLeft:value-1,ArrowDown:value-1,ArrowRight:value+1,ArrowUp:value+1,
+      PageDown:value-10,PageUp:value+10,Home:min,End:max}[e.key]
+    if(next===undefined)return
+    e.preventDefault()
+    commit(next)
+  }
+  bindSliderDrag(track,[track],'clientX',(drag,x)=>{
+    const progress=position(x)
+    drag.position=clamp(progress<=1?min+progress*firstStep:progress*25)
+    track.style.setProperty('--drag-index',Math.max(0,Math.min(marks.length-1,progress)))
+    display(drag.position)
+    oninput(drag.position)
+  },(drag,accept)=>commit(accept?drag.position:value),offset)
+  track.setValue(value)
+  return track
 }

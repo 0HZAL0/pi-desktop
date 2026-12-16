@@ -3,6 +3,7 @@ const fs=require('node:fs/promises'), path=require('node:path')
 const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
 function mime(name,kind){
+  if(kind==='avatar')return images[path.extname(name).toLowerCase()]||null
   if(kind==='piconfig'||kind==='pichat')return path.extname(name).toLowerCase()==='.'+kind?'backup':null
   if(kind==='sound')return /\.(mp3|wav|ogg|flac)$/i.test(name)?'audio':null
   return images[path.extname(name).toLowerCase()] || (text.test(name)?'text/plain':null)
@@ -22,9 +23,23 @@ async function browse(value,kind){
   entries.sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
   return {dir,parent:path.dirname(dir),entries}
 }
+async function locateDrop(paths,kind){
+  if(!paths?.[0])throw Error('请从资源管理器拖入本地文件或文件夹')
+  const first=local(paths[0])
+  const stat=await fs.lstat(first)
+  const result=await browse(path.dirname(first),kind)
+  const names=new Set(paths.map(file=>path.normalize(file).toLowerCase()))
+  // Match against the same filtered listing used for clicks, including its original casing.
+  const matches=result.entries.filter(item=>names.has(path.join(result.dir,item.name).toLowerCase()))
+  result.located=matches.find(item=>item.name.toLowerCase()===path.basename(first).toLowerCase())?.name
+  result.files=matches.filter(item=>!item.dir).map(item=>path.join(result.dir,item.name))
+  result.directory=stat.isDirectory()
+  return result
+}
 async function readFiles(paths,used,limit,kind){
   if(!Array.isArray(paths)||!paths.length)throw Error('请选择文件')
   if(kind==='sound'&&paths.length!==1)throw Error('请选择一个音频文件')
+  if(kind==='avatar'&&paths.length!==1)throw Error('请选择一张图片')
   const files=[]
   for(const value of paths){
     const full=local(value),name=path.basename(full),type=mime(name,kind)
@@ -57,7 +72,9 @@ ipcMain.handle('picker',async(event,op,value)=>{
       if(op==='accept')finish(true)
       return
     }
-    if(op==='browse')return await browse(value,config.kind==='destination'?'folder':config.kind)
+    const kind=config.kind==='destination'?'folder':config.kind
+    if(op==='browse')return await browse(value,kind)
+    if(op==='drop')return await locateDrop(value,kind)
     if(config.kind==='sound'&&op==='decoded'&&session.audio){
       finish(session.audio)
       return
