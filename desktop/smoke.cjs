@@ -158,6 +158,13 @@ exports.check=async win=>{
       return Math.abs(center-${y})<1 && moving===${animate} && !$('#tooltip:popover-open,#quick-menu .provider') && row.firstChild.textContent===by('${id}').firstChild.textContent
     })()`))throw Error('Wheel slider mismatch for '+id)
     await wait(`(()=>{const r=quickMenu.querySelector('.current').getBoundingClientRect();return Math.abs(r.top+r.height/2-${y})<1})()`)
+    const hover=await js(`(()=>{const r=quickMenu.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+10)}})()`)
+    const leave=()=>win.webContents.sendInputEvent({type:'mouseMove',x:10,y:100})
+    leave()
+    win.webContents.sendInputEvent({type:'mouseMove',...hover})
+    await new Promise(resolve=>setTimeout(resolve,650))
+    if(!await js("!!$('#quick-menu:popover-open')"))throw Error('Wheel picker closed while hovered: '+id)
+    leave()
     await wait("!$('#quick-menu:popover-open') && !quickMenu.offsetHeight")
   }
   async function quickPick(id,index,cancel=false){

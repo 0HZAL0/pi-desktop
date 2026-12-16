@@ -568,10 +568,10 @@ function startQuickPick(h){
 }
 function closeWheelPick(){
   if(!wheelPick)return
-  clearTimeout(wheelPick.timer)
   clearTimeout(wheelPick.leaveTimer)
   document.removeEventListener('wheel',wheelPick.forward,true)
-  document.removeEventListener('pointermove',wheelPick.leave,true)
+  document.removeEventListener('pointermove',wheelPick.move,true)
+  document.removeEventListener('pointerleave',wheelPick.leave)
   wheelPick=null
   quickMenu.hidePopover()
 }
@@ -590,19 +590,19 @@ function stepWheelPick(trigger,direction){
       if(e.target.closest('#model,#effort'))return
       if(inside(e))trigger.onwheel(e)
     }
-    h.leave=e=>{
-      if(h.leaveTimer||trigger.contains(e.target)||inside(e))return
-      h.leaveTimer=setTimeout(closeWheelPick,100)
+    h.stay=()=>{
+      clearTimeout(h.leaveTimer)
+      h.leaveTimer=null
     }
+    h.leave=()=>{h.leaveTimer??=setTimeout(closeWheelPick,100)}
+    h.move=e=>trigger.contains(e.target)||inside(e)?h.stay():h.leave()
     document.addEventListener('wheel',h.forward,{capture:true,passive:false})
-    document.addEventListener('pointermove',h.leave,true)
+    document.addEventListener('pointermove',h.move,true)
+    document.addEventListener('pointerleave',h.leave)
     wheelPick=h
   }
   const h=wheelPick
-  clearTimeout(h.timer)
-  clearTimeout(h.leaveTimer)
-  h.leaveTimer=null
-  h.timer=setTimeout(closeWheelPick,500)
+  h.stay()
   const next=h.index+direction
   const row=h.track.children[next]
   if(!row||by('effort-track').firstChild?.inert)return
