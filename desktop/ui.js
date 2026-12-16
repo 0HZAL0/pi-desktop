@@ -190,7 +190,7 @@ function showModel(){
 }
 function showEffort(){
   const levels=model?.levels||[]
-  const labels=Object.fromEntries(Object.entries(effortLabels()).filter(([key])=>!model||levels.includes(key)))
+  const labels=Object.fromEntries(Object.entries(effortLabels()).reverse().filter(([key])=>!model||levels.includes(key)))
   const value=model?.thinkingLevel||'off'
   const trigger=by('effort')
   trigger.replaceChildren(el('span','',labels[value]),icon('chevron-down'))
