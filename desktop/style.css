@@ -172,10 +172,10 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #add,#send{width:var(--control);justify-content:center;flex:none}
 #add svg,#send svg{height:20px;width:20px}
 #model{margin-left:auto;min-width:0;max-width:44%;anchor-name:--model-trigger}
-#tools #effort{anchor-name:--effort-trigger;color:var(--soft);flex:none;height:28px;padding:0 7px;justify-content:center}
+#tools :is(#model,#effort){color:var(--soft);height:28px;padding:0 7px;justify-content:center}
+#effort{anchor-name:--effort-trigger;flex:none}
 #effort:disabled{opacity:.55}
 body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #effort{background:var(--hover)}
-body:has(#model-menu:popover-open) #model svg{rotate:180deg}
 #model-menu,#effort-menu{
   position:fixed;position-area:top span-left;inset:auto;
   place-self:end;margin:0 0 8px;width:332px;max-width:calc(100% - 12px);max-height:min(400px,100% - 56px);

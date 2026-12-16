@@ -184,7 +184,7 @@ function recent(){
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
-  by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'),icon('chevron-down'))
+  by('model').replaceChildren(el('span','',model?.name||model?.id||'选择模型'))
   by('model').dataset.tip=model?.group||'选择模型'
   showEffort()
 }
