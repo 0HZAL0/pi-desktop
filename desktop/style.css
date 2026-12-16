@@ -89,7 +89,6 @@ button:hover kbd{opacity:1}
 #history-list .project-new:hover,#history-list .history-heading button:hover{color:var(--ink)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 .recent-row.menu-open>button:first-child{background:var(--hover)}
-.recent-row>button:first-child svg{vertical-align:-3px;margin-right:7px;color:var(--accent)}
 #session-menu{
   position:fixed;inset:auto;margin:0;width:208px;padding:5px;max-height:calc(100vh - 16px);
   background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:13px;

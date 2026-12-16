@@ -123,9 +123,8 @@ function sessionRow(c){
   const b=button(null,c.title,()=>openChat(c.id))
   b.setAttribute('aria-haspopup','menu')
   row.oncontextmenu=e=>showSidebarMenu(e,row,{session:c})
-  if(c.pinnedAt)b.prepend(icon('pin'))
   b.classList.toggle('selected',chat?.id===c.id)
-  b.dataset.tip=c.title
+  b.dataset.tip=c.pinnedAt&&c.folder!==info.root?projectName(c.folder)+' · '+c.title:c.title
   const archive=sessionAction(c,'archive',true)
   archive.className='archive-action'
   const pin=button(c.pinnedAt?'pin-off':'pin','',async()=>{
@@ -159,8 +158,9 @@ function projectGroup(folder,chats){
   toggle.dataset.tip=folder
   if(projectPin(folder))toggle.append(icon('pin'))
   toggle.ariaExpanded=String(!list.hidden)
-  if(chats.length)list.append(...chats.map(sessionRow))
-  else list.append(el('div','project-empty','暂无会话'))
+  const unpinned=chats.filter(c=>!c.pinnedAt)
+  if(unpinned.length)list.append(...unpinned.map(sessionRow))
+  else list.append(el('div','project-empty',chats.length?'会话均已置顶':'暂无会话'))
   const add=button('plus','',()=>openChat(null,chat?.mode,folder))
   add.className='project-new'
   add.ariaLabel='在此项目中新建会话'
@@ -171,13 +171,16 @@ function projectGroup(folder,chats){
 function recent(){
   by('session-menu')?.hidePopover()
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
-  const chats=visibleChats().sort((a,b)=>(b.pinnedAt||0)-(a.pinnedAt||0))
+  const chats=visibleChats()
+  const pinned=chats.filter(c=>c.pinnedAt).sort((a,b)=>b.pinnedAt-a.pinnedAt)
+  by('pinned-group').hidden=!pinned.length
+  by('pinned').replaceChildren(...pinned.map(sessionRow))
   const groups=by('project-groups')
   const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
   groups.replaceChildren(...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
-  by('recent').replaceChildren(...chats.map(sessionRow))
+  by('recent').replaceChildren(...chats.filter(c=>!c.pinnedAt).map(sessionRow))
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(){
