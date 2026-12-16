@@ -14,7 +14,7 @@ function row(name,icon,click){
   return b
 }
 function update(error){
-  message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 5 MB')
+  message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 '+config.limitMB+' MB')
   message.classList.toggle('error',!!error)
   accept.disabled=submitting||loading||(folderOnly?(!current||address.value!==current.dir):!selected.size)
   get('up').disabled=!current||current.parent===current.dir||loading

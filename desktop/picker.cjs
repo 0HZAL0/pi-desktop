@@ -1,6 +1,5 @@
 const {app,WebContentsView,ipcMain}=require('electron')
 const fs=require('node:fs/promises'), path=require('node:path')
-const limit=5*1024*1024
 const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
 function mime(name){
@@ -21,7 +20,7 @@ async function browse(value,folderOnly){
   entries.sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
   return {dir,parent:path.dirname(dir),entries}
 }
-async function readFiles(paths,remaining){
+async function readFiles(paths,used,limit){
   if(!Array.isArray(paths)||!paths.length)throw Error('请选择文件')
   const files=[]
   for(const value of paths){
@@ -30,11 +29,11 @@ async function readFiles(paths,remaining){
     const file=await fs.open(full,'r')
     try{
       const {size}=await file.stat()
-      if(size>remaining)throw Error('附件总大小不能超过 5 MB')
+      if(size+used>limit.bytes)throw Error('附件总大小不能超过 '+limit.mb+' MB')
       const bytes=Buffer.alloc(size)
       const read=await file.read(bytes,0,size,0)
       if(read.bytesRead!==size)throw Error('文件内容已改变，请重新选择')
-      remaining-=size
+      used+=size
       files.push({name,type,bytes})
     }finally{await file.close()}
   }
@@ -61,15 +60,15 @@ ipcMain.handle('picker',async(event,op,value)=>{
         const folder=local(value)
         if(!(await fs.stat(folder)).isDirectory())throw Error('请选择文件夹')
         finish(folder)
-      }else finish(await readFiles(value,config.remaining))
+      }else finish(await readFiles(value,session.used,session.attachmentLimit()))
     }
   }catch(e){
     return {error:({ENOENT:'找不到文件或目录',ENOTDIR:'请输入文件夹路径',EACCES:'没有访问权限',EPERM:'没有访问权限',EBUSY:'文件正在使用中'})[e.code]||e.message}
   }
 })
-module.exports=function pick(win,kind,{start,url,used=0}){
+module.exports=function pick(win,kind,{start,url,used=0,attachmentLimit}){
   if(active)return Promise.resolve(null)
-  const config={kind,start,url,remaining:limit-Math.min(limit,Math.max(0,Number(used)||0)),
+  const config={kind,start,url,limitMB:attachmentLimit?.().mb,
     locations:['home','desktop','documents','downloads','pictures'].map(key=>app.getPath(key))}
   const view=new WebContentsView({webPreferences:{
     preload:path.join(__dirname,'picker-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,disableDialogs:true
@@ -97,7 +96,7 @@ module.exports=function pick(win,kind,{start,url,used=0}){
       else resolve(result)
     }
     const closed=()=>finish(null)
-    active={view,config,finish}
+    active={view,config,finish,attachmentLimit,used:Number.isSafeInteger(used)&&used>=0?used:0}
     win.once('closed',closed)
     wc.once('destroyed',closed)
     wc.once('render-process-gone',closed)

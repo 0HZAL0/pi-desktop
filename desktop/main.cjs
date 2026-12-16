@@ -27,6 +27,12 @@ function save(){
   fs.renameSync(index+'.tmp',index)
 }
 const trash=require('./trash.cjs')({library,root,data,save})
+const defaultMB=5,maxMB=100
+const validLimit=mb=>Number.isInteger(mb)&&mb>=1&&mb<=maxMB
+function attachmentLimit(){
+  const mb=validLimit(library.attachmentMB)?library.attachmentMB:defaultMB
+  return {mb,bytes:mb*1024*1024,defaultMB,maxMB}
+}
 const windows=new Map()
 const catalog=require('./catalog.cjs').createCatalog(data,(...args)=>net.fetch(...args))
 const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args),catalog)
@@ -94,7 +100,7 @@ function createRuntime(win,initialId){
   function info(){
     const chats=library.chats.filter(inMode)
     const {folders,projectMeta}=projects()
-    return {user:os.userInfo().username,root,mode:mode(),library:{
+    return {user:os.userInfo().username,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
@@ -296,7 +302,10 @@ function createRuntime(win,initialId){
       }
       return {chat:current,info:info(),model:activeModel,models:available,messages:history.messages,warning}
     },
-    async prompt({message,images,title}){
+    async prompt({message,images,title,attachmentBytes=0}){
+      const limit=attachmentLimit()
+      if(!Number.isSafeInteger(attachmentBytes)||attachmentBytes<0||attachmentBytes>limit.bytes)
+        throw Error('附件总大小不能超过 '+limit.mb+' MB')
       if([...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
       if(stale)throw Error('其他窗口已更新会话，请重新打开后再发送')
       if(!activeModel)throw Error('请先选择已启用的模型')
@@ -364,7 +373,16 @@ function createRuntime(win,initialId){
       if(added)projectSource=null
       return added
     },
-    attachments:used=>pick(win,'files',{start:current?.folder||root,used}),
+    attachments:used=>pick(win,'files',{start:current?.folder||root,used,attachmentLimit}),
+    setAttachmentLimit(mb){
+      if(!validLimit(mb))throw Error('请输入 1 至 '+maxMB+' 之间的整数')
+      const previous=library.attachmentMB
+      library.attachmentMB=mb
+      try{save()}catch(e){library.attachmentMB=previous;throw e}
+      const limit=attachmentLimit()
+      broadcast({type:'attachment-limit',limit})
+      return limit
+    },
     renameProject({folder,title}){
       if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的项目名称')
       updateProject(folder,{title:title.trim()})

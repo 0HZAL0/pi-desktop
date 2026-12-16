@@ -90,9 +90,10 @@ function dialog(title,rows,placeholder=''){
     }
     for(const [ico,label,desc,fn] of rows){
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageFeatures,manageUpdates,manageProviders,projectSettings,trashSettings].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageFeatures,manageAttachments,manageUpdates,manageProviders,projectSettings,trashSettings].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
+      if(fn===manageAttachments)b.querySelector('em').id='attachment-summary'
       row.append(b)
       list.append(row)
     }
@@ -327,6 +328,7 @@ function settings(){
     ['user-round',info.user,'本地账户 · 点击打开 Pi 终端，输入 /login 登录模型服务',()=>call('login')],
     ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
+    ['paperclip','附件大小限制',attachmentSummary(),manageAttachments],
     ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
@@ -334,6 +336,51 @@ function settings(){
     ['download','检查更新',updateSummary(),manageUpdates],
     ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').ariaLabel,()=>input.focus()]
   ])
+}
+function attachmentSummary(){
+  return '每条消息的附件合计不超过 '+info.attachmentLimit.mb+' MB'
+}
+function manageAttachments(){
+  const resize=motion.measure(modal)
+  const panel=providerPanel('附件大小限制',settings)
+  const {mb,defaultMB,maxMB}=info.attachmentLimit
+  const label=el('label','','每条消息的附件总大小（MB）')
+  const field=el('input','')
+  Object.assign(field,{id:'attachment-limit',type:'number',min:1,max:maxMB,step:1,required:true,value:mb})
+  label.append(field)
+  const detail=el('small','','可设置 1–'+maxMB+' MB，所有对话模式共用。模型服务可能有更低的限制。')
+  const status=el('small','provider-status')
+  status.setAttribute('role','status')
+  const footer=el('footer','')
+  const reset=button('rotate-ccw','恢复默认',()=>{field.value=defaultMB;refresh()})
+  reset.dataset.tip='恢复为 '+defaultMB+' MB'
+  const save=button(null,'保存',()=>persist(settings))
+  save.id='save-attachment-limit'
+  save.className='primary'
+  function refresh(){
+    reset.disabled=field.valueAsNumber===defaultMB
+    status.textContent=field.validity.valid?'':'请输入 1 至 '+maxMB+' 之间的整数'
+  }
+  async function persist(exit){
+    refresh()
+    if(!field.validity.valid)return field.focus()
+    panel.inert=true
+    try{
+      info.attachmentLimit=await call('setAttachmentLimit',field.valueAsNumber)
+      if(panel.isConnected&&modal.open)exit()
+    }catch(e){status.textContent=providerError(e)}
+    finally{panel.inert=false}
+  }
+  const leave=guardChanges(modal,panel,()=>field.valueAsNumber!==mb,persist,'附件大小限制尚未保存。')
+  by('back').onclick=()=>leave(settings)
+  field.oninput=refresh
+  field.onkeydown=e=>{if(e.key==='Enter')save.click()}
+  footer.append(reset,save)
+  panel.append(label,detail,status,footer)
+  refresh()
+  resize()
+  motion.page(1)
+  field.select()
 }
 function applyFeatures(){
   motion.sync()
@@ -497,11 +544,17 @@ function attachments(){
   }))
   update()
 }
+const attachmentSize=items=>items.reduce((sum,f)=>sum+f.size,0)
+function exceedsLimit(bytes){
+  if(bytes<=info.attachmentLimit.bytes)return false
+  note('附件总大小不能超过 '+info.attachmentLimit.mb+' MB，请减少附件或在设置中调整限制')
+  return true
+}
 function addFiles(items){
   if(!features.enabled('attachments'))return note('附件已关闭，可在设置的「插件与功能」中开启')
   for(const f of items){
-    if(files.reduce((s,x)=>s+x.size,0)+f.size>5*1024*1024)return note('附件总大小不能超过 5 MB')
-    if(!/^image\/(png|jpeg|gif|webp)$/.test(f.type)&&(!f.type.startsWith('text/')&&!/\.(md|json|py|js|ts|jsx|tsx|rs|css|html|yaml|yml|xml|log|csv|java|go|cpp|c|toml)$/i.test(f.name))) {
+    if(exceedsLimit(attachmentSize(files)+f.size))return
+    if(!/^image\/(png|jpeg|gif|webp)$/.test(f.type)&&(!f.type.startsWith('text/')&&!/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html|yaml|yml|xml|log|csv|java|go|cpp|c|toml)$/i.test(f.name))) {
       note('仅支持文本、源代码和 PNG、JPEG、GIF、WebP 图片');continue
     }
     files.push(f);attachments()
@@ -509,7 +562,7 @@ function addFiles(items){
 }
 by('add').onclick=async()=>{
   if(!features.enabled('attachments'))return
-  const picked=await call('attachments',files.reduce((sum,f)=>sum+f.size,0))
+  const picked=await call('attachments',attachmentSize(files))
   if(picked?.length)addFiles(picked.map(f=>new File([f.bytes],f.name,{type:f.type})))
 }
 document.ondragover=e=>e.preventDefault()
@@ -611,6 +664,11 @@ async function finish(){
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='attachment-limit'){
+    if(info)info.attachmentLimit=e.limit
+    if(by('attachment-summary'))by('attachment-summary').textContent=attachmentSummary()
+    return
+  }
   if(e.type==='providers-changed'){providersChanged=true;syncHistory();return}
   if(e.type==='update-status'){showUpdateStatus(e.state);return}
   if(e.type==='library-changed'){
@@ -643,6 +701,8 @@ async function submit(){
   if(busy)return call('abort')
   const raw=input.value.trim()
   if(!ready||(!raw&&!files.length))return
+  const attachmentBytes=attachmentSize(files)
+  if(exceedsLimit(attachmentBytes))return
   if(!model)return models.length?by('model').click():settings()
   const selected=[...files],images=[]
   let message=raw||'请分析附件。'
@@ -668,7 +728,7 @@ async function submit(){
       input.value='';files=[];attachments();bottom()
     })
     motion.reveal(question,first?16:7,first?240:165)
-    const r=await call('prompt',{message,images,title})
+    const r=await call('prompt',{message,images,title,attachmentBytes})
     if(r?.disposition==='handled')await finish()
   }catch(e){
     busy=false;input.value=raw;files=features.enabled('attachments')?selected:[];attachments();fail(e);syncHistory()
