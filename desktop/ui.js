@@ -519,7 +519,7 @@ function startQuickPick(h){
   h.commit=(i,direction=0)=>pickingModel?chooseModel(options[i],direction):
     options[i].parentElement.selectOption(options[i].value,direction)
   for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
-  h.track=el('div',h.wheel?'segments vertical':'segments vertical dragging')
+  h.track=el('div','segments vertical dragging')
   h.track.style.setProperty('--count',options.length)
   h.track.style.setProperty('--index',h.start)
   for(const o of options){
@@ -529,6 +529,7 @@ function startQuickPick(h){
     h.track.append(row)
   }
   if(!h.wheel)h.trigger.classList.add('dragging')
+  quickMenu.classList.remove('wheel')
   quickMenu.classList.toggle('models',pickingModel)
   quickMenu.replaceChildren(h.track)
   quickMenu.showPopover()
@@ -539,15 +540,22 @@ function startQuickPick(h){
   h.origin=button.top+button.height/2-h.start*h.step
   h.inset=(h.track.getBoundingClientRect().height-options.length*h.step)/2+parseFloat(getComputedStyle(quickMenu).borderTopWidth)
   if(h.wheel){
-    // Keep the frame fixed while the thumb travels, even near the bottom edge.
-    const rows=Math.min(7,options.length)
-    const first=Math.max(0,Math.min(options.length-rows,h.start-3))
-    const height=rows*h.step+2*h.inset
-    const top=h.origin+(first-.5)*h.step-h.inset
-    quickMenu.style.top=Math.max(6,Math.min(innerHeight-height-6,top))+'px'
-    quickMenu.style.height=height+'px'
-    quickMenu.scrollTop=first*h.step
+    // The highlighted slot stays over the original trigger for the whole gesture.
+    const center=button.top+button.height/2
+    const half=h.step/2+h.inset
+    const style=quickMenu.style
+    style.top=style.height=''
+    style.setProperty('--slot-top',center-half+'px')
+    style.setProperty('--slot-height',2*half+'px')
+    style.setProperty('--above-limit',Math.min(3*h.step,center-half-6)+'px')
+    style.setProperty('--below-limit',Math.min(3*h.step,innerHeight-center-half-6)+'px')
+    style.setProperty('--travel',(options.length-1)*h.step+'px')
+    style.setProperty('--wheel-offset',h.start*h.step+'px')
+    quickMenu.scrollTop=0
     h.track.children[h.start].classList.add('current')
+    // Set the initial offset before enabling transitions for subsequent steps.
+    quickMenu.getBoundingClientRect()
+    quickMenu.classList.add('wheel')
     return
   }
   previewQuickPick(button.top+button.height/2)
@@ -582,10 +590,9 @@ function stepWheelPick(trigger,direction){
   const row=h.track.children[next]
   if(!row||by('effort-track').firstChild?.inert)return
   h.track.children[h.index].classList.remove('current')
-  h.track.style.setProperty('--index',next)
+  quickMenu.style.setProperty('--wheel-offset',next*h.step+'px')
   h.index=next
   row.classList.add('current')
-  row.scrollIntoView({block:'nearest',behavior:'instant'})
   h.commit(next,direction)
 }
 for(const event of ['pointerdown','keydown','blur','resize'])window.addEventListener(event,closeWheelPick)

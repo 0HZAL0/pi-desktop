@@ -192,6 +192,18 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #effort-menu,#quick-menu{position-anchor:--effort-trigger;width:max(84px,anchor-size(width,88px));padding:0;border-radius:11px;background:var(--side)}
 #quick-menu{position-area:none;position-anchor:auto;place-self:auto;margin:0;pointer-events:none;width:84px;max-height:none}
 #quick-menu.models{width:280px}
+@property --wheel-offset{syntax:"<length>";inherits:true;initial-value:0px}
+/* Clip the list at either end without moving the selection away from the button. */
+#quick-menu.wheel{
+  --above:min(var(--above-limit),var(--wheel-offset));
+  --below:min(var(--below-limit),var(--travel) - var(--wheel-offset));
+  top:calc(var(--slot-top) - var(--above));
+  height:calc(var(--slot-height) + var(--above) + var(--below));
+  overflow:clip
+}
+#quick-menu.wheel::before{content:"";position:absolute;inset:calc(3px + var(--above)) 3px calc(3px + var(--below));background:var(--card);border-radius:8px;box-shadow:0 1px 4px #0002}
+#quick-menu.wheel .segments{background:none;transform:translateY(calc(var(--above) - var(--wheel-offset)))}
+#quick-menu.wheel .segments::before{display:none}
 #quick-menu .segments>span{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;height:32px;font-size:12px;color:var(--soft);padding:0 8px}
 #quick-menu .segments>span.current{color:var(--ink);font-weight:600}
 #quick-menu.models .segments>span{justify-content:space-between}

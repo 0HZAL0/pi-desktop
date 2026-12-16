@@ -152,9 +152,12 @@ exports.check=async win=>{
     })()`))throw Error('Incorrect wheel label motion for '+id)
     if(!await js(`(()=>{
       const row=quickMenu.querySelector('.current')
-      const moving=quickMenu.getAnimations({subtree:true}).some(a=>a.transitionProperty==='transform')
-      return moving===${animate} && !$('#tooltip:popover-open') && row.firstChild.textContent===by('${id}').firstChild.textContent
+      const moving=quickMenu.getAnimations().some(a=>a.transitionProperty==='--wheel-offset')
+      const slot=getComputedStyle(quickMenu,'::before')
+      const center=quickMenu.getBoundingClientRect().top+parseFloat(getComputedStyle(quickMenu).borderTopWidth)+parseFloat(slot.top)+parseFloat(slot.height)/2
+      return Math.abs(center-${y})<1 && moving===${animate} && !$('#tooltip:popover-open') && row.firstChild.textContent===by('${id}').firstChild.textContent
     })()`))throw Error('Wheel slider mismatch for '+id)
+    await wait(`(()=>{const r=quickMenu.querySelector('.current').getBoundingClientRect();return Math.abs(r.top+r.height/2-${y})<1})()`)
     await wait("!$('#quick-menu:popover-open') && !quickMenu.offsetHeight")
   }
   async function quickPick(id,index,cancel=false){

@@ -50,6 +50,8 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 /* Keep the track under the captured pointer throughout the fade. */
 .motion #quick-menu{opacity:0;transition:opacity 105ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
 .motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out}
+.motion #quick-menu.wheel:popover-open{transition:opacity 140ms ease-out,--wheel-offset 205ms var(--settle)}
+.motion #quick-menu.wheel .segments>span{transition:color 140ms}
 @starting-style{.motion #quick-menu:popover-open{opacity:0}}
 .motion #send,.motion #tips button,.motion #add{
   transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle),border-color 160ms}
