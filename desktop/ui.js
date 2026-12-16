@@ -193,7 +193,7 @@ function showEffort(){
   const labels=Object.fromEntries(Object.entries(effortLabels()).reverse().filter(([key])=>!model||levels.includes(key)))
   const value=model?.thinkingLevel||'off'
   const trigger=by('effort')
-  trigger.replaceChildren(el('span','',labels[value]),icon('chevron-down'))
+  trigger.replaceChildren(el('span','',labels[value]))
   trigger.dataset.tip='思考强度 · '+labels[value]
   const track=segments(labels,value,async level=>{
     if(level===model.thinkingLevel)return

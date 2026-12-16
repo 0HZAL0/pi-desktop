@@ -36,7 +36,7 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
   .motion #tooltip:popover-open{opacity:0}
 }
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
-.motion :is(#model,#effort) svg{transition:rotate 205ms var(--settle)}
+.motion #model svg{transition:rotate 205ms var(--settle)}
 .motion :is(#model-menu,#effort-menu){
   opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
   transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete
