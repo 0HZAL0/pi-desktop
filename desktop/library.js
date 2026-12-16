@@ -159,13 +159,11 @@ async function refreshLibrary(){
 }
 async function moveToTrash(kind,key){
   if(busy||opening)throw Error('请先结束当前操作')
-  const allModes=kind==='project'&&info.library.otherProjects.includes(key)
-  if(allModes&&!await ask('removeProject',key+'\n此项目还包含其他模式的会话。移除后请分别在各模式的回收站还原。'))return
   if(kind==='project'?chat?.folder===key:chat?.id===key){
     await openChat(null,chat.mode,info.root,true)
     if(!ready)throw Error('无法切换到默认工作区')
   }
-  await call('remove',{kind,key,allModes})
+  await call('remove',{kind,key})
   await refreshLibrary()
 }
 function manageLibrary(tab){
@@ -286,7 +284,7 @@ function renderLibrary(navigating=false){
       const line=row('folder',projectName(folder)+' · '+summary,folder)
       if(folder===info.root)line.append(el('span','default-workspace','默认工作区'))
       else action(line,'trash-2','删除项目',async()=>{
-        if(info.library.otherProjects.includes(folder)||await ask('removeProject',folder+'\n包含 '+summary))await moveToTrash('project',folder)
+        if(await ask('removeProject',folder+'\n包含 '+summary))await moveToTrash('project',folder)
       })
     }
   }else{

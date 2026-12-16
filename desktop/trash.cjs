@@ -1,6 +1,7 @@
 const fs=require('node:fs')
 const path=require('node:path')
 const {randomUUID}=require('node:crypto')
+const {replaceGroup}=require('./projects.cjs')
 const day=86400000
 const periods=[0,1,7,30]
 
@@ -15,11 +16,12 @@ module.exports=function createTrash({library,root,data,save}){
     try{save()}catch(error){Object.assign(library,previous);throw error}
   }
   function remove({kind,key},mode=0){
+    const group=library.projectsByMode[mode]
     const project=kind==='project'
     if(project){
-      if(key===root||!library.folders.includes(key))throw Error('无法删除该工作区')
+      if(key===root||!group.folders.includes(key))throw Error('无法删除该工作区')
     }else if(kind!=='chat')throw Error('未知类型')
-    const chats=library.chats.filter(c=>project?c.folder===key:c.id===key)
+    const chats=library.chats.filter(c=>(c.mode??0)===mode&&(project?c.folder===key:c.id===key))
     if(!project&&!chats.length)throw Error('会话不存在')
     const folder=project?key:chats[0].folder
     const item={id:randomUUID(),kind,folder,chats,mode,deletedAt:Date.now()}
@@ -28,13 +30,14 @@ module.exports=function createTrash({library,root,data,save}){
       trash:[item,...library.trash]
     }
     if(project){
-      changes.folders=library.folders.filter(f=>f!==folder)
-      if(library.projectMeta?.[folder]){
-        item.projectMeta=library.projectMeta[folder]
-        changes.projectMeta={...library.projectMeta}
-        delete changes.projectMeta[folder]
-      }
-      if(library.lastWorkspace?.folder===folder)changes.lastWorkspace=null
+      const projectMeta={...group.projectMeta}
+      item.projectMeta=projectMeta[folder]
+      delete projectMeta[folder]
+      changes.projectsByMode=replaceGroup(library,mode,{
+        folders:group.folders.filter(f=>f!==folder),projectMeta,
+        lastFolder:group.lastFolder===folder?root:group.lastFolder
+      })
+      if(library.lastWorkspace?.mode===mode&&library.lastWorkspace.folder===folder)changes.lastWorkspace={mode,folder:root}
     }
     commit(changes)
   }
@@ -52,15 +55,18 @@ module.exports=function createTrash({library,root,data,save}){
     }
     return {selected,remaining}
   }
-  function restore(id,mode){
+  function restore(id,mode=0){
     const {selected:[item],remaining}=partition(new Set([id]),mode)
     if(!item)throw Error('回收站中已找不到此项')
-    const folder=library.folders.find(f=>path.relative(f,item.folder)==='')
+    const group=library.projectsByMode[mode]
+    const folder=group.folders.find(f=>path.relative(f,item.folder)==='')
     if(!folder&&item.kind==='chat')throw Error('请先还原或重新添加所属项目')
     const chats=item.chats.map(c=>({...c,folder:folder||item.folder}))
     commit({
-      ...(!folder&&item.projectMeta?{projectMeta:{...library.projectMeta,[item.folder]:item.projectMeta}}:{}),
-      folders:folder?library.folders:[...library.folders,item.folder],
+      projectsByMode:folder?library.projectsByMode:replaceGroup(library,mode,{
+        folders:[...group.folders,item.folder],
+        projectMeta:item.projectMeta?{...group.projectMeta,[item.folder]:item.projectMeta}:group.projectMeta
+      }),
       chats:[...chats,...library.chats],
       trash:remaining
     })

@@ -3,16 +3,57 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
 const createTrash=require('./trash.cjs')
+const {initProjects}=require('./projects.cjs')
 const day=86400000
 
-function fixture(t){
+test('legacy projects migrate once by active, archived and deleted chat ownership',()=>{
+  const library={folders:['root','empty','review','shared','code','removedChat'],
+    projectMeta:{shared:{title:'旧项目',pinnedAt:12,folded:true}},
+    chats:[{folder:'review',mode:1,archivedAt:1},{folder:'shared'},{folder:'shared',mode:2}],
+    lastWorkspace:{folder:'code',mode:2},
+    trash:[{kind:'chat',folder:'removedChat',chats:[{mode:1,folder:'removedChat'}]}]}
+  initProjects(library,'root')
+  const [chat,review,code]=library.projectsByMode
+  assert.deepEqual(chat.folders,['root','empty','shared'])
+  assert.deepEqual(review.folders,['root','review','removedChat'])
+  assert.deepEqual(code.folders,['root','shared','code'])
+  assert.equal(code.lastFolder,'code')
+  assert.equal(review.lastFolder,'root')
+  code.projectMeta.shared.title='编程'
+  assert.deepEqual(chat.projectMeta.shared,{title:'旧项目',pinnedAt:12,folded:true})
+  chat.folders.splice(1,1)
+  const reloaded=JSON.parse(JSON.stringify(library))
+  initProjects(reloaded,'root')
+  assert.deepEqual(reloaded.projectsByMode,library.projectsByMode)
+})
+
+test('same-folder removal, restore and rollback preserve other modes',t=>{
+  const {library,trash,folder,chats}=fixture(t,[1,2,0])
+  const [,review,code]=library.projectsByMode
+  review.projectMeta[folder]={title:'查阅',folded:true}
+  code.projectMeta[folder]={title:'编程',pinnedAt:10}
+  trash.remove({kind:'project',key:folder},1)
+  const id=trash.list(1)[0].id
+  assert.equal(trash.list(2).length,0)
+  assert.throws(()=>trash.restore(id,2))
+  assert.equal(library.projectsByMode[2],code)
+  trash.restore(id,1)
+  assert.deepEqual(library.projectsByMode[1].projectMeta[folder],review.projectMeta[folder])
+  assert.deepEqual(library.chats,chats)
+  const before=structuredClone(library)
+  const failing=createTrash({library,root:review.folders[0],save(){throw Error('write failed')}})
+  assert.throws(()=>failing.remove({kind:'project',key:folder},2),/write failed/)
+  assert.deepEqual(library,before)
+})
+
+function fixture(t,modes=[0,0,0]){
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'pi-trash-test-'))
   t.after(()=>fs.rmSync(data,{recursive:true,force:true}))
   const root=path.join(data,'default'),folder=path.join(data,'project')
   fs.mkdirSync(folder)
   const source=path.join(folder,'project.txt')
   fs.writeFileSync(source,'original')
-  const chats=[folder,folder,root].map(folder=>({folder,id:randomUUID()}))
+  const chats=[folder,folder,root].map((folder,i)=>({folder,id:randomUUID(),mode:modes[i]}))
   const files=chats.map(c=>{
     const dir=path.join(data,'sessions',c.id)
     fs.mkdirSync(dir,{recursive:true})
@@ -22,7 +63,10 @@ function fixture(t){
   })
   const library={folders:[root,folder],chats,lastWorkspace:{folder,mode:2}}
   const index=path.join(data,'library.json')
-  const store=lib=>createTrash({data,root,library:lib,save:()=>fs.writeFileSync(index,JSON.stringify(lib))})
+  const store=lib=>{
+    initProjects(lib,root)
+    return createTrash({data,root,library:lib,save:()=>fs.writeFileSync(index,JSON.stringify(lib))})
+  }
   return {library,folder,source,files,chats,trash:store(library),restart:()=>store(JSON.parse(fs.readFileSync(index)))}
 }
 for(const days of [1,7,30]){
@@ -42,10 +86,13 @@ for(const days of [1,7,30]){
   })
 }
 test('scheduled cleanup only expires the configured mode in a shared project',t=>{
-  const {trash,library,chats,files,folder,restart}=fixture(t)
-  chats[0].mode=1
-  chats[1].mode=2
+  const {trash,library,chats,files,folder,restart}=fixture(t,[1,2,0])
   trash.remove({kind:'project',key:folder},1)
+  assert.deepEqual(library.chats,[chats[1],chats[2]])
+  assert.equal(library.lastWorkspace.folder,folder)
+  assert.ok(!library.projectsByMode[1].folders.includes(folder))
+  assert.ok(library.projectsByMode[2].folders.includes(folder))
+  trash.remove({kind:'project',key:folder},2)
   trash.retention(1,1)
   const next=restart()
   assert.equal(next.period(2),0)
@@ -54,15 +101,18 @@ test('scheduled cleanup only expires the configured mode in a shared project',t=
   assert.deepEqual(files.map(f=>fs.existsSync(f)),[false,true,true])
 })
 test('mixed project trash keeps other modes intact on restore and purge',t=>{
-  const {trash,library,chats,files,folder}=fixture(t)
-  chats[0].mode=1
-  chats[1].mode=2
-  trash.remove({kind:'project',key:folder})
+  const {trash,library,chats,files,folder}=fixture(t,[1,2,0])
+  // Simulate an old shared project that was removed before upgrading.
+  library.chats=[chats[2]]
+  for(const g of library.projectsByMode)g.folders=g.folders.filter(f=>f!==folder)
+  library.trash=[{id:randomUUID(),kind:'project',folder,chats:chats.slice(0,2),deletedAt:Date.now()}]
   const id=library.trash[0].id
   assert.deepEqual(trash.list(0),[])
   assert.deepEqual(trash.list(1)[0].chats,[chats[0]])
   assert.equal(trash.purge([id],0),false)
   trash.restore(id,1)
+  assert.ok(library.projectsByMode[1].folders.includes(folder))
+  assert.ok(!library.projectsByMode[2].folders.includes(folder))
   assert.deepEqual(trash.list(2)[0].chats,[chats[1]])
   trash.purge([id],2)
   assert.deepEqual(files.map(f=>fs.existsSync(f)),[true,false,true])
@@ -76,7 +126,7 @@ test('disabled retention, independent restore and permanent deletion',t=>{
   assert.equal(trash.expire(Date.now()+365*day),false)
   trash.restore(library.trash[0].id)
   assert.deepEqual(library.chats,chats.slice(1))
-  assert.ok(library.folders.includes(folder))
+  assert.ok(library.projectsByMode[0].folders.includes(folder))
   trash.purge([single])
   assert.deepEqual(files.map(f=>fs.existsSync(f)),[false,true,true])
   assert.equal(fs.readFileSync(source,'utf8'),'original')

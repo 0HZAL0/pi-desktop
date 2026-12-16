@@ -233,12 +233,12 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
-    const result=await call('open',{id,mode,folder,remember,resume:slot?.id})
+    const result=await call('open',{id,mode,folder,remember,resume:slot?.id,slotFolder:slot?.folder})
     ;({chat,models,model,info}=result)
     const returning=document.body.classList.contains('active')&&!chat.title
     motion.layout(()=>{
       if(!keep){
-        const draft=slot&&(!slot.id||slot.id===chat.id)?slot:null
+        const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)?slot:null
         input.value=draft?.text??''
         files=features.enabled('attachments')?draft?.files??[]:[]
         attachments()
@@ -407,7 +407,7 @@ async function switchMode(index,keyboard=false){
     const folder=chat.folder
     modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files})
     const slot=modeSlots.get(index)
-    await openChat(null,index,folder,false,true,slot?.folder===folder?slot:null)
+    await openChat(null,index,null,false,true,slot)
     if(ready&&chat.mode===index)modeSlots.delete(index)
   }
   if(keyboard&&ready)modeButtons[chat.mode].focus()

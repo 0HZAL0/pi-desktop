@@ -17,9 +17,11 @@ const data=app.getPath('userData'), index=path.join(data,'library.json')
 const root=app.isPackaged&&!test?path.join(data,'workspace'):appDir
 if(root!==appDir)fs.mkdirSync(root,{recursive:true})
 const library=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):{chats:[],folders:[root]}
+const migrateProjects=!library.projectsByMode&&fs.existsSync(index)
 // Seed each mode once from the previous global preference.
 library.lastModelByMode??=library.lastModel?{0:library.lastModel,1:library.lastModel,2:library.lastModel}:{}
-if(!library.folders.includes(root))library.folders.unshift(root)
+const {initProjects,replaceGroup}=require('./projects.cjs')
+initProjects(library,root)
 function save(){
   fs.writeFileSync(index+'.tmp',JSON.stringify(library))
   fs.renameSync(index+'.tmp',index)
@@ -49,15 +51,6 @@ const updater=createUpdater({
 function broadcast(event,except){
   for(const win of windows.keys())if(win!==except&&!win.isDestroyed())win.webContents.send('pi-event',event)
 }
-function requireProject(folder){
-  if(folder===root||!library.folders.includes(folder))throw Error('找不到项目')
-}
-function updateProject(folder,changes){
-  requireProject(folder)
-  const before=library.projectMeta
-  library.projectMeta={...before,[folder]:{...before?.[folder],...changes}}
-  try{save()}catch(e){library.projectMeta=before;throw e}
-}
 function changeChat(entry,changes){
   const before={...entry}
   Object.assign(entry,changes)
@@ -78,6 +71,20 @@ function copyHistory(entry,id,folder){
 function createRuntime(win,initialId){
   let proc,current,serial=0,writingId,stale=false
   const mode=()=>current?.mode??0
+  const projects=()=>library.projectsByMode[mode()]
+  function requireProject(folder){
+    if(folder===root||!projects().folders.includes(folder))throw Error('当前模式下找不到项目')
+  }
+  function saveProjects(changes){
+    const previous=library.projectsByMode
+    library.projectsByMode=replaceGroup(library,mode(),changes)
+    try{save()}catch(e){library.projectsByMode=previous;throw e}
+  }
+  function updateProject(folder,changes){
+    requireProject(folder)
+    const {projectMeta}=projects()
+    saveProjects({projectMeta:{...projectMeta,[folder]:{...projectMeta[folder],...changes}}})
+  }
   const inMode=c=>(c.mode??0)===mode()
   function findChat(id){
     const entry=library.chats.find(c=>c.id===id&&(!current||inMode(c)))
@@ -86,9 +93,9 @@ function createRuntime(win,initialId){
   }
   function info(){
     const chats=library.chats.filter(inMode)
-    const otherProjects=[...new Set(library.chats.filter(c=>!inMode(c)).map(c=>c.folder))]
+    const {folders,projectMeta}=projects()
     return {user:os.userInfo().username,root,mode:mode(),library:{
-      folders:library.folders,projectMeta:library.projectMeta,otherProjects,chats,
+      folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
   }
@@ -188,17 +195,16 @@ function createRuntime(win,initialId){
   }
   let projectSource
   function existingFolder(folder){
-    return library.folders.find(f=>path.relative(f,folder)==='')
+    return projects().folders.find(f=>path.relative(f,folder)==='')
   }
   async function addProject(folder,title){
+    const owner=mode()
     if(!await pick(win,'project',{start:folder}))return null
     if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
     if(existingFolder(folder))throw Error('该文件夹已在项目列表中')
-    library.folders.push(folder)
-    try{
-      if(title)updateProject(folder,{title})
-      else save()
-    }catch(e){library.folders.pop();throw e}
+    if(mode()!==owner)throw Error('模式已切换，请重新选择项目')
+    const {folders,projectMeta}=projects()
+    saveProjects({folders:[...folders,folder],projectMeta:title?{...projectMeta,[folder]:{title}}:projectMeta})
     return folder
   }
   const actions={
@@ -236,14 +242,24 @@ function createRuntime(win,initialId){
         if(library.chats.some(c=>c.id===id))return {id}
       }
       const last=library.lastWorkspace
-      if(!last||![0,1,2].includes(last.mode)||!library.folders.includes(last.folder))return null
+      if(!last||![0,1,2].includes(last.mode)||!library.projectsByMode[last.mode].folders.includes(last.folder))return null
       const stats=await fs.promises.stat(last.folder).catch(()=>null)
       return stats?.isDirectory()?last:{unavailable:true}
     },
-    async open({id,mode,folder,remember=true,resume}){
+    async open({id,mode,folder,remember=true,resume,slotFolder}){
       if(id)current=findChat(id)
       else {
-        if(![0,1,2].includes(mode)||!library.folders.includes(folder))throw Error('无效的工作区')
+        if(![0,1,2].includes(mode))throw Error('无效的模式')
+        const group=library.projectsByMode[mode]
+        if(folder===null){
+          folder=slotFolder??group.lastFolder
+          if(!group.folders.includes(folder))folder=root
+          if(folder!==root){
+            try{if(!fs.statSync(folder).isDirectory())folder=root}
+            catch{folder=root}
+          }
+        }
+        if(!group.folders.includes(folder))throw Error('当前模式下找不到工作区')
         current=library.chats.find(c=>c.id===resume&&c.folder===folder&&c.mode===mode&&!c.archivedAt)
           ??{id:randomUUID(),folder,mode}
       }
@@ -255,6 +271,7 @@ function createRuntime(win,initialId){
       if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
       if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder)){
         library.lastWorkspace={mode:current.mode,folder:current.folder}
+        projects().lastFolder=current.folder
         save()
       }
       const builtin=choices.models.filter(m=>test?m.provider==='fixture':library.showPi&&!m.provider.startsWith('desktop-'))
@@ -337,11 +354,11 @@ function createRuntime(win,initialId){
         projectSource=null
         return {error:known===root?'这是默认工作区，请选择其他文件夹':'该文件夹已在项目列表中'}
       }
-      projectSource=folder
+      projectSource={folder,mode:mode()}
       return {folder}
     },
     async createProject({folder,title}){
-      if(!projectSource||folder!==projectSource)throw Error('请重新选择项目文件夹')
+      if(!projectSource||folder!==projectSource.folder||mode()!==projectSource.mode)throw Error('请重新选择项目文件夹')
       if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的项目名称')
       const added=await addProject(folder,title.trim())
       if(added)projectSource=null
@@ -391,7 +408,7 @@ function createRuntime(win,initialId){
     move({id,folder}){
       const entry=findChat(id)
       if(entry.folder===folder)return
-      if(!library.folders.includes(folder)||!fs.statSync(folder).isDirectory())throw Error('目标项目不可用')
+      if(!projects().folders.includes(folder)||!fs.statSync(folder).isDirectory())throw Error('目标项目不可用')
       for(const [other,r] of windows){
         if(r.writing(id)||other!==win&&r.uses({kind:'chat',key:id}))throw Error('请先结束生成并关闭其他窗口中的此会话')
       }
@@ -420,9 +437,7 @@ function createRuntime(win,initialId){
     },
     remove(item){
       if(item.kind==='chat')findChat(item.key)
-      if(item.kind==='project'&&!item.allModes&&library.chats.some(c=>!inMode(c)&&c.folder===item.key))
-        throw Error('项目包含其他模式的会话，请重新确认移除')
-      if([...windows.values()].some(r=>r.uses(item)))throw Error('请先退出其他窗口中的该项目或会话')
+      if([...windows.values()].some(r=>r.uses(item,mode())))throw Error('请先退出其他窗口中的该项目或会话')
       trash.remove(item,mode())
     },
     restore:id=>trash.restore(id,mode()),
@@ -443,7 +458,7 @@ function createRuntime(win,initialId){
   }
   return {actions,stop,busy:()=>!!writingId,writing:id=>writingId===id,
     invalidate(id){if(current?.id===id)stale=true},
-    uses:item=>item.kind==='project'?current?.folder===item.key:current?.id===item.key}
+    uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else {
@@ -455,6 +470,7 @@ else {
   app.on('before-quit',()=>{for(const r of windows.values())r.stop()})
   app.once('will-quit',()=>updater.quit())
   app.whenReady().then(async()=>{
+    if(migrateProjects)save()
     updater.cleanup()
     function cleanup(){
       try{if(trash.expire())broadcast({type:'trash-changed'})}
