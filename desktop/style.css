@@ -66,7 +66,7 @@ button:hover kbd{opacity:1}
 .history-heading{position:relative;display:flex;align-items:center;height:36px;margin-top:var(--s4)}
 #history-list .history-toggle{display:flex;gap:5px;color:var(--soft);font-size:12px;line-height:var(--s5)}
 #history-list .history-toggle:hover{color:var(--ink);background:none}
-.history-toggle svg{width:14px;height:14px}
+.history-toggle svg{width:14px;height:14px;opacity:0}
 .history-toggle[aria-expanded=true] svg{rotate:90deg}
 #history-list .fold-region{grid-template-columns:minmax(0,1fr)}
 /* Put the scrollbar in the outer gutter so every row keeps the same hit area. */
@@ -89,7 +89,7 @@ button:hover kbd{opacity:1}
 #history-list .recent-row>button.pin-action{right:34px}
 #history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child),
 #history-list .project-row:is(:hover,:focus-within) .project-new,
-#history-list .history-heading:is(:hover,:has(:focus-visible))>button:not(:first-child){opacity:1;pointer-events:auto}
+#history-list .history-heading:is(:hover,:has(:focus-visible)) :is(.history-toggle svg,button:not(:first-child)){opacity:1;pointer-events:auto}
 #history-list .project-new:hover,#history-list .history-heading button:hover{color:var(--ink)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 .recent-row.menu-open>button:first-child{background:var(--hover)}
