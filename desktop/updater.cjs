@@ -6,7 +6,6 @@ const {pipeline}=require('node:stream/promises')
 
 const repo='0HZAL0/pi-desktop'
 const latest='https://api.github.com/repos/'+repo+'/releases/latest'
-const installer='Pi-Desktop-Setup-x64.exe'
 const releases='https://github.com/'+repo+'/releases'
 const intervals=[0,1,3,7] // 0 = once per application launch
 const day=86400000
@@ -16,14 +15,16 @@ function versionParts(version){
     throw Error('无法识别发布版本号')
   return version.replace(/^v/,'').split('.').map(Number)
 }
-function releaseInfo(release,current){
+function releaseInfo(release,current,arch=process.arch){
   if(release.draft||release.prerelease)return null
   const v=versionParts(release.tag_name),local=versionParts(current)
   const diff=v.findIndex((n,i)=>n!==local[i])
   if(diff<0||v[diff]<local[diff])return null
+  if(!['x64','arm64'].includes(arch))throw Error('暂不支持当前处理器架构的自动更新')
+  const installer='Pi-Desktop-Setup-'+arch+'.exe'
   const asset=release.assets?.find(a=>a.name===installer&&a.state==='uploaded')
   if(!asset||!Number.isSafeInteger(asset.size)||asset.size<=0||asset.size>1024**3||
-     !/^sha256:[a-f0-9]{64}$/.test(asset.digest))throw Error('新版缺少可校验的 Windows x64 安装包，请查看发布页')
+     !/^sha256:[a-f0-9]{64}$/.test(asset.digest))throw Error('新版缺少可校验的 Windows '+arch+' 安装包，请查看发布页')
   return {version:v.join('.'),size:asset.size,hash:asset.digest.slice(7),
     url:releases+'/download/'+release.tag_name+'/'+installer}
 }

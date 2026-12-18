@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {createHash}=require('node:crypto')
 const {createUpdater,releaseInfo}=require('./updater.cjs')
 const bytes=Buffer.from('test package')
-const asset={name:'Pi-Desktop-Setup-x64.exe',size:bytes.length,state:'uploaded',
+const asset={name:'Pi-Desktop-Setup-'+process.arch+'.exe',size:bytes.length,state:'uploaded',
   digest:'sha256:'+createHash('sha256').update(bytes).digest('hex')}
 const release={tag_name:'v1.10.0',assets:[asset]}
 
@@ -21,7 +21,20 @@ function fixture(t,options={}){
   return {dir,calls,installed,saved,events,updater}
 }
 
-test('only newer stable releases with a verifiable x64 installer qualify',()=>{
+test('select the installed architecture and never fall back to a different installer',()=>{
+  const x64={...asset,name:'Pi-Desktop-Setup-x64.exe'}
+  const arm={...asset,name:'Pi-Desktop-Setup-arm64.exe',digest:'sha256:'+'b'.repeat(64)}
+  const both={...release,assets:[x64,arm]}
+  for(const [arch,match,other] of [['arm64',arm,x64],['x64',x64,arm]]){
+    const update=releaseInfo(both,'1.6.0',arch)
+    assert.ok(update.url.endsWith('/'+match.name))
+    assert.equal(update.hash,match.digest.slice(7))
+    assert.throws(()=>releaseInfo({...release,assets:[other]},'1.6.0',arch))
+    assert.throws(()=>releaseInfo({...release,assets:[other,{...match,digest:null}]},'1.6.0',arch))
+  }
+  assert.throws(()=>releaseInfo(both,'1.6.0','ia32'))
+})
+test('only newer stable releases with a verifiable installer qualify',()=>{
   assert.equal(releaseInfo(release,'1.9.9').version,'1.10.0')
   for(const version of ['1.10.0','2.0.0'])assert.equal(releaseInfo(release,version),null)
   for(const key of ['draft','prerelease'])assert.equal(releaseInfo({...release,[key]:true},'1.0.0'),null)
@@ -34,7 +47,7 @@ test('auto update checks the fixed repository and installs only on quit',async t
   const {updater,calls,installed,events}=fixture(t)
   await Promise.all([updater.check(),updater.check()])
   assert.deepEqual(calls,['https://api.github.com/repos/0HZAL0/pi-desktop/releases/latest',
-    'https://github.com/0HZAL0/pi-desktop/releases/download/v1.10.0/Pi-Desktop-Setup-x64.exe'])
+    'https://github.com/0HZAL0/pi-desktop/releases/download/v1.10.0/'+asset.name])
   assert.ok(events.some(e=>e.progress===100))
   assert.equal(updater.status().phase,'ready')
   assert.equal(installed.length,0)

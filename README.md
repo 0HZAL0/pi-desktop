@@ -1,8 +1,8 @@
 # Pi Desktop
 
-Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows x64 桌面客户端。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
+Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-**[下载 Windows x64 安装包](https://github.com/0HZAL0/pi-desktop/releases/latest/download/Pi-Desktop-Setup-x64.exe)** · [版本说明与 SHA-256 校验值](https://github.com/0HZAL0/pi-desktop/releases/latest)
+**[下载 Windows x64 安装包](https://github.com/0HZAL0/pi-desktop/releases/latest/download/Pi-Desktop-Setup-x64.exe)** · **[下载 Windows ARM64 安装包](https://github.com/0HZAL0/pi-desktop/releases/latest/download/Pi-Desktop-Setup-arm64.exe)** · [版本说明与 SHA-256 校验值](https://github.com/0HZAL0/pi-desktop/releases/latest)
 
 ## 界面预览
 
@@ -32,12 +32,14 @@ Pi Desktop **v1.4.0** 主页。两张截图使用同一组示例项目、会话�
 
 ## 安装与启动
 
-下载并运行 `Pi-Desktop-Setup-x64.exe`，按向导完成安装，然后从开始菜单打开 Pi Desktop。安装包已内置 Node.js、Electron 和 Pi Coding Agent。编程模式运行 Bash 命令需要可用的 Bash 环境，推荐安装 [Git for Windows](https://git-scm.com/download/win)。
+在 Windows「设置 → 系统 → 系统信息」中查看「系统类型」。基于 x64 的处理器选择 `Pi-Desktop-Setup-x64.exe`，基于 ARM 的 64 位处理器选择 `Pi-Desktop-Setup-arm64.exe`。已有 x64 版的 ARM 设备需要手动下载安装 ARM64 版才能切换架构。
+
+按安装向导完成安装，然后从开始菜单打开 Pi Desktop。安装包已内置 Node.js、Electron 和 Pi Coding Agent。编程模式运行 Bash 命令需要可用的 Bash 环境，推荐安装 [Git for Windows](https://git-scm.com/download/win)。
 
 当前安装包未进行代码签名，Windows 可能提示发布者未知。可在下载目录运行以下 PowerShell 命令，将结果与对应版本发布页的 SHA-256 值核对。
 
 ```powershell
-Get-FileHash .\Pi-Desktop-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\Pi-Desktop-Setup-*.exe -Algorithm SHA256
 ```
 
 安装版的默认工作区位于 `%APPDATA%\Pi Desktop\workspace`。首次使用请按下方说明登录或配置模型服务。
@@ -69,7 +71,7 @@ Get-FileHash .\Pi-Desktop-Setup-x64.exe -Algorithm SHA256
 - **自动检查更新**默认开启，可选「每次启动」（默认）、「每天」、「每三天」或「每周」。后三档从上次成功检查起分别间隔 24、72、168 小时，软件关闭期间到期会在下次启动时检查。手动检查不受频率限制，成功后会重新计时。关闭自动检查会保留已选频率。
 - **自动更新**默认关闭。开启后，Windows 安装版发现新版本会自动下载并在退出应用时安装。关闭后可手动下载，保存好工作再点击「退出并安装」。源码版和免安装目录不会自动安装。
 
-客户端只从本仓库的 GitHub Releases 获取正式版。发布时请使用 `v主版本.次版本.修订号` 标签，上传名为 `Pi-Desktop-Setup-x64.exe` 的安装包。下载完成和安装前均会核对 GitHub 提供的文件大小及 SHA-256 摘要。摘要缺失或不匹配时不会执行安装。
+客户端只从本仓库的 GitHub Releases 获取正式版。发布时请使用 `v主版本.次版本.修订号` 标签，同时上传 `Pi-Desktop-Setup-x64.exe` 和 `Pi-Desktop-Setup-arm64.exe`。客户端只选择与当前应用架构一致的安装包。下载完成和安装前均会核对 GitHub 提供的文件大小及 SHA-256 摘要。摘要缺失或不匹配时不会执行安装。
 
 ## 从源码运行
 
@@ -239,7 +241,14 @@ npm.cmd run desktop
 
 新增或调整界面时，请参考 [Pi Desktop 界面布局与动效规范](docs/motion.md)。文档列出了圆角和间距变量、悬停背景与滚动条的对齐规则、滑块和弹窗的交互方式，以及不同显示缩放比例下的验收方法。
 
-在 Windows x64 上使用 Node.js 24.x 和 npm，执行 `npm ci` 后运行 `npm run dist:win`，生成 `dist/Pi-Desktop-Setup-x64.exe`。打包命令不会自动发布。
+在 Windows x64 上使用 Node.js 24.x 和 npm，先执行 `npm ci`。两种打包命令都不会自动发布。
+
+| 目标平台 | 命令 | 安装包 |
+| --- | --- | --- |
+| Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
+| Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
+
+ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 
 使用 Node.js 22.19+ 或 24.x 和 npm，运行 `npm ci` 还原依赖。需要 Git for Windows。运行 `npm test` 启动独立临时配置和回环地址上的模拟模型，检查桌面窗口、真实 Pi RPC、流式输出、中止和会话恢复，并更新 preview.png。测试不会验证线上账号。
 

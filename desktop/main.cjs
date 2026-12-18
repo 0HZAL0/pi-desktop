@@ -239,7 +239,7 @@ function createRuntime(win,initialId){
     else args.push('--tools','read,grep,find,ls,bash,edit,write')
     if(test)args.push('--provider','fixture','--model','fixture')
     args.push('-e',path.join(__dirname,'provider-extension.mjs'))
-    const bin=path.join(appDir,'node_modules/node-win-x64/bin')
+    const bin=path.join(appDir,'node_modules','node-win-'+process.arch,'bin')
     const p=proc=spawn(path.join(bin,'node.exe'),[path.join(appDir,'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'),...args],{
       cwd:chat.folder,windowsHide:true,stdio:['pipe','pipe','pipe','ipc'],
       env:{...process.env,PATH:bin+';'+process.env.PATH}
