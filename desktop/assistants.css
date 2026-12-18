@@ -23,7 +23,8 @@ body:has(#assistant-menu:popover-open) #assistant{background:var(--hover)}
 #assistant-list{padding:var(--menu-pad) 0}
 .assistant-choice,.assistant-actions{display:flex;align-items:center;gap:2px}
 .assistant-choice,.assistant-emojis button,.assistant-models button{border-radius:var(--radius-inner)}
-.assistant-choice:has([aria-current]),.assistant-choice:hover{background:var(--hover)}
+.assistant-choice:hover{background:var(--hover)}
+.assistant-choice:has([aria-current]){background:var(--selected)}
 .assistant-choice>button:first-child,.assistant-actions>button:first-child{flex:1;min-width:0;padding:7px;gap:9px}
 .assistant-choice>button:first-child:hover{background:none}
 .assistant-choice>button:last-child{
@@ -52,7 +53,7 @@ body:has(#quick-menu.assistants:popover-open) #assistant{opacity:0;transition-du
 .chat-search #assistant-scope:not([hidden]){display:flex;position:absolute;right:var(--panel-pad);top:calc(var(--panel-pad) - var(--s2) + var(--header-size) + var(--s4) + 4px);font-size:12px;color:var(--soft)}
 .chat-search #assistant-scope[aria-pressed=true]{color:var(--accent);background:var(--hover)}
 .chat-search #assistant-scope:not([hidden])+#filter{padding-right:80px}
-.assistant-editor .provider-panel{padding-inline:0;overflow-x:hidden}
+.assistant-editor .provider-panel{padding-left:0;overflow-x:hidden}
 .assistant-identity{display:flex;align-items:center;gap:16px}
 .assistant-identity>.provider-fields{flex:1;gap:6px}
 .assistant-identity>button{border-radius:50%;padding:0}
@@ -72,10 +73,11 @@ body:has(#quick-menu.assistants:popover-open) #assistant{opacity:0;transition-du
 .assistant-options .provider-fields{gap:10px;margin-top:12px}
 .assistant-models{max-height:145px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-control);padding:4px}
 .assistant-models button{padding-left:34px;width:100%}
-.assistant-models button[aria-pressed=true]{background:var(--hover);padding-left:7px}
+.assistant-models button[aria-pressed=true]{background:var(--selected);padding-left:7px}
 .assistant-models svg{color:var(--accent)}
 .assistant-models em{font-size:12px;color:var(--soft);margin-left:8px;font-style:normal}
 .assistant-extra{margin-right:auto}
 .assistant-extra button{padding:8px;min-width:0;border:0;color:var(--soft)}
 .assistant-extra button:last-child:hover{color:var(--accent)}
+.dark .assistant-extra button:last-child:hover{color:var(--danger)}
 .assistant-editor .provider-status{color:var(--accent)}

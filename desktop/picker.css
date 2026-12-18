@@ -8,20 +8,26 @@ body,body.dark{background:transparent}
 #entries .located{box-shadow:inset 0 0 0 1px var(--accent)}
 #address{display:flex;gap:var(--s2);margin:var(--s4) 0 var(--s3)}
 #address input{padding:0 var(--s3);height:40px;background:var(--bg);border-radius:var(--radius-control);border:1px solid var(--line);min-width:0;font-size:13px}
+.dark #address input{background:var(--field-bg)}
 #up{width:var(--control);justify-content:center}
 #path{flex:1}
 #find{width:30%}
 #picker :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #browser{display:flex;height:min(41vh,345px);border-block:1px solid var(--line)}
-#places,#entries{padding:var(--s2) 0;overflow:auto}
-#places{width:138px;padding-right:var(--s3);border-right:1px solid var(--line)}
-#entries{flex:1;min-width:0;padding-left:var(--s3)}
+#places,#entries{--bar-track:12px;padding:var(--s2) 0;overflow:auto;scrollbar-gutter:stable}
+#places{width:138px;border-right:1px solid var(--line)}
+#entries{
+  --bar-gap:calc((var(--panel-pad) - var(--bar-track))/2);
+  flex:1;min-width:0;padding-left:var(--s3);padding-right:var(--bar-gap);margin-right:calc(var(--bar-gap) - var(--panel-pad))
+}
 #browser button{width:100%;font-size:13px;gap:var(--s3);padding:0 var(--s2);height:var(--control)}
 #browser svg{width:16px;height:16px;color:var(--soft)}
 #browser button span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #browser [aria-pressed=true],#places .selected{background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.dark #browser [aria-pressed=true],.dark #places .selected{background:var(--selected)}
 #browser [aria-pressed=true] svg,#places .selected svg,#browser .directory svg{color:var(--accent)}
 #entries p{margin:30px auto;color:var(--soft);text-align:center;font-size:13px}
 #message{flex:1;color:var(--soft);font-size:12px;overflow-wrap:anywhere}
 #message.error{color:var(--accent)}
+.dark #message.error{color:var(--danger)}
 #picker button:disabled{opacity:.5}

@@ -1,0 +1,22 @@
+/* Keep Chromium's own hit testing, thumb position and scroll ranges. Only paint
+   changes during a transition. Reset inherited values at nested scrollports. */
+@property --bar-alpha{syntax:"<number>";inherits:false;initial-value:0}
+@property --bar-width{syntax:"<length>";inherits:false;initial-value:0px}
+:where(*){--bar-track:var(--scrollbar)}
+body{--bar-color:#a69f94}
+body.dark{--bar-color:#858585}
+.bar-scrolling{--bar-alpha:.85;--bar-width:4px}
+.bar-active{--bar-alpha:1;--bar-width:6px}
+::-webkit-scrollbar{width:var(--bar-track);height:var(--scrollbar);background:transparent}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{
+  --bar-width:inherit;--bar-alpha:inherit;
+  --track:var(--bar-track);
+  background:color-mix(in srgb,var(--bar-color) calc(var(--bar-alpha) * 100%),transparent);
+  background-clip:padding-box;border-radius:var(--radius-pill);border:solid transparent;
+  border-width:round(nearest,(max(6px,var(--track)) - var(--bar-width))/2,var(--bar-pixel))
+}
+::-webkit-scrollbar-thumb:horizontal{--track:var(--scrollbar)}
+@media(forced-colors:active){
+  ::-webkit-scrollbar-thumb{forced-color-adjust:none;--bar-color:ButtonText}
+}

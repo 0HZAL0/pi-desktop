@@ -95,7 +95,7 @@ function showSidebarMenu(event,row,{session,folder}){
     menu.setAttribute('role','menu')
     menu.replaceChildren()
     item('pencil','重命名',rename,true)
-    item(pinned?'pin-off':'pin',pinned?'取消置顶':'置顶',()=>change('pin',{pinned:!pinned}))
+    item(pinned?'pin-off':'pin',pinned?'取消置顶':'置顶',()=>project?change('pin',{pinned:!pinned}):toggleSessionPin(session))
     if(project)projectItems()
     else sessionItems(session)
     resized()
@@ -109,7 +109,7 @@ function showSidebarMenu(event,row,{session,folder}){
     menu.append(el('hr',''))
     const archive=item('archive','归档聊天',()=>confirmAction(archive,'archive','归档',async()=>{
       await call('archiveProject',folder)
-      await refreshLibrary()
+      await refreshLibrary({removing:true})
     }),true)
     archive.disabled=!visibleChats().some(c=>c.folder===folder)
     menu.append(el('hr',''))
@@ -124,8 +124,8 @@ function showSidebarMenu(event,row,{session,folder}){
     item('git-branch','创建聊天分支',async()=>{
       if(busy||opening)return note('请先结束当前操作')
       const id=await call('branch',c.id)
-      await refreshLibrary()
       await openChat(id,0,c.folder,true)
+      if(!ready)await refreshLibrary()
     })
     item('download','导出会话',()=>chatBackup({id:c.id,mode:info.mode}))
     menu.append(el('hr',''))

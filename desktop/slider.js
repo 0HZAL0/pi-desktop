@@ -28,6 +28,7 @@ function bindSlider(group,choose){
     const fraction=Math.max(0,Math.min(1,(position-centers[i])/(centers[i+1]-centers[i])))
     if(!Number.isFinite(fraction))return
     drag.position=i+fraction
+    group.previewOption?.(buttons[Math.round(drag.position)].value)
     const marker=group.querySelector('[aria-pressed=true]>.option-marker')
     if(marker){
       // Interpolate the marker width between adjacent tabs without stretching text.
@@ -46,6 +47,7 @@ function bindSlider(group,choose){
       drag.marker.style.removeProperty('scale')
     }
     if(commit&&Number.isFinite(drag.position))select(Math.round(drag.position),false)
+    else group.previewOption?.()
   })
 }
 

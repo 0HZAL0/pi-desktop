@@ -60,11 +60,9 @@ function setupProjectDialog(){
     const added=await pick('createProject',{folder,title:name.value.trim()})
     if(!added)return by('project-cancel').focus()
     dialog.close()
-    await refreshLibrary()
     await openChat(null,chat.mode,added,true)
-    for(const toggle of document.querySelectorAll('.project-toggle')){
-      if(toggle.dataset.tip===added)toggle.scrollIntoView({block:'nearest'})
-    }
+    // Creation has already been saved even if the new workspace fails to open.
+    if(!ready)await refreshLibrary({createdProject:added})
   }
 }
 setupProjectDialog()
@@ -143,9 +141,9 @@ function confirmAction(trigger,kind,label,run,chatTitle=null){
 }
 async function setArchived(id,archived){
   await call('archive',{id,archived})
-  await refreshLibrary()
+  await refreshLibrary({removing:archived})
 }
-async function refreshLibrary(){
+async function refreshLibrary(change){
   const next=await call('info')
   if(chat&&chat.mode!==next.mode)return
   info=next
@@ -154,7 +152,7 @@ async function refreshLibrary(){
     chat.title=current.title
     by('title').textContent=current.title
   }
-  recent()
+  recent(change)
   if(modal.open&&modal.classList.contains('library'))renderLibrary()
 }
 async function moveToTrash(kind,key){
@@ -164,7 +162,7 @@ async function moveToTrash(kind,key){
     if(!ready)throw Error('无法切换到默认工作区')
   }
   await call('remove',{kind,key})
-  await refreshLibrary()
+  await refreshLibrary({removing:true,removedProject:kind==='project'?key:null})
 }
 function manageLibrary(tab){
   if(!info.mode&&tab==='project')tab='chat'

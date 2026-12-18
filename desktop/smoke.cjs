@@ -65,8 +65,8 @@ exports.check=async win=>{
         if(!t||t.textContent!==${JSON.stringify(expected)}||getComputedStyle(t).opacity!=='1')return false
         const style=getComputedStyle(t)
         const dark=document.body.classList.contains('dark')
-        if(style.backgroundColor!==(dark?'rgb(61, 61, 57)':'rgb(48, 47, 43)')||
-           style.color!==(dark?'rgb(239, 238, 233)':'rgb(255, 254, 250)'))return false
+        if(style.backgroundColor!==(dark?'rgb(56, 56, 56)':'rgb(48, 47, 43)')||
+           style.color!==(dark?'rgb(238, 238, 238)':'rgb(255, 254, 250)'))return false
         const r=t.getBoundingClientRect()
         return r.left>=7 && r.top>=7 && r.right<=innerWidth-7 && r.bottom<=innerHeight-7
       })()`))return
@@ -105,7 +105,7 @@ exports.check=async win=>{
     await js('getSelection().removeAllRanges()')
     if(selected!==selectable)throw Error('Unexpected drag selection on '+selector)
   }
-  async function dragSlider(selector,to){
+  async function dragSlider(selector,to,preview){
     await wait(`!$('${selector}').closest('dialog,[popover]').getAnimations({subtree:true}).length`)
     const {x,y,end,endY,from}=await js(`(()=>{
       const group=$('${selector}'),buttons=[...group.querySelectorAll('button')]
@@ -124,7 +124,9 @@ exports.check=async win=>{
     mouse('mouseMove',end,endY,true)
     try{
       await wait(`$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${from}].ariaPressed==='true'`)
-      if(!await js(`(()=>{
+      if(preview)await wait(preview)
+      // Chromium may dispatch the midpoint and the final move on separate frames.
+      await wait(`(()=>{
         const g=$('${selector}'),marker=g.querySelector('[aria-pressed=true] .option-marker')
         if(marker){
           const r=marker.getBoundingClientRect()
@@ -133,7 +135,7 @@ exports.check=async win=>{
         const css=getComputedStyle(g,'::before')
         if(g.classList.contains('vertical'))return Math.abs(new DOMMatrix(css.transform).m42-parseFloat(css.height)*${to})<2
         return Math.abs(new DOMMatrix(css.transform).m41-parseFloat(css.width)*${to})<2
-      })()`))throw Error('Slider did not follow pointer '+selector)
+      })()`)
     }finally{mouse('mouseUp',end,endY,false)}
     await wait(`!$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${to}].ariaPressed==='true'`)
   }
@@ -288,12 +290,20 @@ exports.check=async win=>{
       const nodes=[...d.querySelectorAll(selector)].filter(n=>n.getClientRects().length)
       return nodes.length>=min&&nodes.every(n=>Math.abs(right-n.getBoundingClientRect().right-offset)<1)
     }
-    return aligned('[role=switch] .toggle',${minSwitches},0)&&aligned('.settings-disclosure>svg:last-child',${arrows},52)
+    return aligned('[role=switch] .toggle',${minSwitches},0)&&aligned('.settings-disclosure>svg:last-of-type',${arrows},0)
+  })()`)
+  const checkDrawerValue=(key,text)=>wait(`(()=>{
+    const value=by('value-${key}'),v=value.getBoundingClientRect()
+    const arrow=value.previousElementSibling.getBoundingClientRect()
+    const toggle=modal.querySelector('.settings-drawer .toggle').getBoundingClientRect()
+    return value.textContent==='${text}'&&value.scrollWidth<=value.clientWidth&&
+      Math.abs(v.width-44)<1&&Math.abs(v.left-arrow.right-8)<1&&Math.abs(v.right-toggle.right)<1&&
+      Math.abs(v.top+v.height/2-arrow.top-arrow.height/2)<1
   })()`)
   try{
     const frame=await firstFrame
     if(!frame||frame.error)throw frame?.error||Error('Missing startup frame')
-    const expected=startDark?'#262624':'#faf9f5'
+    const expected=startDark?'#191919':'#faf9f5'
     const pixel=frame.image.crop({x:420,y:100,width:1,height:1}).toBitmap()
     const color='#'+Buffer.from(pixel.subarray(0,3)).reverse().toString('hex')
     console.log('Startup background:',frame.background,'first capture:',color)
@@ -531,6 +541,22 @@ exports.check=async win=>{
     }
     for(const dark of [true,false]){
       await js('theme('+dark+')')
+      const colors=await js("['body','#box','aside'].map(s=>getComputedStyle($(s)).backgroundColor)")
+      const palette=dark?['rgb(25, 25, 25)','rgb(48, 48, 48)','rgb(31, 31, 31)']:
+        ['rgb(250, 249, 245)','rgb(255, 254, 250)','rgb(240, 239, 234)']
+      if(colors.some((c,i)=>c!==palette[i]))throw Error('Unexpected desktop colors: '+colors)
+      const surfaces=await js(`(()=>{
+        const bg=node=>getComputedStyle(node).backgroundColor
+        const row=el('div','question'),block=el('div','code-block'),off=el('span','toggle')
+        const sample=el('div','')
+        sample.hidden=true;sample.append(row,block,off);document.body.append(sample)
+        try{return [modal,by('model-menu'),by('effort-menu'),row,block,off,by('mode-thumb')].map(bg)}
+        finally{sample.remove()}
+      })()`)
+      const expectedSurfaces=dark?[36,41,21,41,31,85,48].map(n=>'rgb('+[n,n,n].join(', ')+')'):
+        [palette[1],palette[1],palette[2],palette[2],palette[2],'rgb(114, 111, 104)',palette[1]]
+      if(surfaces.some((c,i)=>c!==expectedSurfaces[i]))throw Error('Unexpected interface colors: '+surfaces)
+      if(await js("getComputedStyle(by('mode')).backgroundColor")!==(dark?'rgb(21, 21, 21)':'rgb(226, 225, 219)'))throw Error('Mode track color mismatch')
       if(!await js("getComputedStyle(by('greeting-mark').firstElementChild).fill==='rgb(217, 119, 87)' && by('greeting-mark').getBBox().width>235"))throw Error('Greeting icon mismatch')
     }
     const endpoint=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'models.json'))).providers.fixture.baseUrl
@@ -697,17 +723,24 @@ exports.check=async win=>{
     const pickerCounts=(model,assistant)=>`features.pickerRows('modelRows')===${model}&&features.pickerRows('assistantRows')===${assistant}`
     await wait(pickerCounts(5,5)+" && !modal.getAnimations({subtree:true}).length")
     const pickerDrawer="by('options-picker-counts')"
-    const togglePickerDrawer="by('summary-picker-counts').closest('button').click()"
-    await wait(`${pickerDrawer}.inert && !${pickerDrawer}.offsetHeight && by('summary-picker-counts').textContent==='模型 5 个 · 助手 5 个'`)
+    const togglePickerDrawer="by('value-picker-counts').click()"
+    await wait(`${pickerDrawer}.inert && !${pickerDrawer}.offsetHeight && by('summary-picker-counts').textContent==='模型 / 助手同时显示的数量'`)
+    await checkDrawerValue('picker-counts','5 / 5')
     await js(togglePickerDrawer)
     await wait(`!${pickerDrawer}.inert && ${pickerDrawer}.offsetHeight>0`)
     await wait("by('reset-modelRows').disabled && by('reset-assistantRows').disabled")
-    await dragSlider('#feature-modelRows',6)
+    await js("by('feature-modelRows').lastElementChild.click();by('feature-assistantRows').lastElementChild.click()")
+    await checkDrawerValue('picker-counts','10 / 10')
+    await js("by('feature-modelRows').firstElementChild.click();by('feature-assistantRows').firstElementChild.click()")
+    await checkDrawerValue('picker-counts','1 / 1')
+    await js("by('reset-features').click()")
+    await checkDrawerValue('picker-counts','5 / 5')
+    await dragSlider('#feature-modelRows',6,pickerCounts(5,5)+" && by('value-picker-counts').textContent==='7 / 5'")
     await wait(pickerCounts(7,5)+" && !by('reset-features').disabled")
     await js("by('feature-assistantRows').children[2].click()")
-    await wait(pickerCounts(7,3)+" && by('summary-picker-counts').textContent==='模型 7 个 · 助手 3 个'")
+    await wait(pickerCounts(7,3)+" && by('value-picker-counts').textContent==='7 / 3'")
     await js("by('reset-modelRows').click()")
-    await wait(pickerCounts(5,3)+" && by('reset-modelRows').disabled && !by('reset-assistantRows').disabled && by('summary-picker-counts').textContent==='模型 5 个 · 助手 3 个'")
+    await wait(pickerCounts(5,3)+" && by('reset-modelRows').disabled && !by('reset-assistantRows').disabled && by('value-picker-counts').textContent==='5 / 3'")
     await js("by('feature-modelRows').children[6].click();by('reset-assistantRows').click()")
     await wait(pickerCounts(7,5)+" && !by('reset-modelRows').disabled && by('reset-assistantRows').disabled && !by('options-picker-counts').inert")
     await js("by('feature-assistantRows').children[2].click()")
@@ -724,7 +757,7 @@ exports.check=async win=>{
     await wait(`(()=>{
       const edges=[...by('list').querySelectorAll('[role=switch] .toggle')].map(s=>s.getBoundingClientRect().right)
       const toggle=by('feature-codeFold'),arrow=toggle.previousElementSibling.lastElementChild
-      const pickerArrow=by('summary-picker-counts').closest('button').lastElementChild
+      const pickerArrow=by('value-picker-counts').previousElementSibling
       const right=arrow.getBoundingClientRect().right
       return Math.max(...edges)-Math.min(...edges)<1 && right<toggle.getBoundingClientRect().left &&
         Math.abs(pickerArrow.getBoundingClientRect().right-right)<1
@@ -853,6 +886,18 @@ exports.check=async win=>{
       }finally{answer.remove()}
     })()`)
     if(!syntaxOK)throw Error('Code syntax highlighting, language fallback or streaming mismatch')
+    const watchSessionEntries=()=>js(`window.sessionEntries=[]
+      window.recordEntry=e=>{
+        if(e.propertyName==='height' && e.target.matches('.recent-row.session-motion:not([hidden])'))
+          sessionEntries.push(e.target.parentElement.id||'project')
+      }
+      by('history-list').addEventListener('transitionrun',recordEntry)`)
+    const checkSessionEntries=async expected=>{
+      await wait("!by('history-list').getAnimations({subtree:true}).some(a=>a.transitionProperty==='height')")
+      const entries=await js("by('history-list').removeEventListener('transitionrun',recordEntry);sessionEntries.sort().join(',')")
+      if(entries!==(reduced?'':expected))throw Error('Session entries: '+entries+' expected '+expected)
+    }
+    await watchSessionEntries()
     const composerBefore=await js(`(()=>{
       input.value='test'
       const {left,top,right,bottom}=by('box').getBoundingClientRect()
@@ -869,6 +914,8 @@ exports.check=async win=>{
     await wait("!answerTimer && call('history').then(rows=>$('.answer')?.previousElementSibling?.textContent===elapsedLabel(rows.at(-1).durationMs))")
     await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
     if(!await js(composerStable))throw Error('Composer moved after first reply')
+    await checkSessionEntries('recent')
+    await wait("by('recent').childElementCount===1 && $('#recent .selected')?.textContent==='test'")
     await checkDrag('.answer p',true)
     await checkTip('.answer button','复制回答')
     // Exercise the real copy IPC without overwriting the user's clipboard.
@@ -1016,11 +1063,13 @@ exports.check=async win=>{
     await wait("ready && article.innerText.includes('Hello Pi') && model.id==='alternate'")
     await wait("!!$('.answer-time + .answer')")
     await wait("input.placeholder==='回复 Second Local…'")
+    await watchSessionEntries()
     if(!await js("input.value='slow';submit();status.textContent==='Second Local 正在思考…'"))throw Error('Wrong assistant name')
     await wait("busy && stream.includes('Hello') && answerTimer?.row===live.previousElementSibling")
     if(!await js("modeButtons.every(b=>b.disabled)"))throw Error('Mode controls enabled while streaming')
     await js("by('send').click()")
     await wait('!busy && !answerTimer')
+    await checkSessionEntries('')
     await checkDrag('#mode button',false,await js("modeButtons[0].offsetWidth"))
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
     if(!await js("model.id==='fixture'"))throw Error('History changed the preferred model')
@@ -1105,8 +1154,21 @@ exports.check=async win=>{
     await libraryButton('删除会话')
     await popAction('删除')
     await wait("!libraryPending && !info.library.chats.length")
-    await js("by('close').click();settings();by('attachment-summary').click()")
+    await js("by('close').click();settings();by('value-attachment').click()")
     await wait("by('attachment-limit')?.value==='5' && !by('options-attachment').inert && by('heading').textContent==='设置'")
+    await wait("by('attachment-summary').textContent==='每条消息的附件总大小上限'")
+    await checkDrawerValue('attachment','5 MB')
+    await js(`(()=>{
+      const reference=by('options-desktop').querySelector('.segments')
+      const track=getComputedStyle(reference).backgroundColor
+      const thumb=getComputedStyle(reference,'::before')
+      for(const slider of [by('mode'),by('attachment-limit-range'),by('reminder-volume')]){
+        const marker=getComputedStyle(slider.querySelector('#mode-thumb,.number-thumb'))
+        const background=getComputedStyle(slider).backgroundColor
+        if(background!==track || marker.backgroundColor!==thumb.backgroundColor ||
+           marker.boxShadow!==thumb.boxShadow || background===thumb.backgroundColor)throw Error('Inconsistent slider colors: '+slider.id)
+      }
+    })()`)
     await wait(`(()=>{
       const aligned=(selector,edge)=>{
         const positions=[...modal.querySelectorAll(selector)].map(node=>node.getBoundingClientRect()[edge])
@@ -1114,25 +1176,26 @@ exports.check=async win=>{
       }
       return aligned('#reset-attachment-limit svg,.settings-drawer .toggle','right')
         && aligned('.settings-drawer em,.attachment-size,.tone-options','left')
-        && aligned('.settings-drawer [aria-expanded]>svg:last-child','right')
+        && aligned('.settings-drawer [aria-expanded]>svg:last-of-type','right')
         && [...modal.querySelectorAll('.settings-drawer [role=switch]')].every(toggle=>
           toggle.previousElementSibling.lastElementChild.getBoundingClientRect().right < toggle.getBoundingClientRect().left)
         && by('list').scrollWidth===by('list').clientWidth
     })()`)
     await js("by('attachment-limit-range').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
     await wait("by('attachment-limit').value==='100' && info.attachmentLimit.mb===100")
+    await checkDrawerValue('attachment','100 MB')
     await js("by('attachment-limit').value=32;by('attachment-limit').dispatchEvent(new Event('input'))")
-    await wait("by('attachment-limit-range').ariaValueNow==='32'")
+    await wait("by('attachment-limit-range').ariaValueNow==='32' && by('value-attachment').textContent==='32 MB' && info.attachmentLimit.mb===100")
     await js("by('reset-attachment-limit').click()")
     await wait("by('attachment-limit-range').ariaValueNow==='5' && by('attachment-limit').value==='5' && info.attachmentLimit.mb===5")
     await js("by('attachment-limit').focus();by('attachment-limit').value='1.5';by('attachment-limit').dispatchEvent(new Event('input'))")
     await wait("$('#options-attachment .provider-status').textContent.includes('整数')")
     await js("by('attachment-limit').value=2;by('attachment-limit').blur()")
-    await wait("by('attachment-summary')?.textContent.includes('2 MB')")
+    await wait("by('value-attachment').textContent==='2 MB' && info.attachmentLimit.mb===2")
     await js("by('close').click();addFiles([new File([new Uint8Array(2097152)],'limit.txt'),new File(['x'],'extra.txt')])")
     await wait("files.length===1 && by('notice').textContent.includes('2 MB')")
     await js("settings();by('attachment-summary').click();by('attachment-limit').focus();by('attachment-limit').value=1;by('attachment-limit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")
-    await wait("by('attachment-summary')?.textContent.includes('1 MB')")
+    await wait("by('value-attachment').textContent==='1 MB' && info.attachmentLimit.mb===1")
     await js("by('close').click();submit()")
     await wait("!busy && files.length===1 && by('notice').textContent.includes('1 MB')")
     await js("files=[];attachments();note();by('add').click()")
@@ -1145,7 +1208,7 @@ exports.check=async win=>{
     await waitClosed()
     await wait("files.length===0 && input.value==='draft'")
     await js("settings();by('attachment-summary').click();by('reset-attachment-limit').click()")
-    await wait("by('attachment-summary')?.textContent.includes('5 MB')")
+    await wait("by('value-attachment').textContent==='5 MB' && info.attachmentLimit.mb===5")
     await js("by('attachment-summary').click()")
     await wait("by('options-attachment').inert && !by('options-attachment').offsetHeight")
     await js("by('close').click()")
@@ -1155,6 +1218,17 @@ exports.check=async win=>{
     if(!await file("document.body.classList.contains('dark')"))throw Error('Picker theme mismatch')
     await panel(file,'#picker')
     const pickerView=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
+    if(process.env.PI_LAYOUT_DIR){
+      const point=await file(`(()=>{
+        const r=entries.getBoundingClientRect()
+        return {x:Math.round(r.right-6),y:Math.round(r.top+24)}
+      })()`)
+      pickerView.webContents.sendInputEvent({type:'mouseMove',...point})
+      await picker("entries.classList.contains('bar-active') && !box.classList.contains('bar-active')")
+      pickerView.webContents.sendInputEvent({type:'mouseWheel',...point,deltaX:0,deltaY:-72,canScroll:true})
+      await picker("entries.scrollTop>0")
+      await file('entries.scrollTop=0')
+    }
     await checkTip('#places button',await file('config.start'),pickerView.webContents)
     await file("get('places').children[1].dataset.tip='目录/'.repeat(60)")
     await checkTip('#places button:nth-child(2)','目录/'.repeat(60),pickerView.webContents)
@@ -1202,7 +1276,19 @@ exports.check=async win=>{
     await wait("by('project-error').textContent.includes('默认工作区') && by('project-create').disabled")
     await js("by('project-cancel').click()")
     const originalId=await js('chat.id')
+    const watchProjectMotion=()=>js(`window.projectTransitions=[]
+      window.recordProjectMotion=e=>{
+        if(e.propertyName==='height' && e.target.matches('.project-group.session-motion'))
+          projectTransitions.push(e.target.hidden?(e.target.inert?'out':'interactive'):'in')
+      }
+      by('project-groups').addEventListener('transitionrun',recordProjectMotion)`)
+    const checkProjectMotion=async expected=>{
+      await wait("!by('project-groups').getAnimations({subtree:true}).some(a=>a.transitionProperty==='height')")
+      const seen=await js("by('project-groups').removeEventListener('transitionrun',recordProjectMotion);projectTransitions.join(',')")
+      if(seen!==(reduced?'':expected))throw Error('Unexpected project transitions: '+seen+' expected '+expected)
+    }
     async function addDesktopProject(approve,title='桌面项目'){
+      await watchProjectMotion()
       await js("by('new-project').click();by('project-source').click()")
       const choose=await picker("box.open && current && folderOnly && !loading")
       await choose("Array.from(entries.children).find(b=>b.dataset.tip==='desktop').click()")
@@ -1226,6 +1312,7 @@ exports.check=async win=>{
         await wait("by('project-dialog').open && by('project-name').value==='桌面项目' && !by('project-create').disabled")
         await js("by('project-cancel').click()")
       }
+      await checkProjectMotion(approve?'in':'')
     }
     for(const approve of [false,true])await addDesktopProject(approve)
     await js("by('new-project').click();by('project-source').click()")
@@ -1314,12 +1401,26 @@ exports.check=async win=>{
       await wait("!by('popconfirm')")
       if(inMenu)await wait(accept?"!by('session-menu')":"!!$('#session-menu:popover-open')")
     }
+    const watchSessionExits=()=>js(`window.sessionExits=[]
+      window.recordSessionExit=e=>{
+        const node=e.target
+        if(e.propertyName==='height'&&node.matches('.session-motion[hidden]')){
+          sessionExits.push(node.inert?(node.id||node.parentElement.id||'project'):'interactive')
+        }
+      }
+      by('history-list').addEventListener('transitionrun',recordSessionExit)`)
+    const checkSessionExits=async expected=>{
+      const exits=await js("by('history-list').removeEventListener('transitionrun',recordSessionExit);sessionExits.sort().join(',')")
+      if(exits!==(reduced?'':expected))throw Error('Session exits: '+exits+' expected '+expected)
+    }
+    await watchSessionExits()
     await js("input.value='draft';$('#recent .archive-action').click()")
     await compactAction('归档',false)
     await wait("by('unarchive').hidden && visibleChats().length===1")
     await js("$('#recent .archive-action').click()")
     await compactAction('归档')
     await wait("!by('unarchive').hidden && !by('recent').children.length && input.value==='draft' && article.innerText.includes('Hello Pi')")
+    await checkSessionExits('recent')
     await js("by('search').click()")
     await filterChats('hello pi')
     await wait("by('list').textContent==='暂无结果'")
@@ -1380,9 +1481,13 @@ exports.check=async win=>{
       chat.folder===info.library.folders[1] && !chat.title && !$('.project-sessions').hidden && document.activeElement===input`)
     win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
     await wait("getComputedStyle($('.project-new')).opacity==='0'")
+    await watchSessionEntries()
     await js("input.value='项目会话';submit()")
     await wait("!busy && article.innerText.includes('Hello Pi')")
     await wait("$('#project-groups .recent-row button')?.textContent==='项目会话' && $('#recent .recent-row button')?.textContent==='项目会话'")
+    await checkSessionEntries('project,recent')
+    await wait("!$('.project-empty') && $('.project-sessions').offsetHeight===32 && by('recent').children.length===1")
+    console.log('PASS new session motion, first project row and no replay on follow-ups')
     if(!await js("$('#project-groups').getBoundingClientRect().bottom<$('#recent').getBoundingClientRect().top"))throw Error('Project order')
     const checkFolderIcon=expanded=>wait(`$('.project-toggle').ariaExpanded==='${expanded}' &&
       $('.project-toggle').firstElementChild.isEqualNode(icon('${expanded?'folder-open':'folder'}'))`)
@@ -1397,9 +1502,12 @@ exports.check=async win=>{
     await checkFold('.project-sessions',"$('.project-toggle').click()",'height')
     await js("refreshLibrary()")
     await checkFolderIcon(true)
+    await watchSessionExits()
     await js("$('#project-groups .archive-action').click()")
     await compactAction('归档')
     await wait("!by('unarchive').hidden && !$('#project-groups .recent-row') && !by('recent').children.length")
+    await checkSessionExits('project,recent')
+    await wait("$('.project-empty')?.offsetHeight===32 && !$('.project-empty').getAnimations().length")
     await libraryPage('项目与会话管理')
     await js("document.querySelector('[data-tab=project]').click()")
     await libraryButton('删除项目')
@@ -1436,6 +1544,9 @@ exports.check=async win=>{
         getComputedStyle(pin).opacity==='1' && pin.getBoundingClientRect().right<=a.getBoundingClientRect().left &&
         edges.right-parseFloat(getComputedStyle(b).paddingRight)<=pin.getBoundingClientRect().left
     })()`)
+    await js("$('#recent .pin-action').click()")
+    await wait("!by('pinned-group').hidden && !by('pinned-group').getAnimations({subtree:true}).length")
+    await watchSessionExits()
     await context('#project-groups .recent-row')
     await chooseMenu('删除')
     await compactAction('删除',false,true)
@@ -1445,6 +1556,9 @@ exports.check=async win=>{
     await chooseMenu('删除')
     await compactAction('删除',true,true)
     await wait("info.library.trash.length===1 && !by('recent').children.length")
+    await checkSessionExits('pinned-group,project,recent')
+    await wait("by('pinned-group').hidden && !by('pinned').children.length && !$('#project-groups .recent-row') && !!$('.project-empty')")
+    console.log('PASS sidebar archive and delete transitions, cancellation, pinned group and project placeholder')
     await js("input.value='右键菜单测试';submit()")
     await wait("!busy && $('#recent .recent-row') && article.innerText.includes('Hello Pi')")
     const sourceId=await js('chat.id')
@@ -1471,16 +1585,30 @@ exports.check=async win=>{
     await js("$('#session-menu input').value='新标题';$('#session-menu form').requestSubmit()")
     await wait("chat.title==='新标题' && by('title').textContent==='新标题'")
     await context()
+    await js(`window.pinTransitions=[]
+      window.recordPin=e=>{
+        if(e.propertyName==='height' && e.target.matches('.session-motion'))
+          pinTransitions.push((e.target.id||'row')+(e.target.hidden?'-out':'-in'))
+      }
+      by('pinned-group').addEventListener('transitionrun',recordPin)`)
+    const settlePins=()=>wait("!by('pinned-group').getAnimations({subtree:true}).length")
     await chooseMenu('置顶')
-    await wait("!!info.library.chats[0].pinnedAt && !by('pinned-group').hidden && by('pinned').children.length===1 && !by('recent').children.length")
+    await wait("!!info.library.chats[0].pinnedAt && !by('pinned-group').hidden && by('pinned').children.length===1 && by('recent').children.length===1 && $('#recent .pin-action').ariaLabel==='取消置顶'")
+    await settlePins()
     await context('#pinned .recent-row')
     await chooseMenu('移至项目')
     await js("$('#session-menu button:last-child').click()")
     await wait("ready && chat.folder===info.library.folders[1] && article.innerText.includes('右键菜单测试')")
-    await wait("!$('#project-groups .recent-row') && $('#pinned .pin-action').ariaLabel==='取消置顶'")
+    await wait(`['#pinned','#project-groups','#recent'].every(group=>{
+      const rows=document.querySelectorAll(group+' .recent-row')
+      return rows.length===1 && rows[0].querySelector('.selected span')?.textContent==='新标题' &&
+        rows[0].querySelector('.pin-action').ariaLabel==='取消置顶'
+    })`)
     await context('#pinned .recent-row')
+    await watchSessionEntries()
     await chooseMenu('创建聊天分支')
     await wait(`ready && chat.id!==${JSON.stringify(sourceId)} && chat.title==='新标题 · 分支' && article.innerText.includes('Hello Pi')`)
+    await checkSessionEntries('project,recent')
     await js("input.value='仅分支：请检查项目里的搜索功能，确认搜索结果可以高亮关键词。保留 <b> 和 a+b。'+'\\n测试行'.repeat(55);submit()")
     await wait("!busy && article.querySelectorAll('.question').length===2 && $('#pinned .recent-row button span').textContent==='新标题'")
     for(const id of ['pinned-fold','projects-fold','recent-fold']){
@@ -1547,11 +1675,31 @@ exports.check=async win=>{
         title.getBoundingClientRect().right-parseFloat(getComputedStyle(title).paddingRight)<=edge.left
     })()`)
     await js("$('.project-sessions .pin-action').click()")
-    await wait("by('pinned').children.length===2 && $('#pinned .recent-row button span').textContent==='新标题 · 分支' && !by('recent').children.length")
-    await js("$('#pinned .pin-action').click()")
-    await wait("by('pinned').children.length===1")
+    await wait(`['#pinned','.project-sessions','#recent'].every(group=>{
+      const rows=document.querySelectorAll(group+' .recent-row')
+      return rows.length===2 && rows[0].querySelector('button span').textContent==='新标题 · 分支' &&
+        [...rows].every(row=>row.querySelector('.pin-action').ariaLabel==='取消置顶')
+    })`)
+    await settlePins()
+    await js("$('#recent .pin-action').click()")
+    await wait("by('pinned').children.length===1 && $('#pinned .recent-row button span').textContent==='新标题' && $('.project-sessions .pin-action').ariaLabel==='置顶'")
     await js("$('#pinned .pin-action').click()")
     await wait("by('pinned-group').hidden && !by('pinned').children.length && by('recent').children.length===2")
+    const transitions=await js("by('pinned-group').removeEventListener('transitionrun',recordPin);pinTransitions.join(',')")
+    if(transitions!==(reduced?'':'pinned-group-in,row-in,row-out,pinned-group-out'))throw Error('Pin transitions: '+transitions)
+    const instantPins=await js(`(async()=>{
+      const group=by('pinned-group'),list=by('pinned'),c=visibleChats()[0]
+      const enabled=features.enabled('motion')
+      try{
+        features.set('motion',false);motion.sync()
+        await toggleSessionPin(c)
+        if(group.hidden||list.childElementCount!==1||group.getAnimations({subtree:true}).length)return false
+        await toggleSessionPin(visibleChats()[0])
+        return group.hidden&&!list.childElementCount&&!group.getAnimations({subtree:true}).length
+      }finally{features.set('motion',enabled);motion.sync()}
+    })()`)
+    if(!instantPins)throw Error('Pin changes did not settle with motion disabled')
+    console.log('PASS session pin and unpin motion and instant updates')
     await wait("$('.project-sessions .recent-row button span').textContent==='新标题 · 分支' && $('#recent .recent-row button span').textContent==='新标题 · 分支'")
     const pinPoint=await js(`(()=>{
       const r=$('#recent .recent-row:last-child .pin-action').getBoundingClientRect()
@@ -1560,7 +1708,12 @@ exports.check=async win=>{
     win.webContents.sendInputEvent({type:'mouseMove',...pinPoint})
     await wait("getComputedStyle($('#recent .recent-row:last-child .pin-action')).opacity==='1'")
     for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,...pinPoint,button:'left',clickCount:1})
-    await wait("$('#pinned .recent-row button span')?.textContent==='新标题' && $('#recent .recent-row button span').textContent==='新标题 · 分支' && chat.title==='新标题 · 分支'")
+    await wait(`$('#pinned .recent-row button span')?.textContent==='新标题' && chat.title==='新标题 · 分支' &&
+      ['#recent','.project-sessions'].every(group=>
+        $(group+' .recent-row:first-child button span').textContent==='新标题 · 分支' &&
+        $(group+' .recent-row:last-child .pin-action').ariaLabel==='取消置顶')`)
+    console.log('PASS pinned shortcuts preserve recent and project rows, order and shared pin state')
+    await settlePins()
     await context('#pinned .recent-row')
     await chooseMenu('归档')
     await compactAction('归档',false,true)
@@ -1614,11 +1767,15 @@ exports.check=async win=>{
     await wait("!visibleChats().length && !!$('.project-empty') && !by('unarchive').hidden && by('pinned-group').hidden")
     await projectMenu()
     await wait("by('session-menu').children[6].disabled")
+    await watchProjectMotion()
     await chooseMenu('移除项目')
     await compactAction('移除',false,true)
     await chooseMenu('移除项目')
     await compactAction('移除',true,true)
     await wait("by('project-groups').hidden && chat.folder===info.root && info.library.trash[0].chats.length===2")
+    await checkProjectMotion('out')
+    if(await js("by('project-groups').childElementCount"))throw Error('Removed project still mounted')
+    console.log('PASS project creation, removal and cancellation motion')
     await js("call('restore',info.library.trash[0].id).then(refreshLibrary)")
     await wait("$('.project-toggle span')?.textContent==='项目别名' && !!projectPin(info.library.folders[1]) && !visibleChats().length")
     await clickMode(1)

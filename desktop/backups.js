@@ -11,6 +11,7 @@ function applyBackupUI(ui){
   theme(ui.theme==='dark')
   features.replace(JSON.parse(ui[featureKey]||'{}'))
   applyFeatures()
+  by('summary-picker-counts')?.sync()
 }
 function backupProgress({stage,i,n}){
   const meter=by('backup-meter')

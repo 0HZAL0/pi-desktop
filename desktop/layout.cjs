@@ -54,10 +54,15 @@ module.exports=async(win,dir)=>{
   await js('recent()')
   await js("settings()")
   await shot('settings')
+  await checkScrollbars(wc,js)
   await js("modal.close();manageFeatures()")
   await shot('features')
   await js("modal.close();active('项目概览');render([{role:'user',content:'帮我整理一下项目的目录结构。'},{role:'assistant',content:'## 项目结构\\n\\nPi Desktop 使用 Electron 构建，主要包含以下模块。\\n\\n- 主进程与 Pi 的通信\\n- 桌面窗口和对话界面\\n- 本地会话管理\\n\\n```sh\\nnpm run desktop\\n```'}])")
   await shot('chat')
+  await js("render([{role:'assistant',content:'~~~js\\n'+ 'x'.repeat(400)+'\\n~~~'}]);$('article pre').scrollLeft=64")
+  await sleep(180)
+  if(!await js("$('article pre').scrollLeft>0 && $('article pre').classList.contains('bar-scrolling') && !feed.classList.contains('bar-scrolling')"))
+    throw Error('Code scrollbar did not scroll independently')
   const titleAligned=await js(`(async()=>{
     motion.sync()
     const gap=()=>by('title').getBoundingClientRect().left-by('mode').getBoundingClientRect().right
@@ -93,6 +98,44 @@ module.exports=async(win,dir)=>{
   // Let the final resize and queued dialog close events settle before hover tests.
   await sleep(150)
   await js('motion.sync();input.focus()')
+}
+
+async function checkScrollbars(wc,js){
+  const {x,y,width}=await js(`(()=>{
+    const list=by('list'),r=list.getBoundingClientRect()
+    return {x:Math.round(r.right-6),y:Math.round(r.top+50),width:list.firstChild.getBoundingClientRect().width}
+  })()`)
+  const mouse=(type,x,y,pressed=false)=>wc.sendInputEvent({type,x,y,button:'left',clickCount:1,modifiers:pressed?['leftButtonDown']:[]})
+  const check=async(size,label)=>{
+    const state=await js(`(()=>{
+      const list=by('list'),css=getComputedStyle(list),row=list.firstChild.getBoundingClientRect()
+      return {size:parseFloat(css.getPropertyValue('--bar-width')),width:row.width,top:list.scrollTop}
+    })()`)
+    if(state.size!==size||Math.abs(state.width-width)>.1)throw Error('Scrollbar '+label+' '+JSON.stringify(state))
+    return state.top
+  }
+  mouse('mouseMove',x-100,y)
+  await sleep(650)
+  await check(0,'row hover')
+  wc.sendInputEvent({type:'mouseWheel',x:x-100,y,deltaX:0,deltaY:-72,canScroll:true})
+  await sleep(240)
+  const start=await check(4,'scroll')
+  if(start<=0)throw Error('Wheel did not scroll settings')
+  await sleep(660)
+  await check(0,'idle')
+  mouse('mouseMove',x,y+60)
+  await sleep(680)
+  await check(6,'edge hover')
+  mouse('mouseDown',x,y+60,true)
+  try{
+    mouse('mouseMove',x-32,y+135,true)
+    await sleep(680)
+    if(await check(6,'drag outside')<=start)throw Error('Scrollbar drag did not move')
+  }finally{mouse('mouseUp',x-32,y+135)}
+  await sleep(850)
+  await check(0,'released')
+  await js("by('list').scrollTop=0")
+  console.log('PASS scrollbar edge, scroll, drag, idle and stable row width')
 }
 
 // Runs inside the isolated test window. No model requests or saved preferences.
@@ -300,7 +343,14 @@ function measure(){
         by('filter').value='test'
         by('filter').oninput()
         same('search input position',r('#filter').top,top)
-      }else same('modal Y',y('dialog[open]'),innerHeight/2)
+      }else{
+        same('modal Y',y('dialog[open]'),innerHeight/2)
+        const row=by('list').firstChild.getBoundingClientRect()
+        const border=parseFloat(getComputedStyle(modal).borderRightWidth)
+        same('settings left gutter',row.left-panel.left-border,16)
+        same('settings right gutter',panel.right-border-row.right,16)
+        same('settings scrollbar axis',panel.right-border-r('#list').right+6,8)
+      }
       fit('#list')
       if(modal.scrollHeight>modal.clientHeight+1)errors.push('dialog overflow')
       if(!by('back').hidden){

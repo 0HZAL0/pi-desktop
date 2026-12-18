@@ -29,7 +29,6 @@ function alignInsets(){
   root.style.setProperty('--slider-pad',snap(3)+'px')
   root.style.setProperty('--rail-pad',snap(5)+'px')
   root.style.setProperty('--menu-pad',snap(6)+'px')
-  root.style.setProperty('--scrollbar',snap(6)+'px')
   root.style.setProperty('--divider-height',snap(1)+'px')
   // Snap the right edge from the same origin as the avatar's left edge.
   root.style.setProperty('--rail-end',(snap(9)-snap(5))+'px')
@@ -121,8 +120,16 @@ modal.onclick=e=>{if(e.target===modal){
 function visibleChats(){
   return info.library.chats.filter(c=>!c.archivedAt&&assistantUI.matches(c))
 }
+async function toggleSessionPin(c){
+  await call('pin',{id:c.id,pinned:!c.pinnedAt})
+  await refreshLibrary({pinId:c.id})
+  for(const glyph of document.querySelectorAll(`:is(#recent,#project-groups) [data-chat-id="${CSS.escape(c.id)}"] .pin-action svg`)){
+    motion.reveal(glyph,3,155)
+  }
+}
 function sessionRow(c){
   const row=el('div','recent-row')
+  row.dataset.chatId=c.id
   const b=button(null,c.title,()=>openChat(c.id))
   b.setAttribute('aria-haspopup','menu')
   row.oncontextmenu=e=>showSidebarMenu(e,row,{session:c})
@@ -130,10 +137,7 @@ function sessionRow(c){
   b.dataset.tip=c.pinnedAt&&c.folder!==info.root?projectName(c.folder)+' · '+c.title:c.title
   const archive=sessionAction(c,'archive',true)
   archive.className='archive-action'
-  const pin=button(c.pinnedAt?'pin-off':'pin','',async()=>{
-    await call('pin',{id:c.id,pinned:!c.pinnedAt})
-    await refreshLibrary()
-  })
+  const pin=button(c.pinnedAt?'pin-off':'pin','',()=>toggleSessionPin(c))
   pin.className='pin-action'
   pin.ariaLabel=c.pinnedAt?'取消置顶':'置顶'
   row.append(b,pin,archive)
@@ -143,6 +147,7 @@ function projectGroup(folder,chats){
   const group=el('div','project-group')
   const header=el('div','project-row')
   const list=el('div','project-sessions')
+  list.dataset.folder=folder
   list.hidden=info.library.projectMeta?.[folder]?.folded===true
   const folderIcon=()=>list.hidden?'folder':'folder-open'
   const original=info.library.projectMeta?.[folder]?.unlinked
@@ -162,9 +167,8 @@ function projectGroup(folder,chats){
   toggle.dataset.tip=original?'未关联 · '+original:folder
   if(projectPin(folder))toggle.append(icon('pin'))
   toggle.ariaExpanded=String(!list.hidden)
-  const unpinned=chats.filter(c=>!c.pinnedAt)
-  if(unpinned.length)list.append(...unpinned.map(sessionRow))
-  else list.append(el('div','project-empty',chats.length?'会话均已置顶':'暂无会话'))
+  if(chats.length)list.append(...chats.map(sessionRow))
+  else list.append(el('div','project-empty','暂无会话'))
   const add=button(original?'link':'plus','',()=>original?call('associate',folder).catch(fail):openChat(null,chat?.mode,folder))
   add.className='project-new'
   add.ariaLabel=original?'关联文件夹':'在此项目中新建会话'
@@ -194,22 +198,109 @@ for(const toggle of historyToggles){
 window.addEventListener('storage',e=>{
   if(e.key?.startsWith('sidebar.fold.'))syncHistoryFolds()
 })
-function recent(){
+function hideSidebarItems(targets){
+  // Start all copies in the same frame, including bulk project archives.
+  for(const target of targets){
+    target.classList.add('session-motion')
+    target.inert=target.hidden=true
+  }
+  for(const target of targets){
+    const remove=()=>{
+      if(!target.hidden)return
+      if(target===by('pinned-group'))by('pinned').replaceChildren()
+      else{
+        const parent=target.parentElement
+        target.remove()
+        if(parent===by('project-groups')&&!parent.childElementCount)parent.hidden=true
+      }
+    }
+    const exit=target.getAnimations().find(a=>a.transitionProperty==='display')
+    if(exit)exit.finished.then(remove,remove)
+    else remove()
+  }
+}
+function insertSession(c){
+  const project=Array.from(document.querySelectorAll('.project-sessions')).find(list=>list.dataset.folder===c.folder)
+  for(const list of [by('recent'),project]){
+    if(!list)continue
+    const empty=list.querySelector('.project-empty')
+    const row=sessionRow(c)
+    const visible=!list.closest('[hidden],[inert]')
+    if(visible)row.classList.add('session-motion')
+    list.prepend(row)
+    if(empty&&visible)hideSidebarItems([empty])
+    else empty?.remove()
+  }
+}
+function dismissSidebarItems(chats,removedProject){
+  const remaining=new Set(chats.map(c=>c.id))
+  const targets=new Set(),projects=new Set()
+  // A removed project owns its whole subtree. Do not animate its rows twice
+  // or insert an empty-project placeholder during the exit.
+  const removed=removedProject && Array.from(by('project-groups').children)
+    .find(group=>group.querySelector('.project-sessions').dataset.folder===removedProject)
+  if(removed)targets.add(removed)
+  const hidePins=!chats.some(c=>c.pinnedAt)
+  for(const row of by('history-list').querySelectorAll('.recent-row:not([hidden])')){
+    if(remaining.has(row.dataset.chatId)||removed?.contains(row))continue
+    const list=row.parentElement
+    targets.add(list===by('pinned')&&hidePins?by('pinned-group'):row)
+    if(list.classList.contains('project-sessions'))projects.add(list)
+  }
+  if(!targets.size)return false
+  hideSidebarItems(targets)
+  for(const list of projects){
+    if(!list.querySelector('.recent-row:not([hidden])')){
+      list.append(el('div','project-empty session-motion','暂无会话'))
+    }
+  }
+  return true
+}
+function renderPinned(pinned,pinId){
+  const group=by('pinned-group'),list=by('pinned')
+  const index=pinId?pinned.findIndex(c=>c.id===pinId):-1
+  const row=pinId&&Array.from(list.children).find(r=>r.dataset.chatId===pinId)
+  if(!row&&index<0){
+    group.classList.remove('session-motion')
+    group.inert=group.hidden=!pinned.length
+    list.replaceChildren(...pinned.map(sessionRow))
+    return
+  }
+  // The first and last shortcut include the heading, even when the list is folded.
+  const whole=group.hidden||!pinned.length
+  const target=whole?group:row||sessionRow(pinned[index])
+  if(index<0)return hideSidebarItems([target])
+  target.classList.add('session-motion')
+  if(whole)list.replaceChildren(...pinned.map(sessionRow))
+  else if(list.children[index]!==target)list.insertBefore(target,list.children[index]||null)
+  target.inert=target.hidden=false
+}
+function recent(change){
   by('session-menu')?.hidePopover()
   syncHistoryFolds()
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
   const chats=visibleChats()
+  const animate=change && document.body.matches('.motion:not(.collapsed)') && !by('history-list').hidden && !modal.open
+  if(animate && change.createdId && chats[0]?.id===change.createdId){
+    by('history-list').querySelectorAll('.recent-row>.selected').forEach(button=>button.classList.remove('selected'))
+    return insertSession(chats[0])
+  }
+  if(animate && change.removing && dismissSidebarItems(chats,change.removedProject))return
   const pinned=chats.filter(c=>c.pinnedAt).sort((a,b)=>b.pinnedAt-a.pinnedAt)
-  by('pinned-group').hidden=!pinned.length
-  by('pinned').replaceChildren(...pinned.map(sessionRow))
+  renderPinned(pinned,animate?change.pinId:null)
   by('new-project').parentElement.hidden=by('projects-fold').hidden=info.mode===0
   by('new-recent').ariaLabel=info.mode===0?'新建会话':'新建会话（不关联项目）'
   const groups=by('project-groups')
   const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
-  groups.replaceChildren(...folders.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
-  by('recent').replaceChildren(...chats.filter(c=>!c.pinnedAt).map(sessionRow))
+  const items=folders.map(folder=>projectGroup(folder,sessions.get(folder)||[]))
+  const added=items[folders.indexOf(change?.createdProject)]
+  const reveal=added&&!by('projects-fold').inert
+  if(reveal&&animate)added.classList.add('session-motion')
+  groups.replaceChildren(...items)
+  by('recent').replaceChildren(...chats.map(sessionRow))
+  if(reveal)added.querySelector('.project-toggle').scrollIntoView({block:'nearest'})
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(direction=0){
@@ -281,6 +372,9 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
       assistantUI.remember()
       if(!slot)slot=assistantUI.restore(result.chat)
     }
+    const newBranch=result.chat.parentChat && chat?.mode===result.chat.mode && !changedAssistant &&
+      !info.library.chats.some(c=>c.id===result.chat.id)
+    const newProject=!id && chat?.mode===result.chat.mode && !info.library.folders.includes(result.chat.folder)
     ;({chat,models,model,info}=result)
     assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
@@ -294,7 +388,8 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     if(returning)motion.home()
     else if(changedAssistant&&!chat.title)motion.reveal(by('welcome'),6,205)
     syncMode()
-    recent();showModel();render(result.messages)
+    recent(newBranch?{createdId:chat.id}:newProject?{createdProject:chat.folder}:undefined)
+    showModel();render(result.messages)
     if(changedAssistant)motion.reveal(by('history-list'),4,155)
     if(result.warning||info.migrationWarning)note(result.warning||info.migrationWarning)
     if(assistantUI.missing())note('此会话缺少助手配置，请点击左下角选择本地助手后继续')
@@ -493,7 +588,7 @@ function settingsDisclosure(control){
   control.append(icon('chevron-down'))
   return control
 }
-function settingsDrawer(parent,key,glyph,label){
+function settingsDrawer(parent,key,glyph,label,description){
   const row=el('div','row settings-drawer')
   const fold=el('div','fold-region'),inner=el('div',''),panel=el('div','drawer-panel')
   fold.id='options-'+key
@@ -514,17 +609,23 @@ function settingsDrawer(parent,key,glyph,label){
   })
   expand.ariaExpanded='false'
   expand.setAttribute('aria-controls',fold.id)
-  const summary=el('em','')
+  const summary=el('em','',description)
   summary.id='summary-'+key
   expand.lastChild.append(summary)
   row.append(settingsDisclosure(expand))
+  let value
+  if(description){
+    value=el('span','drawer-value')
+    value.id='value-'+key
+    expand.append(value)
+  }
   inner.append(panel)
   fold.append(inner)
   parent.append(row,fold)
-  return {row,summary,panel}
+  return {row,summary,panel,value}
 }
 function attachmentDrawer(list){
-  const {panel,summary}=settingsDrawer(list,'attachment','paperclip','附件大小限制')
+  const {panel,summary,value:readout}=settingsDrawer(list,'attachment','paperclip','附件大小限制','每条消息的附件总大小上限')
   summary.id='attachment-summary'
   const {mb,defaultMB,maxMB}=info.attachmentLimit
   const group=el('div','attachment-size')
@@ -541,7 +642,9 @@ function attachmentDrawer(list){
   reset.id='reset-attachment-limit'
   reset.ariaLabel='恢复默认值 '+defaultMB+' MB'
   function refresh(){
-    if(field.validity.valid&&!slider.classList.contains('dragging'))slider.setValue(field.valueAsNumber)
+    const amount=field.validity.valid?field.valueAsNumber:info.attachmentLimit.mb
+    readout.textContent=amount+' MB'
+    if(!slider.classList.contains('dragging'))slider.setValue(amount)
     reset.disabled=field.valueAsNumber===defaultMB&&info.attachmentLimit.mb===defaultMB
     status.textContent=field.validity.valid?'':'请输入 1 至 '+maxMB+' 之间的整数'
   }
@@ -549,9 +652,8 @@ function attachmentDrawer(list){
     try{await call('setAttachmentLimit',value)}
     catch(e){field.value=info.attachmentLimit.mb;refresh();status.textContent=providerError(e)}
   }
-  summary.sync=()=>{
-    summary.textContent='每条消息的附件合计不超过 '+info.attachmentLimit.mb+' MB'
-    if(document.activeElement!==field&&!slider.classList.contains('dragging')){
+  summary.sync=(force=false)=>{
+    if(force||document.activeElement!==field&&!slider.classList.contains('dragging')){
       field.value=info.attachmentLimit.mb
       refresh()
     }
@@ -563,6 +665,10 @@ function attachmentDrawer(list){
     if(field.valueAsNumber!==info.attachmentLimit.mb)persist(field.valueAsNumber)
   }
   field.onkeydown=e=>{
+    if(e.key==='Escape'&&!e.isComposing&&field.valueAsNumber!==info.attachmentLimit.mb){
+      e.preventDefault()
+      summary.sync(true)
+    }
     if(e.key==='Enter'&&!e.isComposing){
       e.preventDefault()
       if(field.validity.valid)field.blur()
@@ -599,14 +705,22 @@ function manageFeatures(){
   list.replaceChildren()
   const switches=new Map(),counts=new Map()
   const choices=Object.fromEntries(features.pickerCounts.map(n=>[n,String(n)]))
+  let syncCounts
   function pickerDrawer(){
-    const {panel}=settingsDrawer(list,'picker-counts','sliders-horizontal','滑块显示数量')
+    const {panel,value:readout,summary}=settingsDrawer(list,'picker-counts','sliders-horizontal','滑块显示数量','模型 / 助手同时显示的数量')
+    summary.sync=refresh
+    syncCounts=(previewId,preview)=>{
+      const text=features.pickerSettings.map(({id})=>
+        id===previewId&&preview!=null?preview:features.pickerRows(id)).join(' / ')
+      if(readout.textContent!==text)readout.textContent=text
+    }
     for(const {id,name} of features.pickerSettings){
       const row=el('div','picker-count')
       const control=segments(choices,String(features.pickerRows(id)),value=>{
         change(()=>features.setPickerRows(id,Number(value)))
       })
       control.id='feature-'+id
+      control.previewOption=option=>syncCounts(id,option)
       control.setAttribute('role','group')
       control.ariaLabel='同时显示的'+name+'数量'
       const reset=button('rotate-ccw','',()=>change(()=>features.setPickerRows(id,features.defaultPickerRows)))
@@ -669,7 +783,7 @@ function manageFeatures(){
       control.setValue(String(value))
       reset.disabled=value===features.defaultPickerRows
     }
-    by('summary-picker-counts').textContent=features.pickerSettings.map(({id,name})=>name+' '+features.pickerRows(id)+' 个').join(' · ')
+    syncCounts()
     by('reset-features').disabled=features.foldLines===features.defaultFoldLines&&
       features.pickerSettings.every(({id})=>features.pickerRows(id)===features.defaultPickerRows)&&
       features.catalog.every(f=>features.enabled(f.id)===f.defaultOn)
@@ -1468,11 +1582,20 @@ async function finish(){
     const messages=await call('history')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     render(messages,follow,live)
-    info=await call('info');recent()
+    // A fast reply can finish while the newly saved row is still unfolding.
+    const alreadyFirst=info.library.chats[0]?.id===chat.id
+    info=await call('info')
+    if(!alreadyFirst||info.library.chats[0]?.id!==chat.id)recent()
   }
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='session-created'){
+    if(e.chat.id!==chat?.id||info.library.chats.some(c=>c.id===e.chat.id))return
+    info.library.chats.unshift(e.chat)
+    recent({createdId:e.chat.id})
+    return
+  }
   if(e.type==='assistants-changed'){
     await refreshLibrary()
     assistantUI.sync()
@@ -1487,6 +1610,10 @@ window.pi.listen(async e=>{
     if(e.ui)applyBackupUI(e.ui)
     if(e.settings)remindersUI.sync(e.settings)
     const next=await call('info')
+    if(e.kind==='config'){
+      info.attachmentLimit=next.attachmentLimit
+      by('attachment-summary')?.sync(true)
+    }
     const entry=next.library.chats.find(c=>c.id===chat?.id)
     const folder=next.library.folders.includes(chat?.folder)?chat.folder:next.root
     await openChat(entry?.id||null,next.mode,folder,true,false)

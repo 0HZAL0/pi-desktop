@@ -13,7 +13,7 @@ const appDir=path.resolve(__dirname,'..')
 const appId='io.github.0hzal0.pi-desktop'
 const appIcon=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(appDir,'build','icon.ico')
 const windowColors=dark=>dark
-  ?{color:'#262624',symbolColor:'#eee'}
+  ?{color:'#191919',symbolColor:'#eee'}
   :{color:'#faf9f5',symbolColor:'#444'}
 const test=process.argv.includes('--smoke')
 app.setName('Pi Desktop')
@@ -534,11 +534,13 @@ function createRuntime(win,initialId){
         }
         // Don't persist or send this turn until Pi acknowledges the selected policy.
         await promptControl('set',assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode())))
-        if(!current.title)current.title=title.slice(0,42)
+        const created=!current.title
+        if(created)current.title=title.slice(0,42)
         current.selectedModel=modelKey(activeModel)
         if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
+        if(created)send({type:'session-created',chat:current})
         const result=await rpc('prompt',{message,images})
         if(result?.disposition==='handled')settled()
         return result
