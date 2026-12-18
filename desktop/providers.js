@@ -21,6 +21,7 @@ function segments(options,initial,change,orientation='horizontal'){
     control.style.setProperty('--index',keys.indexOf(value))
     for(const b of control.children)b.ariaPressed=String(b.value===value)
   }
+  control.setValue=select
   control.selectOption=(value,direction=0)=>{select(value);change(value,direction)}
   for(const [value,label] of Object.entries(options)){
     const b=button(null,label,()=>control.selectOption(value))
@@ -282,8 +283,7 @@ function modelEditor(item,index,done){
       </div></div>
     </div>`
   d.append(fields)
-  const advanced=by('model-advanced'),toggle=advanced.previousElementSibling
-  toggle.prepend(icon('chevron-right'))
+  const advanced=by('model-advanced'),toggle=settingsDisclosure(advanced.previousElementSibling)
   toggle.onclick=()=>{
     advanced.inert=!advanced.inert
     toggle.ariaExpanded=String(!advanced.inert)

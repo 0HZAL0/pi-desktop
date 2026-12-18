@@ -67,6 +67,58 @@ function add({library,root,data},folder=root,mode=0){
   fs.writeFileSync(path.join(dir,'session.jsonl'),chats.writeSession(entries,folder))
   return c
 }
+const presets=require('./assistants.cjs')
+test('chat-only migration preserves offline transcripts, rollback, branches and mixed trash',async t=>{
+  const ctx=create(t),{library:l,root,data}=ctx,folder=path.join(data,'offline')
+  const first=add(ctx,folder),branch=add(ctx,folder),other=add(ctx,folder,1)
+  branch.parentChat=first.id
+  branch.archivedAt=12
+  const removed=add(ctx,folder),review=add(ctx,folder,1)
+  l.chats.splice(3)
+  l.trash.push({kind:'project',mode:0,folder,id:randomUUID(),deletedAt:123,chats:[removed,review]})
+  const before=JSON.stringify(l),source=chats.sessionFile(data,first)
+  const migrate=save=>presets.migrate(l,root,data,save,chats.sessionFile)
+  assert.throws(()=>migrate(()=>{throw Error('disk full')}),/disk full/)
+  assert.equal(JSON.stringify(l),before)
+  migrate(ctx.save)
+  assert.equal(l.chats[0].folder,root)
+  assert.equal(l.chats[1].archivedAt,12)
+  assert.equal(l.chats[1].parentChat,first.id)
+  assert.equal(chats.offlineMessages(data,l.chats[0]).length,2)
+  assert.equal(l.chats[2],other)
+  assert.equal(l.trash[0].chats[0],review)
+  assert.equal(l.trash[1].kind,'chat')
+  assert.equal(l.trash[1].deletedAt,123)
+  assert.ok(fs.existsSync(source))
+  migrate(()=>assert.fail('repeated migration'))
+  const dest=create(t)
+  const payload=await chats.snapshot({...ctx,library:JSON.parse(before)},all,async()=>{})
+  await chats.apply(dest,payload,'skip',async()=>{})
+  assert.equal(dest.library.chats[0].folder,dest.root)
+  assert.equal(dest.library.trash.find(t=>!t.mode).kind,'chat')
+})
+test('assistant isolation, overrides, duplicate names and optional export',async t=>{
+  const src=create(t),{library:l,save}=src
+  const id=presets.edit(l,save,{name:'A',avatar:'🦊',text:'custom',allowOverride:true})
+  const c=add(src)
+  c.assistantId=id
+  assert.equal(presets.prompt(l,c,'base'),'custom')
+  assert.equal(presets.prompt(l,{...c,mode:1},'review'),'review')
+  c.assistantPrompt=''
+  assert.equal(presets.prompt(l,c,'base'),'')
+  assert.throws(()=>presets.edit(l,save,{name:'A'}),/已存在/)
+  const config=require('./backup-settings.cjs')
+  assert.equal((await config.snapshot(src,{})).assistants,undefined)
+  const exported=await config.snapshot(src,{includeAssistants:true})
+  const dest=create(t)
+  const commit=await config.prepare(dest,exported,{includeAssistants:true})
+  commit()
+  assert.equal(dest.library.assistants[0].text,'custom')
+  const a=presets.find(l,id)
+  presets.edit(l,save,a,true)
+  assert.equal(presets.prompt(l,{...c,assistantPrompt:undefined},''),'custom')
+  assert.throws(()=>presets.edit(l,save,a),/其他窗口/)
+})
 test('authenticated backups reject corruption, wrong type and wrong passwords',async()=>{
   const p={keys:[{key:'secret'}]}
   await assert.rejects(pack('config',p),/密码/)
@@ -196,7 +248,8 @@ test('trash items, archived records and empty projects remain independently sele
 test('configuration does not disclose project paths and retains five local checkpoints',async t=>{
   const c=create(t)
   add(c,path.join(c.data,'private-project'))
-  const {file}=await c.config('export',{format:'piconfig',ui:{theme:'dark','sidebar.fold.0.recent-fold':'1'}})
+  const prefs=JSON.stringify({codeFold:true,foldLines:24,modelRows:7,assistantRows:3})
+  const {file}=await c.config('export',{format:'piconfig',ui:{theme:'dark','sidebar.fold.0.recent-fold':'1','pi.desktop.features.v1':prefs}})
   const bytes=fs.readFileSync(file)
   const {payload}=await unpack(bytes,'config')
   assert.equal(JSON.stringify(payload).includes('private-project'),false)
@@ -204,6 +257,7 @@ test('configuration does not disclose project paths and retains five local check
     const {token}=await c.config('preview',{bytes})
     const result=await c.config('apply',{policy:'overwrite',token,includeSettings:true})
     assert.equal(result.ui.theme,'dark')
+    assert.equal(result.ui['pi.desktop.features.v1'],prefs)
   }
   assert.equal((await c.config('list')).points.length,5)
   assert.equal((await c.chat('list')).points.length,0)

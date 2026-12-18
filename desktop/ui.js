@@ -20,28 +20,23 @@ function note(t=''){by('notice').textContent=t}
 function fail(e){note(e.message||e)}
 window.onunhandledrejection=e=>fail(e.reason)
 lucide.createIcons()
-// Trim the empty sides of the Lucide chevrons so the visible strokes align.
-$('#profile svg').setAttribute('viewBox','6 0 12 24')
-function alignRail(){
+function alignInsets(){
   const scale=window.devicePixelRatio
   const snap=value=>Math.round(value*scale)/scale
   const root=document.documentElement
+  // Use the same whole-pixel inset for each edge, including fractional display scales.
+  root.style.setProperty('--action-pad',snap(2)+'px')
+  root.style.setProperty('--slider-pad',snap(3)+'px')
   root.style.setProperty('--rail-pad',snap(5)+'px')
+  root.style.setProperty('--menu-pad',snap(6)+'px')
+  root.style.setProperty('--scrollbar',snap(6)+'px')
+  root.style.setProperty('--divider-height',snap(1)+'px')
   // Snap the right edge from the same origin as the avatar's left edge.
   root.style.setProperty('--rail-end',(snap(9)-snap(5))+'px')
-  matchMedia('(resolution: '+scale+'dppx)').addEventListener('change',alignRail,{once:true})
+  matchMedia('(resolution: '+scale+'dppx)').addEventListener('change',alignInsets,{once:true})
 }
-alignRail()
-const actions=[
-  ['pen-line','写作','帮我起草一篇文章，主题是'],
-  ['graduation-cap','学习','用简单的例子帮我理解'],
-  ['code-xml','编程','请帮我编写一段代码，实现'],
-  ['coffee','生活','帮我制定一份计划，目标是'],
-  ['lightbulb','头脑风暴','围绕这个主题，给我一些不同角度的创意：']
-]
-for(const [ico,label,prompt] of actions)by('tips').append(button(ico,label,()=>{
-  input.value+=prompt;input.focus();update()
-}))
+alignInsets()
+const assistantUI=createAssistantPicker()
 function update(){
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   by('send').disabled=!busy&&(!ready||chat?.unlinked||(!input.value.trim()&&!files.length))
@@ -51,6 +46,7 @@ function update(){
     by('send').replaceChildren(icon(glyph))
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
+  by('assistant').disabled=busy||(!ready&&!assistantUI.switching)
   by('model').disabled=!ready||busy||!!chat?.unlinked
   by('effort').disabled=!ready||busy||!model
   if(!ready||busy)endQuickPick()
@@ -63,6 +59,7 @@ function dialog(title,rows,placeholder=''){
   const dynamic=typeof rows==='function'
   by('back').hidden=by('feature-footer').hidden=true
   modal.classList.remove('managing','library')
+  by('assistant-scope').hidden=true
   modal.classList.toggle('chat-search',dynamic)
   by('heading').textContent=title
   const q=by('filter'),list=by('list')
@@ -95,7 +92,7 @@ function dialog(title,rows,placeholder=''){
       if(typeof item==='function'){item(list);continue}
       const [ico,label,desc,fn]=item
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageAccount,manageFeatures,manageUpdates,manageProviders,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageAccount,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageAccount)b.querySelector('em').id='account-summary'
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
@@ -122,7 +119,7 @@ modal.onclick=e=>{if(e.target===modal){
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.requestClose()
 }}
 function visibleChats(){
-  return info.library.chats.filter(c=>!c.archivedAt)
+  return info.library.chats.filter(c=>!c.archivedAt&&assistantUI.matches(c))
 }
 function sessionRow(c){
   const row=el('div','recent-row')
@@ -205,6 +202,8 @@ function recent(){
   const pinned=chats.filter(c=>c.pinnedAt).sort((a,b)=>b.pinnedAt-a.pinnedAt)
   by('pinned-group').hidden=!pinned.length
   by('pinned').replaceChildren(...pinned.map(sessionRow))
+  by('new-project').parentElement.hidden=by('projects-fold').hidden=info.mode===0
+  by('new-recent').ariaLabel=info.mode===0?'新建会话':'新建会话（不关联项目）'
   const groups=by('project-groups')
   const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
@@ -252,9 +251,9 @@ function active(title){
   updatePlaceholder()
 }
 function updatePlaceholder(){
-  const name=assistantName(model)
+  const name=assistantUI.current()?.name||assistantName(model)
   input.placeholder=chat.title?(name?'回复 '+name+'…':'回复…'):
-    ['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
+    assistantUI.current()?'发消息给'+name+'…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
 }
 let pendingReload,providersChanged=false
 function syncHistory(){
@@ -269,37 +268,56 @@ function syncHistory(){
   if(chat?.id===id)return openChat(id,0,info.root,true,false)
 }
 async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true,slot){
-  closeWheelPick()
+  if(!assistantUI.switching)closeWheelPick()
   if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
   if(confirmation.open&&!(keep&&!remember))return
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note();update()
   try{
-    const result=await call('open',{id,mode,folder,remember,resume:slot?.id,slotFolder:slot?.folder})
+    const result=await call('open',{id,mode,folder,remember,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
+    if(assistantUI.superseded())return
+    const changedAssistant=chat?.mode===0&&result.chat.mode===0&&(chat.assistantId||'')!==(result.chat.assistantId||'')
+    if(changedAssistant&&!assistantUI.switching){
+      assistantUI.remember()
+      if(!slot)slot=assistantUI.restore(result.chat)
+    }
     ;({chat,models,model,info}=result)
+    assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
-    motion.layout(()=>{
-      if(!keep){
-        const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)?slot:null
-        input.value=draft?.text??''
-        files=features.enabled('attachments')?draft?.files??[]:[]
-        attachments()
-      }
-      active(chat.title)
-    })
+    if(!keep){
+      const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)?slot:null
+      input.value=draft?.text??''
+      files=features.enabled('attachments')?draft?.files??[]:[]
+      attachments()
+    }
+    active(chat.title)
     if(returning)motion.home()
+    else if(changedAssistant&&!chat.title)motion.reveal(by('welcome'),6,205)
     syncMode()
     recent();showModel();render(result.messages)
-    if(result.warning)note(result.warning)
+    if(changedAssistant)motion.reveal(by('history-list'),4,155)
+    if(result.warning||info.migrationWarning)note(result.warning||info.migrationWarning)
+    if(assistantUI.missing())note('此会话缺少助手配置，请点击左下角选择本地助手后继续')
     if(chat.title)motion.reveal(feed,9,205)
-    ready=true;input.focus()
+    ready=true;if(!assistantUI.switching)input.focus()
   }catch(e){if(chat)syncMode();fail(e)}
   finally{opening=false;update();syncHistory()}
 }
 function searchChats(){
-  dialog('搜索会话',searchResults,'搜索标题、会话内容、项目名或路径')
+  dialog('搜索会话',searchResults,chat.mode?'搜索标题、会话内容、项目名或路径':'搜索标题或会话内容')
+  const scope=by('assistant-scope')
+  if(!chat.mode&&(info.assistants.length||info.library.chats.some(c=>c.assistantId))){
+    scope.hidden=false
+    scope.ariaPressed='false'
+    scope.textContent='全部助手'
+    scope.onclick=()=>{
+      scope.ariaPressed=String(scope.ariaPressed!=='true')
+      by('filter').oninput()
+    }
+  }
 }
 function searchResults(query,list){
+  const results=by('assistant-scope').hidden||by('assistant-scope').ariaPressed!=='true'?visibleChats():info.library.chats.filter(c=>!c.archivedAt)
   const pattern=new RegExp(RegExp.escape(query),'giu')
   function highlight(node,text){
     let start=0
@@ -322,7 +340,7 @@ function searchResults(query,list){
     })
     const title=highlight(el('span',''),c.title)
     const project=projectName(c.folder)
-    const detail=project===folderName(c.folder)?c.folder:project+' · '+c.folder
+    const detail=!c.mode?assistantTitle(c.assistantId):project===folderName(c.folder)?c.folder:project+' · '+c.folder
     title.append(highlight(el('em',''),detail))
     b.append(title)
     row.append(b)
@@ -331,11 +349,13 @@ function searchResults(query,list){
     return title
   }
   const matches=[]
-  for(const c of visibleChats()){
+  for(const c of results){
     const index=c.title.search(pattern)
     let rank
     if(index===0)rank=c.title.length===query.length?0:1
     else if(index>0)rank=2
+    else if(!c.mode&&assistantTitle(c.assistantId).search(pattern)>=0)rank=3
+    else if(!c.mode)continue
     else if(projectName(c.folder).search(pattern)>=0)rank=3
     else if(c.folder.search(pattern)>=0)rank=4
     else continue
@@ -348,7 +368,7 @@ function searchResults(query,list){
     if(!hits){status.textContent='无法搜索会话内容';return}
     status.remove()
     for(const [id,hit] of hits)hitsById.set(id,hit)
-    for(const c of visibleChats()){
+    for(const c of results){
       const hit=hitsById.get(c.id)
       if(!hit)continue
       const title=shown.get(c.id)||add(c)
@@ -357,19 +377,20 @@ function searchResults(query,list){
     if(!shown.size)list.append(el('p','','暂无结果'))
   }
 }
-function projectSettings(){manageLibrary('project')}
+function projectSettings(){manageLibrary(chat.mode?'project':'chat')}
 function trashSettings(){manageLibrary('trash')}
 function settings(){
   dialog('设置',[
     ['user-round','本地账户',info.user,manageAccount],
     ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
+    ['scroll-text','系统提示词','分别管理聊天、查阅和编程模式的提示词',manageSystemPrompts],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
     attachmentDrawer,
     remindersUI.render,
-    ['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
+    !chat.mode?['messages-square','会话管理','查看助手会话和归档',projectSettings]:['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
     ['settings-2','软件配置备份','导入或导出设置、提供商与 API 密钥',configBackup],
-    ['archive','聊天记录备份','按模式、项目或会话导入导出聊天记录',chatBackup],
+    ['archive','聊天记录备份','按模式、助手或会话导入导出聊天记录',chatBackup],
     ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
     ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
     ['download','检查更新',updateSummary(),manageUpdates],
@@ -394,7 +415,7 @@ function showAccount({name,avatar}){
   paintAvatar($('#profile .avatar'),name,avatar)
   if(by('account-summary'))by('account-summary').textContent=name
   const h=new Date().getHours()
-  by('greeting').textContent=(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+name
+  by('greeting').textContent=assistantUI.current()?.name||(h<6?'夜深了':h<12?'早上好':h<14?'中午好':h<18?'下午好':'晚上好')+'，'+name
   by('greeting').dataset.tip=by('greeting').textContent
 }
 function manageAccount(){
@@ -467,6 +488,11 @@ function manageAccount(){
   panel.append(line,label,status,el('small','','头像和名称仅在本机的 Pi Desktop 中显示，不会更改 Windows 账户。'),login,footer)
   refresh();resize();motion.page(1);field.select()
 }
+function settingsDisclosure(control){
+  control.classList.add('settings-disclosure')
+  control.append(icon('chevron-down'))
+  return control
+}
 function settingsDrawer(parent,key,glyph,label){
   const row=el('div','row settings-drawer')
   const fold=el('div','fold-region'),inner=el('div',''),panel=el('div','drawer-panel')
@@ -475,14 +501,23 @@ function settingsDrawer(parent,key,glyph,label){
   const expand=button(glyph,label,()=>{
     fold.inert=!fold.inert
     expand.ariaExpanded=String(!fold.inert)
+    if(!fold.inert&&parent===by('list')&&fold===parent.lastElementChild){
+      // Keep the last drawer visible as its height grows, including with motion off.
+      const reveal=()=>{
+        if(fold.inert||!fold.isConnected||!modal.open)return
+        const overflow=fold.getBoundingClientRect().bottom-parent.getBoundingClientRect().bottom
+        if(overflow>0)parent.scrollTop+=Math.ceil(overflow)
+        if(fold.getAnimations().some(a=>a.transitionProperty==='grid-template-rows'))requestAnimationFrame(reveal)
+      }
+      requestAnimationFrame(reveal)
+    }
   })
   expand.ariaExpanded='false'
   expand.setAttribute('aria-controls',fold.id)
   const summary=el('em','')
   summary.id='summary-'+key
   expand.lastChild.append(summary)
-  expand.append(icon('chevron-down'))
-  row.append(expand)
+  row.append(settingsDisclosure(expand))
   inner.append(panel)
   fold.append(inner)
   parent.append(row,fold)
@@ -540,10 +575,16 @@ function attachmentDrawer(list){
 }
 function applyFeatures(){
   motion.sync()
-  by('tips').hidden=!features.enabled('tips')
   by('history-list').hidden=!features.enabled('recent')
   by('add').hidden=!features.enabled('attachments')
   document.body.classList.toggle('hide-copy',!features.enabled('copy'))
+  document.body.classList.toggle('hide-code-copy',!features.enabled('codeCopy'))
+  document.body.classList.toggle('syntax',features.enabled('syntax'))
+  document.body.classList.toggle('line-numbers',features.enabled('lineNumbers'))
+  for(const button of article.querySelectorAll('.code-wrap:not([data-override])')){
+    setCodeWrap(button,features.enabled('codeWrap'))
+  }
+  for(const body of article.querySelectorAll('.code-body'))syncCodeFold(body)
   update()
 }
 function manageFeatures(){
@@ -556,7 +597,64 @@ function manageFeatures(){
   by('back').onclick=settings
   const list=by('list'), summary=by('feature-status')
   list.replaceChildren()
-  const switches=new Map()
+  const switches=new Map(),counts=new Map()
+  const choices=Object.fromEntries(features.pickerCounts.map(n=>[n,String(n)]))
+  function pickerDrawer(){
+    const {panel}=settingsDrawer(list,'picker-counts','sliders-horizontal','滑块显示数量')
+    for(const {id,name} of features.pickerSettings){
+      const row=el('div','picker-count')
+      const control=segments(choices,String(features.pickerRows(id)),value=>{
+        change(()=>features.setPickerRows(id,Number(value)))
+      })
+      control.id='feature-'+id
+      control.setAttribute('role','group')
+      control.ariaLabel='同时显示的'+name+'数量'
+      const reset=button('rotate-ccw','',()=>change(()=>features.setPickerRows(id,features.defaultPickerRows)))
+      reset.id='reset-'+id
+      reset.ariaLabel='恢复'+name+'滑块默认值 '+features.defaultPickerRows+' 个'
+      counts.set(id,{control,reset})
+      row.append(el('span','',name+'滑块'),control,reset)
+      panel.append(row)
+    }
+  }
+  let syncFold
+  function foldDrawer(toggle,ico,name,detail){
+    const {row,panel,summary}=settingsDrawer(list,'code-fold',ico,name)
+    row.append(toggle)
+    const group=el('div','attachment-size'),field=el('input','')
+    const label='自动折叠行数',initial=features.defaultFoldLines
+    Object.assign(field,{id:'code-fold-lines',type:'number',min:1,step:1,required:true,ariaLabel:label})
+    const persist=n=>change(()=>features.setFoldLines(n))
+    const slider=numberSlider({id:'code-fold-lines-range',min:1,max:100,value:features.foldLines,unit:' 行',
+      allowOverflow:true,oninput:n=>{field.value=n},onchange:persist})
+    slider.ariaLabel=label
+    const reset=button('rotate-ccw','',()=>persist(initial))
+    reset.id='reset-code-fold-lines'
+    reset.ariaLabel='恢复默认值 '+initial+' 行'
+    const valid=()=>field.validity.valid&&Number.isSafeInteger(field.valueAsNumber)
+    field.oninput=()=>{
+      if(valid())slider.setValue(field.valueAsNumber)
+      reset.disabled=field.valueAsNumber===initial&&features.foldLines===initial
+    }
+    field.onchange=()=>{
+      if(valid()&&field.valueAsNumber!==features.foldLines)persist(field.valueAsNumber)
+      else syncFold()
+    }
+    field.onblur=()=>syncFold()
+    field.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.isComposing){e.preventDefault();field.blur()}
+    }
+    syncFold=()=>{
+      const enabled=features.enabled('codeFold')
+      summary.textContent='超过 '+features.foldLines+' 行时自动折叠'
+      group.inert=field.disabled=!enabled
+      reset.disabled=!enabled||features.foldLines===initial
+      field.value=features.foldLines
+      slider.setValue(features.foldLines)
+    }
+    group.append(slider,field,el('span','','行'),reset)
+    panel.append(group,el('small','',detail+'超过 100 行可手动输入。'))
+  }
   function refresh(){
     let count=0
     for(const [id,b] of switches){
@@ -565,17 +663,28 @@ function manageFeatures(){
       if(on)count++
     }
     summary.textContent='已开启 '+count+' / '+switches.size+' · 自动保存在本机'
-    by('reset-features').disabled=features.catalog.every(f=>features.enabled(f.id)===f.defaultOn)
+    syncFold()
+    for(const [id,{control,reset}] of counts){
+      const value=features.pickerRows(id)
+      control.setValue(String(value))
+      reset.disabled=value===features.defaultPickerRows
+    }
+    by('summary-picker-counts').textContent=features.pickerSettings.map(({id,name})=>name+' '+features.pickerRows(id)+' 个').join(' · ')
+    by('reset-features').disabled=features.foldLines===features.defaultFoldLines&&
+      features.pickerSettings.every(({id})=>features.pickerRows(id)===features.defaultPickerRows)&&
+      features.catalog.every(f=>features.enabled(f.id)===f.defaultOn)
   }
   function change(save){
-    try{save()}catch{summary.textContent='无法保存，请检查本机存储';return}
+    try{save()}catch{refresh();summary.textContent='无法保存，请检查本机存储';return}
     applyFeatures()
     refresh()
   }
   for(const {id,name,detail,icon:ico} of features.catalog){
-    const b=button(ico,name,()=>{
+    const folding=id==='codeFold'
+    const label=id==='recent'&&!chat.mode?'侧栏置顶与最近会话':name
+    const b=button(folding?null:ico,folding?'':label,()=>{
       const on=!features.enabled(id)
-      if(id==='attachments'&&!on&&(files.length||[...modeSlots.values()].some(s=>s.files.length))){
+      if(id==='attachments'&&!on&&(files.length||assistantUI.hasFiles()||[...modeSlots.values()].some(s=>s.files.length))){
         summary.textContent='请先移除或发送各模式的待发附件，再关闭此功能'
         return
       }
@@ -584,10 +693,12 @@ function manageFeatures(){
     b.id='feature-'+id
     b.setAttribute('role','switch')
     b.setAttribute('aria-label',name)
-    b.lastChild.append(el('em','',detail))
+    if(!folding)b.lastChild.append(el('em','',detail))
     b.append(el('span','toggle'))
     switches.set(id,b)
-    list.append(b)
+    if(folding)foldDrawer(b,ico,name,detail)
+    else list.append(b)
+    if(id==='recent')pickerDrawer()
   }
   by('reset-features').onclick=()=>change(features.reset)
   refresh()
@@ -598,7 +709,7 @@ function manageFeatures(){
 }
 applyFeatures()
 motion.home(true)
-by('new').onclick=()=>openChat(null,chat?.mode,chat?.unlinked?info.root:chat?.folder)
+by('new-collapsed').onclick=by('new').onclick=()=>openChat(null,chat?.mode,chat?.unlinked?info.root:chat?.folder)
 by('new-recent').onclick=()=>openChat(null,chat?.mode,info.root)
 function syncMode(){
   modeSwitch.style.setProperty('--index',chat.mode)
@@ -613,7 +724,7 @@ async function switchMode(index,keyboard=false){
   if(!ready||busy||opening||confirmation.open)return
   if(chat.mode!==index){
     const folder=chat.folder
-    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files})
+    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files,assistantId:chat.assistantId})
     const slot=modeSlots.get(index)
     await openChat(null,index,null,false,true,slot)
     if(ready&&chat.mode===index)modeSlots.delete(index)
@@ -629,9 +740,10 @@ modeButtons.forEach((button,i)=>{
   button.onclick=e=>switchMode(i,e.detail===0)
 })
 bindSlider(modeSwitch,switchMode)
-by('search').onclick=searchChats
+by('search-collapsed').onclick=by('search').onclick=searchChats
 by('profile').onclick=settings
 by('show').onclick=by('hide').onclick=()=>{
+  assistantUI.close();closeWheelPick();endQuickPick()
   const collapsed=document.body.classList.toggle('collapsed')
   $('aside').inert=collapsed
   if(document.activeElement!==input)by(collapsed?'show':'hide').focus({preventScroll:true})
@@ -639,52 +751,72 @@ by('show').onclick=by('hide').onclick=()=>{
 const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
 const quickMenu=by('quick-menu')
 let wheelPick
+const pickers=new Map([
+  [by('model'),()=>({
+    options:models,maxRows:features.pickerRows('modelRows'),wide:true,selected:o=>o.provider===model?.provider&&o.id===model.id,
+    label:o=>o.name||o.id,commit:chooseModel
+  })],
+  [by('effort'),()=>({
+    options:[...by('effort-track').querySelectorAll('button')],blocked:()=>by('effort-track').firstChild?.inert,
+    selected:o=>o.ariaPressed==='true',label:o=>o.textContent,
+    commit:(o,direction)=>o.parentElement.selectOption(o.value,direction)
+  })],
+  [by('assistant'),()=>assistantUI.quick()]
+])
 function startQuickPick(h){
-  const pickingModel=h.trigger===by('model')
-  const options=pickingModel?models:[...by('effort-track').querySelectorAll('button')]
-  if(!options.length||h.trigger.disabled||by('effort-track').firstChild?.inert)return
-  const selected=options.findIndex(o=>pickingModel?
-    o.provider===model?.provider&&o.id===model.id:o.ariaPressed==='true')
-  h.index=h.start=Math.max(0,selected)
-  h.commit=(i,direction=0)=>pickingModel?chooseModel(options[i],direction):
-    options[i].parentElement.selectOption(options[i].value,direction)
-  for(const menu of [modelMenu,by('effort-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
+  const picker=pickers.get(h.trigger)()
+  const {options,wide,rail}=picker
+  if(!options.length||h.trigger.disabled||picker.blocked?.())return
+  h.index=h.start=Math.max(0,options.findIndex(picker.selected))
+  h.blocked=picker.blocked
+  h.commit=(i,direction=0)=>picker.commit(options[i],direction)
+  for(const menu of [modelMenu,by('effort-menu'),by('assistant-menu')])if(menu.matches(':popover-open'))menu.hidePopover()
   h.track=el('div','segments vertical dragging')
   h.track.style.setProperty('--count',options.length)
   h.track.style.setProperty('--index',h.start)
   for(const o of options){
     const row=el('span','')
-    row.append(el('span','',pickingModel?o.name||o.id:o.textContent))
+    if(picker.avatar)row.append(picker.avatar(o))
+    row.append(el('span','',picker.label(o)))
     h.track.append(row)
   }
   if(!h.wheel)h.trigger.classList.add('dragging')
   quickMenu.classList.remove('wheel')
-  quickMenu.classList.toggle('models',pickingModel)
-  quickMenu.style.width=''
-  if(pickingModel)h.track.classList.add('measuring')
+  quickMenu.classList.toggle('models',!!wide)
+  quickMenu.classList.toggle('assistants',!!rail)
+  const button=h.trigger.getBoundingClientRect()
+  quickMenu.style.width=rail?button.width+'px':''
+  if(rail)h.track.style.setProperty('--rail-step',button.height+'px')
+  if(wide)h.track.classList.add('measuring')
   quickMenu.replaceChildren(h.track)
   quickMenu.showPopover()
-  const button=h.trigger.getBoundingClientRect()
+  if(rail){
+    const left=parseFloat(getComputedStyle(h.trigger).paddingLeft)-parseFloat(getComputedStyle(quickMenu).borderLeftWidth)
+    h.track.style.paddingLeft=left+'px'
+  }
   const width=quickMenu.getBoundingClientRect().width
   // Measure every name at the selected weight once, then keep the frame steady.
-  if(pickingModel){
+  if(wide){
     quickMenu.style.width=width+'px'
     h.track.classList.remove('measuring')
   }
-  quickMenu.style.left=Math.max(6,Math.min(innerWidth-width-6,button.left+(button.width-width)/2))+'px'
+  quickMenu.style.left=(rail?button.left:Math.max(6,Math.min(innerWidth-width-6,button.left+(button.width-width)/2)))+'px'
   h.step=h.track.firstChild.getBoundingClientRect().height
   h.origin=button.top+button.height/2-h.start*h.step
   h.inset=(h.track.getBoundingClientRect().height-options.length*h.step)/2+parseFloat(getComputedStyle(quickMenu).borderTopWidth)
+  const center=button.top+button.height/2
+  const half=h.step/2+h.inset
+  // The sidebar divider and account row are outside the assistant's usable area.
+  const below=rail?0:Math.max(0,Math.floor((innerHeight-center-half-6)/h.step))*h.step
+  h.rows=Math.min(options.length,picker.maxRows??options.length)
   if(h.wheel){
-    // The highlighted slot stays over the original trigger for the whole gesture.
-    const center=button.top+button.height/2
-    const half=h.step/2+h.inset
     const style=quickMenu.style
     style.top=style.height=''
     style.setProperty('--slot-top',center-half+'px')
     style.setProperty('--slot-height',2*half+'px')
-    style.setProperty('--above-limit',Math.min(3*h.step,center-half-6)+'px')
-    style.setProperty('--below-limit',Math.min(3*h.step,innerHeight-center-half-6)+'px')
+    style.setProperty('--above-limit',Math.floor(h.rows/2)*h.step+'px')
+    style.setProperty('--below-limit',below+'px')
+    style.setProperty('--window-span',(h.rows-1)*h.step+'px')
     style.setProperty('--travel',(options.length-1)*h.step+'px')
     style.setProperty('--wheel-offset',h.start*h.step+'px')
     quickMenu.scrollTop=0
@@ -694,7 +826,11 @@ function startQuickPick(h){
     quickMenu.classList.add('wheel')
     return
   }
-  previewQuickPick(button.top+button.height/2)
+  // Keep the grid anchored to the trigger and reserve whole rows at both edges.
+  h.pointerOffset=h.y-center
+  h.firstCenter=center-Math.floor((center-half-6)/h.step)*h.step
+  h.lastCenter=center+below
+  previewQuickPick(center)
 }
 function closeWheelPick(){
   if(!wheelPick)return
@@ -717,7 +853,7 @@ function stepWheelPick(trigger,direction){
       return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom
     }
     h.forward=e=>{
-      if(e.target.closest('#model,#effort'))return
+      if(e.target.closest('#model,#effort,#assistant'))return
       if(inside(e))trigger.onwheel(e)
     }
     h.stay=()=>{
@@ -735,7 +871,7 @@ function stepWheelPick(trigger,direction){
   h.stay()
   const next=h.index+direction
   const row=h.track.children[next]
-  if(!row||by('effort-track').firstChild?.inert)return
+  if(!row||h.blocked?.())return
   h.track.children[h.index].classList.remove('current')
   quickMenu.style.setProperty('--wheel-offset',next*h.step+'px')
   h.index=next
@@ -744,24 +880,36 @@ function stepWheelPick(trigger,direction){
 }
 for(const event of ['pointerdown','keydown','blur','resize'])window.addEventListener(event,closeWheelPick)
 function previewQuickPick(y){
-  const {track,index,origin,step,inset}=hold
+  const {track,index,origin,step,inset,firstCenter,lastCenter,rows}=hold
   const last=track.childElementCount-1
-  const value=Math.max(0,Math.min(last,(y-origin)/step))
-  track.style.setProperty('--index',value)
+  const center=Math.max(firstCenter,Math.min(y,lastCenter))
+  const value=Math.max(0,Math.min(last,(center-origin)/step))
   track.children[index].classList.remove('current')
   hold.index=Math.round(value)
   track.children[hold.index].classList.add('current')
-  // Clip the list, never shift the row under the pointer to fit the window.
-  const first=Math.max(0,Math.min(last-6,hold.index-3))
+  // The thumb follows the pointer until the last fully visible slot.
+  const first=Math.max(0,Math.min(last+1-rows,hold.index-Math.floor(rows/2)))
+  track.style.setProperty('--index',Math.max(first,Math.min(first+rows-1,value)))
   if(first===hold.first&&origin===hold.renderedOrigin)return
+  const opening=hold.first===undefined
   hold.first=first
   hold.renderedOrigin=origin
-  const start=origin-step/2-inset
-  const top=Math.max(6,start+first*step)
-  const bottom=Math.min(innerHeight-6,start+Math.min(first+7,last+1)*step+2*inset)
+  // The visual window may move, but the gesture's coordinate system must not.
+  const span=(rows-1)*step
+  const anchor=origin+first*step
+  const top=Math.max(firstCenter,Math.min(anchor,lastCenter-span))-step/2-inset
+  const height=rows*step+2*inset
   quickMenu.style.top=top+'px'
-  quickMenu.style.height=(bottom-top)+'px'
-  quickMenu.scrollTop=top-start
+  quickMenu.style.height=height+'px'
+  quickMenu.scrollTop=first*step
+  const lift=anchor+span-lastCenter
+  if(opening&&lift>0)hold.reveal=motion.liftPicker(quickMenu,top,height,lift)
+  else hold.reveal?.cancel()
+}
+function scrollQuickPick(h,direction){
+  if(hold!==h||h.index+direction<0||h.index+direction>=h.track.childElementCount)return
+  h.origin-=direction*h.step
+  previewQuickPick(h.y)
 }
 function endQuickPick(commit=false){
   if(!hold)return
@@ -769,17 +917,18 @@ function endQuickPick(commit=false){
   hold=null
   clearTimeout(h.timer)
   clearInterval(h.repeat)
+  h.reveal?.cancel()
   if(!h.track)return
   h.trigger.classList.remove('dragging')
   quickMenu.hidePopover()
   if(commit&&!h.trigger.disabled&&h.index!==h.start)h.commit(h.index)
 }
-for(const trigger of [by('model'),by('effort')]){
+for(const trigger of pickers.keys()){
   let suppressClick=false
   let delta=0,lastWheel=0
   trigger.onwheel=e=>{
     if(trigger.disabled||hold||e.buttons||e.ctrlKey||e.metaKey||e.shiftKey||!e.deltaY||
-      Math.abs(e.deltaX)>Math.abs(e.deltaY)||$('#model-menu:popover-open,#effort-menu:popover-open'))return
+      Math.abs(e.deltaX)>Math.abs(e.deltaY)||$('#model-menu:popover-open,#effort-menu:popover-open,#assistant-menu:popover-open'))return
     e.preventDefault()
     // Accumulate small trackpad deltas without carrying over a previous gesture.
     if(e.timeStamp-lastWheel>180||Math.sign(delta)!==Math.sign(e.deltaY))delta=0
@@ -807,18 +956,20 @@ for(const trigger of [by('model'),by('effort')]){
     if(hold?.id!==e.pointerId)return
     if(!hold.track)return cancelDrag(e)
     const h=hold
-    h.y=Math.max(12,Math.min(innerHeight-12,e.clientY))
+    h.y=e.clientY-h.pointerOffset
     previewQuickPick(h.y)
-    // Keep long lists reachable even when the composer is at the window bottom.
-    const edge=h.y<=12?-1:h.y>=innerHeight-12?1:0
+    // Crossing half a row advances once. Only dwelling at the window edge
+    // repeats, so small pointer movements cannot skip multiple options.
+    const beyond=h.y>=h.lastCenter+h.step/2?1:h.y<=h.firstCenter-h.step/2?-1:0
+    if(beyond&&beyond!==h.beyond){
+      h.beyond=beyond
+      scrollQuickPick(h,beyond)
+    }else if(h.y>h.firstCenter-h.step/4&&h.y<h.lastCenter+h.step/4)h.beyond=0
+    const edge=e.clientY<=12?-1:e.clientY>=innerHeight-12?1:0
     if(edge===h.edge)return
     clearInterval(h.repeat)
     h.edge=edge
-    if(edge)h.repeat=setInterval(()=>{
-      if(h.index+edge<0||h.index+edge>=h.track.childElementCount)return
-      h.origin-=edge*h.step
-      previewQuickPick(h.y)
-    },180)
+    if(edge)h.repeat=setInterval(()=>scrollQuickPick(h,edge),180)
   }
   trigger.onpointerup=trigger.onpointercancel=trigger.onlostpointercapture=e=>{
     if(hold?.id!==e.pointerId)return
@@ -928,11 +1079,162 @@ by('add').onclick=async()=>{
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open)addFiles(e.dataTransfer.files)}
 input.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}}
+// Keep Marked's escaped language token without allowing CSS classes in model output.
+class AnswerRenderer extends marked.Renderer{
+  code(token){
+    return super.code(token).replace('<code class="language-','<code data-language="')
+  }
+}
+const answerRenderer=new AnswerRenderer()
+const languageNames=new Map([
+  ['js','JavaScript'],['javascript','JavaScript'],['ts','TypeScript'],['typescript','TypeScript'],
+  ['jsx','JSX'],['tsx','TSX'],['html','HTML'],['css','CSS'],['vue','Vue'],['scss','SCSS'],
+  ['py','Python'],['python','Python'],['java','Java'],['kotlin','Kotlin'],['swift','Swift'],
+  ['c','C'],['cpp','C++'],['c++','C++'],['cs','C#'],['csharp','C#'],['c#','C#'],
+  ['go','Go'],['golang','Go'],['rs','Rust'],['rust','Rust'],['ruby','Ruby'],['php','PHP'],
+  ['sh','Shell'],['shell','Shell'],['bash','Bash'],['zsh','Zsh'],['powershell','PowerShell'],
+  ['ps1','PowerShell'],['pwsh','PowerShell'],['sql','SQL'],['json','JSON'],['xml','XML'],
+  ['yml','YAML'],['yaml','YAML'],['toml','TOML'],['md','Markdown'],['markdown','Markdown'],
+  ['text','纯文本'],['txt','纯文本'],['plaintext','纯文本'],['dockerfile','Dockerfile'],
+  ['bat','Batch'],['batch','Batch'],['cmd','Batch'],['dart','Dart']
+])
+// Only color fenced code. The sanitizer strips all model-provided CSS classes.
+const syntaxAliases=new Map([['vue','xml'],['shell','bash'],['cmd','dos'],['batch','dos'],['bat','dos'],['jsonc','json']])
+function highlightCode(code){
+  const tag=code.dataset.language?.toLowerCase()
+  if(!tag||code.childElementCount)return
+  const language=syntaxAliases.get(tag)||tag
+  if(!hljs.getLanguage(language)||hljs.getLanguage(language)===hljs.getLanguage('plaintext'))return
+  const source=code.textContent
+  const html=hljs.highlight(source,{language,ignoreIllegals:true}).value
+  const tokens=DOMPurify.sanitize(html,{RETURN_DOM_FRAGMENT:true,ALLOWED_TAGS:['span'],ALLOWED_ATTR:['class']})
+  if(tokens.textContent===source)code.replaceChildren(tokens)
+}
+// Marked terminates the final line with a newline. Count blank lines inside
+// the block, but don't add a row for that terminator.
+function updateLineNumbers(pre){
+  const body=pre.parentElement,text=pre.textContent
+  const count=(text.match(/\n/g)?.length||0)+(text.endsWith('\n')?0:1)
+  if(body.dataset.count===String(count))return
+  body.dataset.count=count
+  body.dataset.lines=Array.from({length:count},(_,i)=>i+1).join('\n')
+  syncCodeFold(body)
+}
+function syncCodeFold(body){
+  const region=body.closest('.code-region'),bar=region.previousElementSibling,fold=bar.querySelector('.code-fold')
+  const collapsed=fold.hasAttribute('data-override')?fold.dataset.override==='true':
+    features.enabled('codeFold')&&Number(body.dataset.count)>features.foldLines
+  if(collapsed)bar.dataset.lines=body.dataset.count
+  else delete bar.dataset.lines
+  if(fold.ariaExpanded===String(!collapsed))return
+  region.inert=collapsed
+  fold.ariaExpanded=String(!collapsed)
+  fold.ariaLabel=collapsed?'展开代码':'折叠代码'
+}
+// Anchor numbers to source line starts, even inside multiline syntax tokens.
+// Empty markers don't add characters to copy, search or streaming animations.
+function markLineStarts(pre){
+  if(pre.querySelector('.line-start'))return
+  const walker=document.createTreeWalker(pre,NodeFilter.SHOW_TEXT)
+  let next=walker.nextNode(),start=true,line=0
+  while(next){
+    let text=next
+    next=walker.nextNode()
+    while(text.length){
+      if(start){
+        const marker=el('span','line-start')
+        marker.dataset.line=++line
+        // A streaming character's fade span is removed when its animation ends.
+        let anchor=text
+        while(!anchor.previousSibling&&anchor.parentElement.matches('span'))anchor=anchor.parentElement
+        anchor.before(marker)
+      }
+      const end=text.data.indexOf('\n')
+      start=end!==-1
+      if(!start||end===text.length-1)break
+      text=text.splitText(end+1)
+    }
+  }
+}
+function setCodeWrap(button,on){
+  const body=button.closest('.code-block').querySelector('.code-body')
+  button.ariaPressed=String(on)
+  button.dataset.tip=on?'关闭自动换行':'开启自动换行'
+  body.classList.toggle('wrapped',on)
+  if(on)markLineStarts(body.querySelector('pre'))
+}
+// Keep the scroll container and button mounted between streaming deltas, even
+// when a delta arrives between pointerdown and click inside a list or quote.
+function updateMarkdown(parent,next){
+  const nodes=Array.from(next.childNodes)
+  for(const [i,node] of nodes.entries()){
+    const old=parent.childNodes[i]
+    const pre=node.nodeName==='PRE'&&old?.matches?.('.code-block')&&old.querySelector('pre')
+    if(!old)parent.append(node)
+    else if(pre&&pre.cloneNode(false).isEqualNode(node.cloneNode(false))){
+      const code=node.firstElementChild
+      // Keep completed blocks intact while later parts of a reply stream in.
+      if(code?.matches('code[data-language]')&&node.childNodes.length===1&&
+        code.dataset.language===pre.firstElementChild?.dataset.language&&pre.textContent===node.textContent&&
+        !pre.getAnimations({subtree:true}).length)continue
+      pre.replaceChildren(...node.childNodes)
+      updateLineNumbers(pre)
+    }else if(old.querySelector?.('.code-block')&&old.cloneNode(false).isEqualNode(node.cloneNode(false))){
+      updateMarkdown(old,node)
+    }else old.replaceWith(node)
+  }
+  while(parent.childNodes.length>nodes.length)parent.lastChild.remove()
+}
 function markdown(n,t){
-  n.innerHTML=DOMPurify.sanitize(marked.parse(t),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
-  for(const node of n.querySelectorAll('[title]')){
+  const content=DOMPurify.sanitize(marked.parse(t,{renderer:answerRenderer}),{RETURN_DOM_FRAGMENT:true,USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
+  for(const node of content.querySelectorAll('[title]')){
     node.dataset.tip=node.title
     node.removeAttribute('title')
+  }
+  if(n.querySelector('.code-block'))updateMarkdown(n,content)
+  else n.replaceChildren(content)
+  for(const pre of n.querySelectorAll('pre')){
+    if(pre.parentElement.closest('pre'))continue
+    let bar=pre.closest('.code-block')?.querySelector('.code-toolbar')
+    if(!pre.parentElement.matches('.code-body')){
+      const block=el('div','code-block'),body=el('div','code-body')
+      const region=el('div','fold-region code-region'),clip=el('div','')
+      bar=el('div','code-toolbar')
+      bar.setAttribute('role','group')
+      const fold=button('chevron-up','',()=>{
+        const offset=region.inert?0:bar.getBoundingClientRect().top-block.getBoundingClientRect().top
+        const reversing=region.inert&&body.style.marginTop&&region.getAnimations().length
+        region.classList.toggle('resuming',!!reversing)
+        fold.dataset.override=String(!region.inert)
+        syncCodeFold(body)
+        // Keep the visible code under the sticky toolbar while it fades away.
+        body.style.marginTop=offset>1?'-'+offset+'px':''
+        if(offset>1)block.scrollIntoView({block:'start'})
+      })
+      fold.className='code-fold'
+      const wrap=button('wrap-text','',()=>{
+        wrap.dataset.override=''
+        setCodeWrap(wrap,wrap.ariaPressed!=='true')
+      })
+      wrap.className='code-wrap'
+      wrap.ariaLabel='自动换行'
+      const copy=copyButton('复制代码',()=>pre.textContent.replace(/\n$/,''))
+      copy.className='code-copy'
+      bar.append(fold,wrap,copy)
+      pre.replaceWith(block)
+      body.append(pre)
+      clip.append(body)
+      region.append(clip)
+      block.append(bar,region)
+      updateLineNumbers(pre)
+    }
+    const code=pre.querySelector(':scope > code')
+    if(code)highlightCode(code)
+    const wrap=bar.querySelector('.code-wrap')
+    if(wrap.ariaPressed===null)setCodeWrap(wrap,features.enabled('codeWrap'))
+    else if(wrap.ariaPressed==='true')markLineStarts(pre)
+    const lang=code?.dataset.language||'纯文本'
+    bar.ariaLabel=languageNames.get(lang.toLowerCase())||lang
   }
 }
 function bottom(){feed.scrollTop=feed.scrollHeight}
@@ -972,7 +1274,22 @@ function locateMessage(query,hit){
     const ranges=messageRanges(message,pattern)
     if(!ranges.length)continue
     const highlight=new Highlight()
-    for(const range of ranges)highlight.add(range)
+    const regions=new Set()
+    for(const range of ranges){
+      const region=range.startContainer.parentElement.closest('.code-region')
+      if(region)regions.add(region)
+      highlight.add(range)
+    }
+    for(const region of regions){
+      const body=region.querySelector('.code-body')
+      if(region.inert){
+        region.previousElementSibling.querySelector('.code-fold').dataset.override='false'
+        body.style.marginTop=''
+        syncCodeFold(body)
+      }
+      // Search must measure the final layout, including a just-opened block.
+      for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
+    }
     CSS.highlights.set('search-hit',highlight)
     const range=ranges[0],rect=range.getClientRects()[0]
     if(!rect)return
@@ -1031,13 +1348,19 @@ function editMessage(n,bar,m,text){
   n.before(form);n.hidden=bar.hidden=true
   field.focus();motion.reveal(form,4,150)
 }
-function copyMessage(text,label){
+function copyButton(label,readText){
+  let reset
   const copy=button('copy','',async()=>{
-    await call('copy',text)
+    await call('copy',readText())
+    clearTimeout(reset)
     copy.replaceChildren(icon('check'));copy.ariaLabel='已复制'
-    setTimeout(()=>{copy.replaceChildren(icon('copy'));copy.ariaLabel=label},1400)
+    reset=setTimeout(()=>{copy.replaceChildren(icon('copy'));copy.ariaLabel=label},1400)
   })
   copy.ariaLabel=label
+  return copy
+}
+function copyMessage(text,label){
+  const copy=copyButton(label,()=>text)
   copy.className='copy-message'
   return copy
 }
@@ -1086,6 +1409,16 @@ function stopAnswerTimer(durationMs){
 }
 function render(messages,follow=true,completed=null){
   CSS.highlights.delete('search-hit')
+  // Finishing a turn rebuilds earlier answers. Keep each block's manual choices.
+  const overrides=new Map()
+  if(completed)for(const answer of article.querySelectorAll('.answer[data-message-key]')){
+    if(answer.querySelector('.code-toolbar [data-override]')){
+      overrides.set(answer.dataset.messageKey,Array.from(answer.querySelectorAll('.code-toolbar'),bar=>({
+        wrap:bar.querySelector('.code-wrap[data-override]')?.ariaPressed,
+        fold:bar.querySelector('.code-fold')?.dataset.override
+      })))
+    }
+  }
   article.replaceChildren()
   for(const m of messages){
     const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
@@ -1103,6 +1436,19 @@ function render(messages,follow=true,completed=null){
       const n=reuse?completed:el('div','answer')
       n.dataset.messageKey=m.role+':'+m.timestamp
       if(!reuse)markdown(n,text)
+      const choices=overrides.get(n.dataset.messageKey)
+      if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{
+        const {wrap,fold}=choices[i]||{}
+        if(wrap!=null){
+          const b=bar.querySelector('.code-wrap')
+          b.dataset.override=''
+          setCodeWrap(b,wrap==='true')
+        }
+        if(fold!=null){
+          bar.querySelector('.code-fold').dataset.override=fold
+          syncCodeFold(bar.nextElementSibling.querySelector('.code-body'))
+        }
+      })
       n.append(messageActions(n,m,text));article.append(n)
     }
     for(const p of parts)if(p.type==='toolCall')article.append(el('div','status','使用工具 · '+p.name))
@@ -1127,6 +1473,11 @@ async function finish(){
   finally{busy=false;update();syncHistory()}
 }
 window.pi.listen(async e=>{
+  if(e.type==='assistants-changed'){
+    await refreshLibrary()
+    assistantUI.sync()
+    return
+  }
   if(e.type==='account-changed'){
     if(info)showAccount(e.account)
     return
@@ -1199,7 +1550,8 @@ async function submit(replay){
   const attachmentBytes=replay?.attachmentBytes??attachmentSize(files)
   if(exceedsLimit(attachmentBytes))return
   if(!model)return models.length?by('model').click():settings()
-  const assistant=assistantName(model)
+  if(assistantUI.missing())return assistantUI.show()
+  const assistant=assistantUI.current()?.name||assistantName(model)
   const selected=replay?[]:[...files],images=replay?.images??[]
   let message=raw||'请分析附件。'
   const title=(raw||selected[0]?.name||'图片').slice(0,42)
@@ -1221,12 +1573,10 @@ async function submit(replay){
     const question=el('div','question',[raw,...selected.map(f=>f.name),...(replay&&images.length?['[图片]']:[])].join('\n'))
     const pendingBar=el('div','message-actions user-actions')
     pendingBar.append(copyMessage(message,'复制消息'))
-    motion.layout(()=>{
-      active(chat.title)
-      article.append(question,pendingBar,live,status)
-      if(!replay){input.value='';files=[];attachments()}
-      bottom()
-    })
+    active(chat.title)
+    article.append(question,pendingBar,live,status)
+    if(!replay){input.value='';files=[];attachments()}
+    bottom()
     motion.reveal(question,first?16:7,first?240:165)
     const r=await call('prompt',{message,images,title,attachmentBytes})
     if(r?.disposition==='handled')await finish()
@@ -1242,8 +1592,15 @@ article.onclick=e=>{
   const a=e.target.closest('a')
   if(!a)return
   e.preventDefault()
+  if(e.target.closest('button'))return
   if(/^https?:/i.test(a.href))call('link',a.href)
 }
+// Keep the textarea at its natural height so wrapping and scrolling never
+// depend on an intermediate frame of the wrapper's transition.
+const inputSize=new ResizeObserver(([entry])=>{
+  by('input-area').style.setProperty('--input-height',entry.borderBoxSize[0].blockSize+'px')
+})
+inputSize.observe(input,{box:'border-box'})
 input.oninput=update
 input.onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(features.enabled('enter')||e.ctrlKey)){

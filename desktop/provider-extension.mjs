@@ -5,7 +5,25 @@ export default async function(pi){
     process.once('disconnect',()=>reject(Error('模型配置连接已断开')))
     process.send('providers')
   })
-  process.disconnect()
+  let prompt='',session
+  pi.on('session_start',(_event,ctx)=>{session=ctx})
+  pi.on('before_agent_start',()=>prompt===null?undefined:{systemPrompt:prompt})
+  // Pi's Anthropic OAuth adapter prepends its own identity after before_agent_start.
+  // Keep the native path intact and preserve identical text explicitly set by the user.
+  pi.on('before_provider_request',({payload})=>{
+    const identity="You are Claude Code, Anthropic's official CLI for Claude."
+    if(prompt===null||payload?.system?.[0]?.text!==identity)return
+    const {system,...request}=payload
+    if(system.length>1)request.system=system.slice(1)
+    else if(prompt===identity)return
+    return request
+  })
+  process.on('message',({id,type,prompt:next})=>{
+    if(type==='set')prompt=next
+    else if(type!=='preview')return
+    const value=type==='preview'?session?.getSystemPrompt():undefined
+    if(process.connected)process.send({type:'prompt-response',id,value})
+  })
   for(const {provider,config,manualAnthropic} of providers){
     if(manualAnthropic){
       // Anthropic's SDK adds /v1 even when the gateway uses an unversioned path.

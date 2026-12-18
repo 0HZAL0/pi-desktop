@@ -1,0 +1,81 @@
+#assistant-divider{margin-top:auto;margin-bottom:calc(2 * var(--rail-pad) + var(--divider-height));flex:none}
+#assistant{width:100%;anchor-name:--assistant-trigger}
+body:has(#assistant-menu:popover-open) #assistant{background:var(--hover)}
+#assistant-picture .avatar,#quick-menu.assistants .avatar{font:18px "Segoe UI Emoji",sans-serif;background:var(--card);color:var(--ink)}
+.assistant-choice .avatar{--avatar:24px;font:16px "Segoe UI Emoji",sans-serif;background:var(--side);color:var(--ink)}
+.assistant-choice svg,.assistant-actions svg,#assistant-menu label svg{width:15px;height:15px;color:var(--soft)}
+#assistant-picture,#assistant-label{display:grid;overflow:hidden;min-width:0}
+#assistant-picture{flex:none}
+#assistant-picture>.avatar{grid-area:1/1}
+#assistant-label{flex:1;grid-template-columns:minmax(0,1fr)}
+#assistant-label>span{grid-area:1/1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#assistant-label>[aria-hidden]{width:0;min-width:100%}
+#assistant-hero{--avatar:1.45em;font:inherit;font-family:"Segoe UI Emoji",sans-serif;background:var(--side);color:var(--ink);letter-spacing:0}
+#assistant-menu{
+  position-anchor:--assistant-trigger;position-area:none;inset:auto auto auto anchor(left);
+  place-self:auto;margin:0;width:anchor-size(width);
+  transform-origin:bottom center;flex-direction:column
+}
+#assistant-menu:popover-open{display:flex}
+#assistant-menu label{display:flex;align-items:center;margin:0 6px;padding:9px 4px 11px;gap:8px;border-bottom:1px solid var(--line)}
+#assistant-filter{width:100%;min-width:0;outline:none}
+#assistant-filter::placeholder{color:var(--soft)}
+#assistant-list{padding:var(--menu-pad) 0}
+.assistant-choice,.assistant-actions{display:flex;align-items:center;gap:2px}
+.assistant-choice,.assistant-emojis button,.assistant-models button{border-radius:var(--radius-inner)}
+.assistant-choice:has([aria-current]),.assistant-choice:hover{background:var(--hover)}
+.assistant-choice>button:first-child,.assistant-actions>button:first-child{flex:1;min-width:0;padding:7px;gap:9px}
+.assistant-choice>button:first-child:hover{background:none}
+.assistant-choice>button:last-child{
+  margin-right:var(--rail-pad);padding:0;justify-content:center;
+  width:calc(38px - 2 * var(--rail-pad));aspect-ratio:1;flex:none;
+  opacity:0;pointer-events:none
+}
+.assistant-choice:hover>button:last-child,.assistant-choice>button:last-child:focus-visible{opacity:1;pointer-events:auto}
+.motion .assistant-choice>button:last-child{transition:opacity 140ms ease-out,background-color 140ms}
+.assistant-choice>button:last-child svg{width:14px;height:14px}
+.assistant-choice [aria-current] svg,.assistant-actions>button:first-child svg{color:var(--accent)}
+.assistant-choice [aria-current]{font-weight:600}
+.assistant-name,.assistant-models button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.assistant-actions{border-top:1px solid var(--line);padding-top:var(--menu-pad)}
+.assistant-actions>button:first-child{padding-left:12px;gap:12px;height:var(--s8)}
+#assistant-import{width:var(--s8);height:var(--s8);padding:0;justify-content:center}
+#quick-menu.assistants .segments>span{
+  flex:none;height:var(--rail-step);justify-content:flex-start;padding:0 14px 0 0;
+  gap:calc(var(--label-edge) - var(--icon-axis) - var(--avatar)/2);font-size:14px;font-weight:500
+}
+#quick-menu.assistants .segments>span>span:last-child{max-width:calc(100% - var(--avatar) - 28px)}
+#quick-menu.assistants .avatar svg,#assistant .avatar svg{width:15px;height:15px}
+.motion #assistant{transition:background-color 140ms,opacity 105ms ease-out}
+body:has(#quick-menu.assistants:popover-open) #assistant{opacity:0;transition-duration:140ms}
+#assistant-scope{display:none}
+.chat-search #assistant-scope:not([hidden]){display:flex;position:absolute;right:var(--panel-pad);top:calc(var(--panel-pad) - var(--s2) + var(--header-size) + var(--s4) + 4px);font-size:12px;color:var(--soft)}
+.chat-search #assistant-scope[aria-pressed=true]{color:var(--accent);background:var(--hover)}
+.chat-search #assistant-scope:not([hidden])+#filter{padding-right:80px}
+.assistant-editor .provider-panel{padding-inline:0;overflow-x:hidden}
+.assistant-identity{display:flex;align-items:center;gap:16px}
+.assistant-identity>.provider-fields{flex:1;gap:6px}
+.assistant-identity>button{border-radius:50%;padding:0}
+.assistant-identity .avatar{--avatar:68px;font:34px "Segoe UI Emoji",sans-serif;color:var(--ink);background:var(--side)}
+.assistant-photo-tools,.assistant-extra{display:flex;align-items:center;gap:4px}
+.assistant-photo-tools button{font-size:12px;padding:5px 7px;color:var(--soft);gap:5px}
+.assistant-photo-tools svg,.assistant-extra svg{width:15px;height:15px}
+.assistant-emojis{display:grid;grid-template-columns:repeat(8,1fr);padding:4px;background:var(--side);border-radius:var(--radius-control)}
+.assistant-emojis button{justify-content:center;font-size:20px;padding:6px}
+.assistant-instructions{display:grid;gap:8px}
+.assistant-editor textarea{field-sizing:fixed;height:clamp(118px,21vh,210px);font-size:14px;line-height:1.65;border:1px solid var(--line);border-radius:var(--radius-control);padding:11px}
+.assistant-editor textarea:focus{border-color:var(--accent)}
+.assistant-options{border-top:1px solid var(--line);padding-top:12px}
+.assistant-options summary{color:var(--soft);font-size:13px}
+.motion .assistant-options::details-content{interpolate-size:allow-keywords;height:0;overflow:clip;transition:height 205ms var(--settle),content-visibility 205ms allow-discrete}
+.motion .assistant-options[open]::details-content{height:auto}
+.assistant-options .provider-fields{gap:10px;margin-top:12px}
+.assistant-models{max-height:145px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-control);padding:4px}
+.assistant-models button{padding-left:34px;width:100%}
+.assistant-models button[aria-pressed=true]{background:var(--hover);padding-left:7px}
+.assistant-models svg{color:var(--accent)}
+.assistant-models em{font-size:12px;color:var(--soft);margin-left:8px;font-style:normal}
+.assistant-extra{margin-right:auto}
+.assistant-extra button{padding:8px;min-width:0;border:0;color:var(--soft)}
+.assistant-extra button:last-child:hover{color:var(--accent)}
+.assistant-editor .provider-status{color:var(--accent)}

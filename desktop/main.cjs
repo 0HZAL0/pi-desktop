@@ -1,5 +1,8 @@
 const {app,BrowserWindow,ipcMain,shell,Menu,net,safeStorage,Notification}=require('electron')
 const alerts=require('./reminders.cjs')
+const prompts=require('./system-prompts.cjs')
+const assistants=require('./assistants.cjs')
+let migrationWarning=''
 const {createUpdater,releases}=require('./updater.cjs')
 const pick=require('./picker.cjs')
 const search=require('./search.cjs')
@@ -167,8 +170,9 @@ function createRuntime(win,initialId){
   }
   function info(){
     const chats=library.chats.filter(inMode)
+    const profiles=(library.assistants||[]).map(({id,name,avatar,deleted})=>({id,name,avatar,deleted}))
     const {folders,projectMeta}=projects()
-    return {user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
+    return {migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
@@ -190,6 +194,21 @@ function createRuntime(win,initialId){
     writingId=null
   }
   const pending=new Map()
+  function promptControl(type,prompt){
+    let timer
+    return new Promise((resolve,reject)=>{
+      if(!proc?.connected)return reject(Error('系统提示词组件未就绪，请重新打开会话'))
+      const id=String(++serial)
+      pending.set(id,{resolve,reject})
+      timer=setTimeout(()=>{
+        pending.delete(id)
+        reject(Error('系统提示词组件未响应，请重新打开会话'))
+      },5000)
+      proc.send({id,type,prompt},err=>{
+        if(err){pending.delete(id);reject(err)}
+      })
+    }).finally(()=>clearTimeout(timer))
+  }
   function stop(){
     settled()
     const p=proc
@@ -214,17 +233,25 @@ function createRuntime(win,initialId){
     const dir=path.join(data,'sessions',chat.id)
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
-    if(chat.mode===0)args.push('--no-tools','--no-context-files')
+    if(chat.mode!==2)args.push('--no-context-files','--system-prompt','','--append-system-prompt','')
+    if(chat.mode===0)args.push('--no-tools')
     else if(chat.mode===1)args.push('--tools','read,grep,find,ls')
     else args.push('--tools','read,grep,find,ls,bash,edit,write')
     if(test)args.push('--provider','fixture','--model','fixture')
-    if(custom.length)args.push('-e',path.join(__dirname,'provider-extension.mjs'))
+    args.push('-e',path.join(__dirname,'provider-extension.mjs'))
     const bin=path.join(appDir,'node_modules/node-win-x64/bin')
     const p=proc=spawn(path.join(bin,'node.exe'),[path.join(appDir,'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'),...args],{
-      cwd:chat.folder,windowsHide:true,stdio:custom.length?['pipe','pipe','pipe','ipc']:'pipe',
+      cwd:chat.folder,windowsHide:true,stdio:['pipe','pipe','pipe','ipc'],
       env:{...process.env,PATH:bin+';'+process.env.PATH}
     })
-    if(custom.length)p.once('message',msg=>{if(msg==='providers'&&p.connected)p.send(custom)})
+    p.once('message',msg=>{if(msg==='providers'&&proc===p&&p.connected)p.send(custom)})
+    p.on('message',msg=>{
+      if(proc===p&&msg?.type==='prompt-response'){
+        const job=pending.get(msg.id)
+        pending.delete(msg.id)
+        job?.resolve(msg.value)
+      }
+    })
     let buf='',err=''
     p.stderr.setEncoding('utf8').on('data',s=>err=(err+s).slice(-900))
     function died(e){
@@ -269,7 +296,9 @@ function createRuntime(win,initialId){
   async function activateModel(choice){
     const available=await rpc('get_available_thinking_levels')
     const levels=available.levels.filter(l=>l!=='minimal')
-    const pref=library.efforts?.[effortKey(choice)]?.level
+    const preset=assistants.profile(library,current)
+    const pref=(preset&&current.selectedModel&&matches(choice,current.selectedModel)&&current.sessionEffort)||
+      (preset?.level&&levels.includes(preset.level)?preset.level:library.efforts?.[effortKey(choice)]?.level)
     const wanted=pref==='minimal'?'low':pref
     const level=levels.includes(wanted)?wanted:levels.includes(choice.defaultLevel)?choice.defaultLevel:
       choice.defaultLevel?levels[0]:undefined
@@ -297,6 +326,21 @@ function createRuntime(win,initialId){
     return folder
   }
   const actions={
+    ...assistants.actions({library,save,mode,findChat,changeChat,
+      pick:kind=>pick(win,kind,{start:app.getPath('downloads')}),
+      changed:()=>broadcast({type:'assistants-changed'},win)}),
+    async systemPrompts(){
+      const preview=mode()===2&&proc?.connected&&activeModel&&!writingId
+        ?await promptControl('preview').catch(()=>null):null
+      return {defaults:prompts.defaults,entries:library.systemPrompts??prompts.defaults,preview}
+    },
+    saveSystemPrompts({entries,original}){
+      const previous=library.systemPrompts
+      if(JSON.stringify(prompts.validate(original))!==JSON.stringify(prompts.validate(previous??prompts.defaults)))
+        throw Error('其他窗口已修改系统提示词，请重新打开设置')
+      library.systemPrompts=prompts.validate(entries)
+      try{save()}catch(error){library.systemPrompts=previous;throw error}
+    },
     async chooseAvatar(){
       const files=await pick(win,'avatar',{start:app.getPath('pictures'),attachmentLimit:()=>({mb:10,bytes:10485760})})
       return files?.[0]
@@ -403,11 +447,17 @@ function createRuntime(win,initialId){
       const stats=await fs.promises.stat(last.folder).catch(()=>null)
       return stats?.isDirectory()?last:{unavailable:true}
     },
-    async open({id,mode,folder,remember=true,resume,slotFolder}){
+    async open({id,mode,folder,remember=true,resume,slotFolder,assistantId}){
       if(id)current=findChat(id)
       else {
         if(![0,1,2].includes(mode))throw Error('无效的模式')
         const group=library.projectsByMode[mode]
+        if(mode===0){
+          folder=root
+          if(assistantId==null)assistantId=(current?.mode===0?current.assistantId:library.lastAssistant)||''
+          const profile=assistants.find(library,assistantId)
+          if(!profile||profile.deleted)assistantId=''
+        }
         if(folder===null){
           folder=slotFolder??group.lastFolder
           if(!group.folders.includes(folder))folder=root
@@ -418,7 +468,7 @@ function createRuntime(win,initialId){
         }
         if(!group.folders.includes(folder))throw Error('当前模式下找不到工作区')
         current=library.chats.find(c=>c.id===resume&&c.folder===folder&&c.mode===mode&&!c.archivedAt)
-          ??{id:randomUUID(),folder,mode}
+          ??{id:randomUUID(),folder,mode,...(mode===0?{assistantId}:{})}
       }
       stale=false
       if(!projects().folders.includes(current.folder))throw Error('请先关联项目目录')
@@ -434,7 +484,10 @@ function createRuntime(win,initialId){
       start(current,custom)
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
       if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
-      if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder)){
+      const selectedId=current.mode===0&&!assistants.profile(library,current)?.deleted?current.assistantId||'':''
+      if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder||
+          current.mode===0&&library.lastAssistant!==selectedId)){
+        if(current.mode===0)library.lastAssistant=selectedId
         library.lastWorkspace={mode:current.mode,folder:current.folder}
         projects().lastFolder=current.folder
         save()
@@ -448,7 +501,9 @@ function createRuntime(win,initialId){
       available=test?[...builtin,...added]:[...added,...builtin]
       const modeModel=library.lastModelByMode[current.mode]
       // Explicit history opens follow the session. Slider switches follow the destination mode.
-      const preferred=id?(current.selectedModel??modeModel):(modeModel??current.selectedModel)
+      const preset=assistants.profile(library,current)
+      const preferred=preset?(current.selectedModel??modelInfo(preset.model)??modeModel):
+        id?(current.selectedModel??modeModel):(modeModel??current.selectedModel)
       let target=modelInfo(preferred),warning=''
       if(preferred&&!target)warning='上次选择的模型当前不可用，请确认当前模型。'
       if(!target&&(!preferred||test))target=available[0]
@@ -477,8 +532,11 @@ function createRuntime(win,initialId){
           const {model}=await rpc('get_state')
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')
         }
+        // Don't persist or send this turn until Pi acknowledges the selected policy.
+        await promptControl('set',assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode())))
         if(!current.title)current.title=title.slice(0,42)
         current.selectedModel=modelKey(activeModel)
+        if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
         const result=await rpc('prompt',{message,images})
@@ -495,7 +553,9 @@ function createRuntime(win,initialId){
       const selected=await selectModel(choice)
       activeModel=null
       await activateModel(choice)
-      library.lastModelByMode[current.mode]=current.selectedModel=modelKey(selected)
+      current.selectedModel=modelKey(selected)
+      if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
+      else library.lastModelByMode[current.mode]=current.selectedModel
       save()
       return activeModel
     },
@@ -508,7 +568,8 @@ function createRuntime(win,initialId){
       if(activeModel!==target)throw Error('模型已切换')
       target.thinkingLevel=thinkingLevel
       library.efforts??={}
-      library.efforts[effortKey(target)]={level:thinkingLevel}
+      if(current.assistantId)current.sessionEffort=thinkingLevel
+      else library.efforts[effortKey(target)]={level:thinkingLevel}
       save()
       return target
     },
@@ -612,6 +673,7 @@ function createRuntime(win,initialId){
         }
       }
       const branch={id:randomUUID(),parentChat:id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
+        assistantId:entry.assistantId,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,
         title:entry.title.slice(0,115)+' · 分支'}
       let file
       if(snapshot){
@@ -659,7 +721,7 @@ function createRuntime(win,initialId){
       win.setTitleBarOverlay(colors)
     }
   }
-  return {actions,stop,busy:()=>!!writingId,writing:id=>writingId===id,
+  return {actions,stop,mode,busy:()=>!!writingId,writing:id=>writingId===id,
     reset(){stop();stale=true;activeModel=null},
     invalidate(id){if(current?.id===id)stale=true},
     uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
@@ -674,7 +736,10 @@ else {
   app.on('before-quit',()=>{reminders.clear();for(const r of windows.values())r.stop()})
   app.once('will-quit',()=>updater.quit())
   app.whenReady().then(async()=>{
-    if(migrateProjects)save()
+    try{
+      assistants.migrate(library,root,data,save,historyBackup.sessionFile)
+      if(migrateProjects)save()
+    }catch(e){migrationWarning='聊天记录迁移失败，已保留原始记录。请检查存储并重启。'+e.message}
     updater.cleanup()
     function cleanup(){
       try{if(!backups.locked()&&trash.expire())broadcast({type:'trash-changed'})}
@@ -698,6 +763,8 @@ else {
       if(!Object.hasOwn(runtime.actions,action))return
       if(backups.locked()&&!['backup','copy','theme','info','history','abort','updateStatus','reminderSettings'].includes(action))
         throw Error('正在处理备份，请稍后再试')
+      if(runtime.mode()===0&&(['folder','move','associate','chooseProjectFolder'].includes(action)||action.endsWith('Project')||
+        action==='remove'&&arg?.kind==='project'))throw Error('聊天模式不使用项目')
       const result=await runtime.actions[action](arg)
       if(changes.has(action))broadcast({type:'library-changed'},win)
       return result

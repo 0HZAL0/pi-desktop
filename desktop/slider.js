@@ -82,7 +82,7 @@ function bindSliderDrag(group,targets,axis,preview,finish,grabOffset=()=>0){
   }
 }
 
-function numberSlider({id,min,max,value,unit,oninput,onchange}){
+function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=false}){
   const track=el('div','number-slider'),thumb=el('span','number-thumb')
   Object.assign(track,{id,tabIndex:0,role:'slider',ariaValueMin:String(min),ariaValueMax:String(max)})
   track.append(thumb)
@@ -95,7 +95,7 @@ function numberSlider({id,min,max,value,unit,oninput,onchange}){
   })
   track.style.setProperty('--count',marks.length)
   const clamp=n=>Math.max(min,Math.min(max,Math.round(n)))
-  // Attachments start at 1 MB, volume starts at 0%.
+  // Attachments and line counts start at 1, volume starts at 0%.
   const firstStep=marks[1]-min
   const index=n=>n<=25?(n-min)/firstStep:n/25
   function display(n){
@@ -104,8 +104,10 @@ function numberSlider({id,min,max,value,unit,oninput,onchange}){
     ticks.forEach((tick,i)=>tick.classList.toggle('current',marks[i]===n))
   }
   track.setValue=n=>{
-    value=clamp(n)
-    track.style.setProperty('--index',index(value))
+    // A linked numeric field may accept values beyond the last quick selection.
+    value=allowOverflow&&Number.isSafeInteger(n)&&n>max?n:clamp(n)
+    track.ariaValueMax=String(Math.max(max,value))
+    track.style.setProperty('--index',index(clamp(value)))
     display(value)
   }
   function commit(n){
@@ -130,7 +132,7 @@ function numberSlider({id,min,max,value,unit,oninput,onchange}){
       PageDown:value-10,PageUp:value+10,Home:min,End:max}[e.key]
     if(next===undefined)return
     e.preventDefault()
-    commit(next)
+    commit(value>max?Math.min(next,Number.MAX_SAFE_INTEGER):clamp(next))
   }
   bindSliderDrag(track,[track],'clientX',(drag,x)=>{
     const progress=position(x)

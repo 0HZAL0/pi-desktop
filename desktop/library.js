@@ -98,7 +98,7 @@ function confirmAction(trigger,kind,label,run,chatTitle=null){
     pop.hidePopover()
     menu?.hidePopover()
     if(managing)return libraryAction(run)
-    parent?.close()
+    if(!parent?.classList.contains('assistant-editor'))parent?.close()
     run().catch(fail)
   })
   const compact=chatTitle===null
@@ -167,20 +167,21 @@ async function moveToTrash(kind,key){
   await refreshLibrary()
 }
 function manageLibrary(tab){
+  if(!info.mode&&tab==='project')tab='chat'
   const resized=motion.measure(modal)
   const direction=['project','chat','archive','trash']
   const back=modal.classList.contains('library')&&direction.indexOf(tab)<direction.indexOf(libraryTab)
   libraryTab=tab
   modal.classList.remove('managing','chat-search')
   modal.classList.add('library')
-  by('heading').textContent=tab==='trash'?'回收站':'项目与会话管理'
+  by('heading').textContent=tab==='trash'?'回收站':info.mode?'项目与会话管理':'会话管理'
   by('back').hidden=false
   by('back').onclick=settings
   by('feature-footer').hidden=true
   const filter=by('filter')
   filter.hidden=false
   filter.value=''
-  filter.placeholder=tab==='trash'?'搜索已删除的项目或会话':tab==='archive'?'搜索归档会话或路径':'搜索项目、会话或路径'
+  filter.placeholder=!info.mode?'搜索会话或助手':tab==='trash'?'搜索已删除的项目或会话':tab==='archive'?'搜索归档会话或路径':'搜索项目、会话或路径'
   filter.oninput=renderLibrary
   renderLibrary(true)
   if(!modal.open)modal.showModal()
@@ -240,6 +241,7 @@ function renderLibrary(navigating=false){
     libraryTools.append(group)
     const count=chats.filter(c=>c.archivedAt).length
     for(const [tab,label] of [['project','项目'],['chat','会话'],['archive','已归档 · '+count]]){
+      if(!info.mode&&tab==='project')continue
       option(label,libraryTab===tab,()=>manageLibrary(tab)).dataset.tab=tab
     }
     libraryTools.append(button('trash-2','回收站 · '+trash.length,()=>manageLibrary('trash')))
@@ -261,16 +263,17 @@ function renderLibrary(navigating=false){
     for(const t of trash){
       const project=t.kind==='project'
       const title=project?(t.projectMeta?.title||folderName(t.folder))+' · '+t.chats.length+' 条会话':t.chats[0].title
-      if(!match([title,t.folder,...t.chats.map(c=>c.title)].join(' ')))continue
+      const detail=info.mode?t.folder:assistantTitle(t.chats[0]?.assistantId)
+      if(!match([title,detail,...t.chats.map(c=>c.title)].join(' ')))continue
       const time=retention?t.deletedAt+retention*86400000:t.deletedAt
       const date=new Date(time).toLocaleString('zh-CN',{hour12:false})
-      const line=row(project?'folder':'message-square',title,(!project&&t.chats[0].archivedAt?'已归档 · ':'')+t.folder+' · '+date+(retention?' 到期':' 移入'))
+      const line=row(project?'folder':'message-square',title,(!project&&t.chats[0].archivedAt?'已归档 · ':'')+detail+' · '+date+(retention?' 到期':' 移入'))
       action(line,'undo-2','还原',async()=>{
         await call('restore',t.id)
         await refreshLibrary()
       })
       action(line,'trash-2','永久删除',async()=>{
-        if(!await ask('purge',title+'\n'+t.folder))return
+        if(!await ask('purge',title+'\n'+detail))return
         await call('purge',[t.id])
         await refreshLibrary()
       })
@@ -293,9 +296,10 @@ function renderLibrary(navigating=false){
     const sessions=chats.filter(c=>Boolean(c.archivedAt)===archived)
     if(archived)sessions.sort((a,b)=>b.archivedAt-a.archivedAt)
     for(const c of sessions){
-      if(!match(c.title+' '+c.folder))continue
+      const detail=info.mode?c.folder:assistantTitle(c.assistantId)
+      if(!match(c.title+' '+detail))continue
       const date=archived?' · '+new Date(c.archivedAt).toLocaleString('zh-CN',{hour12:false})+' 归档':''
-      const line=row(modes[c.mode][1],c.title,modes[c.mode][0]+' · '+c.folder+date)
+      const line=row(modes[c.mode][1],c.title,modes[c.mode][0]+' · '+detail+date)
       action(line,'message-square','打开会话',()=>{
         if(busy||opening)throw Error('请先结束当前操作')
         modal.close()
@@ -310,7 +314,7 @@ function renderLibrary(navigating=false){
   libraryStatus.textContent=bin
     ?retention?'移入 '+duration(retention)+' 后永久删除。应用关闭期间到期的内容将在下次启动时清理。':'已关闭自动删除。回收站中的内容会保留到手动删除。'
     :archived?'归档会话不参与自动清理。取消归档后会重新显示在侧栏和搜索中。'
-    :'删除后可在回收站还原。磁盘上的项目文件会保留。'
+     :info.mode?'删除后可在回收站还原。磁盘上的项目文件会保留。':'删除后可在回收站还原。'
   resized?.()
   slide(group)
   if(restoreFocus)group.querySelector('[aria-pressed=true]').focus({preventScroll:true})

@@ -2,7 +2,9 @@
 body:not(.motion) *,body:not(.motion) *::before,body:not(.motion) *::after,
 body:not(.motion) dialog::backdrop{transition:none!important;animation:none!important}
 .motion{--settle:cubic-bezier(.2,.78,.2,1)}
-.motion aside{transition:margin-left 235ms var(--settle)}
+.motion aside,.motion main>header{transition:margin-left 235ms var(--settle)}
+.motion.collapsed .collapsed-action{transition:opacity 140ms ease-out 95ms,background-color 140ms}
+@starting-style{.motion.collapsed .collapsed-action{opacity:0}}
 .motion #mode{transition:left 235ms var(--settle)}
 .motion #mode:not(.dragging) #mode-thumb,.motion .segments:not(.dragging)::before,
 .motion .number-slider:not(.dragging) .number-thumb{transition:transform 205ms var(--settle)}
@@ -11,13 +13,17 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 .motion :is(.segments,.library-options) button{transition:color 140ms,background-color 140ms}
 /* Fold the spacing with the row so the centered dialog follows the slider. */
 .motion .fold-region{transition:grid-template-rows 235ms var(--settle)}
-.motion .history-toggle svg{transition:rotate 235ms var(--settle)}
+.motion .history-toggle svg,.motion .code-fold svg{transition:rotate 235ms var(--settle)}
 .motion .history-toggle{transition:color 140ms}
 .motion .message-actions{transition:opacity 140ms ease-out}
 .motion #model-rematch{transition:background-color 140ms,scale 140ms var(--settle)}
 .motion #model-rematch svg{transition:rotate 235ms var(--settle)}
 .motion .fold-region>div>*{transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms}
 .motion .fold-region[inert]>div>*{transition:opacity 105ms ease-out,translate 155ms var(--settle)}
+/* Restore the scroll offset smoothly when a sticky header reverses mid-fold. */
+.motion .code-region.resuming .code-body{
+  transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms,margin-top 235ms var(--settle)
+}
 .motion :is(.project-sessions,#attachments,#project-error,#update-progress){
   interpolate-size:allow-keywords;overflow:clip;
   transition:height 235ms var(--settle),margin 235ms var(--settle),opacity 155ms ease-out 40ms,
@@ -40,25 +46,25 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
   .motion #tooltip:popover-open{opacity:0}
 }
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
-.motion :is(#model-menu,#effort-menu){
+.motion #input-area{height:var(--input-height,auto);overflow:clip;transition:height 235ms var(--settle)}
+.motion :is(#model-menu,#effort-menu,#assistant-menu){
   opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
   transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete
 }
-.motion :is(#model-menu,#effort-menu):popover-open{
+.motion :is(#model-menu,#effort-menu,#assistant-menu):popover-open{
   opacity:1;transform:none;pointer-events:auto;
   transition:opacity 140ms ease-out,transform 195ms var(--settle)
 }
-@starting-style{.motion :is(#model-menu,#effort-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
+@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
 /* Keep the track under the captured pointer throughout the fade. */
 .motion #quick-menu{opacity:0;transition:opacity 105ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
 .motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out}
-.motion #quick-menu.wheel:popover-open{transition:opacity 140ms ease-out,--wheel-offset 205ms var(--settle)}
+.motion #quick-menu.wheel:popover-open{transition:opacity 140ms ease-out,--wheel-offset 235ms var(--settle)}
 .motion #quick-menu.wheel .segments>span{transition:color 140ms}
 @starting-style{.motion #quick-menu:popover-open{opacity:0}}
-.motion #send,.motion #tips button,.motion #add{
-  transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle),border-color 160ms}
-.motion #tips button:hover{transform:translateY(-2px);border-color:var(--soft)}
-.motion #send:not(:disabled):active,.motion #tips button:active,.motion #add:active{
+.motion #send,.motion #add{
+  transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle)}
+.motion #send:not(:disabled):active,.motion #add:active{
   transform:scale(.95);transition-duration:65ms}
 .motion #send svg{animation:swap 155ms var(--settle)}
 @keyframes swap{from{opacity:.25;transform:translateY(3px) scale(.8)}}

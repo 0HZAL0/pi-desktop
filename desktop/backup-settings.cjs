@@ -9,7 +9,11 @@ function uiValues(input={}){
     if(/^sidebar\.fold\.[012]\.(pinned|projects|recent)-fold$/.test(key)&&['0','1'].includes(value))out[key]=value
     if(key==='pi.desktop.features.v1'){
       const values=JSON.parse(value)
-      out[key]=JSON.stringify(Object.fromEntries(Object.entries(values).filter(([k,v])=>/^[a-z]+$/i.test(k)&&typeof v==='boolean')))
+      out[key]=JSON.stringify(Object.fromEntries(Object.entries(values).filter(([k,v])=>{
+        if(k==='foldLines')return Number.isSafeInteger(v)&&v>0
+        if(k==='modelRows'||k==='assistantRows')return Number.isInteger(v)&&v>=1&&v<=10
+        return /^[a-z]+$/i.test(k)&&typeof v==='boolean'
+      })))
     }
   }
   return out
@@ -28,13 +32,14 @@ function settings(ctx,ui){
 }
 async function snapshot(ctx,opts){
   const out={settings:settings(ctx,opts.ui)}
+  if(opts.includeAssistants)out.assistants=(ctx.library.assistants||[]).filter(a=>opts.restore||!a.deleted)
   if(opts.includeProviders)Object.assign(out,await ctx.providers.backup(opts.includeKeys))
   return out
 }
 function preview(payload){
   if(!payload?.settings||payload.providers&&!Array.isArray(payload.providers)||payload.keys&&!Array.isArray(payload.keys))throw Error('软件配置格式无效')
   const list=payload.providers||[]
-  return {providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
+  return {assistantCount:payload.assistants?.length||0,providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
     models:list.reduce((n,p)=>n+p.models.length,0),keys:payload.keys?.length||0,hasProviders:!!payload.providers}
 }
 function mergeUI(local,incoming){
@@ -46,13 +51,21 @@ function mergeUI(local,incoming){
 async function prepare(ctx,payload,opts){
   const {library:l,providers,catalog,updater,root,toneFile,data,save}=ctx
   const {includeSettings,includeProviders,includeKeys,overwrite,restore}=opts
-  if(!includeSettings&&!includeProviders&&!includeKeys)throw Error('请至少选择一项配置')
+  if(!includeSettings&&!includeProviders&&!includeKeys&&!opts.includeAssistants)throw Error('请至少选择一项配置')
   if(includeProviders&&!payload.providers||includeKeys&&!payload.keys)throw Error('备份不包含所选内容')
   const plan=includeProviders||includeKeys?await providers.prepareImport(payload,opts):null
   const old=settings(ctx,opts.ui)
   const s=payload.settings
   const ui=includeSettings?overwrite?uiValues(s.ui):mergeUI(old.ui,uiValues(s.ui)):null
   const next={...l}
+  if(opts.includeAssistants){
+    next.assistants=restore?payload.assistants:require('./assistants.cjs').merge(l.assistants||[],payload.assistants,overwrite)
+    if(plan)next.assistants=next.assistants.map(a=>{
+      const provider=a.model?.provider
+      const mapped=provider?.startsWith('desktop-')&&plan.ids.get(provider.slice(8))
+      return mapped?{...a,model:{...a.model,provider:'desktop-'+mapped}}:a
+    })
+  }
   let audio,rules
   if(includeSettings){
     if(![0,1,2].includes(s.mode)||!Number.isInteger(s.attachmentMB)||s.attachmentMB<1||s.attachmentMB>100||

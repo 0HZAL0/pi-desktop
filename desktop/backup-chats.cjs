@@ -19,14 +19,16 @@ function inventory(library,root){
   function add(c,trash){
     const mode=c.mode??0,key=projectKey(mode,c.folder)
     if(trash)deletedProject(mode,c.folder,trash)
-    chats.push({mode,key,title:c.title,id:c.id,archived:!!c.archivedAt,deleted:!!trash})
+    chats.push({mode,key,assistantId:c.assistantId||'',title:c.title,id:c.id,archived:!!c.archivedAt,deleted:!!trash})
   }
   library.chats.forEach(c=>add(c))
   for(const t of library.trash){
     if(t.kind==='project')deletedProject(t.mode??0,t.folder,t)
     for(const c of t.chats)add(c,t)
   }
-  return {projects,chats}
+  const keys=new Set(chats.filter(c=>!c.mode).map(c=>c.assistantId))
+  const assistants=Array.from(keys,id=>({id,mode:0,name:id?library.assistants?.find(a=>a.id===id)?.name||'未关联助手':'默认助手'}))
+  return {projects,chats,assistants}
 }
 function sessionFile(data,c){
   if(!uuid(c.id))throw Error('无效的会话 ID')
@@ -60,9 +62,10 @@ async function snapshot({library,root,data},opts,progress){
   const {projects,chats}=inventory(library,root)
   const wanted=p=>opts.modes.includes(p.mode)&&(opts.scope!=='projects'||opts.projects.includes(p.key))
   const selected=chats.filter(c=>wanted(c)&&(!c.deleted||opts.trash)&&(!c.archived||opts.archived)&&
-    (opts.scope!=='chats'||opts.chats.includes(c.id)))
+    (opts.scope!=='chats'||opts.chats.includes(c.id))&&
+    (opts.scope!=='assistants'||!c.mode&&opts.assistants.includes(c.assistantId)))
   const ids=new Set(selected.map(c=>c.id))
-  const selectedGroups=projects.filter(p=>wanted(p)&&(!p.deleted||opts.trash)&&(opts.scope!=='chats'||selected.some(c=>c.key===p.key)))
+  const selectedGroups=projects.filter(p=>wanted(p)&&(!p.deleted||opts.trash)&&(!['chats','assistants'].includes(opts.scope)||selected.some(c=>c.key===p.key)))
   const groups=selectedGroups.map(p=>{
     const meta=library.projectsByMode[p.mode].projectMeta[p.folder]||p.meta
     return {...p,meta,original:meta?.unlinked||p.folder}
@@ -75,14 +78,16 @@ async function snapshot({library,root,data},opts,progress){
     if(!opts.attachments)entries.forEach(omitAttachments)
     const header=entries[0]
     const parent=header?.parentSession&&path.basename(path.dirname(header.parentSession))
-    records.push({...c,mode:c.mode??0,parentChat:c.parentChat||(uuid(parent)&&parent!==c.id?parent:undefined),entries})
+    const record={...c}
+    if(!opts.recovery)delete record.assistantPrompt
+    records.push({...record,mode:c.mode??0,parentChat:c.parentChat||(uuid(parent)&&parent!==c.id?parent:undefined),entries})
   }
   const trash=[]
   if(opts.trash)for(const t of library.trash){
     const members=t.chats.filter(c=>ids.has(c.id))
     for(const mode of modes){
       const group=members.filter(c=>(c.mode??0)===mode)
-      if(group.length||(!t.chats.length&&mode===(t.mode??0)&&opts.scope!=='chats'&&wanted({mode,key:projectKey(mode,t.folder)})))
+      if(group.length||(!t.chats.length&&mode===(t.mode??0)&&!['chats','assistants'].includes(opts.scope)&&wanted({mode,key:projectKey(mode,t.folder)})))
         trash.push({...t,mode,chats:group.map(c=>c.id)})
     }
   }
@@ -126,7 +131,7 @@ function resolveProject(ctx,p,sourceRoot){
 function preview(ctx,payload){
   verify(payload)
   const existing=new Set(allChats(ctx.library).map(c=>c.id))
-  const projects=payload.projects.filter(p=>p.folder!==payload.root)
+  const projects=payload.projects.filter(p=>p.mode!==0&&p.folder!==payload.root)
   return {count:payload.chats.length,duplicates:payload.chats.filter(c=>existing.has(c.id)).length,
     projects:projects.length,unlinked:projects.filter(p=>!resolveProject(ctx,p,payload.root)).length}
 }
@@ -151,10 +156,10 @@ async function apply(ctx,payload,policy,progress,restore=false){
   }
   const trashed=new Set(payload.trash.flatMap(t=>t.chats))
   for(const p of payload.projects){
-    const group=groups[p.mode],match=restore?(p.folder===payload.root?root:p.folder):resolveProject(ctx,p,payload.root)
+    const group=groups[p.mode],match=p.mode===0?root:restore?(p.folder===payload.root?root:p.folder):resolveProject(ctx,p,payload.root)
     const folder=match||path.join(data,'unlinked',randomUUID())
     const meta=metadata(p.meta)
-    if(!match||restore&&p.meta?.unlinked||group.projectMeta[folder]?.unlinked){
+    if(p.mode!==0&&(!match||restore&&p.meta?.unlinked||group.projectMeta[folder]?.unlinked)){
       meta.title||=path.basename(p.original)||'未关联项目'
       meta.unlinked=p.original
     }
@@ -178,6 +183,11 @@ async function apply(ctx,payload,policy,progress,restore=false){
       const {folder}=folders.get(projectKey(c.mode,c.folder))
       const record={id,mode:c.mode,folder,title:c.title+(id===c.id?'':' · 副本'),pinnedAt:Number(c.pinnedAt)||null,archivedAt:Number(c.archivedAt)||null}
       if(typeof c.selectedModel?.id==='string'&&typeof c.selectedModel.provider==='string')record.selectedModel={id:c.selectedModel.id,provider:c.selectedModel.provider}
+      if(!c.mode&&uuid(c.assistantId)){
+        record.assistantId=c.assistantId
+        if(typeof c.sessionEffort==='string')record.sessionEffort=c.sessionEffort
+        if(restore&&typeof c.assistantPrompt==='string')record.assistantPrompt=c.assistantPrompt
+      }
       if(uuid(c.parentChat))record.parentChat=mapping.get(c.parentChat)||c.parentChat
       records.set(c.id,record)
       files.set(id,path.join(sessionDir,id,'imported-'+randomUUID()+'.jsonl'))
@@ -200,6 +210,10 @@ async function apply(ctx,payload,policy,progress,restore=false){
       const chats=t.chats.map(id=>records.get(id)).filter(Boolean)
       if(!chats.length&&t.chats.length)continue
       const {folder,meta}=folders.get(projectKey(t.mode,t.folder))
+      if(t.mode===0){
+        for(const c of chats)trash.push({kind:'chat',folder:root,mode:0,id:randomUUID(),chats:[c],deletedAt:Number(t.deletedAt)||Date.now()})
+        continue
+      }
       trash.push({kind:t.kind,folder,mode:t.mode,id:randomUUID(),chats,deletedAt:Number(t.deletedAt)||Date.now(),
         projectMeta:{...meta,...metadata(t.projectMeta),title:t.projectMeta?.title||meta.title}})
     }

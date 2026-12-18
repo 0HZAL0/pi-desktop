@@ -27,18 +27,21 @@ const motion = (() => {
     return animation
   }
   function rollLabel(button,text,direction){
-    const previous=button.firstElementChild
     const label=document.createElement('span')
     label.textContent=text
+    rollContent(button,label,direction)
+  }
+  function rollContent(button,label,direction,travel){
+    const previous=button.firstElementChild
     const roll=direction&&previous&&document.body.classList.contains('motion')
-    const resize=roll&&measure(button)
+    const resize=roll&&!travel?measure(button):null
     for(const child of button.children)cancel(child)
     button.replaceChildren(label)
     if(!roll)return
-    resize()
+    resize?.()
     previous.setAttribute('aria-hidden','true')
     button.append(previous)
-    const distance=direction*button.clientHeight
+    const distance=direction*(travel||button.clientHeight)
     const center={translate:'0 0',opacity:1}
     const away=y=>({translate:'0 '+y+'px',opacity:0})
     play(label,[away(-distance),center],205)
@@ -49,6 +52,12 @@ const motion = (() => {
   }
   function reveal(node,y=8,duration=185,delay=0){
     play(node,[{opacity:0,translate:'0 '+y+'px'},{opacity:1,translate:'0 0'}],duration,delay)
+  }
+  function liftPicker(node,top,height,lift){
+    return play(node,[
+      {top:(top+lift)+'px',height:(height-lift)+'px'},
+      {top:top+'px',height:height+'px'}
+    ],235)
   }
   const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'})
   function streamFade(){
@@ -114,25 +123,13 @@ const motion = (() => {
   }
   function home(initial=false){
     const find=id=>document.getElementById(id)
-    play(find('greeting-mark'),[
+    play(find('assistant-hero').hidden?find('greeting-mark'):find('assistant-hero'),[
       {opacity:0,rotate:'-26deg',scale:.76},
       {opacity:1,rotate:'2deg',scale:1.035,offset:.72},
       {opacity:1,rotate:'0deg',scale:1}
     ],360)
     reveal(find('greeting'),8,265,35)
-    if(initial)reveal(find('box'),12,285,65)
-    if(!find('tips').hidden){
-      Array.from(find('tips').children).forEach((node,i)=>reveal(node,6,190,115+i*24))
-    }
-  }
-  function layout(change){
-    if(!document.body.classList.contains('motion'))return change()
-    const box=document.getElementById('box')
-    const top=box.getBoundingClientRect().top
-    cancel(box)
-    change()
-    const dy=top-box.getBoundingClientRect().top
-    if(Math.abs(dy)>1)play(box,[{translate:'0 '+dy+'px'},{translate:'0 0'}],285)
+    if(initial)play(find('box'),[{opacity:0},{opacity:1}],285,65)
   }
   function page(direction){
     const list=document.getElementById('list')
@@ -180,5 +177,5 @@ const motion = (() => {
     if(exits.length)await Promise.allSettled(exits.map(a=>a.finished))
     if(!dialog.open)cleanup()
   }
-  return {sync,home,layout,reveal,streamFade,page,measure,selection,afterClose,rollLabel}
+  return {sync,home,reveal,liftPicker,streamFade,page,measure,selection,afterClose,rollLabel,rollContent}
 })()

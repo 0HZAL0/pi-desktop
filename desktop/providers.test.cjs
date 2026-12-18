@@ -3,6 +3,22 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {spawn}=require('node:child_process')
 const {createProviders}=require('./providers.cjs')
+const prompts=require('./system-prompts.cjs')
+
+test('mode prompts distinguish disabled, custom and native settings',()=>{
+  const entries=prompts.validate(prompts.defaults)
+  assert.equal(prompts.resolve(undefined,0),'')
+  assert.equal(prompts.resolve(undefined,1),entries[1].text)
+  assert.equal(prompts.resolve(undefined,2),null)
+  entries[0].enabled=true
+  assert.throws(()=>prompts.validate(entries),/填写/)
+  entries[0].text='custom'
+  entries[1].enabled=false
+  entries[2].native=false
+  entries[2].text='code'
+  assert.deepEqual([0,1,2].map(i=>prompts.resolve(prompts.validate(entries),i)),['custom','','code'])
+  assert.throws(()=>prompts.validate(entries.slice(0,2)),/无效/)
+})
 
 test('automatic suffix, manual paths, saved addresses and key reuse',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-suffix-'))
@@ -95,6 +111,8 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   await assert.rejects(store.save({protocol:'gpt',name:'empty',url,models:[{id:'demo',supportedLevels:[]}]}),/至少选择/)
   keys.response=await store.save({protocol:'gpt',name:'second',url,models:[{id:'demo',api:'responses',supportedLevels:['medium','xhigh']}]})
   keys.manual=await store.save({protocol:'claude',name:'custom',url:url+'/proxy',autoSuffix:false,key:'manual-test',models:['demo']})
+  const oauth='sk-ant-oat-mock'
+  keys[oauth]=await store.save({protocol:'claude',name:'local-oauth',url,key:oauth+'-test',models:['demo']})
   const providers=await store.runtime()
   const child=spawn('node_modules/node-win-x64/bin/node.exe',[
     'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js','--mode','rpc',
@@ -102,7 +120,9 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     '-e',path.resolve('desktop/provider-extension.mjs')
   ],{stdio:['pipe','pipe','inherit','ipc'],env:{...process.env,PI_CODING_AGENT_DIR:dir}})
   t.after(()=>child.kill())
-  child.once('message',()=>child.send(providers))
+  const {once}=require('node:events')
+  assert.equal((await once(child,'message'))[0],'providers')
+  child.send(providers)
   const events=require('node:readline').createInterface({input:child.stdout})[Symbol.asyncIterator]()
   async function until(type){
     for(;;){
@@ -113,7 +133,7 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
       if(e.type===type)return e
     }
   }
-  for(const id of [...ids,'manual','response']){
+  for(const id of [...ids,oauth,'manual','response']){
     child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+keys[id],modelId:'demo'})+'\n')
     await until('response')
     if(id==='response'){
@@ -122,13 +142,29 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
     }
     child.stdin.write(JSON.stringify({type:'set_thinking_level',level:id==='response'?'xhigh':'off'})+'\n')
     await until('response')
-    child.stdin.write(JSON.stringify({type:'prompt',message:'Hello'})+'\n')
-    let e
-    do{e=await until('message_end')}while(e.message.role!=='assistant')
-    assert.equal(e.message.content[0]?.text,id+'-test',e.message.errorMessage)
-    await until('agent_settled')
+    for(const prompt of ['only-this-prompt-'+id,'']){
+      const ack=once(child,'message')
+      child.send({type:'set',id,prompt})
+      assert.deepEqual((await ack)[0],{type:'prompt-response',id})
+      child.stdin.write(JSON.stringify({type:'prompt',message:'Hello'})+'\n')
+      let e
+      do{e=await until('message_end')}while(e.message.role!=='assistant')
+      assert.equal(e.message.content[0]?.text,id+'-test',e.message.errorMessage)
+      await until('agent_settled')
+      const {body}=requests.at(-1)
+      const instructions=(body.messages??body.input??[]).filter(m=>['system','developer'].includes(m.role))
+      for(const key of ['instructions','system','system_instruction','systemInstruction']){
+        if(key in body)instructions.push(body[key])
+      }
+      if(prompt){
+        assert.equal(instructions.length,1,id)
+        assert.ok(JSON.stringify(instructions).includes(prompt),id)
+        assert.doesNotMatch(JSON.stringify(instructions),/You are Claude Code/)
+      }else assert.deepEqual(instructions,[],id)
+      assert.doesNotMatch(JSON.stringify(body),/coding assistant running inside pi|Current working directory/i)
+    }
   }
-  assert.equal(requests.at(-2).pathname,'/proxy/messages')
+  assert.equal(requests.at(-3).pathname,'/proxy/messages')
   assert.equal(requests.at(-1).pathname,'/v1/responses')
   assert.equal(requests.at(-1).body.reasoning?.effort,'xhigh')
   assert.equal(requests.at(-1).key,undefined)

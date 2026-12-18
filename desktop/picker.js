@@ -18,7 +18,7 @@ function update(error){
   message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 '+config.limitMB+' MB')
   if(!error&&!loading&&config.kind==='sound')message.textContent=selected.size?'已选择一个音频文件':'MP3、WAV、OGG、FLAC · 不超过 10 MB'
   if(!error&&!loading&&config.kind==='avatar')message.textContent=selected.size?'已选择一张图片':'PNG、JPG、WebP、GIF · 不超过 '+config.limitMB+' MB'
-  if(!error&&!loading&&backup)message.textContent=selected.size?[...selected][0].split('\\').pop():'请选择 .'+config.kind+' 文件'
+  if(!error&&!loading&&backup)message.textContent=selected.size?[...selected][0].split('\\').pop():'请选择 .'+(config.kind==='assistant'?'json':config.kind)+' 文件'
   if(folderOnly){
     accept.textContent=droppedFolder?(config.kind==='destination'?'导出到选中目录':'使用选中项'):acceptLabel
     if(droppedFolder&&!error&&!loading)message.textContent='已选中 '+droppedFolder.split('\\').pop()
@@ -135,12 +135,16 @@ async function init(){
     return
   }
   folderOnly=config.kind==='folder'||config.kind==='destination'
-  backup=['piconfig','pichat'].includes(config.kind)
+  backup=['assistant','piconfig','pichat'].includes(config.kind)
   single=backup||config.kind==='sound'||config.kind==='avatar'
   if(backup||config.kind==='destination'){
     get('symbol').dataset.lucide=backup?'file-up':'folder-open'
     get('pick-title').textContent=backup?'选择备份文件':'选择导出目录'
     accept.textContent=backup?'预览备份':'导出到此处'
+    if(config.kind==='assistant'){
+      get('pick-title').textContent='选择助手 JSON 文件'
+      accept.textContent='预览助手'
+    }
   }else if(config.kind==='avatar'){
     get('symbol').dataset.lucide='image'
     get('pick-title').textContent='选择头像'

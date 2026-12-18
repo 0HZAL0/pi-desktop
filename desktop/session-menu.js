@@ -119,7 +119,7 @@ function showSidebarMenu(event,row,{session,folder}){
   }
   function sessionItems(c){
     item('app-window','在新窗口中打开',()=>call('newWindow',c.id))
-    item('folder-input','移至项目',destinations,true).append(icon('chevron-right'))
+    if(info.mode)item('folder-input','移至项目',destinations,true).append(icon('chevron-right'))
     menu.append(el('hr',''))
     item('git-branch','创建聊天分支',async()=>{
       if(busy||opening)return note('请先结束当前操作')

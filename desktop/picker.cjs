@@ -3,6 +3,7 @@ const fs=require('node:fs/promises'), path=require('node:path')
 const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
 function mime(name,kind){
+  if(kind==='assistant')return path.extname(name).toLowerCase()==='.json'?'backup':null
   if(kind==='avatar')return images[path.extname(name).toLowerCase()]||null
   if(kind==='piconfig'||kind==='pichat')return path.extname(name).toLowerCase()==='.'+kind?'backup':null
   if(kind==='sound')return /\.(mp3|wav|ogg|flac)$/i.test(name)?'audio':null
@@ -80,7 +81,7 @@ ipcMain.handle('picker',async(event,op,value)=>{
       return
     }
     if(op==='accept'){
-      if(config.kind==='piconfig'||config.kind==='pichat'){
+      if(config.kind==='assistant'||config.kind==='piconfig'||config.kind==='pichat'){
         const file=local(value[0])
         const stat=await fs.lstat(file)
         if(!stat.isFile()||!mime(file,config.kind))throw Error('请选择对应类型的备份文件')

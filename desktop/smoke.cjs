@@ -1,7 +1,7 @@
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http')
 const {app,WebContentsView}=require('electron')
 const startDark=process.argv.includes('--smoke-dark')
-let firstFrame
+let firstFrame,lastRequest
 exports.setup=async dir=>{
   if(startDark){
     // Seed the temporary profile before the main window exists.
@@ -25,6 +25,7 @@ exports.setup=async dir=>{
         return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'remote-model'},{id:'ignored'}]}))
       }
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
+      lastRequest=JSON.parse(body)
       res.writeHead(200,{'Content-Type':'text/event-stream'})
       function chunk(delta,finish_reason=null){
         res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n')
@@ -161,9 +162,10 @@ exports.check=async win=>{
       const moving=quickMenu.getAnimations().some(a=>a.transitionProperty==='--wheel-offset')
       const slot=getComputedStyle(quickMenu,'::before')
       const center=quickMenu.getBoundingClientRect().top+parseFloat(getComputedStyle(quickMenu).borderTopWidth)+parseFloat(slot.top)+parseFloat(slot.height)/2
-      return Math.abs(center-${y})<1 && moving===${animate} && !$('#tooltip:popover-open,#quick-menu .provider') && row.firstChild.textContent===by('${id}').firstChild.textContent
+      return center<=${y}+1 && moving===${animate} && !$('#tooltip:popover-open,#quick-menu .provider') && row.firstChild.textContent===by('${id}').firstChild.textContent
     })()`))throw Error('Wheel slider mismatch for '+id)
-    await wait(`(()=>{const r=quickMenu.querySelector('.current').getBoundingClientRect();return Math.abs(r.top+r.height/2-${y})<1})()`)
+    await wait("!quickMenu.getAnimations().length")
+    await checkPickerWindow(id,y,true)
     const hover=await js(`(()=>{const r=quickMenu.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+10)}})()`)
     const leave=()=>win.webContents.sendInputEvent({type:'mouseMove',x:10,y:100})
     leave()
@@ -173,26 +175,54 @@ exports.check=async win=>{
     leave()
     await wait("!$('#quick-menu:popover-open') && !quickMenu.offsetHeight")
   }
+  async function checkPickerWindow(id,y,wheel=false){
+    if(!await js(`(()=>{
+      const menu=quickMenu.getBoundingClientRect(),track=quickMenu.firstChild
+      const rows=Array.from(track.children,row=>row.getBoundingClientRect())
+      const visible=rows.filter(r=>r.top>=menu.top&&r.bottom<=menu.bottom)
+      const row=track.querySelector('.current').getBoundingClientRect()
+      const expected={model:Math.min(models.length,features.pickerRows('modelRows')),effort:by('effort-track').querySelectorAll('button').length,
+        assistant:Math.min(assistantUI.quick().options.length,features.pickerRows('assistantRows'))}
+      if(visible.length!==expected['${id}'])return false
+      if('${id}'==='assistant'){
+        const divider=by('profile').getBoundingClientRect().top+parseFloat(getComputedStyle(by('profile'),'::before').top)
+        if(menu.bottom>divider+.1)return false
+      }
+      const thumb=getComputedStyle(${wheel?'quickMenu':'track'},'::before')
+      const center=${wheel?
+        "menu.top+parseFloat(getComputedStyle(quickMenu).borderTopWidth)+parseFloat(thumb.top)+parseFloat(thumb.height)/2":
+        "rows[0].top+parseFloat(thumb.height)/2+new DOMMatrix(thumb.transform).m42"}
+      return menu.top>=5&&menu.bottom<=innerHeight-5&&
+        row.top>=menu.top&&row.bottom<=menu.bottom&&Math.abs(center-row.top-row.height/2)<1&&
+        Math.abs(visible.at(-1).bottom-row.height/2-${y})<1
+    })()`))throw Error('Quick picker window or highlight mismatch for '+id)
+  }
   async function quickPick(id,index,cancel=false){
-    const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
+    const [x,y,height]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2),innerHeight]})()`)
     const mouse=(type,y)=>win.webContents.sendInputEvent({type,x,y,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
     mouse('mouseDown',y)
     let end=y
     try{
       await wait("!!$('#quick-menu:popover-open .current')")
-      if(!await js(`(()=>{
-        const row=quickMenu.querySelector('.current').getBoundingClientRect()
-        return Math.abs(row.top+row.height/2-${y})<1 && row.left<=${x} && row.right>=${x}
-      })()`))throw Error('Quick picker did not open over '+id)
+      await wait("!quickMenu.getAnimations().length")
+      await checkPickerWindow(id,y)
       const from=await js("Array.from(quickMenu.firstChild.children).indexOf(quickMenu.querySelector('.current'))")
-      end=y+(index-from)*32
+      const step=await js("quickMenu.querySelector('.current').getBoundingClientRect().height")
+      if(id==='assistant'&&!await js(`(()=>{
+        const rect=selector=>$(selector).getBoundingClientRect()
+        const row=rect('#assistant'),picker=rect('#quick-menu')
+        return Math.abs(row.left-picker.left)<.1 && Math.abs(row.width-picker.width)<.1 &&
+          Math.abs(row.height-${step})<.1 &&
+          Math.abs(rect('#quick-menu .current .avatar').left-rect('#assistant .avatar').left)<.1 &&
+          Math.abs(rect('#quick-menu .current span:last-child').left-rect('#assistant-label').left)<.1
+      })()`))throw Error('Assistant quick picker does not match the sidebar row')
+      const target=Math.round(y+(index-from)*step)
+      const pinned=target+step/2>height-6
+      // Cross the first boundary inside the window. Dwell only for further rows.
+      end=pinned?(target>=height?height-4:Math.round(y+step/2+2)):target
       mouse('mouseMove',end)
       await wait(`quickMenu.firstChild.children[${index}]?.classList.contains('current')`)
-      if(!await js(`(()=>{
-        const track=quickMenu.firstChild,thumb=getComputedStyle(track,'::before')
-        const center=track.firstChild.getBoundingClientRect().top+parseFloat(thumb.height)/2+new DOMMatrix(thumb.transform).m42
-        return Math.abs(center-${end})<1
-      })()`))throw Error('Quick picker lost pointer alignment for '+id)
+      await checkPickerWindow(id,y)
       if(cancel){
         for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode:'Escape'})
         await wait("!$('#quick-menu:popover-open')")
@@ -251,6 +281,15 @@ exports.check=async win=>{
     }
     throw Error('timeout '+condition)
   }
+  const checkSettingsColumns=(minSwitches,arrows=0)=>wait(`(()=>{
+    const d=$('.provider-dialog[open]')||modal
+    const right=d.querySelector('header').getBoundingClientRect().right
+    const aligned=(selector,min,offset)=>{
+      const nodes=[...d.querySelectorAll(selector)].filter(n=>n.getClientRects().length)
+      return nodes.length>=min&&nodes.every(n=>Math.abs(right-n.getBoundingClientRect().right-offset)<1)
+    }
+    return aligned('[role=switch] .toggle',${minSwitches},0)&&aligned('.settings-disclosure>svg:last-child',${arrows},52)
+  })()`)
   try{
     const frame=await firstFrame
     if(!frame||frame.error)throw frame?.error||Error('Missing startup frame')
@@ -268,6 +307,36 @@ exports.check=async win=>{
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
+    const composerMotion=await js(`(async()=>{
+      const area=by('input-area'),box=by('box'),initial=box.getBoundingClientRect()
+      const enabled=document.body.classList.contains('motion')
+      const moving=()=>area.getAnimations().some(a=>a.transitionProperty==='height')
+      const frame=()=>new Promise(requestAnimationFrame)
+      const resize=async text=>{
+        input.value=text
+        await frame()
+        await frame()
+        const rect=box.getBoundingClientRect()
+        return moving()===enabled && Math.abs(rect.bottom-initial.bottom)<.1 && Math.abs(rect.width-initial.width)<.1
+      }
+      try{
+        if(!await resize('一\\n二\\n三'))return false
+        await Promise.all(area.getAnimations().map(a=>a.finished))
+        if(area.offsetHeight!==input.offsetHeight||box.offsetHeight!==Math.round(initial.height)+48)return false
+        if(!await resize(''))return false
+        await frame()
+        if(!await resize('长文本'.repeat(100)))return false
+        document.body.classList.remove('motion')
+        return !moving()&&area.offsetHeight===input.offsetHeight
+      }finally{
+        input.value=''
+        await frame()
+        await frame()
+        motion.sync()
+      }
+    })()`)
+    if(!composerMotion)throw Error('Composer resize, reversal or reduced motion mismatch')
+    console.log('PASS composer resize, reversal and motion settings')
     const checkExit=async(selector,open)=>{
       await js(open)
       await wait(`$('${selector}')?.offsetHeight>0 && !document.getAnimations().length`)
@@ -347,6 +416,11 @@ exports.check=async win=>{
     await checkExit('dialog[open]',"manageLibrary('chat')")
     await checkExit('#effort-menu',"by('effort').click()")
     await checkExit('#model-menu',"by('model').click()")
+    const modelCount=await js("models.length")
+    try{
+      await js("models.push(...Array.from({length:5},(_,i)=>({...model,id:'extra-'+i,name:'Extra '+i})))")
+      await quickPick('model',1,true)
+    }finally{await js(`models.length=${modelCount}`)}
     await quickPick('model',await js("models.findIndex(m=>m.id==='alternate')"))
     await wait("model.id==='alternate'")
     await quickPick('model',await js("models.findIndex(m=>m.id==='fixture')"))
@@ -406,7 +480,18 @@ exports.check=async win=>{
       return Math.abs(row.left-(right-row.right))<0.1 && Math.abs(row.left-5)<=0.5
     })()`)
     await wait(`(()=>{
-      const avatar=$('.avatar').getBoundingClientRect()
+      const avatar=$('#profile .avatar').getBoundingClientRect()
+      const assistant=$('#assistant .avatar').getBoundingClientRect()
+      const line=getComputedStyle(by('profile'),'::before')
+      const profile=by('profile').getBoundingClientRect(),rail=$('aside')
+      const above=profile.top+parseFloat(line.top)-by('assistant').getBoundingClientRect().bottom
+      const below=-parseFloat(line.top)-parseFloat(line.height)
+      const right=rail.getBoundingClientRect().right-parseFloat(getComputedStyle(rail).borderRightWidth)
+      if([above,below,right-profile.right,innerHeight-profile.bottom].some(gap=>Math.abs(gap-profile.left)>.1))return false
+      if(assistant.left+assistant.width/2!==avatar.left+avatar.width/2||
+        by('assistant-label').getBoundingClientRect().left!==by('user').getBoundingClientRect().left||
+        by('assistant').offsetWidth!==by('profile').offsetWidth||
+        getComputedStyle(by('assistant')).borderRadius!==getComputedStyle(by('profile')).borderRadius)return false
       const icons=Array.from(document.querySelectorAll('nav svg'),svg=>svg.getBoundingClientRect())
       const labelsAligned=Array.from(document.querySelectorAll('nav button')).every(button=>{
         const range=document.createRange()
@@ -420,6 +505,18 @@ exports.check=async win=>{
     await js("by('hide').click()")
     await wait("$('aside').inert && Math.abs($('aside').getBoundingClientRect().right)<1")
     await wait("by('show').getBoundingClientRect().left===8 && by('show').getBoundingClientRect().top===8")
+    await checkTip('#search-collapsed','搜索会话 Ctrl+K')
+    await js("by('search-collapsed').click()")
+    await wait("modal.open && modal.classList.contains('chat-search') && document.activeElement===by('filter') && $('aside').inert")
+    await js("by('close').click()")
+    await wait("!modal.open && !modal.getAnimations().length")
+    await checkTip('#new-collapsed','新对话 Ctrl+N')
+    const beforeCollapsedNew=await js('chat.id')
+    const newPoint=await js(`(()=>{const r=by('new-collapsed').getBoundingClientRect()
+      return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
+    })()`)
+    for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,...newPoint,button:'left',clickCount:1})
+    await wait(`ready && chat.id!==${JSON.stringify(beforeCollapsedNew)} && $('aside').inert && document.activeElement===input`)
     await js("by('show').click();by('hide').click();by('show').click()")
     await wait("!$('aside').inert && $('aside').getBoundingClientRect().left===0 && !document.getAnimations().length")
     for(let i=0;i<5;i++){
@@ -522,6 +619,7 @@ exports.check=async win=>{
     await wait("by('context-window').value==='1050000' && by('max-tokens').value==='64000' && by('provider-id').value==='proxy/gpt-6.3-astra' && $('.model-level [value=low]').ariaPressed==='true' && !$('.model-level [value=minimal]')")
     await js("by('model-advanced').previousElementSibling.click()")
     await wait("by('model-rule').textContent.includes('已确认相似模型') && by('model-rematch').offsetHeight>0")
+    await checkSettingsColumns(1,1)
     await js("by('context-window').value=100000;by('model-rematch').click()")
     await wait("!by('model-rematch').hasAttribute('aria-busy') && by('context-window').value==='1050000' && by('max-tokens').value==='64000' && by('model-rule').textContent.includes('gpt-6.3-astra')")
     await js("by('provider-id').value='openai/gpt-5.5';by('provider-id').dispatchEvent(new Event('input'));by('model-rematch').click()")
@@ -562,7 +660,10 @@ exports.check=async win=>{
     await wait("ready && !modal.open && models.some(m=>m.id==='remote-model') && models.some(m=>m.id==='custom-model') && !models.some(m=>m.id==='ignored')")
     await js(providersPage)
     await wait("!!$('[data-provider]')")
-    await js("$('[data-provider]').click();by('provider-suffix').click();by('provider-suffix').click();by('provider-name').value='Edited';by('provider-name').value='Local'")
+    await checkSettingsColumns(2)
+    await js("$('[data-provider]').click()")
+    await checkSettingsColumns(3)
+    await js("by('provider-suffix').click();by('provider-suffix').click();by('provider-name').value='Edited';by('provider-name').value='Local'")
     await outside()
     await wait("!modal.open && !by('unsaved').open")
     await js(providersPage)
@@ -579,6 +680,7 @@ exports.check=async win=>{
     const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)
     await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
+    await checkSettingsColumns(2)
     await dragSlider('#update-frequency',2)
     for(const days of [0,1,7,3]){
       await js(`$('#update-frequency [data-days="${days}"]').click()`)
@@ -590,7 +692,27 @@ exports.check=async win=>{
     await js("by('back').click();by('close').click()")
     const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('插件与功能')).click()"
     await js(manage)
-    await wait("modal.open && by('feature-tips').ariaChecked==='true'")
+    await wait("modal.open && by('feature-recent').ariaChecked==='true'")
+    if(await js("!!$('#tips,#feature-tips')"))throw Error('Retired home shortcuts still present')
+    const pickerCounts=(model,assistant)=>`features.pickerRows('modelRows')===${model}&&features.pickerRows('assistantRows')===${assistant}`
+    await wait(pickerCounts(5,5)+" && !modal.getAnimations({subtree:true}).length")
+    const pickerDrawer="by('options-picker-counts')"
+    const togglePickerDrawer="by('summary-picker-counts').closest('button').click()"
+    await wait(`${pickerDrawer}.inert && !${pickerDrawer}.offsetHeight && by('summary-picker-counts').textContent==='模型 5 个 · 助手 5 个'`)
+    await js(togglePickerDrawer)
+    await wait(`!${pickerDrawer}.inert && ${pickerDrawer}.offsetHeight>0`)
+    await wait("by('reset-modelRows').disabled && by('reset-assistantRows').disabled")
+    await dragSlider('#feature-modelRows',6)
+    await wait(pickerCounts(7,5)+" && !by('reset-features').disabled")
+    await js("by('feature-assistantRows').children[2].click()")
+    await wait(pickerCounts(7,3)+" && by('summary-picker-counts').textContent==='模型 7 个 · 助手 3 个'")
+    await js("by('reset-modelRows').click()")
+    await wait(pickerCounts(5,3)+" && by('reset-modelRows').disabled && !by('reset-assistantRows').disabled && by('summary-picker-counts').textContent==='模型 5 个 · 助手 3 个'")
+    await js("by('feature-modelRows').children[6].click();by('reset-assistantRows').click()")
+    await wait(pickerCounts(7,5)+" && !by('reset-modelRows').disabled && by('reset-assistantRows').disabled && !by('options-picker-counts').inert")
+    await js("by('feature-assistantRows').children[2].click()")
+    await js(togglePickerDrawer)
+    await wait(`${pickerDrawer}.inert && !${pickerDrawer}.offsetHeight`)
     if(process.env.PI_FEATURE_PREVIEW==='1'){
       await js('document.activeElement.blur()')
       await new Promise(r=>setTimeout(r,350))
@@ -598,18 +720,61 @@ exports.check=async win=>{
       const page=await win.webContents.capturePage({x:Math.floor(rect.x)-10,y:Math.floor(rect.y)-10,width:Math.ceil(rect.width)+20,height:Math.ceil(rect.height)+20})
       fs.writeFileSync('features-preview.png',page.toPNG())
     }
+    await wait("by('options-code-fold').inert && by('code-fold-lines').disabled && by('reset-code-fold-lines').disabled")
+    await wait(`(()=>{
+      const edges=[...by('list').querySelectorAll('[role=switch] .toggle')].map(s=>s.getBoundingClientRect().right)
+      const toggle=by('feature-codeFold'),arrow=toggle.previousElementSibling.lastElementChild
+      const pickerArrow=by('summary-picker-counts').closest('button').lastElementChild
+      const right=arrow.getBoundingClientRect().right
+      return Math.max(...edges)-Math.min(...edges)<1 && right<toggle.getBoundingClientRect().left &&
+        Math.abs(pickerArrow.getBoundingClientRect().right-right)<1
+    })()`)
+    await js("by('list').scrollTop=by('list').scrollHeight;by('summary-code-fold').click()")
+    await wait(`!by('options-code-fold').inert && by('options-code-fold').offsetHeight>0 &&
+      !by('options-code-fold').getAnimations({subtree:true}).length &&
+      by('options-code-fold').getBoundingClientRect().bottom<=by('list').getBoundingClientRect().bottom+1`)
     await js("by('list').querySelectorAll('[role=switch]').forEach(b=>b.click())")
+    await js(`(()=>{
+      const field=by('code-fold-lines'),range=by('code-fold-lines-range'),reset=by('reset-code-fold-lines')
+      if(field.disabled||field.value!=='50'||!reset.disabled)throw Error('Wrong code folding defaults')
+      range.dispatchEvent(new KeyboardEvent('keydown',{key:'PageUp'}))
+      if(features.foldLines!==60||field.value!=='60'||reset.disabled)throw Error('Folding slider out of sync')
+      field.value='180'
+      field.dispatchEvent(new Event('change'))
+      if(features.foldLines!==180||range.ariaValueNow!=='180')throw Error('Large fold threshold was truncated')
+      reset.click()
+      if(!reset.disabled||features.foldLines!==50||range.ariaValueNow!=='50'||!features.enabled('codeFold')||
+         by('options-code-fold').inert||!by('summary-code-fold').textContent.includes('50'))throw Error('Wrong fold reset')
+      for(const value of ['0','1.5','2']){
+        field.value=value
+        field.dispatchEvent(new Event('change'))
+        if(field.value!==(value==='2'?'2':'50'))throw Error('Invalid folding threshold')
+      }
+    })()`)
     await wait("!document.body.classList.contains('motion') && !document.getAnimations().length")
     await js('tipFades.length=0')
     await checkTip('#close','关闭')
     win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
     await wait("!$('#tooltip:popover-open') && !by('tooltip').getClientRects().length")
     if(await js('tipFades.length'))throw Error('Tooltip animated with motion disabled')
-    await wait("by('tips').hidden && by('history-list').hidden && by('add').hidden && document.body.classList.contains('hide-copy')")
+    await wait("by('history-list').hidden && by('add').hidden && document.body.matches('.hide-copy.hide-code-copy:not(.syntax):not(.line-numbers)')")
     await js("addFiles([new File(['abc'],'file.txt')])")
     if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
     await reload()
-    await wait("ready && model.provider==='fixture' && features.catalog.every(f=>!features.enabled(f.id))")
+    await wait("ready && model.provider==='fixture' && features.catalog.every(f=>features.enabled(f.id)!==f.defaultOn)")
+    await wait(pickerCounts(7,3))
+    if(!await js(`(()=>{
+      const answer=el('div','answer')
+      const source='~~~js\\nconst x=1\\n'+'x'.repeat(300)
+      markdown(answer,source)
+      const fold=answer.querySelector('.code-fold'),body=answer.querySelector('.code-body'),region=answer.querySelector('.code-region')
+      if(features.foldLines!==2||region.inert||!body.classList.contains('wrapped'))return false
+      markdown(answer,source+'\\nthird')
+      if(!region.inert||fold.ariaExpanded!=='false'||fold.parentElement.dataset.lines!=='3')return false
+      fold.click()
+      markdown(answer,source+'\\nthird\\nfourth\\n~~~')
+      return !region.inert&&fold.ariaExpanded==='true'&&body.dataset.count==='4'
+    })()`))throw Error('Code wrap or automatic folding threshold, persistence or manual override')
     await wait("!updateState.autoCheck && updateState.autoUpdate && updateState.intervalDays===3")
     await js(updates)
     await wait("by('autoCheck').ariaChecked==='false' && by('autoUpdate').ariaChecked==='true' && updateState.phase==='current'")
@@ -619,8 +784,10 @@ exports.check=async win=>{
     await js("by('back').click();by('close').click()")
     console.log('PASS manual update check and independent update preferences across reload')
     await js(manage)
-    await js("by('reset-features').click();by('back').click()")
-    await wait("by('heading').textContent==='设置' && !by('add').hidden && !by('history-list').hidden && !by('tips').hidden")
+    await js("by('reset-features').click()")
+    await wait(pickerCounts(5,5)+" && [...document.querySelectorAll('.picker-count [aria-pressed=true]')].map(b=>b.value).join()==='5,5'")
+    await js("by('back').click()")
+    await wait("by('heading').textContent==='设置' && !by('add').hidden && !by('history-list').hidden")
     await js("by('close').click();by('model').click()")
     await wait("$('#model-menu:popover-open') && !modal.open && !modelMenu.getAnimations().length && document.activeElement===modelFilter")
     if(!await js(`(()=>{
@@ -668,13 +835,159 @@ exports.check=async win=>{
       }finally{answer.remove()}
     })()`)
     if(!streamOK)throw Error('Streaming text fade mismatch')
-    const moved=await js("input.value='test';submit();by('box').getAnimations().some(a=>a.effect.getKeyframes().some(k=>k.translate))")
-    if(moved===reduced)throw Error('Composer motion mismatch')
+    const syntaxOK=await js(`(()=>{
+      const answer=el('div','answer'),fade=motion.streamFade()
+      article.append(answer)
+      try{
+        const push=text=>{markdown(answer,text);fade(answer)}
+        push('~~~py\\ndef greet(name):')
+        if(answer.querySelector('.code-body').dataset.lines!=='1')return false
+        push('~~~py\\ndef greet(name):\\n    return "你好" # greeting\\n~~~')
+        if(answer.querySelector('.code-body').dataset.lines!=='1\\n2')return false
+        if(!answer.querySelector('.hljs-keyword')||!answer.querySelector('.hljs-string')||
+           !answer.querySelector('.hljs-comment')||answer.querySelector('pre').textContent!=='def greet(name):\\n    return "你好" # greeting\\n')return false
+        markdown(answer,'~~~HTML\\n<img src="example">\\n~~~\\n\\n~~~ps1\\nWrite-Host "ok"\\n~~~\\n\\n~~~unknown\\nconst a = 42\\n~~~')
+        const [html,ps,unknown]=answer.querySelectorAll('pre')
+        return !html.querySelector('img')&&!!html.querySelector('.hljs-name')&&
+          !!ps.querySelector('.hljs-string')&&!unknown.querySelector('span')
+      }finally{answer.remove()}
+    })()`)
+    if(!syntaxOK)throw Error('Code syntax highlighting, language fallback or streaming mismatch')
+    const composerBefore=await js(`(()=>{
+      input.value='test'
+      const {left,top,right,bottom}=by('box').getBoundingClientRect()
+      submit()
+      return {left,top,right,bottom}
+    })()`)
+    const composerStable=`(()=>{
+      const box=by('box'),rect=box.getBoundingClientRect()
+      return Object.entries(${JSON.stringify(composerBefore)}).every(([edge,n])=>Math.abs(rect[edge]-n)<.1)
+        && !box.getAnimations().some(a=>a.effect.getKeyframes().some(k=>k.translate))
+    })()`
+    if(!await js(composerStable))throw Error('Composer moved on first send')
     await wait("!busy && article.innerText.includes('Hello Pi')")
     await wait("!answerTimer && call('history').then(rows=>$('.answer')?.previousElementSibling?.textContent===elapsedLabel(rows.at(-1).durationMs))")
     await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
+    if(!await js(composerStable))throw Error('Composer moved after first reply')
     await checkDrag('.answer p',true)
     await checkTip('.answer button','复制回答')
+    // Exercise the real copy IPC without overwriting the user's clipboard.
+    const {clipboard}=require('electron'),write=clipboard.writeText
+    const code='  if (a < b && b > 0) {\n\t'+ 'x'.repeat(200)+'\n}\n\n'+'// 行\n'.repeat(80)
+    const sample='行内 `text`\n\n~~~js\n'+code+'~~~\n\n~~~\nsecond\n~~~\n\n'+'段落\n\n'.repeat(80)
+    let copied
+    try{
+      clipboard.writeText=value=>{copied=value}
+      await js(`article.append(el('div','answer'));markdown(article.lastChild,${JSON.stringify(sample)})`)
+      const ok=await js(`(()=>{
+        const answer=article.lastChild,blocks=answer.querySelectorAll('.code-block')
+        if(blocks.length!==2)return false
+        const [block,second]=blocks,bar=block.querySelector('.code-toolbar'),button=bar.querySelector('.code-copy'),pre=block.querySelector('pre')
+        const body=pre.parentElement,gutter=()=>pre.getBoundingClientRect().left-body.getBoundingClientRect().left
+        const width=gutter()
+        if(width<20||body.dataset.lines!==Array.from({length:84},(_,i)=>i+1).join('\\n')||
+           second.querySelector('.code-body').dataset.lines!=='1'||messageRanges(answer,/84/g).length)return false
+        const selection=getSelection()
+        selection.selectAllChildren(body)
+        const selected=selection.toString()
+        selection.removeAllRanges()
+        if(selected.trimEnd()!==${JSON.stringify(code.trimEnd())})return false
+        document.body.classList.remove('line-numbers')
+        const hidden=gutter()===0
+        document.body.classList.add('line-numbers')
+        if(!hidden||gutter()!==width)return false
+        const keyword=pre.querySelector('.hljs-keyword')
+        if(keyword?.textContent!=='if'||second.querySelector('.hljs-keyword'))return false
+        const color=()=>getComputedStyle(keyword).color,initial=color()
+        document.body.classList.toggle('dark')
+        const alternate=color()
+        document.body.classList.toggle('dark')
+        document.body.classList.remove('syntax')
+        const plain=color()
+        document.body.classList.add('syntax')
+        if(initial===alternate||initial===plain||plain!==getComputedStyle(pre).color)return false
+        if(bar.ariaLabel!=='JavaScript'||second.querySelector('.code-toolbar').ariaLabel!=='纯文本'||
+           messageRanges(answer,/JavaScript/g).length)return false
+        const top=feed.getBoundingClientRect().top
+        feed.scrollTop+=block.getBoundingClientRect().top-top+120
+        pre.scrollLeft=100
+        markdown(answer,${JSON.stringify(sample+'新增内容')})
+        const r=button.getBoundingClientRect(),header=bar.getBoundingClientRect()
+        if(Math.abs(header.top-top)>1||Math.abs(header.left-block.getBoundingClientRect().left)>1||
+           !getComputedStyle(bar,'::before').content.includes('JavaScript'))return false
+        if(!button.isConnected||!keyword.isConnected||button.ariaLabel!=='复制代码'||pre.scrollLeft<90||gutter()!==width||
+           Math.abs(r.top-top-8)>1||Math.abs(block.getBoundingClientRect().right-r.right-8)>1)return false
+        const wrap=bar.querySelector('.code-wrap')
+        if(wrap.nextElementSibling!==button||wrap.ariaPressed!=='false')return false
+        wrap.click()
+        markdown(answer,${JSON.stringify(sample+'流式更新')})
+        const starts=pre.querySelectorAll('.line-start'),height=parseFloat(getComputedStyle(pre).lineHeight)
+        if(wrap.ariaPressed!=='true'||second.querySelector('.code-wrap').ariaPressed!=='false'||
+           pre.scrollWidth>pre.clientWidth+1||starts.length!==84||
+           starts[2].getBoundingClientRect().top-starts[1].getBoundingClientRect().top<1.9*height||
+           starts[10].getBoundingClientRect().height>height+1)return false
+        selection.selectAllChildren(body)
+        const wrappedText=selection.toString()
+        selection.removeAllRanges()
+        if(wrappedText!==selected)return false
+        const fold=bar.querySelector('.code-fold'),region=block.querySelector('.code-region')
+        if(fold.nextElementSibling!==wrap||features.foldLines!==50||features.enabled('codeFold'))return false
+        fold.click()
+        if(!region.inert||bar.dataset.lines!=='84'||second.querySelector('.code-region').inert)return false
+        button.click()
+        locateMessage('a < b')
+        if(region.inert||fold.ariaExpanded!=='true'||region.offsetHeight<100||region.getAnimations().length)return false
+        CSS.highlights.delete('search-hit')
+        wrap.click()
+        if(pre.scrollWidth<=pre.clientWidth)return false
+        feed.scrollTop+=block.getBoundingClientRect().bottom-top+8
+        return bar.getBoundingClientRect().bottom<=top && second.querySelector('.code-toolbar').getBoundingClientRect().top>=top
+      })()`)
+      if(!ok)throw Error('Code copy button position or streaming continuity')
+      await wait("$('.code-copy').ariaLabel==='已复制'")
+      if(copied!==code.slice(0,-1))throw Error('Code copy lost whitespace or included other content')
+      await js("article.lastChild.querySelectorAll('.code-copy')[1].click()")
+      await wait("article.lastChild.querySelectorAll('.code-copy')[1].ariaLabel==='已复制'")
+      if(copied!=='second')throw Error('Wrong code block copied')
+      const foldMotion=await js(`(async()=>{
+        const block=article.lastChild.querySelector('.code-block'),button=block.querySelector('.code-fold')
+        const region=block.querySelector('.code-region'),body=block.querySelector('.code-body')
+        const enabled=document.body.classList.contains('motion')
+        block.scrollIntoView({block:'start'})
+        const full=region.offsetHeight
+        const moving=()=>region.getAnimations().some(a=>a.transitionProperty==='grid-template-rows')
+        const settle=()=>Promise.allSettled([...region.getAnimations(),...body.getAnimations()].map(a=>a.finished))
+        try{
+          button.click()
+          if(!region.inert||moving()!==enabled)return false
+          await settle()
+          if(region.offsetHeight||getComputedStyle(body).opacity!=='0')return false
+          const bar=block.querySelector('.code-toolbar').getBoundingClientRect()
+          const copy=block.querySelector('.code-copy').getBoundingClientRect()
+          if(Math.abs(copy.top-bar.top-(bar.bottom-copy.bottom))>.1||
+             Math.abs(copy.top-bar.top-(bar.right-copy.right))>.1)return false
+          button.click()
+          if(region.inert||moving()!==enabled)return false
+          await settle()
+          if(region.offsetHeight!==full||getComputedStyle(body).opacity!=='1')return false
+          button.click()
+          await new Promise(requestAnimationFrame)
+          button.click()
+          await settle()
+          if(region.inert||region.offsetHeight!==full)return false
+          button.click()
+          document.body.classList.remove('motion')
+          if(region.offsetHeight||moving()||body.getAnimations().length)return false
+          button.click()
+          return region.offsetHeight===full&&!moving()&&!body.getAnimations().length
+        }finally{motion.sync()}
+      })()`)
+      if(!foldMotion)throw Error('Code fold motion, reversal or reduced motion mismatch')
+    }finally{
+      clipboard.writeText=write
+      await js("article.lastChild.remove();bottom()")
+    }
+    console.log('PASS sticky code toolbar, wrap defaults, line numbers, copy, streaming and independent blocks')
     await js("chooseModel(models.find(m=>m.id==='fixture'))")
     await wait("ready && input.placeholder==='回复 Pi Local…'")
     await js("chooseModel(models.find(m=>m.id==='alternate'))")
@@ -799,11 +1112,11 @@ exports.check=async win=>{
         const positions=[...modal.querySelectorAll(selector)].map(node=>node.getBoundingClientRect()[edge])
         return positions.length>1 && Math.max(...positions)-Math.min(...positions)<1
       }
-      return aligned('#reset-attachment-limit svg,.settings-drawer [aria-expanded]>svg:last-child','right')
+      return aligned('#reset-attachment-limit svg,.settings-drawer .toggle','right')
         && aligned('.settings-drawer em,.attachment-size,.tone-options','left')
-        && aligned('.settings-drawer .toggle','right')
+        && aligned('.settings-drawer [aria-expanded]>svg:last-child','right')
         && [...modal.querySelectorAll('.settings-drawer [role=switch]')].every(toggle=>
-          toggle.getBoundingClientRect().right < toggle.previousElementSibling.lastElementChild.getBoundingClientRect().left)
+          toggle.previousElementSibling.lastElementChild.getBoundingClientRect().right < toggle.getBoundingClientRect().left)
         && by('list').scrollWidth===by('list').clientWidth
     })()`)
     await js("by('attachment-limit-range').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
@@ -961,7 +1274,8 @@ exports.check=async win=>{
     await reload()
     await wait("ready && chat.mode===0 && !confirmation.open")
     await wait("chat.folder===info.root && info.library.folders.length===1")
-    await addDesktopProject(true,'聊天项目')
+    if(!await js("by('projects-fold').hidden&&!by('new-project').offsetWidth&&by('assistant').offsetWidth>0"))throw Error('Chat project controls leaked')
+    if(await js("call('chooseProjectFolder').then(()=>true,()=>false)"))throw Error('Chat project picker allowed')
     await js("by('new-recent').click()")
     await wait("ready && chat.folder===info.root")
     const libraryPage=label=>js(`by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('${label}')).click()`)
@@ -975,8 +1289,8 @@ exports.check=async win=>{
     await libraryButton('还原')
     await wait("!libraryPending && info.library.chats.length===1 && !info.library.trash.length")
     await js("by('back').click();by('close').click()")
-    await libraryPage('项目与会话管理')
-    await dragSlider('#library-tools .library-options',1)
+    await libraryPage('会话管理')
+    if(await js("!!$('[data-tab=project]')"))throw Error('Project library visible in chat')
     await js("$('#library-tools [data-tab=chat]').focus()")
     for(const [keyCode,tab] of [['Right','archive'],['Left','chat']]){
       win.webContents.sendInputEvent({type:'keyDown',keyCode})
@@ -1011,14 +1325,14 @@ exports.check=async win=>{
     await wait("by('list').textContent==='暂无结果'")
     await js("by('close').click();by('unarchive').click()")
     await wait("by('unarchive').hidden && by('recent').children.length===1")
-    await libraryPage('项目与会话管理')
+    await libraryPage('会话管理')
     await js("document.querySelector('[data-tab=chat]').click()")
     await libraryButton('归档会话')
     await popAction('归档')
     await wait("!libraryPending && info.library.chats[0].archivedAt && !info.library.trash.length")
     await reload()
     await wait("ready && info.library.chats[0].archivedAt && !by('recent').children.length")
-    await libraryPage('项目与会话管理')
+    await libraryPage('会话管理')
     await js("document.querySelector('[data-tab=archive]').click();by('filter').value='test';by('filter').oninput()")
     await wait("by('list').querySelectorAll('.library-row').length===1")
     if(process.env.PI_LAYOUT_DIR){
@@ -1029,18 +1343,25 @@ exports.check=async win=>{
     }
     await libraryButton('打开会话')
     await wait("ready && article.innerText.includes('Hello Pi') && !by('unarchive').hidden")
-    await libraryPage('项目与会话管理')
+    await libraryPage('会话管理')
     await js("document.querySelector('[data-tab=archive]').click()")
     await libraryButton('取消归档')
     await wait("!libraryPending && by('unarchive').hidden && by('recent').children.length===1")
     await js("by('close').click()")
-    await libraryPage('项目与会话管理')
+    await libraryPage('会话管理')
     await js("document.querySelector('[data-tab=chat]').click()")
     await libraryButton('删除会话')
     await popAction('删除')
     await wait("!libraryPending && !info.library.chats.length && !chat.title")
     await js("by('close').click()")
     await wait("!modal.open && !document.getAnimations().length")
+    // Exercise project lifecycle in coding mode. Chat has no project operations.
+    await clickMode(2)
+    await wait("ready && chat.mode===2 && !!$('.project-toggle') && !by('assistant').offsetWidth")
+    await js("input.value='recycle';submit()")
+    await wait("!busy&&chat.title==='recycle'")
+    await js("moveToTrash('chat',chat.id)")
+    await wait("ready&&!info.library.chats.length&&info.library.trash.length===1")
     const beforeNew=await js("({id:chat.id,mode:chat.mode})")
     const projectPoint=await js(`(()=>{
       const r=$('.project-toggle').getBoundingClientRect()
@@ -1107,10 +1428,11 @@ exports.check=async win=>{
     await js("by('close').click();$('#recent .recent-row button span').textContent='长标题'.repeat(40);$('#recent .archive-action').focus()")
     await wait(`(()=>{
       const a=$('#recent .archive-action'),b=$('#recent .recent-row button'),pin=$('#recent .pin-action')
-      const edges=b.getBoundingClientRect()
+      const edges=b.getBoundingClientRect(),action=a.getBoundingClientRect()
+      const gap=edges.right-action.right
       return by('history-list').scrollWidth===by('history-list').clientWidth &&
         !$('#history-list [aria-label="删除会话"]') && getComputedStyle(a).opacity==='1' &&
-        Math.abs(edges.right-a.getBoundingClientRect().right-4)<1 &&
+        gap>0 && Math.abs(action.top-edges.top-gap)<.1 && Math.abs(edges.bottom-action.bottom-gap)<.1 &&
         getComputedStyle(pin).opacity==='1' && pin.getBoundingClientRect().right<=a.getBoundingClientRect().left &&
         edges.right-parseFloat(getComputedStyle(b).paddingRight)<=pin.getBoundingClientRect().left
     })()`)
@@ -1172,7 +1494,7 @@ exports.check=async win=>{
     }
     console.log('PASS independent sidebar group folding and motion')
     await js("by('search').click()")
-    await filterChats('聊天项目')
+    await filterChats('编程项目')
     await wait("by('list').querySelectorAll('.row em mark').length===2")
     await filterChats('仅分支')
     await wait("by('list').querySelectorAll('.row').length===1 && $('.search-snippet mark')?.textContent==='仅分支'")
@@ -1303,21 +1625,26 @@ exports.check=async win=>{
     await wait("ready && chat.mode===1 && !info.library.chats.length && chat.folder.endsWith('desktop') && $('.project-toggle span').textContent==='桌面项目' && !projectPin(chat.folder)")
     await js("input.value='review-only';submit()")
     await wait("!busy && visibleChats().length===1")
+    const instructions=()=>lastRequest.messages.filter(m=>['system','developer'].includes(m.role)).map(m=>m.content)
+    if(instructions().length!==1||instructions()[0]!==require('./system-prompts.cjs').defaults[1].text||
+      lastRequest.tools?.some(t=>!['read','grep','find','ls'].includes(t.function.name)))throw Error('Review prompt or tool leak')
     const reviewId=await js('chat.id')
     await clickMode(2)
     await wait("ready && chat.mode===2 && !visibleChats().length && !article.textContent")
-    await wait("chat.folder===info.root && $('.project-toggle span').textContent==='编程项目'")
+    await wait("chat.folder===info.root && $('.project-toggle span').textContent==='项目别名'")
     await js("$('.project-new').click()")
     await wait("ready && chat.folder.endsWith('desktop')")
     await js("input.value='code-only';submit()")
     await wait("!busy && visibleChats().length===1")
+    if(!instructions()[0]?.includes('coding assistant running inside pi')||!lastRequest.tools?.some(t=>t.function.name==='write'))
+      throw Error('Missing Pi coding prompt or tools')
     if(await js(`call('pin',{id:'${reviewId}',pinned:true}).then(()=>true,()=>false)`))throw Error('Cross-mode pin allowed')
     await js("call('archiveProject',chat.folder).then(refreshLibrary)")
-    await wait("!visibleChats().length && info.library.chats.length===1")
+    await wait("!visibleChats().length && info.library.chats.length===3")
     await clickMode(1)
     await wait(`ready && chat.id==='${reviewId}' && visibleChats().length===1 && article.textContent.includes('review-only') && !article.textContent.includes('code-only')`)
     await clickMode(0)
-    await wait("ready && chat.mode===0 && info.library.chats.length===2 && !visibleChats().length")
+    await wait("ready && chat.mode===0 && !info.library.chats.length && !visibleChats().length")
     await js("openChat()")
     await wait('ready && !chat.title')
     for(const text of ['first','later']){
@@ -1325,6 +1652,7 @@ exports.check=async win=>{
       await wait("!busy && !!$('.answer button')")
     }
     const originalChat=await js('chat.id')
+    if(instructions().length||lastRequest.tools?.length)throw Error('Non-empty default chat prompt or tools')
     for(const label of ['创建分支','编辑回答','编辑消息','重新发送','重新生成']){
       await js(`article.querySelector('[aria-label="${label}"]').click()`)
       if(label.startsWith('编辑'))await js(`(()=>{
@@ -1338,6 +1666,74 @@ exports.check=async win=>{
       await js(`openChat('${originalChat}')`)
       await wait("ready && article.querySelectorAll('.question').length===2")
     }
+    await js("settings();manageSystemPrompts()")
+    await js("by('prompt-enabled').click();by('prompt-save').click()")
+    await wait("document.activeElement===by('prompt-text') && !!$('.provider-status').textContent")
+    await js(`by('prompt-text').value='chat-only';by('prompt-text').dispatchEvent(new Event('input'))
+      by('prompt-modes').selectOption('1');by('prompt-enabled').click()
+      by('prompt-modes').selectOption('0');by('back').click()`)
+    await wait("by('unsaved').open && by('prompt-text').value==='chat-only'")
+    await js("by('unsaved').close('save')")
+    await wait("by('heading').textContent==='设置'")
+    await js("modal.close();input.value='after change';submit()")
+    await wait("!busy")
+    if(instructions().length!==1||instructions()[0]!=='chat-only')throw Error('Chat prompt not updated in existing session')
+    await js("settings();manageSystemPrompts()")
+    await js("by('prompt-reset').click();by('prompt-save').click()")
+    await wait("by('heading').textContent==='设置'")
+    if(await js("call('systemPrompts').then(p=>p.entries[1].enabled)"))throw Error('Reset affected another mode')
+    await js("modal.close();input.value='after reset';submit()")
+    await wait("!busy")
+    if(instructions().length)throw Error('Old chat prompt still present after reset')
+    await js("input.value='draft-A';by('assistant').click()")
+    await wait("$('#assistant-menu:popover-open') && !$('#assistant svg.lucide-pencil')")
+    await wait(`(()=>{
+      const r=s=>$(s).getBoundingClientRect()
+      const menu=r('#assistant-menu'),row=r('.assistant-choice'),edit=r('.assistant-choice button:last-child')
+      const upload=r('#assistant-import'),gap=row.right-edit.right
+      return Math.abs(row.left-menu.left-(menu.right-row.right))<.1 &&
+        Math.abs(edit.top-row.top-gap)<.1 && Math.abs(row.bottom-edit.bottom-gap)<.1 &&
+        Math.abs(menu.right-upload.right-(menu.bottom-upload.bottom))<.1
+    })()`)
+    await js("by('assistant-create').click()")
+    await wait("!!$('.assistant-editor[open]')")
+    await js("$('.assistant-options summary').click()")
+    await checkSettingsColumns(2,1)
+    await js("$('.assistant-options summary').click()")
+    await js(`by('assistant-name').value='润色';by('assistant-name').oninput()
+      $('.assistant-emojis button').click()
+      by('assistant-prompt').value='editor';by('assistant-prompt').oninput()
+      by('assistant-save').click()`)
+    await wait("ready && !assistantUI.switching && assistantUI.current()?.name==='润色' && !input.value && !visibleChats().length")
+    await js("input.value='for-editor';submit()")
+    await wait("!busy && visibleChats().length===1")
+    if(instructions()[0]!=='editor'||lastRequest.messages.length!==2||lastRequest.tools?.length)throw Error('Assistant isolation')
+    await js("input.value='draft-B'")
+    await quickPick('assistant',0,true)
+    await wait("assistantUI.current()?.name==='润色' && input.value==='draft-B'")
+    await quickPick('assistant',0)
+    await wait("ready && !assistantUI.switching && !assistantUI.current() && input.value==='draft-A'")
+    await js(`(async()=>{
+      for(const name of ['翻译','阅读','写作','学习'])await call('saveAssistant',{entry:{name}})
+      await refreshLibrary()
+    })()`)
+    await quickPick('assistant',1,true)
+    const assistantY=await js("(()=>{const r=by('assistant').getBoundingClientRect();return r.top+r.height/2})()")
+    await js("by('assistant').dispatchEvent(new WheelEvent('wheel',{deltaY:80,cancelable:true}))")
+    await wait("ready && !assistantUI.switching && assistantUI.current()?.name==='润色' && input.value==='draft-B' && chat.title==='for-editor'")
+    await wait("!quickMenu.getAnimations().length")
+    await checkPickerWindow('assistant',assistantY,true)
+    await js("closeWheelPick();by('assistant').click()")
+    await wait("!!$('#assistant-menu:popover-open')")
+    await js("$('.assistant-choice [aria-current]').nextElementSibling.click()")
+    await wait("!!$('.assistant-editor[open]')")
+    await js("by('assistant-prompt').value='changed';by('assistant-prompt').oninput();by('assistant-save').click()")
+    await wait("!!$('#assistant-menu:popover-open')")
+    await js("assistantUI.close();submit()")
+    await wait("!busy")
+    if(instructions()[0]!=='changed')throw Error('Stale assistant prompt')
+    console.log('PASS assistant editor, click, long press, wheel, isolation, drafts and history')
+    console.log('PASS mode-specific system prompts, tools, validation, unsaved drafts and per-mode reset')
     console.log('PASS message editing, replay, regeneration and branching without changing the original')
     console.log('PASS isolated mode lists, drafts, attachments, search, archive and restored context')
     console.log('PASS project context menu, display name, pin, bulk archive, remove and restore')

@@ -30,7 +30,7 @@ function createBackups(ctx){
     return path.join(dir,id)
   }
   async function checkpoint(job,kind,ui,progress){
-    const payload=kind==='config'?await config.snapshot(ctx,{includeProviders:true,includeKeys:true,ui}):await chat.snapshot(ctx,all,progress)
+    const payload=kind==='config'?await config.snapshot(ctx,{includeProviders:true,includeKeys:true,includeAssistants:true,restore:true,ui}):await chat.snapshot(ctx,{...all,recovery:true},progress)
     const password=randomBytes(32).toString('hex')
     const key=await storage.encryptStringAsync(password)
     const bytes=await runWorker(job,'pack',kind,payload,password,version)
@@ -133,7 +133,7 @@ function createBackups(ctx){
       await step('检查冲突')
       const overwrite=restore||opts.policy==='overwrite'
       if(!restore&&!(kind==='config'?['merge','overwrite']:['skip','copy','overwrite']).includes(opts.policy))throw Error('请选择导入方式')
-      const commit=kind==='config'?await config.prepare(ctx,payload,{...opts,restore,overwrite,...(restore?{includeSettings:true,includeProviders:true,includeKeys:true}:{})}):null
+      const commit=kind==='config'?await config.prepare(ctx,payload,{...opts,restore,overwrite,...(restore?{includeSettings:true,includeProviders:true,includeKeys:true,includeAssistants:!!payload.assistants}:{})}):null
       if(overwrite){
         await step('创建本地恢复点')
         await checkpoint(job,kind,opts.ui,tick)

@@ -58,6 +58,23 @@ module.exports=async(win,dir)=>{
   await shot('features')
   await js("modal.close();active('项目概览');render([{role:'user',content:'帮我整理一下项目的目录结构。'},{role:'assistant',content:'## 项目结构\\n\\nPi Desktop 使用 Electron 构建，主要包含以下模块。\\n\\n- 主进程与 Pi 的通信\\n- 桌面窗口和对话界面\\n- 本地会话管理\\n\\n```sh\\nnpm run desktop\\n```'}])")
   await shot('chat')
+  const titleAligned=await js(`(async()=>{
+    motion.sync()
+    const gap=()=>by('title').getBoundingClientRect().left-by('mode').getBoundingClientRect().right
+    const rail=$('aside')
+    for(const id of ['hide','show']){
+      by(id).click()
+      do{
+        const distance=gap()
+        if(distance<15.9||distance>24.1)return false
+        await new Promise(requestAnimationFrame)
+      }while(rail.getAnimations().some(a=>a.transitionProperty==='margin-left'))
+      if(Math.abs(gap()-(id==='hide'?16:24))>.1)return false
+    }
+    document.body.classList.remove('motion')
+    return true
+  })()`)
+  if(!titleAligned)throw Error('Conversation title moved out of sync with the mode switch')
   await js("active('');article.replaceChildren()")
   const minimum=win.getMinimumSize()
   // Windows may add non-client pixels to a minimum-size window.
@@ -94,18 +111,56 @@ function measure(){
     const node=$(selector)
     if(node.scrollWidth>node.clientWidth+1)errors.push(selector+' overflows')
   }
+  function checkMenuRows(id,selector){
+    const menu=r('#'+id+'-menu'),list=by(id+'-list'),row=list.querySelector(selector)
+    if(!row)return errors.push(id+' missing test row')
+    const width=row.getBoundingClientRect().width
+    const extra=Array.from({length:24},()=>row.cloneNode(true))
+    list.append(...extra)
+    const rect=row.getBoundingClientRect()
+    if(list.scrollHeight<=list.clientHeight)errors.push(id+' menu did not scroll')
+    same(id+' row width with scrollbar',rect.width,width)
+    same(id+' row insets',rect.left-menu.left,menu.right-rect.right)
+    extra.forEach(node=>node.remove())
+  }
   const originals=['user','greeting'].map(id=>by(id).textContent)
   const name='很长的项目和用户名'.repeat(10)
   for(const dark of [false,true]){
     document.body.classList.toggle('dark',dark)
+    const expandedIcons={}
     for(const collapsed of [false,true]){
       document.body.classList.toggle('collapsed',collapsed)
       active('')
+      const initialBox=r('#box')
       same('center',x('#box'),x('main'))
-      same('greeting',(r('#greeting-mark').left+r('#greeting').right)/2,x('#box'))
-      same('tips',(r('#tips button:first-child').left+r('#tips button:last-child').right)/2,x('#box'))
+      same('composer inset',innerHeight-r('#center').bottom,16)
+      same('greeting',(r(by('assistant-hero').hidden?'#greeting-mark':'#assistant-hero').left+r('#greeting').right)/2,x('#box'))
+      same('greeting height',y('#greeting'),(r('main header').bottom+r('#center').top-12)/2)
+      if(!by('notice').textContent)same('composer bottom',r('#center').bottom,r('#box').bottom)
       same('send',r('#box').right-r('#send').right,r('#box').bottom-r('#send').bottom)
+      const border=parseFloat(getComputedStyle(by('box')).borderRightWidth)
+      same('send inset',initialBox.right-r('#send').right-border,8)
+      same('add inset',r('#add').left-initialBox.left-border,8)
+      same('composer tool gap',r('#tools').top-r('#input').bottom,4)
       same('toggle',r(collapsed?'#show':'#hide').left,8)
+      for(const id of ['new','search']){
+        const button=r('#'+id+'-collapsed')
+        if(!collapsed){
+          expandedIcons[id]=r('#'+id+' svg')
+          if(button.width)errors.push('duplicate button '+id)
+          continue
+        }
+        const toggle=r('#show'),icon=r('#'+id+'-collapsed svg')
+        same(id+' left',button.left,toggle.left)
+        same(id+' width',button.width,toggle.width)
+        same(id+' height',button.height,toggle.height)
+        same(id+' icon axis',x('#'+id+'-collapsed svg'),x('#show svg'))
+        for(const edge of ['left','top','right','bottom']){
+          same(id+' icon '+edge,icon[edge],expandedIcons[id][edge])
+        }
+        if(button.right>=r('#box').left)errors.push(id+' overlaps composer')
+      }
+      if(collapsed)same('new chat gap',r('#new-collapsed').top-r('#show').bottom,r('#show').top)
       same('mode center',y('#mode'),y(collapsed?'#show':'#hide'))
       same('mode placement',collapsed?r('#mode').left:r('aside').right-r('#mode').right,collapsed?52:8)
       same('mode thumb',x('#mode-thumb'),x('#mode [aria-checked=true]'))
@@ -118,10 +173,14 @@ function measure(){
           drag.top<r('#mode').bottom && drag.bottom>r('#mode').top)errors.push('mode in native drag region')
       }
       if(!collapsed){
-        same('profile arrow gap',r('#profile svg').left-r('#user').right,6)
-        same('profile arrow center',y('#profile svg'),y('#user'))
-        same('rail',x('#hide svg'),x('.avatar'))
-        same('profile center',y('#profile'),y('.avatar'))
+        same('settings icon center inset',r('#profile').right-x('#profile>svg'),22)
+        if(!by('assistant-divider').hidden){
+          same('sidebar icons',x('#profile>svg'),x('#assistant>svg'))
+          same('assistant arrow center',y('#assistant>svg'),y('#assistant'))
+        }
+        same('settings icon center',y('#profile>svg'),y('#user'))
+        same('rail',x('#hide svg'),x('#profile .avatar'))
+        same('profile center',y('#profile'),y('#profile .avatar'))
         same('profile outer gaps',r('#profile').left,innerHeight-r('#profile').bottom)
         const divider=getComputedStyle(by('profile'),'::before')
         same('divider left',parseFloat(divider.left),0)
@@ -140,10 +199,20 @@ function measure(){
         recent()
       }
       const short=r('#input').height
+      const line=parseFloat(getComputedStyle(input).lineHeight)
+      same('single-line input',short,line+8)
+      input.value='第一行\n第二行'
+      same('newline grows upward',r('#box').top,initialBox.top-line)
+      input.value=name
+      if(r('#input').height<=short)errors.push('long text did not wrap')
+      same('wrapped composer width',r('#box').width,initialBox.width)
+      same('wrapped composer bottom',r('#box').bottom,initialBox.bottom)
+      input.value='一行'
+      same('composer shrinks back',r('#box').height,initialBox.height)
       by('user').textContent=by('greeting').textContent=name
       if(!collapsed){
-        same('long name arrow gap',r('#profile svg').left-r('#user').right,6)
-        same('long name right edge',r('kbd').right,r('#profile svg').right)
+        same('long name settings icon center inset',r('#profile').right-x('#profile>svg'),22)
+        if(r('#user').right>r('#profile>svg').left)errors.push('name overlaps settings icon')
         fit('#profile')
       }
       $('#model span').textContent=name
@@ -151,8 +220,10 @@ function measure(){
       files=Array.from({length:5},()=>new File(['a'],name+'.md'))
       attachments()
       if(r('#input').height<=short||r('#center').top<40||r('#center').bottom>innerHeight)errors.push('multi-line bounds')
+      same('growing composer stays anchored',r('#box').bottom,initialBox.bottom)
+      if(r('#greeting').bottom>r('#box').top)errors.push('greeting overlaps composer')
       same('attachment',r('#attachments button').left,r('#input').left+parseFloat(getComputedStyle(input).paddingLeft))
-      same('add icon left',r('#add svg').left+4,r('#attachments button').left)
+      same('add icon left',r('#add svg').left,r('#attachments button').left)
       same('add icon width',r('#add svg').width,20)
       same('add icon height',r('#add svg').height,20)
       for(const id of ['add','model','effort'])same(id,r('#'+id).bottom,r('#send').bottom)
@@ -164,12 +235,33 @@ function measure(){
       by('greeting').textContent=originals[1]
       showModel()
       active(name)
-      render([{role:'user',content:name},{role:'assistant',content:'# 首级标题\n\n'+name.repeat(30)+'\n\n    '+name}])
+      for(const edge of ['top','bottom','left','right'])same('composer '+edge,initialBox[edge],r('#box')[edge])
+      const radius=parseFloat(getComputedStyle(by('box')).borderTopLeftRadius)
+      same('feed behind composer corners',r('#feed').bottom-r('#box').top,radius)
+      render([{role:'user',content:name},{role:'assistant',content:'# 一级标题\n\n## 二级标题\n\n### 三级标题\n\n#### 四级标题\n\n##### 五级标题\n\n###### 六级标题\n\n'+name.repeat(30)+'\n\n    '+name}])
       if(!r('article h1').height||feed.scrollHeight<=feed.clientHeight)errors.push('heading or scroll')
+      const userText=getComputedStyle($('.question')),replyText=getComputedStyle($('.answer>p'))
+      for(const [index,size] of ['27px','23px','20px','17px','16px',replyText.fontSize].entries()){
+        const tag='h'+(index+1)
+        const heading=getComputedStyle($('.answer>'+tag))
+        if(heading.fontFamily!==replyText.fontFamily||heading.fontSize!==size||heading.fontWeight!=='700')errors.push('reply heading typography: '+tag)
+      }
+      for(const key of ['fontFamily','fontSize','fontWeight','lineHeight']){
+        if(userText[key]!==replyText[key])errors.push('message text mismatch: '+key)
+      }
       same('reply',r('.answer').left,r('#box').left)
+      if(collapsed&&r('#new-collapsed').right>=r('article').left)errors.push('new chat overlaps feed')
       same('question',r('.question').right,r('#box').right)
-      same('copy',r('.answer button svg').left,r('#box').left)
-      same('code',r('article pre').left,r('#box').left)
+      same('copy',r('.answer .message-actions .copy-message svg').left,r('#box').left)
+      same('code',r('article .code-block').left,r('#box').left)
+      const box=r('#box')
+      feed.scrollTop+=r('article .code-block').top-box.top+16
+      for(const edge of [box.left+1,box.right-2]){
+        if(!document.elementFromPoint(edge,box.top+2)?.closest('.code-block'))errors.push('code clipped at composer corner')
+      }
+      if(document.elementFromPoint(x('#box'),box.top+radius/2)!==by('box'))errors.push('feed covers composer')
+      bottom()
+      same('end of feed clears composer',r('article').bottom,r('#box').top)
       fit('#feed')
       article.replaceChildren()
       active('')
@@ -185,7 +277,13 @@ function measure(){
     same('model menu right',r('#model-menu').right,r('#model').right)
     same('model menu gap',r('#model-menu').bottom+8,r('#model').top)
     fit('#model-menu')
+    checkMenuRows('model','button')
     by('model-menu').hidePopover()
+    if(!by('assistant-divider').hidden){
+      by('assistant').click()
+      checkMenuRows('assistant','.assistant-choice')
+      by('assistant-menu').hidePopover()
+    }
     by('effort').click()
     same('effort menu right',r('#effort-menu').right,r('#effort').right)
     same('effort menu gap',r('#effort-menu').bottom+8,r('#effort').top)
@@ -194,6 +292,9 @@ function measure(){
     for(const show of [settings,manageFeatures,searchChats]){
       show()
       same('modal X',x('dialog[open]'),innerWidth/2)
+      const panel=r('dialog[open]'),close=r('#close')
+      same('close button insets',close.top-panel.top,panel.right-close.right)
+      same('title and close button',y('#heading'),y('#close'))
       if(show===searchChats){
         const top=r('#filter').top
         by('filter').value='test'

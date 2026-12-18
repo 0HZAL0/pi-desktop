@@ -86,7 +86,12 @@ module.exports=function createTrash({library,root,data,save}){
     })
     // Never pass a project folder to filesystem deletion.
     for(const dir of dirs)fs.rmSync(dir,{recursive:true,force:true})
-    commit({trash:remaining})
+    const changes={trash:remaining}
+    if(library.assistants?.some(a=>a.deleted)){
+      const used=new Set(library.chats.concat(remaining.flatMap(t=>t.chats)).map(c=>c.assistantId))
+      changes.assistants=library.assistants.filter(a=>!a.deleted||used.has(a.id))
+    }
+    commit(changes)
     return true
   }
   const period=mode=>library.retentionByMode?.[mode]??library.retention
