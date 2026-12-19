@@ -1,0 +1,20 @@
+module.exports=async({library,act,js,wait,snap,close})=>{
+  library.notes=[{title:'项目术语表.md',body:'静默时段 · 不发送桌面通知或播放提示音。',id:'doc',on:true,scope:'global',doc:true}]
+  await act("studio.open('memory')")
+  await wait("!!$('.studio textarea')")
+  await snap('添加助手记忆', "document.querySelectorAll('.studio input')[2].value='回复偏好';$('.studio textarea').value='请用简体中文，先概括结论，再列出具体步骤。'")
+  await act("Array.from(document.querySelectorAll('.studio-body button')).find(b=>b.textContent==='添加记忆').click()")
+  await wait("document.querySelectorAll('.studio-item').length===4")
+  await snap('知识库与记忆', "$('.studio-body').scrollTop=9999")
+  await snap('上下文预览', "$('.studio-body').scrollTop=0;$('.studio input').value='静默时段';$('.studio-body button').click()")
+  if(!await js("$('.studio pre').textContent.includes('静默时段')&&$('.studio pre').textContent.includes('简体中文')"))throw Error('context missing')
+  await act("Array.from(document.querySelectorAll('.studio button')).find(b=>b.textContent==='编辑记忆').click()")
+  await wait("$('.studio-body').textContent.includes('保存修改')")
+  await snap('编辑记忆',"$('.studio-body').scrollTop=9999")
+  await act("Array.from(document.querySelectorAll('.studio button')).find(b=>b.textContent==='取消').click()")
+  await wait("!!$('.studio input')")
+  await act("Array.from(document.querySelectorAll('.studio button')).find(b=>b.textContent==='添加记忆').click()")
+  await wait("!!$('.studio-error').textContent")
+  await snap('记忆校验失败')
+  await close()
+}

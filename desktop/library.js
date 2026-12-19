@@ -79,30 +79,59 @@ function confirmSessionAction(c,kind,trigger,compact=false){
   const run=()=>archive?setArchived(c.id,true):moveToTrash('chat',c.id)
   confirmAction(trigger,kind,archive?'归档':'删除',run,compact?null:c.title)
 }
-function confirmAction(trigger,kind,label,run,chatTitle=null){
+function projectScope(folder){
+  const members=info.library.chats.filter(c=>c.folder===folder)
+  const archived=members.filter(c=>c.archivedAt).length
+  const summary=members.length+' 条会话（含 '+archived+' 条已归档）'
+  return {name:projectName(folder),summary,mode:info.mode,ids:members.map(c=>c.id),archived}
+}
+function confirmAction(trigger,kind,label,run,chatTitle=null,project=null){
   const archive=kind==='archive'
   const parent=trigger.closest('dialog')
   const menu=trigger.closest('#session-menu')
   const managing=parent?.classList.contains('library')
   if(managing&&libraryPending)return
   if(!archive&&(busy||opening))return note('请先结束当前操作')
-  const pop=el('div',kind)
+  const pop=el('div','action-confirm '+kind)
   pop.id='popconfirm'
   pop.popover='auto'
   pop.setAttribute('role','dialog')
   pop.setAttribute('aria-label',trigger.textContent||label+'这条会话？')
   const cancel=button(null,'取消',()=>pop.hidePopover())
-  const accept=button(null,label,()=>{
+  const studioAction=parent?.classList.contains('studio')
+  // Ignore the trailing clicks of the gesture that opened the confirmation.
+  // A new rapid click restarts the quiet interval, even if Chromium resets detail.
+  let blockedUntil=performance.now()+250
+  let blockedPress=false
+  const accept=button(null,label,e=>{
+    if(!pop.matches(':popover-open')||!trigger.isConnected||trigger.closest('[inert]'))return
+    if(e.detail&&(blockedPress||e.detail>1||performance.now()<blockedUntil)){
+      blockedUntil=performance.now()+250
+      return
+    }
     pop.hidePopover()
     menu?.hidePopover()
     if(managing)return libraryAction(run)
-    if(!parent?.classList.contains('assistant-editor'))parent?.close()
+    if(!studioAction&&!parent?.classList.contains('assistant-editor'))parent?.close()
     run().catch(fail)
   })
+  accept.onpointerdown=()=>{blockedPress=performance.now()<blockedUntil}
+  accept.classList.add('primary')
   const compact=chatTitle===null
   if(compact){
     pop.classList.add('compact')
-    pop.append(accept,cancel)
+    if(project){
+      pop.classList.add('project-removal')
+      const actions=el('div','compact-actions')
+      actions.append(accept,cancel)
+      const name=el('strong','',project.name)
+      name.dataset.tip=project.name
+      const scope=el('div','project-scope')
+      scope.id='project-scope'
+      scope.append(name,el('div','',project.summary),el('div','','仅将当前模式的项目和会话移入回收站，保留磁盘文件。'))
+      pop.setAttribute('aria-describedby',scope.id)
+      pop.append(actions,scope)
+    }else pop.append(accept,cancel)
   }else{
     pop.setAttribute('aria-describedby','pop-title pop-hint')
     const title=el('div','',chatTitle)
@@ -115,20 +144,26 @@ function confirmAction(trigger,kind,label,run,chatTitle=null){
   }
   ;(parent||document.body).append(pop)
   const controller=new AbortController()
-  const dismiss=()=>pop.hidePopover()
+  const dismiss=()=>{if(pop.matches(':popover-open'))pop.hidePopover()}
   const observer=new MutationObserver(()=>{if(!trigger.isConnected)dismiss()})
   pop.onbeforetoggle=e=>{
     if(e.newState!=='closed')return
     controller.abort()
     observer.disconnect()
     trigger.removeAttribute('aria-expanded')
-    queueMicrotask(()=>pop.remove())
+    pop.inert=true
+    pop.removeAttribute('id')
+    for(const n of pop.querySelectorAll('[id]')){
+      n.classList.add(n.id)
+      n.removeAttribute('id')
+    }
+    queueMicrotask(()=>motion.afterClose(pop,()=>pop.remove()))
   }
   trigger.setAttribute('aria-expanded','true')
   pop.showPopover({source:trigger})
   const r=trigger.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight
   const x=compact?r.left:r.left+(r.width-w)/2
-  const y=compact?r.top+(r.height-h)/2:r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
+  const y=project?r.top+(r.height-pop.firstChild.offsetHeight)/2-parseFloat(getComputedStyle(pop).paddingTop)-1:compact?r.top+(r.height-h)/2:r.bottom+8+h<=innerHeight-8?r.bottom+8:r.top-h-8
   pop.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px'
   pop.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+'px'
   cancel.focus({preventScroll:true})
@@ -155,13 +190,13 @@ async function refreshLibrary(change){
   recent(change)
   if(modal.open&&modal.classList.contains('library'))renderLibrary()
 }
-async function moveToTrash(kind,key){
+async function moveToTrash(kind,key,scope){
   if(busy||opening)throw Error('请先结束当前操作')
   if(kind==='project'?chat?.folder===key:chat?.id===key){
     await openChat(null,chat.mode,info.root,true)
     if(!ready)throw Error('无法切换到默认工作区')
   }
-  await call('remove',{kind,key})
+  await call('remove',{kind,key,expected:scope&&{mode:scope.mode,ids:scope.ids,archived:scope.archived}})
   await refreshLibrary({removing:true,removedProject:kind==='project'?key:null})
 }
 function manageLibrary(tab){
@@ -197,7 +232,7 @@ async function libraryAction(fn){
   }finally{libraryPending=false}
 }
 function renderLibrary(navigating=false){
-  const restoreFocus=libraryTools.querySelector('.library-options :focus')
+  const restoreFocus=libraryTools.querySelector('.library-options')?.contains(document.activeElement)
   const resized=navigating===true?null:motion.measure(modal)
   const slide=motion.selection(libraryTools.querySelector('.library-options'))
   const {folders,chats,trash,retention}=info.library
@@ -279,15 +314,14 @@ function renderLibrary(navigating=false){
   }else if(libraryTab==='project'){
     for(const folder of folders){
       if(!match(projectName(folder)+' '+folder))continue
-      const members=chats.filter(c=>c.folder===folder)
-      const count=members.length,hidden=members.filter(c=>c.archivedAt).length
-      const summary=count+' 条会话'+(hidden?'（含 '+hidden+' 条已归档）':'')
+      const scope=projectScope(folder)
+      const {summary}=scope
       const original=info.library.projectMeta?.[folder]?.unlinked
       const line=row('folder',projectName(folder)+' · '+summary,original?'未关联 · '+original:folder)
       if(original)action(line,'link','关联文件夹',()=>call('associate',folder))
       if(folder===info.root)line.append(el('span','default-workspace','默认工作区'))
       else action(line,'trash-2','删除项目',async()=>{
-        if(await ask('removeProject',folder+'\n包含 '+summary))await moveToTrash('project',folder)
+        if(await ask('removeProject',scope.name+'\n'+folder+'\n包含 '+summary))await moveToTrash('project',folder,scope)
       })
     }
   }else{

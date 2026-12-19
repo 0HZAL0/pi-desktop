@@ -173,9 +173,44 @@ const motion = (() => {
     }
   }
   async function afterClose(dialog,cleanup){
-    const exits=dialog.getAnimations().filter(a=>a.transitionProperty==='display'||a.transitionProperty==='overlay')
+    // Include ::backdrop, whose fade can outlast the panel.
+    const exits=dialog.getAnimations({subtree:true}).filter(a=>a.effect?.target===dialog&&(
+      a.transitionProperty==='display'||a.transitionProperty==='overlay'||a.effect.pseudoElement==='::backdrop'
+    ))
     if(exits.length)await Promise.allSettled(exits.map(a=>a.finished))
     if(!dialog.open)cleanup()
   }
-  return {sync,home,reveal,liftPicker,streamFade,page,measure,selection,afterClose,rollLabel,rollContent}
+  // Keep the live page visible while its successor loads. If a second
+  // selection interrupts the fade, only the newest request may commit.
+  async function swapPage(dialog,body,panel,direction,current,commit){
+    const old=body.firstElementChild
+    if(old&&direction){
+      const fade=play(old,[{opacity:getComputedStyle(old).opacity},{opacity:.22}],105)
+      if(fade)await fade.finished.catch(()=>{})
+    }
+    if(!current())return
+    const resize=old?measure(dialog):null
+    body.replaceChildren(panel)
+    if(direction)body.scrollTop=0
+    commit()
+    resize?.()
+    if(old&&direction)play(panel,[{opacity:.22,translate:direction*14+'px 0'},
+      {opacity:1,translate:'0 0'}],155)
+  }
+  function disposeDialog(dialog){
+    dialog.addEventListener('beforetoggle',e=>{
+      dialog.inert=e.newState==='closed'
+      if(!dialog.inert)return
+      for(const field of dialog.querySelectorAll('input[type=password]'))field.value=''
+      // Retire editor IDs before another instance can claim them during exit.
+      if(dialog.matches('.provider-dialog,.confirmation')){
+        if(dialog.classList.contains('confirmation'))dialog.removeAttribute('id')
+        for(const n of dialog.querySelectorAll('[id]'))n.removeAttribute('id')
+      }
+    })
+    dialog.addEventListener('close',()=>{
+      if(!dialog.open)afterClose(dialog,()=>dialog.remove())
+    })
+  }
+  return {swapPage,disposeDialog,sync,home,reveal,liftPicker,streamFade,page,measure,selection,afterClose,rollLabel,rollContent}
 })()

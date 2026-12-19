@@ -22,7 +22,7 @@ function settings(ctx,ui){
   const {library:l,root,updater,catalog,toneFile}=ctx
   const {autoCheck,autoUpdate,intervalDays}=updater.status()
   const {auto,aliases}=catalog.status()
-  const state={ui:uiValues(ui),attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
+  const state={ui:uiValues(ui),insights:l.insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
     updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},
@@ -85,6 +85,7 @@ async function prepare(ctx,payload,opts){
       if(![0,1,2].includes(mode)||typeof p!=='string'||typeof id!=='string'||!['off','minimal','low','medium','high','xhigh','max'].includes(v.level))throw Error('思考强度配置无效')
       efforts[JSON.stringify([mode,provider(p),id])]={level:v.level}
     }
+    if(s.insights&&(overwrite||!l.insights))next.insights=require('./usage.cjs').prefs(s.insights)
     next.lastModelByMode=overwrite?models:{...models,...l.lastModelByMode}
     next.efforts=overwrite?efforts:{...efforts,...l.efforts}
     if(overwrite||!l.reminders){
@@ -136,4 +137,4 @@ async function prepare(ctx,payload,opts){
   }
   return commit
 }
-module.exports={snapshot,prepare,preview}
+module.exports={uiValues,snapshot,prepare,preview}

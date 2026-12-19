@@ -56,7 +56,7 @@ function createAssistantPicker(){
   }
   async function choose(a,direction=0){
     close()
-    if(busy||!switching&&opening)return
+    if(!switching&&opening)return
     if(missing()){
       await call('bindAssistant',{id:chat.id,assistantId:a.id})
       return openChat(chat.id,0,info.root,true)

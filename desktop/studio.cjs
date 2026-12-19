@@ -1,0 +1,176 @@
+const {randomUUID}=require('node:crypto')
+const sanitize=require('sanitize-html')
+function endpoint(raw){
+  const u=new URL(raw)
+  if(u.protocol!=='https:'||u.username||u.password||u.hash)throw Error('请填写无凭据的 HTTPS 地址')
+  return u
+}
+async function request(url,init={},id){
+  const response=await fetch(endpoint(url),{...init,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)})
+  if(!response.ok)throw Error('请求失败 · HTTP '+response.status)
+  const session=response.headers.get('Mcp-Session-Id')
+  if(response.status===202)return {session}
+  const streaming=response.headers.get('content-type')?.includes('text/event-stream')
+  let size=0,text=''
+  const decoder=new TextDecoder()
+  for await(const chunk of response.body){
+    if((size+=chunk.length)>2*1024**2)throw Error('内容超过 2 MB')
+    text+=decoder.decode(chunk,{stream:true})
+    if(streaming){
+      const events=text.split(/\r?\n\r?\n/)
+      text=events.pop()
+      for(const event of events){
+        const value=event.split(/\r?\n/).filter(s=>s.startsWith('data:')).map(s=>s.slice(5)).join('\n')
+        if(value&&JSON.parse(value).id===id)return {text:value,session}
+      }
+    }
+  }
+  return {text:text+decoder.decode(),session}
+}
+async function mcp(url,tool,args,fetcher=request){
+  const protocolVersion='2025-06-18'
+  const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'}
+  async function send(method,params,id){
+    const {session,text}=await fetcher(url,{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',method,params,id})},id)
+    if(session)headers['Mcp-Session-Id']=session
+    if(!id)return
+    const data=JSON.parse(text)
+    if(data.id!==id||data.error||!data.result)throw Error('MCP 请求未成功 · '+method)
+    return data.result
+  }
+  const hello=await send('initialize',{protocolVersion,capabilities:{},clientInfo:{name:'Pi Desktop',version:require('../package.json').version}},1)
+  if(hello.protocolVersion!==protocolVersion)throw Error('服务不支持 '+protocolVersion)
+  headers['MCP-Protocol-Version']=protocolVersion
+  await send('notifications/initialized',{})
+  if(!tool)return (await send('tools/list',{},2)).tools.slice(0,100).map(t=>({title:t.name,body:JSON.stringify(t.inputSchema,null,2).slice(0,4000),tool:t.name}))
+  const result=await send('tools/call',{name:tool,arguments:JSON.parse(args||'{}')},2)
+  return [{title:tool+(result.isError?' · 失败':''),body:JSON.stringify(result.content,null,2).slice(0,16000)}]
+}
+const {stdio,localSpec}=require('./mcp-local.cjs')
+function github(raw){
+  const u=endpoint(raw)
+  if(u.hostname==='github.com')u.pathname=u.pathname.replace('/blob/','/')
+  else if(u.hostname!=='raw.githubusercontent.com')throw Error('请选择 GitHub 中的 SKILL.md 文件')
+  if(!/^\/[\w.-]+\/[\w.-]+\/[^/]+\/(.*\/)?SKILL\.md$/i.test(u.pathname)||u.search)throw Error('请填写 GitHub 上的 SKILL.md 文件链接')
+  return 'https://raw.githubusercontent.com'+u.pathname
+}
+function studio({library,save,owner,pick,test,root,storage,documents}){
+  const persist=(key,value)=>{
+    const old=library[key]
+    library[key]=value
+    try{save()}catch(e){library[key]=old;throw e}
+    return value
+  }
+  const scope=c=>c.mode===0?'assistant:'+(c.assistantId||'default'):'mode:'+c.mode
+  const all=()=>library.resources||{}
+  const settings=c=>all()[scope(c)]||{search:'',read:false,mcp:[],skills:[]}
+  const expose=s=>({...s,mcp:s.mcp.map(({secret,...item})=>({...item,authenticated:!!secret}))})
+  function available(){
+    const s=settings(owner())
+    if(!s.auto)return []
+    return [...(s.search?['search']:[]),...(s.read?['read']:[]),
+      ...s.skills.filter(t=>t.on).map(t=>'skill/'+t.id+' '+t.title),
+      ...s.mcp.filter(t=>t.on).flatMap(t=>(t.tools||[]).filter(tool=>t.allowed?.includes(tool.title)).map(tool=>'mcp/'+t.id+'/'+tool.title+' '+tool.body.slice(0,500)))]
+  }
+  const api={
+    memory:require("./memory.cjs").memory({library,owner,persist,pick,root,documents}),
+    async resources({id,op,key,value,url,q,tool,args,token,command,server}){
+      const c=owner()
+      if(!c||id!==c.id)throw Error('请重新打开当前会话')
+      const name=scope(c)
+      const config=()=>settings(c)
+      const change=patch=>expose(persist('resources',{...all(),[name]:{...config(),...patch}})[name])
+      const patch=(k,target,diff)=>change({[k]:config()[k].map(t=>t.id===target?{...t,...diff}:t)})
+      const log=(title,ok)=>change({log:[{title,ok,time:Date.now()},...(config().log||[])].slice(0,40)})
+      if(op==='get')return expose(config())
+      if(op==='auto')return change({auto:!!value})
+      if(op==='permission'){
+        const t=config().mcp.find(s=>s.id===server)
+        if(!t?.tools?.some(r=>r.title===tool))throw Error('工具列表已变化')
+        const allowed=new Set(t.allowed)
+        if(value)allowed.add(tool);else allowed.delete(tool)
+        return patch('mcp',server,{allowed:[...allowed]})
+      }
+      if(op==='import'){
+        const file=(await pick())?.[0]
+        if(!file)return
+        const data=JSON.parse(file.bytes.toString('utf8'))
+        const next=Object.values(data.mcpServers||{}).map(t=>({
+          ...t.url?{url:endpoint(t.url).href}:localSpec(t.command,t.args),id:randomUUID(),on:false
+        }))
+        if(!next.length)throw Error('未找到 mcpServers，认证请单独设置')
+        return change({mcp:[...config().mcp,...next]})
+      }
+      if(op==='auth'){
+        const secret=token?storage.encryptString(token).toString('base64'):''
+        return patch('mcp',server,{secret})
+      }
+      if(op==='github'||op==='refresh'){
+        const old=config().skills.find(t=>t.id===value)
+        const source=github(old?.source||url)
+        const body=test?'# 示例技能\n按顺序整理任务。':(await request(source)).text
+        if(body.length>200000)throw Error('技能文件过大')
+        const item={id:value||randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||source.split('/').at(-2),source,body,on:false}
+        return old?patch('skills',value,item):change({skills:[...config().skills,item]})
+      }
+      if(op==='read')return change({read:!!value})
+      if(op==='search')return change({search:value?endpoint(value).href:''})
+      if(op==='add'){
+        if(key==='mcp')return change({mcp:[...config().mcp,{id:randomUUID(),...(command?localSpec(command,JSON.parse(args||'[]')):{url:endpoint(url).href}),on:false}]})
+        const file=(await pick())?.[0]
+        if(!file)return expose(config())
+        if(!/\.md$/i.test(file.name))throw Error('请选择 SKILL.md 文件')
+        const body=file.bytes.toString('utf8')
+        return change({skills:[...config().skills,{id:randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||file.name,body,on:false}]})
+      }
+      if(['mcp','skills'].includes(key)&&['toggle','remove'].includes(op))
+        return change({[key]:config()[key].flatMap(t=>t.id!==value?[t]:op==='remove'?[]:[{...t,on:!t.on}])})
+      if(op==='web'&&config().read){
+        const source=endpoint(url).href
+        const body=test?'示例页面 · 本地测试内容。':sanitize((await request(source)).text,{allowedTags:[],allowedAttributes:{}}).replace(/\s+/g,' ').slice(0,16000)
+        return [{title:new URL(source).host,body,source}]
+      }
+      if(op==='query'&&config().search&&q.trim()){
+        const target=endpoint(config().search)
+        target.searchParams.set('q',q);target.searchParams.set('format','json')
+        if(test)return [{title:'设计规范 · 对话与动效',source:'https://example.org/design',body:'示例搜索结果，包含界面布局、控件状态和无障碍规范。'}]
+        return JSON.parse((await request(target)).text).results.slice(0,8).flatMap(r=>{
+          try{return [{title:String(r.title).slice(0,180),source:endpoint(r.url).href,body:String(r.content||'').slice(0,1000)}]}catch{return []}
+        })
+      }
+      if(op==='tools'){
+        const t=config().mcp.find(s=>s.on&&(server?s.id===server:s.url===url))
+        if(!t||tool&&!t.allowed?.includes(tool))throw Error('工具尚未授权')
+        const label=tool||'连接测试'
+        try{
+          let rows
+          if(test)rows=tool?[{title:tool,body:'示例结果 · 3 个待办事项'}]:[{title:'list_notes',tool:'list_notes',body:'{"type":"object","properties":{}}'}]
+          else if(t.command)rows=await stdio(t,send=>mcp(t.url,tool,args,send))
+          else rows=await mcp(t.url,tool,args,(address,init,id)=>{
+            if(t.secret)init.headers.Authorization='Bearer '+storage.decryptString(Buffer.from(t.secret,'base64'))
+            return request(address,init,id)
+          })
+          if(!tool)patch('mcp',t.id,{tools:rows,allowed:(t.allowed||[]).filter(n=>rows.some(r=>r.title===n))})
+          log(label,true)
+          return rows
+        }catch(e){log(label,false);throw e}
+      }
+      throw Error('请先开启对应能力并检查请求内容')
+    }
+  }
+  async function invoke(input,confirm){
+    const c=owner(),s=settings(c)
+    const {operation,argument=''}=input
+    if(!available().some(op=>op.split(' ')[0]===operation)||argument.length>16000)throw Error('未授权的能力或参数过长')
+    const [kind,key,tool]=operation.split('/')
+    const service=s.mcp.find(t=>t.id===key)
+    const skill=s.skills.find(t=>t.id===key)
+    const target=kind==='search'?s.search:kind==='read'?endpoint(argument).href:service?.url||skill?.title
+    if(!await confirm(target,operation,argument)||owner()!==c||settings(c)!==s)throw Error('已拒绝或授权发生变化')
+    if(skill)return skill.body.slice(0,24000)
+    const results=await api.resources({id:c.id,op:kind==='search'?'query':kind==='read'?'web':'tools',q:argument,url:target,server:key,tool,args:argument})
+    return results.map(t=>[t.title,t.source||target,t.body].join('\n')).join('\n\n').slice(0,24000)
+  }
+  return Object.assign(api,{internal:{available,invoke}})
+}
+module.exports={studio,endpoint,mcp,github}

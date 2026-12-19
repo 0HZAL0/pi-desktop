@@ -153,6 +153,10 @@ async function init(){
     get('symbol').dataset.lucide='music'
     get('pick-title').textContent='选择提示音'
     accept.textContent='使用提示音'
+  }else if(config.kind==='knowledge'){
+    get('symbol').dataset.lucide='library'
+    get('pick-title').textContent='导入本地资料'
+    accept.textContent='导入所选文档'
   }else if(!folderOnly){
     get('symbol').dataset.lucide='paperclip'
     get('pick-title').textContent='添加附件'

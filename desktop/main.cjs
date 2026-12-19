@@ -10,6 +10,7 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const appDir=path.resolve(__dirname,'..')
+const appVersion=require('../package.json').version
 const appId='io.github.0hzal0.pi-desktop'
 const appIcon=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(appDir,'build','icon.ico')
 const windowColors=dark=>dark
@@ -44,21 +45,24 @@ function attachmentLimit(){
   return {mb,bytes:mb*1024*1024,defaultMB,maxMB}
 }
 const windows=new Map()
-const systemUser=os.userInfo().username
+const systemUser=test?'Alex':os.userInfo().username
 const displayName=()=>library.displayName||systemUser
 const catalog=require('./catalog.cjs').createCatalog(data,(...args)=>net.fetch(...args))
+require('./prices.js').set(catalog.rates())
 const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args),catalog)
+const counters=require('./usage.cjs')
+const ledger=counters.openUsage(data,library,root,providers)
 const installed=app.isPackaged&&!test&&process.platform==='win32'&&
   fs.existsSync(path.join(path.dirname(process.execPath),'Uninstall Pi Desktop.exe'))
 const updater=createUpdater({
-  version:app.getVersion(),dir:path.join(data,'updates'),preferences:library.updates,
+  version:appVersion,dir:path.join(data,'updates'),preferences:library.updates,
   save(prefs){
     const before=library.updates
     library.updates=prefs
     try{save()}catch(e){library.updates=before;throw e}
   },
   notify:state=>broadcast({type:'update-status',state}),
-  fetch:test?async()=>Response.json({tag_name:'v'+app.getVersion()}):(...args)=>net.fetch(...args),
+  fetch:test?async()=>Response.json({tag_name:'v'+appVersion}):(...args)=>net.fetch(...args),
   install:installed?file=>{
     const child=spawn(file,['/S','--updated'],{detached:true,stdio:'ignore',windowsHide:true,cwd:data})
     child.once('error',e=>console.error('启动更新失败',e.message))
@@ -117,7 +121,7 @@ const reminders=alerts.reminders({
 })
 const historyBackup=require('./backup-chats.cjs')
 const backups=require('./backups.cjs').createBackups({
-  library,root,data,storage:safeStorage,version:require('../package.json').version,providers,updater,catalog,toneFile,save,
+  library,root,data,storage:safeStorage,version:appVersion,providers,updater,catalog,toneFile,save,
   busy:()=>[...windows.values()].some(r=>r.busy()),
   pick:(win,kind)=>pick(win,kind,{start:app.getPath('downloads')}),
   progress:(win,progress)=>win.webContents.send('pi-event',{type:'backup-progress',progress}),
@@ -125,6 +129,13 @@ const backups=require('./backups.cjs').createBackups({
     for(const runtime of windows.values())runtime.reset()
     reminders.check()
     broadcast({type:'backup-imported',kind,ui,settings:reminderSettings()})
+  }
+})
+const workflows=require('./workflows.cjs').workflows({library,save,pool:()=>windows.values().next().value,locked:()=>backups.locked(),
+  previousText:id=>{
+    const c=library.chats.find(t=>t.id===id)
+    const last=c&&counters.entriesFor(data,c).findLast(t=>t.role==='assistant')
+    return last?.content?.filter?.(p=>p.type==='text').map(p=>p.text).join('\n')
   }
 })
 function changeChat(entry,changes){
@@ -144,8 +155,18 @@ function copyHistory(entry,id,folder){
   if(!source)throw Error('未找到已保存的会话记录')
   return SessionManager.forkFrom(source,folder,path.join(data,'sessions',id)).getSessionFile()
 }
-function createRuntime(win,initialId){
+function createRuntime(win,initialId,deliver){
+  let benchBusy=false
+  let liveText='',failed=false,queue={steering:[],followUp:[]},editingQueue=false
+  const journal=require('./queue.cjs').journal(library,save,id=>id===writingId&&!cancelled)
+  const external=new Map()
+  function cancelExternal(){
+    for(const done of external.values())done(false)
+    external.clear()
+  }
+  const approvals=new Map(),tools=new Map()
   let proc,current,serial=0,writingId,stale=false,reply,cancelled
+  const edits=require('./changes.cjs').changes({data,library,save,send,storage:safeStorage})
   const mode=()=>current?.mode??0
   const projects=()=>library.projectsByMode[mode()]
   const unlinked=folder=>!!projects().projectMeta[folder]?.unlinked
@@ -172,22 +193,26 @@ function createRuntime(win,initialId){
     const chats=library.chats.filter(inMode)
     const profiles=(library.assistants||[]).map(({id,name,avatar,deleted})=>({id,name,avatar,deleted}))
     const {folders,projectMeta}=projects()
-    return {migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
+    return {prices:catalog.rates(),permission:mode()===2?edits.policy(current):'read',insights:counters.prefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
   }
   function settled(outcome){
     if(!writingId)return
+    cancelExternal()
+    edits.end()
     if(outcome&&!cancelled&&reply?.stopReason!=='aborted'){
       const entry=library.chats.find(c=>c.id===writingId)
       if(entry){
         const project=entry.folder===root?'':projects().projectMeta[entry.folder]?.title||path.basename(entry.folder)
         const preview=Array.isArray(reply?.content)?reply.content.filter(p=>p.type==='text').map(p=>p.text).join(' '):''
-        const foreground=[...windows].some(([w,r])=>!w.isDestroyed()&&w.isFocused()&&!w.isMinimized()&&r.uses({kind:'chat',key:writingId}))
+        const foreground=[...windows].some(([w,r])=>!w.isDestroyed()&&w.isFocused()&&!w.isMinimized()&&r.foreground(writingId))
         reminders.finish({id:writingId,title:entry.title,project,preview,failed:outcome==='error'||reply?.stopReason==='error'||!!reply?.errorMessage},foreground)
       }
     }
+    failed=!!(reply?.stopReason==='error'||reply?.errorMessage||outcome==='error')
+    approvals.clear()
     reply=null
     for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(writingId)
     broadcast({type:'library-changed',reload:writingId},win)
@@ -210,6 +235,7 @@ function createRuntime(win,initialId){
     }).finally(()=>clearTimeout(timer))
   }
   function stop(){
+    edits.cancel()
     settled()
     const p=proc
     proc=null
@@ -226,7 +252,110 @@ function createRuntime(win,initialId){
     })
   }
   function send(event){
-    if(win&&!win.isDestroyed())win.webContents.send('pi-event',event)
+    if(event.type==='text')liveText+=event.delta
+    if(event.type==='approval')approvals.set(event.id,event)
+    if(event.type==='tool-progress'){
+      const t=event.tool,prev=tools.get(t.id)
+      tools.set(t.id,{...t,command:t.command||prev?.command,path:t.path||prev?.path})
+    }
+    if(['text','summary','summary-end','answer-end'].includes(event.type))event.liveId=liveId
+    deliver(event)
+  }
+  let summaryStart,summaryMs,publicText=''
+  let retry
+  async function completeTurn(e){
+    const owner=writingId
+    if(!owner)return
+    if(retry?.target&&!retry.blocked&&!retry.used&&!e.aborted&&!cancelled&&!liveText&&
+      reply?.stopReason==='error'&&!reply.content?.some(p=>p.type==='toolCall'||p.type==='text'&&p.text)){
+      const state=retry,target=state.target
+      state.used=true
+      try{
+        await selectModel(target)
+        if(owner!==writingId||cancelled)throw Error('已取消')
+        await activateModel(target)
+        current.selectedModel=modelKey(target)
+        const marker='[Pi Desktop · 备用重试 '+randomUUID()+']'
+        current.fallbacks={...current.fallbacks,[marker]:target.name}
+        save()
+        await promptControl('generation',generationFor(target))
+        if(owner!==writingId||cancelled)throw Error('已取消')
+        send({type:'fallback',model:activeModel,fallbacks:current.fallbacks})
+        const result=await rpc('prompt',{message:marker,images:[]})
+        if(result?.disposition!=='handled')return
+      }catch{if(owner!==writingId)return}
+    }
+    if(owner!==writingId)return
+    settled(e.aborted?null:'done')
+    send({type:'done',failed,aborted:!!e.aborted||cancelled})
+    retry=null
+  }
+  const params=require('./parameters.cjs')
+  const generationFor=m=>params.decode(library.generation?.[JSON.stringify([m.provider,m.id])]||{},m,safeStorage)
+  let liveId
+  let compressing=false,started=0,firstByte=null,requestStart=0
+  function nativeCompact(){
+    const prefs=counters.prefs(library.insights)
+    return prefs.enabled&&prefs.policy==='native'
+  }
+  function identified(c,messages){
+    const raw=c.title?counters.entriesFor(data,c):[]
+    if(raw.some(m=>m.role==='compaction'))messages=raw
+    // A live RPC snapshot may contain messages Pi has not flushed yet.
+    const visible=ms=>ms.filter(m=>m.role==='user'||m.role==='assistant')
+    const saved=visible(raw),live=visible(messages)
+    if(saved.length<=live.length&&saved.every((m,i)=>m.role===live[i].role&&m.timestamp===live[i].timestamp)){
+      for(let i=0;i<saved.length;i++)live[i].entryId=saved[i].entryId
+    }
+    if(c.title&&!writingId)try{ledger.ingest(c);ledger.attachLiveIds(c,messages)}catch{send({type:'meter-error'})}
+    return counters.history(messages)
+  }
+  async function history(){
+    const c=current
+    const {messages}=await rpc('get_messages')
+    return identified(c,messages)
+  }
+  function eventFromPi(e){
+    if(retry&&(e.type==='tool_execution_start'||e.type==='queue_update'&&(e.followUp?.length||e.steering?.length)||
+      e.type==='message_update'&&['text_delta','toolcall_start','thinking_delta','reasoning_summary_delta'].includes(e.assistantMessageEvent?.type)))retry.blocked=true
+    if(e.type==='queue_update'&&writingId&&!cancelled){
+      if(journal.busy(writingId))return
+      queue={steering:e.steering||[],followUp:e.followUp||[]}
+      try{journal.update(writingId,queue)}catch{send({type:'queue-error'})}
+      send({type:'queue',queue})
+    }
+    if(e.type==='message_start'&&e.message?.role==='user'&&writingId){
+      liveText=''
+      send({type:'turn-start'})
+    }
+    if(e.type==='tool_execution_end')try{edits.finish(e.toolCallId)}catch{send({type:'checkpoint-error'})}
+    if(e.type==='message_start'&&e.message?.role==='assistant'){
+      summaryStart=summaryMs=null;publicText=''
+      liveText=''
+      liveId=randomUUID()
+      requestStart=Date.now()
+      firstByte=null
+    }
+    if(e.type==='message_update'){
+      const d=e.assistantMessageEvent
+      if(d?.type==='text_delta'&&firstByte===null)firstByte=Date.now()-(requestStart||started)
+      if(d?.type==='reasoning_summary_delta'&&d.delta)send({type:'summary',text:counters.sanitize(d.delta)})
+      if(d?.type==='thinking_end'&&!publicText){
+        const text=counters.publicSummary(e.message?.content?.[d.contentIndex])
+        if(text)send({type:'summary',text})
+      }
+    }
+    if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
+      if(summaryStart&&summaryMs==null){summaryMs=Date.now()-summaryStart;send({type:'summary-end',ms:summaryMs})}
+      try{ledger.record(current,e.message,{liveId,first:firstByte,summaryMs,duration:Date.now()-(requestStart||started)})}
+      catch{send({type:'meter-error'})}
+    }
+    if(['tool_execution_start','tool_execution_update','tool_execution_end'].includes(e.type))
+      send({type:'tool-progress',tool:counters.tool(e)})
+    if(e.type.startsWith('compaction_')&&(nativeCompact()||compressing)||e.type.startsWith('auto_retry_')||e.type==='summarization_retry_attempt_start'){
+      send({type:'run-phase',phase:e.type,attempt:e.attempt,max:e.maxAttempts,delay:e.delayMs,
+        error:counters.sanitize(e.errorMessage||e.finalError),aborted:e.aborted})
+    }
   }
   function start(chat,custom){
     stop()
@@ -234,9 +363,9 @@ function createRuntime(win,initialId){
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
     if(chat.mode!==2)args.push('--no-context-files','--system-prompt','','--append-system-prompt','')
-    if(chat.mode===0)args.push('--no-tools')
-    else if(chat.mode===1)args.push('--tools','read,grep,find,ls')
-    else args.push('--tools','read,grep,find,ls,bash,edit,write')
+    if(chat.mode===0)args.push('--tools','desktop_resource')
+    else if(chat.mode===1)args.push('--tools','read,grep,find,ls,desktop_resource')
+    else args.push('--tools','read,grep,find,ls,bash,edit,write,desktop_resource')
     if(test)args.push('--provider','fixture','--model','fixture')
     args.push('-e',path.join(__dirname,'provider-extension.mjs'))
     const bin=path.join(appDir,'node_modules','node-win-'+process.arch,'bin')
@@ -246,6 +375,27 @@ function createRuntime(win,initialId){
     })
     p.once('message',msg=>{if(msg==='providers'&&proc===p&&p.connected)p.send(custom)})
     p.on('message',msg=>{
+      if(proc===p&&msg?.type==='resource'){
+        const finish=result=>{if(proc===p&&p.connected)p.send({type:'resource-result',id:msg.id,...result},()=>{})}
+        if(!writingId||cancelled||retry?.automated)return finish({error:'任务无外部调用权限'})
+        if(retry)retry.blocked=true
+        resources.invoke(msg.input,(target,operation,argument)=>new Promise(resolve=>{
+          external.set(msg.id,resolve)
+          send({type:'approval',id:msg.id,tool:'resource',folder:target,preview:operation+'\n'+argument})
+        })).then(text=>finish({text}),e=>finish({error:counters.sanitize(e.message)}))
+      }
+      if(proc===p&&msg?.type==='authorize'){
+        const answer=value=>{
+          if(proc===p&&p.connected)p.send({id:msg.id,type:'authorization',prompt:value},()=>{})
+        }
+        if(!writingId||cancelled)answer('当前没有已授权的任务')
+        else edits.authorize(current,msg).then(answer,e=>answer(e.message))
+      }
+      if(proc===p&&msg?.type==='public-summary'&&writingId){
+        summaryStart??=Date.now()
+        publicText=(publicText+msg.delta).slice(0,6200)
+        send({type:'summary',text:counters.sanitize(publicText)})
+      }
       if(proc===p&&msg?.type==='prompt-response'){
         const job=pending.get(msg.id)
         pending.delete(msg.id)
@@ -271,18 +421,20 @@ function createRuntime(win,initialId){
         buf=buf.slice(n+1)
         let e
         try{e=JSON.parse(line)}catch{continue}
+        eventFromPi(e)
         if(e.type==='response'){
           const job=pending.get(e.id)
           pending.delete(e.id)
           if(job)e.success?job.resolve(e.data):job.reject(Error(e.error))
         }else if(e.type==='message_update'&&e.assistantMessageEvent?.type==='text_delta'){
+          if(summaryStart&&summaryMs==null){summaryMs=Date.now()-summaryStart;send({type:'summary-end',ms:summaryMs})}
           send({type:'text',delta:e.assistantMessageEvent.delta,startedAt:e.message?.timestamp})
         }else if(e.type==='tool_execution_start')send({type:'tool',name:e.toolName})
         else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
           reply=e.message
           send({type:'answer-end',durationMs:reply.durationMs})
         }
-        else if(e.type==='agent_settled'){settled(e.aborted?null:'done');send({type:'done'})}
+        else if(e.type==='agent_settled')void completeTurn(e)
         else if(e.type==='extension_ui_request')p.stdin.write(JSON.stringify({type:'extension_ui_response',id:e.id,cancelled:true})+'\n')
       }
     })
@@ -325,7 +477,186 @@ function createRuntime(win,initialId){
     saveProjects({folders:[...folders,folder],projectMeta:title?{...projectMeta,[folder]:{title}}:projectMeta})
     return folder
   }
+  const {internal:resources,...resourceActions}=require('./studio.cjs').studio({library,save,owner:()=>current,test,root,storage:safeStorage,
+      documents:kind=>pick(win,kind,{start:app.getPath('documents'),attachmentLimit:()=>({mb:16,bytes:16777216})}),
+      pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
   const actions={
+    ...resourceActions,
+    workflows:workflows.action,
+    async exchange(args){
+      const dir=await pick(win,'folder',{start:app.getPath('documents')})
+      if(!dir)return
+      if(backups.locked()||[...windows.values()].some(r=>r.busy()))throw Error('请先等待当前操作完成')
+      const result=require('./sync.cjs').exchange(dir,args,library,save)
+      if(result.ui)broadcast({type:'insights',prefs:library.insights})
+      return result
+    },
+    async workbench(args){
+      if(!current||args.id!==current.id||mode()!==2||current.folder===root||unlinked(current.folder))throw Error('请先打开已关联的编程项目')
+      requireProject(current.folder)
+      if(benchBusy||writingId||compressing)throw Error('项目忙，请稍后再试')
+      benchBusy=true
+      try{return await require('./workbench.cjs').workbench(current,edits,args)}
+      finally{benchBusy=false}
+    },
+    generation({provider,id,values}){
+      if(!modelInfo({provider,id}))throw Error('模型未启用')
+      const key=JSON.stringify([provider,id])
+      if(values){
+        const prefs=params.encode(values,modelInfo({provider,id}),library.generation?.[key],safeStorage)
+        if(values.fallback){
+          const backup=modelInfo(values.fallback)
+          if(!backup||matches(backup,{provider,id}))throw Error('请选择其他可用模型')
+          prefs.fallback=modelKey(backup)
+        }
+        for(const [name,max] of Object.entries({temperature:2,topP:1,output:1000000})){
+          const v=values[name]
+          if(v==null)continue
+          if(!Number.isFinite(v)||v<0||v>max||name==='output'&&(!Number.isInteger(v)||v<1))throw Error('请检查参数范围')
+          prefs[name]=v
+        }
+        const before=library.generation
+        library.generation={...before,[key]:prefs}
+        try{save()}catch(e){library.generation=before;throw e}
+      }
+      return params.decode(library.generation?.[key]||{},modelInfo({provider,id}),safeStorage,true)
+    },
+    permissions(value){
+      if(!current||mode()!==2||writingId||unlinked(current.folder))throw Error('仅可在空闲的编程项目中修改权限')
+      return edits.setPolicy(current,value)
+    },
+    approve(args){
+      approvals.delete(args.id)
+      if(external.has(args.id)){
+        external.get(args.id)(args.choice==='once'&&!cancelled&&!!writingId)
+        external.delete(args.id)
+      }else edits.answer(args)
+      send({type:'approval-closed'})
+    },
+    recovery({id}){
+      if(current?.id!==id)throw Error('会话已切换')
+      const heldOnly=!!writingId||[...windows.values()].some(r=>r.writing(id))
+      return {...(heldOnly?journal.held(id):journal.saved(id)),details:journal.details(id,heldOnly)}
+    },
+    async clearMessages({id}){
+      if(current?.id!==id||editingQueue||[...windows.values()].some(r=>!writingId&&r.writing(id)))throw Error('请在当前运行窗口操作')
+      await journal.clear(id,writingId?rpc:null)
+      queue=journal.empty()
+      send({type:'queue',queue:journal.empty()})
+    },
+    async queue({id,action,text,kind,index,to,expected}){
+      if(cancelled)throw Error('本轮已停止')
+      if(id!==writingId||editingQueue||!writingId)throw Error('队列不可用')
+      if(!['steering','followUp'].includes(kind))throw Error('队列类型无效')
+      const message=String(text??'').trim()
+      if(['add','edit'].includes(action)&&(!message||message.length>50000))throw Error('请输入 1–50000 个字符')
+      editingQueue=true
+      try{
+        if(retry)retry.blocked=true
+        if(action==='add'){
+          const intended=structuredClone(queue)
+          intended[kind].push(message)
+          queue=await journal.replace(id,queue,intended,rpc,kind)
+        }
+        else{
+          const current=queue[kind]
+          if(!Number.isInteger(index)||index<0||index>=current.length||!['edit','delete','move'].includes(action))throw Error('队列已更新')
+          if(action==='move'&&(!Number.isInteger(to)||to<0||to>=current.length))throw Error('无效的队列位置')
+          if(expected!==undefined&&expected!==current[index])throw Error('待发内容已改变，请刷新')
+          const next=structuredClone(queue),rows=next[kind]
+          if(action==='edit')rows[index]=message
+          if(action==='delete')rows.splice(index,1)
+          if(action==='move')rows.splice(to,0,rows.splice(index,1)[0])
+          queue=await journal.replace(id,queue,next,rpc)
+        }
+        send({type:'queue',queue})
+        return queue
+      }finally{editingQueue=false}
+    },
+    async answerVersions({timestamp,entryId,position}){
+      const branchRoot=c=>{
+        const seen=new Set()
+        while(c.parentChat&&!seen.has(c.id)){
+          seen.add(c.id)
+          const parent=library.chats.find(x=>x.id===c.parentChat)
+          if(!parent)break
+          c=parent
+        }
+        return c.id
+      }
+      const rootId=branchRoot(current)
+      const out=[]
+      for(const c of library.chats){
+        if(!inMode(c)||c.assistantId!==current.assistantId||c.folder!==current.folder||branchRoot(c)!==rootId)continue
+        const replies=counters.entriesFor(data,c).filter(m=>m.role==='assistant'&&m.content?.some?.(p=>p.type==='text'))
+        const answer=c.id===current.id?replies.find((m,i)=>m.timestamp===timestamp&&(entryId?m.entryId===entryId:i===position)):replies[position]
+        if(!answer)continue
+        const text=answer.content.filter(p=>p.type==='text').map(p=>p.text).join('\n')
+        if(!out.some(v=>v.text===text))out.push({id:c.id,title:c.title,text,entryId:answer.entryId,timestamp:answer.timestamp})
+      }
+      return out
+    },
+    checkpoints:()=>edits.list(current),
+    changeFile({id,index,action}){
+      if(mode()!==2||unlinked(current.folder))throw Error('当前工作区不可访问')
+      if(action==='undo')return edits.revert(current,id,index)
+      if(action==='reveal'){if(!test)shell.showItemInFolder(edits.file(current,id,index));return}
+      return edits.view(current,id,index)
+    },
+    async contextStats(id){
+      if(!current||current.id!==id)return null
+      // Older session formats can lack fields required by Pi's aggregate RPC.
+      // The per-entry usage ledger remains available even in offline mode.
+      const stats=activeModel?await rpc('get_session_stats').catch(()=>({})):{}
+      if(current?.id!==id)return null
+      if(!writingId&&current.title)ledger.ingest(current)
+      const rows=ledger.read(id,current.title?counters.entriesFor(data,current):[])
+      const tokens=stats.assistantMessages&&stats.tokens?.total===0?null:stats.tokens
+      return {contextUsage:stats.contextUsage,assistantMessages:stats.assistantMessages,tokens,rows,
+        costSummary:counters.aggregate(rows,'cost'),cost:rows.length&&rows.every(r=>r.cost!=null)?rows.reduce((n,r)=>n+r.cost,0):null}
+    },
+    async setInsights(value){
+      const prev=library.insights
+      library.insights=counters.prefs(value)
+      try{
+        if(proc)await promptControl('compaction-policy',nativeCompact())
+        save()
+      }catch(e){library.insights=prev;throw e}
+      broadcast({type:'insights',prefs:library.insights})
+      return library.insights
+    },
+    async compress({id,focus}){
+      if(current?.id!==id||!current?.title||!activeModel||stale||compressing||[...windows.values()].some(r=>r.writing(id)))throw Error('会话不可压缩或正在运行')
+      compressing=true
+      try{
+        const result=await rpc('compact',{customInstructions:String(focus||'').trim().slice(0,3000)||undefined})
+        if(!result?.summary)throw Error('暂时没有足够的历史可供压缩')
+        for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(id)
+        broadcast({type:'library-changed',reload:id},win)
+        return {messages:await history()}
+      }finally{compressing=false}
+    },
+    statistics(){
+      const skipped=ledger.importHistory()
+      return {rows:ledger.read(),skipped}
+    },
+    clearUsage(){
+      if([...windows.values()].some(r=>r.busy()))throw Error('请等正在运行的会话完成')
+      ledger.clear()
+      broadcast({type:'usage-reset'})
+    },
+    async exportUsage(days){
+      if(![1,7,30,0].includes(days))throw Error('无效时段')
+      const folder=await pick(win,'folder',{start:app.getPath('downloads')})
+      if(!folder)return
+      const start=new Date()
+      start.setHours(0,0,0,0)
+      start.setDate(start.getDate()-days+1)
+      const file=path.join(folder,'Pi-usage-'+Date.now()+'.csv')
+      const currency=counters.prefs(library.insights).currency
+      fs.writeFileSync(file,counters.csv(ledger.read().filter(r=>!days||r.stamp>=start).map(r=>({...r,currency}))),{flag:'wx'})
+      return file
+    },
     ...assistants.actions({library,save,mode,findChat,changeChat,
       pick:kind=>pick(win,kind,{start:app.getPath('downloads')}),
       changed:()=>broadcast({type:'assistants-changed'},win)}),
@@ -448,6 +779,8 @@ function createRuntime(win,initialId){
       return stats?.isDirectory()?last:{unavailable:true}
     },
     async open({id,mode,folder,remember=true,resume,slotFolder,assistantId}){
+      if(benchBusy)throw Error('工作台正在操作文件')
+      if(compressing)throw Error('正在压缩上下文')
       if(id)current=findChat(id)
       else {
         if(![0,1,2].includes(mode))throw Error('无效的模式')
@@ -477,12 +810,13 @@ function createRuntime(win,initialId){
         activeModel=null
         available=[]
         return {chat:{...current,unlinked:true},info:info(),model:null,models:[],
-          messages:historyBackup.offlineMessages(data,current),warning:'此项目仅可查阅。请右键项目选择「关联文件夹」后继续对话。'}
+          messages:identified(current,historyBackup.offlineMessages(data,current)),warning:'此项目仅可查阅。请右键项目选择「关联文件夹」后继续对话。'}
       }
       const custom=await providers.runtime()
       activeModel=null
       start(current,custom)
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
+      await promptControl('compaction-policy',nativeCompact())
       if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
       const selectedId=current.mode===0&&!assistants.profile(library,current)?.deleted?current.assistantId||'':''
       if(remember&&(library.lastWorkspace?.mode!==current.mode||library.lastWorkspace?.folder!==current.folder||
@@ -493,11 +827,11 @@ function createRuntime(win,initialId){
         save()
       }
       const builtin=choices.models.filter(m=>test?m.provider==='fixture':library.showPi&&!m.provider.startsWith('desktop-'))
-        .map(({id,name,provider})=>({id,name,provider,group:'Pi · '+provider}))
+        .map(({id,name,provider,api,baseUrl})=>({id,name,provider,api,baseUrl,group:'Pi · '+provider}))
       const added=custom.flatMap(({provider,config,levels})=>config.models
         .map((m,i)=>({...m,defaultLevel:levels[i]}))
         .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
-        .map(({id,name,defaultLevel})=>({id,name,provider,group:config.name,defaultLevel})))
+        .map(({id,name,defaultLevel,api})=>({id,name,provider,api,baseUrl:config.baseUrl,group:config.name,defaultLevel})))
       available=test?[...builtin,...added]:[...added,...builtin]
       const modeModel=library.lastModelByMode[current.mode]
       // Explicit history opens follow the session. Slider switches follow the destination mode.
@@ -514,16 +848,22 @@ function createRuntime(win,initialId){
           if(!warning&&!current.title)current.selectedModel=modelKey(target)
         }catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
       }
-      return {chat:current,info:info(),model:activeModel,models:available,messages:history.messages,warning}
+      return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
-    async prompt({message,images,title,attachmentBytes=0}){
+    async prompt({message,images,title,attachmentBytes=0},automated=false){
+      if(benchBusy)throw Error("工作台正在操作文件")
       if(unlinked(current.folder))throw Error('请先关联项目目录')
       const limit=attachmentLimit()
       if(!Number.isSafeInteger(attachmentBytes)||attachmentBytes<0||attachmentBytes>limit.bytes)
         throw Error('附件总大小不能超过 '+limit.mb+' MB')
-      if([...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
+      if(journal.busy(current.id)||[...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
       if(stale)throw Error('其他窗口已更新会话，请重新打开后再发送')
       if(!activeModel)throw Error('请先选择已启用的模型')
+      if(compressing)throw Error('正在压缩上下文')
+      started=Date.now();firstByte=null;requestStart=0
+      queue={steering:[],followUp:[]};approvals.clear();tools.clear();failed=false;liveText=''
+      edits.begin(current)
+      journal.hold(current.id)
       writingId=current.id
       cancelled=false
       reply=null
@@ -533,10 +873,17 @@ function createRuntime(win,initialId){
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')
         }
         // Don't persist or send this turn until Pi acknowledges the selected policy.
+        await promptControl('compaction-policy',nativeCompact())
+        require('./prices.js').set(catalog.rates())
+        const generation=generationFor(activeModel)
+        retry={automated,target:!automated&&mode()===0&&modelInfo(generation.fallback)}
+        await promptControl('resources',automated?[]:resources.available())
+        await promptControl('generation',generation)
         await promptControl('set',assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode())))
         const created=!current.title
         if(created)current.title=title.slice(0,42)
         current.selectedModel=modelKey(activeModel)
+        delete current.paused
         if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
@@ -546,9 +893,14 @@ function createRuntime(win,initialId){
         return result
       }catch(e){settled('error');throw e}
     },
-    history:async()=> (await rpc('get_messages')).messages,
-    abort:()=>{cancelled=true;return rpc('abort')},
-    model:async({provider,id})=>{
+    history,
+    async abort(){
+      if(!writingId)return
+      cancelled=true;cancelExternal();edits.cancel()
+      return journal.stop(writingId,rpc)
+    },
+    model:async({provider,id},remember=true)=>{
+      if(writingId||compressing)throw Error("请等待本轮完成后切换模型")
       if(test&&provider!=='fixture')throw Error('Local test only')
       const choice=modelInfo({provider,id})
       if(!choice)throw Error('模型未启用')
@@ -557,7 +909,7 @@ function createRuntime(win,initialId){
       await activateModel(choice)
       current.selectedModel=modelKey(selected)
       if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
-      else library.lastModelByMode[current.mode]=current.selectedModel
+      else if(remember)library.lastModelByMode[current.mode]=current.selectedModel
       save()
       return activeModel
     },
@@ -674,7 +1026,7 @@ function createRuntime(win,initialId){
           snapshot.replay.attachmentBytes=size
         }
       }
-      const branch={id:randomUUID(),parentChat:id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
+      const branch={id:randomUUID(),parentChat:id,usageRoot:entry.usageRoot||entry.parentChat||id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         assistantId:entry.assistantId,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,
         title:entry.title.slice(0,115)+' · 分支'}
       let file
@@ -723,7 +1075,14 @@ function createRuntime(win,initialId){
       win.setTitleBarOverlay(colors)
     }
   }
-  return {actions,stop,mode,busy:()=>!!writingId,writing:id=>writingId===id,
+  return {actions,stop,mode,id:()=>current?.id,compacting:()=>compressing,
+    describe:()=>({id:current?.id,mode:mode(),title:current?.title,assistantId:current?.assistantId,waiting:approvals.size>0}),
+    async resume(){
+      const messages=await history()
+      return {chat:current,info:info(),model:activeModel,models:available,messages,
+        running:writingId?{liveText,liveId,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
+    },
+    busy:()=>benchBusy||!!writingId||compressing,writing:id=>writingId===id||compressing&&current?.id===id,
     reset(){stop();stale=true;activeModel=null},
     invalidate(id){if(current?.id===id)stale=true},
     uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
@@ -736,7 +1095,7 @@ else {
     if(win?.isVisible())win.focus()
   })
   app.on('before-quit',()=>{reminders.clear();for(const r of windows.values())r.stop()})
-  app.once('will-quit',()=>updater.quit())
+  app.once('will-quit',()=>{ledger.close();updater.quit()})
   app.whenReady().then(async()=>{
     try{
       assistants.migrate(library,root,data,save,historyBackup.sessionFile)
@@ -751,6 +1110,8 @@ else {
     setInterval(cleanup,60000).unref()
     if(test)await require('./smoke.cjs').setup(data)
     else {
+      workflows.recover()
+      setInterval(()=>workflows.tick().catch(()=>{}),15000).unref()
       const refreshCatalog=()=>catalog.automatic()?.catch(()=>{})
       refreshCatalog()
       setInterval(refreshCatalog,3600000).unref()
@@ -790,7 +1151,10 @@ async function createWindow(initialId){
   }
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
-  const runtime=createRuntime(win,initialId)
+  const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver),{
+    initialId,library,save,root,ledger,count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
+    emit:event=>{if(!win.isDestroyed())win.webContents.send('pi-event',event)}
+  })
   windows.set(win,runtime)
   win.once('closed',()=>{backups.cancel(win);windows.delete(win);runtime.stop()})
   const painted=new Promise(resolve=>win.once('ready-to-show',resolve))

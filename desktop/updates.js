@@ -65,7 +65,7 @@ function manageUpdates(){
   const card=el('div','update-card')
   card.innerHTML=`<div><strong id="update-version"></strong>
     <div id="update-message" role="status"></div></div>
-    <button id="update-action"></button>
+    <button id="update-action" class="primary"></button>
     <progress id="update-progress" max="100" hidden></progress>`
   list.append(card)
   for(const [key,symbol,label,detail] of [

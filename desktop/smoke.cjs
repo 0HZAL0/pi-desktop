@@ -26,12 +26,33 @@ exports.setup=async dir=>{
       }
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
       lastRequest=JSON.parse(body)
+      if(process.env.PI_REVIEW_VERSION==='1.12'&&body.includes('模拟切换')&&lastRequest.model==='fixture')
+        return res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'本地模拟 · 主模型不可用'}}))
       res.writeHead(200,{'Content-Type':'text/event-stream'})
       function chunk(delta,finish_reason=null){
-        res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n')
+        res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}],...(finish_reason?{usage:{prompt_tokens:21452,completion_tokens:38,total_tokens:21490}}:{})})+'\n\n')
+      }
+      if(process.env.PI_REVIEW_VERSION==='1.10'&&lastRequest.messages.at(-1)?.role==='user'&&body.includes('本地网页测试')){
+        if(!lastRequest.tools?.some(t=>t.function?.name==='desktop_resource'))return res.end()
+        chunk({role:'assistant',tool_calls:[{index:0,id:'web_'+Date.now(),type:'function',function:{name:'desktop_resource',arguments:JSON.stringify({operation:'read',argument:'https://example.org/design'})}}]})
+        chunk({},'tool_calls');res.end('data: [DONE]\n\n');return
+      }
+      if(process.env.PI_REVIEW_VERSION==='1.8'&&lastRequest.messages.at(-1)?.role==='user'&&body.includes('检查点测试')){
+        const args={path:'notes.md',content:'# 开发笔记\\n\\n- 完成原型\\n- 审查变更\\n- 验收桌面界面\\n'.replaceAll('\\n','\n')}
+        chunk({role:'assistant',tool_calls:[{index:0,id:'test_'+Date.now(),type:'function',function:{name:'write',arguments:JSON.stringify(args)}}]})
+        chunk({},'tool_calls');res.end('data: [DONE]\\n\\n'.replaceAll('\\n','\n'));return
+      }
+      if(process.env.PI_UI_CHECK&&body.includes('模拟半途断开')&&lastRequest.model==='fixture'){
+        chunk({role:'assistant',content:'收到部分内容'})
+        return setTimeout(()=>res.destroy(),120)
+      }
+      if(process.env.PI_REVIEW_VERSION==='1.12'&&body.includes('数组去重')){
+        const code=lastRequest.model==='coding'?'const unique = a => a.filter(\n  (v, i) => a.indexOf(v) === i\n)':'const unique = a => [...new Set(a)]'
+        const text=['### '+(lastRequest.model==='coding'?'按首次出现过滤':'使用 Set'),'**保留原始顺序**','- 不修改输入数组','- 返回新数组','','\x60\x60\x60js',code,'\x60\x60\x60','','| 输入 | 输出 |','| --- | --- |','| 2, 1, 2 | 2, 1 |'].join('\n')
+        chunk({role:'assistant',content:text});chunk({},'stop');res.end('data: [DONE]\n\n');return
       }
       chunk({role:'assistant',content:'**Hello**'})
-      if(body.includes('slow'))return
+      if(body.includes('slow')||process.env.PI_REVIEW_VERSION==='1.9'&&body.includes('后台验收'))return
       setTimeout(()=>{chunk({content:' Pi'},'stop');res.end('data: [DONE]\n\n')},250)
     })
   })
@@ -278,7 +299,7 @@ exports.check=async win=>{
   const wait=async (condition,retry)=>{
     for(let i=0;i<100;i++){
       if(await js(condition))return
-      if(retry&&i%5===4)retry()
+      if(retry&&i%5===4)await retry()
       await new Promise(r=>setTimeout(r,100))
     }
     throw Error('timeout '+condition)
@@ -314,6 +335,15 @@ exports.check=async win=>{
     if(color!==expected||frame.background.toLowerCase()!==expected||
        await js("document.body.classList.contains('dark')")!==startDark)throw Error('Startup theme mismatch')
     await wait('ready && model.provider==="fixture"')
+    if(process.argv.includes('--smoke-version')){
+      await js('settings();manageUpdates();void 0')
+      await wait("updateState.phase==='current'")
+      const version=require('../package.json').version
+      const readout=await js("by('update-version').innerText")
+      if(await js('updateState.version')!==version||!readout.includes('v'+version))throw Error('Incorrect app version')
+      console.log('PASS version',JSON.stringify({packaged:app.isPackaged,version,readout,runtime:process.versions.electron}))
+      app.exit(0);return
+    }
     const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     if(await js("document.body.classList.contains('motion')")===reduced)throw Error('Motion preference mismatch')
     await wait("!document.getAnimations().length")
@@ -451,8 +481,16 @@ exports.check=async win=>{
       },true)`)
     for(let i=0;i<3;i++){
       const point=await modePoint(i)
-      const hover=()=>win.webContents.sendInputEvent({type:'mouseMove',...point})
-      hover()
+      const hover=async()=>{
+        // Chromium can coalesce two consecutive moves into one. Commit the exit
+        // before re-entering, including when reduced motion skips exit frames.
+        win.focus()
+        win.webContents.focus()
+        win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
+        await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
+        win.webContents.sendInputEvent({type:'mouseMove',...point})
+      }
+      await hover()
       await wait(`(()=>{
         const b=modeButtons[${i}],tip=$('#tooltip:popover-open')
         return b.querySelector('svg') && !b.textContent && tip?.textContent===modes[${i}][0] && getComputedStyle(tip).opacity==='1'
@@ -706,6 +744,7 @@ exports.check=async win=>{
     const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)
     await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
+    if(await js('updateState.version')!==require('../package.json').version)throw Error('Incorrect app version')
     await checkSettingsColumns(2)
     await dragSlider('#update-frequency',2)
     for(const days of [0,1,7,3]){
@@ -1066,7 +1105,7 @@ exports.check=async win=>{
     await watchSessionEntries()
     if(!await js("input.value='slow';submit();status.textContent==='Second Local 正在思考…'"))throw Error('Wrong assistant name')
     await wait("busy && stream.includes('Hello') && answerTimer?.row===live.previousElementSibling")
-    if(!await js("modeButtons.every(b=>b.disabled)"))throw Error('Mode controls enabled while streaming')
+    if(!await js("modeButtons.every(b=>!b.disabled)"))throw Error('Mode controls disabled while streaming')
     await js("by('send').click()")
     await wait('!busy && !answerTimer')
     await checkSessionEntries('')
@@ -1392,7 +1431,12 @@ exports.check=async win=>{
         const pop=by('popconfirm'),r=pop.getBoundingClientRect()
         const trigger=$('${inMenu?'#session-menu:popover-open button':'.archive-action'}[aria-expanded=true]')
         const a=trigger.getBoundingClientRect()
-        const [yes,no]=pop.children
+        const [yes,no]=(pop.querySelector('.compact-actions')||pop).children
+        if('${label}'==='移除'){
+          return pop.textContent.includes('项目别名')&&pop.textContent.includes('2 条会话（含 2 条已归档）')&&
+            pop.textContent.includes('当前模式')&&pop.textContent.includes('保留磁盘文件')&&document.activeElement===no&&
+            r.left>=7&&r.bottom<=innerHeight-7&&yes.getBoundingClientRect().right<=no.getBoundingClientRect().left
+        }
         return pop.children.length===2 && pop.textContent==='${label}取消' && !pop.querySelector('svg') && document.activeElement===no &&
           Math.abs(r.left-a.left)<1 && Math.abs(r.top+r.height/2-a.top-a.height/2)<1 &&
           yes.getBoundingClientRect().right<=no.getBoundingClientRect().left && r.right>a.left+28
@@ -1902,7 +1946,8 @@ exports.check=async win=>{
     app.quit()
   }catch(e){
     console.error(e,await js("document.body.innerText.slice(-800)"))
-    fs.writeFileSync('preview.png',(await win.webContents.capturePage()).toPNG())
+    console.error('Focus and hover',await js("({focus:document.hasFocus(),active:document.activeElement.id,hover:[...document.querySelectorAll(':hover')].map(n=>n.id||n.tagName),tip:by('tooltip')?.textContent,popovers:[...document.querySelectorAll(':popover-open,dialog[open]')].map(n=>n.id)})"))
+    fs.writeFileSync(path.join(app.getPath('userData'),'smoke-failure.png'),(await win.webContents.capturePage()).toPNG())
     app.exit(1)
   }
 }

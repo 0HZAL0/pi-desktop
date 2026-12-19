@@ -3,7 +3,7 @@ const call=window.pi.call, input=by('input'), modal=$('dialog'), feed=by('feed')
 const modes=[['聊天','message-circle','仅对话，不使用工具'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
 let info,chat,models=[],model,ready=false,busy=false,files=[],live,fadeOutput,status,stream='',opening=false
-let hold
+let hold,submitting=false
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
   return lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
@@ -20,8 +20,7 @@ function note(t=''){by('notice').textContent=t}
 function fail(e){note(e.message||e)}
 window.onunhandledrejection=e=>fail(e.reason)
 lucide.createIcons()
-function alignInsets(){
-  const scale=window.devicePixelRatio
+function alignInsets(scale){
   const snap=value=>Math.round(value*scale)/scale
   const root=document.documentElement
   // Use the same whole-pixel inset for each edge, including fractional display scales.
@@ -32,9 +31,8 @@ function alignInsets(){
   root.style.setProperty('--divider-height',snap(1)+'px')
   // Snap the right edge from the same origin as the avatar's left edge.
   root.style.setProperty('--rail-end',(snap(9)-snap(5))+'px')
-  matchMedia('(resolution: '+scale+'dppx)').addEventListener('change',alignInsets,{once:true})
 }
-alignInsets()
+watchPixelRatio(alignInsets)
 const assistantUI=createAssistantPicker()
 function update(){
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
@@ -45,13 +43,14 @@ function update(){
     by('send').replaceChildren(icon(glyph))
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
-  by('assistant').disabled=busy||(!ready&&!assistantUI.switching)
+  by('assistant').disabled=submitting||(!ready&&!assistantUI.switching)
   by('model').disabled=!ready||busy||!!chat?.unlinked
   by('effort').disabled=!ready||busy||!model
   if(!ready||busy)endQuickPick()
   if(by('effort').disabled&&$('#effort-menu:popover-open'))by('effort-menu').hidePopover()
   if(by('model').disabled&&$('#model-menu:popover-open'))by('model-menu').hidePopover()
-  for(const button of modeButtons)button.disabled=!ready||busy
+  by('queue').hidden=!busy&&!navigation.hasSaved()
+  for(const button of modeButtons)button.disabled=!ready||submitting
 }
 function dialog(title,rows,placeholder=''){
   const resized=motion.measure(modal)
@@ -141,6 +140,7 @@ function sessionRow(c){
   pin.className='pin-action'
   pin.ariaLabel=c.pinnedAt?'取消置顶':'置顶'
   row.append(b,pin,archive)
+  navigation.mark(row)
   return row
 }
 function projectGroup(folder,chats){
@@ -304,6 +304,7 @@ function recent(change){
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(direction=0){
+  insights.refresh()
   updatePlaceholder()
   motion.rollLabel(by('model'),model?.name||model?.id||'选择模型',direction)
   by('model').dataset.tip=model?.group||'选择模型'
@@ -360,10 +361,12 @@ function syncHistory(){
 }
 async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true,slot){
   if(!assistantUI.switching)closeWheelPick()
-  if(busy||opening)return note('请等待当前操作完成，或按 Esc 停止生成')
+  if(submitting||opening||insights.working)return note('请等待当前操作完成')
   if(confirmation.open&&!(keep&&!remember))return
+  navigation.leave()
+  stopAnswerTimer()
   if(!id)modeSwitch.style.setProperty('--index',mode)
-  ready=false;opening=true;note();update()
+  ready=false;opening=true;note(features.enabled('runStatus')?'正在连接…':'');update()
   try{
     const result=await call('open',{id,mode,folder,remember,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
     if(assistantUI.superseded())return
@@ -375,7 +378,9 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     const newBranch=result.chat.parentChat && chat?.mode===result.chat.mode && !changedAssistant &&
       !info.library.chats.some(c=>c.id===result.chat.id)
     const newProject=!id && chat?.mode===result.chat.mode && !info.library.folders.includes(result.chat.folder)
+    note()
     ;({chat,models,model,info}=result)
+    busy=!!result.running
     assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
     if(!keep){
@@ -388,13 +393,17 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     if(returning)motion.home()
     else if(changedAssistant&&!chat.title)motion.reveal(by('welcome'),6,205)
     syncMode()
+    changeUI.sync()
     recent(newBranch?{createdId:chat.id}:newProject?{createdProject:chat.folder}:undefined)
     showModel();render(result.messages)
+    navigation.enter(result.running)
     if(changedAssistant)motion.reveal(by('history-list'),4,155)
     if(result.warning||info.migrationWarning)note(result.warning||info.migrationWarning)
     if(assistantUI.missing())note('此会话缺少助手配置，请点击左下角选择本地助手后继续')
     if(chat.title)motion.reveal(feed,9,205)
     ready=true;if(!assistantUI.switching)input.focus()
+    if(result.checkThreshold)insights.refresh(true)
+    if(result.compactError)insights.compactFailure(result.compactError)
   }catch(e){if(chat)syncMode();fail(e)}
   finally{opening=false;update();syncHistory()}
 }
@@ -478,11 +487,13 @@ function settings(){
   dialog('设置',[
     ['user-round','本地账户',info.user,manageAccount],
     ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
+    ['chart-no-axes-combined','使用统计','用量趋势、请求与预估费用',insights.dashboard],
     ['scroll-text','系统提示词','分别管理聊天、查阅和编程模式的提示词',manageSystemPrompts],
     ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
     attachmentDrawer,
     remindersUI.render,
     !chat.mode?['messages-square','会话管理','查看助手会话和归档',projectSettings]:['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
+    ['blocks','工作工具','联网、技能、资料、模型、任务与同步',studio.open],
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
     ['settings-2','软件配置备份','导入或导出设置、提供商与 API 密钥',configBackup],
     ['archive','聊天记录备份','按模式、助手或会话导入导出聊天记录',chatBackup],
@@ -588,6 +599,42 @@ function settingsDisclosure(control){
   control.append(icon('chevron-down'))
   return control
 }
+function settingsDetails(label,...children){
+  const details=el('details','settings-details')
+  const panel=el('div','details-panel')
+  panel.append(...children)
+  details.append(settingsDisclosure(el('summary','',label)),panel)
+  return details
+}
+function formSelect(label,items=[],value){
+  const select=el('select','form-select')
+  select.ariaLabel=label
+  const trigger=el('button','')
+  trigger.type='button'
+  trigger.append(el('selectedcontent',''))
+  select.setItems=(items,value)=>{
+    const options=items.map(([key,name])=>new Option(name,key))
+    select.disabled=!options.length
+    if(select.disabled)options.push(new Option('暂无可用选项',''))
+    const list=el('div','form-options')
+    list.append(...options)
+    // Dragging the native scrollbar puts focus back on the select. The open
+    // Chromium picker handles navigation keys on its option instead.
+    list.onpointerdown=e=>{
+      if(e.target!==list)return
+      const option=document.activeElement
+      requestAnimationFrame(()=>{
+        if(select.matches(':open')&&document.activeElement===select&&list.isConnected)
+          (list.contains(option)?option:select.selectedOptions[0])?.focus({preventScroll:true})
+      })
+    }
+    select.replaceChildren(trigger,list)
+    if(value!=null)select.value=value
+    if(select.selectedIndex<0)select.selectedIndex=0
+  }
+  select.setItems(items,value)
+  return select
+}
 function settingsDrawer(parent,key,glyph,label,description){
   const row=el('div','row settings-drawer')
   const fold=el('div','fold-region'),inner=el('div',''),panel=el('div','drawer-panel')
@@ -681,6 +728,7 @@ function attachmentDrawer(list){
 }
 function applyFeatures(){
   motion.sync()
+  insights.sync()
   by('history-list').hidden=!features.enabled('recent')
   by('add').hidden=!features.enabled('attachments')
   document.body.classList.toggle('hide-copy',!features.enabled('copy'))
@@ -793,7 +841,21 @@ function manageFeatures(){
     applyFeatures()
     refresh()
   }
-  for(const {id,name,detail,icon:ico} of features.catalog){
+  const groups={}
+  for(const {id,name,detail,icon:ico,section} of features.catalog){
+    if(section){
+      if(!groups[section]){
+        const group=settingsDrawer(list,'insights-'+id,id==='tokens'?'chart-column':'activity',section,'')
+        group.panel.classList.add('insight-options')
+        groups[section]=group.panel
+      }
+      const b=providerSwitch(name,features.enabled(id),on=>change(()=>features.set(id,on)))
+      b.id='feature-'+id
+      b.ariaLabel=name
+      switches.set(id,b)
+      groups[section].append(b)
+      continue
+    }
     const folding=id==='codeFold'
     const label=id==='recent'&&!chat.mode?'侧栏置顶与最近会话':name
     const b=button(folding?null:ico,folding?'':label,()=>{
@@ -810,7 +872,7 @@ function manageFeatures(){
     if(!folding)b.lastChild.append(el('em','',detail))
     b.append(el('span','toggle'))
     switches.set(id,b)
-    if(folding)foldDrawer(b,ico,name,detail)
+    if(folding){insights.policyDrawer(list);foldDrawer(b,ico,name,detail)}
     else list.append(b)
     if(id==='recent')pickerDrawer()
   }
@@ -835,7 +897,7 @@ function syncMode(){
 }
 const modeSlots=new Map()
 async function switchMode(index,keyboard=false){
-  if(!ready||busy||opening||confirmation.open)return
+  if(!ready||submitting||opening||confirmation.open)return
   if(chat.mode!==index){
     const folder=chat.folder
     modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files,assistantId:chat.assistantId})
@@ -1200,6 +1262,15 @@ class AnswerRenderer extends marked.Renderer{
   }
 }
 const answerRenderer=new AnswerRenderer()
+// Comparison panes only need Markdown. Do not allow raw HTML controls or media.
+const comparisonRenderer=new AnswerRenderer()
+comparisonRenderer.html=({text})=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+function comparisonAnswer(text){
+  const answer=el('div','answer comparison-answer')
+  markdown(answer,text,comparisonRenderer)
+  answer.onclick=followAnswerLink
+  return answer
+}
 const languageNames=new Map([
   ['js','JavaScript'],['javascript','JavaScript'],['ts','TypeScript'],['typescript','TypeScript'],
   ['jsx','JSX'],['tsx','TSX'],['html','HTML'],['css','CSS'],['vue','Vue'],['scss','SCSS'],
@@ -1299,8 +1370,8 @@ function updateMarkdown(parent,next){
   }
   while(parent.childNodes.length>nodes.length)parent.lastChild.remove()
 }
-function markdown(n,t){
-  const content=DOMPurify.sanitize(marked.parse(t,{renderer:answerRenderer}),{RETURN_DOM_FRAGMENT:true,USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
+function markdown(n,t,renderer=answerRenderer){
+  const content=DOMPurify.sanitize(marked.parse(t,{renderer}),{RETURN_DOM_FRAGMENT:true,USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
   for(const node of content.querySelectorAll('[title]')){
     node.dataset.tip=node.title
     node.removeAttribute('title')
@@ -1422,7 +1493,7 @@ async function branchMessage(m,action,text){
   opening=true;ready=false;update()
   let result
   try{
-    result=await call('messageBranch',{id:chat.id,role:m.role,timestamp:m.timestamp,action,text})
+    result=await call('messageBranch',{id:chat.id,role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text})
   }catch(e){ready=true;fail(e);return}
   finally{opening=false;update()}
   await openChat(result.id,chat.mode,chat.folder,true)
@@ -1445,7 +1516,7 @@ function editMessage(n,bar,m,text){
     bar.querySelector('.edit-message').focus({preventScroll:true})
   }
   const cancel=button(null,'取消',close),save=button(null,user?'发送':'保存')
-  cancel.type='button';save.type='submit'
+  cancel.type='button';save.type='submit';save.classList.add('primary')
   footer.append(el('span','','将在新分支中'+(user?'发送':'保存')),cancel,save)
   form.append(field,footer)
   form.onsubmit=e=>{
@@ -1492,6 +1563,7 @@ function messageActions(n,m,text){
   }
   add(user?'send':'refresh-cw',user?'重新发送':'重新生成',()=>branchMessage(m,'retry'))
   if(!user&&text)add('git-branch','创建分支',()=>branchMessage(m,'branch'))
+  if(text)navigation.actions(bar,m,n)
   return bar
 }
 function elapsedLabel(ms){
@@ -1525,21 +1597,28 @@ function render(messages,follow=true,completed=null){
   CSS.highlights.delete('search-hit')
   // Finishing a turn rebuilds earlier answers. Keep each block's manual choices.
   const overrides=new Map()
-  if(completed)for(const answer of article.querySelectorAll('.answer[data-message-key]')){
+  if(completed)for(const answer of article.querySelectorAll('.answer[data-message-key],.answer[data-live-id]')){
     if(answer.querySelector('.code-toolbar [data-override]')){
-      overrides.set(answer.dataset.messageKey,Array.from(answer.querySelectorAll('.code-toolbar'),bar=>({
+      overrides.set(answer.dataset.messageKey||answer.dataset.liveId,Array.from(answer.querySelectorAll('.code-toolbar'),bar=>({
         wrap:bar.querySelector('.code-wrap[data-override]')?.ariaPressed,
         fold:bar.querySelector('.code-fold')?.dataset.override
       })))
     }
   }
   article.replaceChildren()
+  navigation.prepare(messages)
+  insights.render(messages)
   for(const m of messages){
+    insights.beforeMessage(m)
     const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
     const text=parts.filter(p=>p.type==='text').map(p=>p.text).join('\n')
+    if(m.role==='user'&&Object.hasOwn(chat.fallbacks||{},text)){
+      article.append(el('div','status','备用模型 · '+chat.fallbacks[text]))
+      continue
+    }
     if(m.role==='user'){
       const question=el('div','question',text+(parts.some(p=>p.type==='image')?'\n[图片]':''))
-      question.dataset.messageKey=m.role+':'+m.timestamp
+      question.dataset.messageKey=messageIdentity.key(m)
       article.append(question,messageActions(question,m,text))
     }
     if(m.role!=='assistant')continue
@@ -1548,9 +1627,9 @@ function render(messages,follow=true,completed=null){
       // Keep the last delta fading while the completed reply gains its actions.
       const reuse=completed&&m===messages.at(-1)&&text===stream
       const n=reuse?completed:el('div','answer')
-      n.dataset.messageKey=m.role+':'+m.timestamp
+      n.dataset.messageKey=messageIdentity.key(m)
       if(!reuse)markdown(n,text)
-      const choices=overrides.get(n.dataset.messageKey)
+      const choices=overrides.get(n.dataset.messageKey)||overrides.get(m.liveId)
       if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{
         const {wrap,fold}=choices[i]||{}
         if(wrap!=null){
@@ -1565,31 +1644,42 @@ function render(messages,follow=true,completed=null){
       })
       n.append(messageActions(n,m,text));article.append(n)
     }
-    for(const p of parts)if(p.type==='toolCall')article.append(el('div','status','使用工具 · '+p.name))
     if(m.errorMessage){
-      const error=el('div','status',m.errorMessage)
+      const cancelled=m.stopReason==='aborted'&&/^Request was aborted[.!]?$/i.test(m.errorMessage)
+      const error=el('div','status',cancelled?(chat.paused&&m===messages.at(-1)?'已暂停':'已停止生成'):m.errorMessage)
       if(!text)error.append(messageActions(null,m,''))
       article.append(error)
       if(/401|403|api key|authentication|unauthorized/i.test(m.errorMessage))
         article.append(button('key-round','认证失败，打开登录与模型设置',settings))
     }
   }
+  insights.metrics()
+  changeUI.summary()
+  by('directory').hidden=!messages.length
   if(follow)bottom()
 }
 async function finish(){
+  const owner=chat.id
   stopAnswerTimer()
   try{
     const messages=await call('history')
+    if(owner!==chat.id||opening)return
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     render(messages,follow,live)
     // A fast reply can finish while the newly saved row is still unfolding.
     const alreadyFirst=info.library.chats[0]?.id===chat.id
-    info=await call('info')
+    const latest=await call('info')
+    if(owner!==chat.id||opening)return
+    info=latest
     if(!alreadyFirst||info.library.chats[0]?.id!==chat.id)recent()
   }
-  finally{busy=false;update();syncHistory()}
+  finally{if(owner===chat.id&&!opening){busy=false;navigation.recover();memorySuggestions.scan();update();insights.refresh(true);syncHistory()}}
 }
 window.pi.listen(async e=>{
+  if(e.chatId&&e.chatId!==chat?.id)return
+  navigation.event(e)
+  insights.event(e)
+  changeUI.event(e)
   if(e.type==='session-created'){
     if(e.chat.id!==chat?.id||info.library.chats.some(c=>c.id===e.chat.id))return
     info.library.chats.unshift(e.chat)
@@ -1645,17 +1735,22 @@ window.pi.listen(async e=>{
   if(e.type==='failure'){
     stopAnswerTimer()
     if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
-    busy=ready=false;update();fail(e.error);return
+    busy=ready=false;navigation.recover();update();fail(e.error);return
   }
   if(!busy)return
+  if(e.type==='fallback'){
+    model=e.model;chat.fallbacks=e.fallbacks
+    if(chat.id!==e.chatId)return
+    showModel();status.textContent='正在切换到备用模型 · '+model.name;return
+  }
   if(e.type==='answer-end')return stopAnswerTimer(e.durationMs)
   if(e.type==='done')return finish()
-  if(e.type==='tool')status.textContent='使用工具 · '+e.name
+  if(e.type==='tool'&&features.enabled('runStatus'))status.textContent='使用工具 · '+e.name
   if(e.type==='text'){
     if(!e.delta)return
     status.classList.remove('thinking')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
-    status.textContent=''
+    status.textContent=features.enabled('runStatus')?'正在生成…':''
     if(!answerTimer){
       // A tool can separate multiple assistant messages in the same turn.
       if(stream){
@@ -1664,6 +1759,7 @@ window.pi.listen(async e=>{
       }
       startAnswerTimer(e.startedAt)
     }
+    if(e.liveId)live.dataset.liveId=e.liveId
     stream+=e.delta;markdown(live,stream)
     fadeOutput(live)
     if(follow)bottom()
@@ -1682,7 +1778,8 @@ async function submit(replay){
   const selected=replay?[]:[...files],images=replay?.images??[]
   let message=raw||'请分析附件。'
   const title=(raw||selected[0]?.name||'图片').slice(0,42)
-  busy=true;update();note()
+  const owner=chat.id
+  submitting=true;busy=true;update();note()
   try{
     for(const f of selected){
       if(f.type.startsWith('image/')){
@@ -1702,36 +1799,44 @@ async function submit(replay){
     pendingBar.append(copyMessage(message,'复制消息'))
     active(chat.title)
     article.append(question,pendingBar,live,status)
+    insights.start()
     if(!replay){input.value='';files=[];attachments()}
     bottom()
     motion.reveal(question,first?16:7,first?240:165)
-    const r=await call('prompt',{message,images,title,attachmentBytes})
+    const r=await call('prompt',{message,images,title,attachmentBytes,owner})
     if(r?.disposition==='handled')await finish()
   }catch(e){
     stopAnswerTimer()
     if(!replay){input.value=raw;files=features.enabled('attachments')?selected:[];attachments()}
     busy=false;update();fail(e);syncHistory()
     if(status){status.classList.remove('thinking');status.textContent='发送失败'}
-  }
+  }finally{submitting=false;update()}
 }
 by('send').onclick=()=>submit()
-article.onclick=e=>{
+function followAnswerLink(e){
   const a=e.target.closest('a')
   if(!a)return
   e.preventDefault()
   if(e.target.closest('button'))return
   if(/^https?:/i.test(a.href))call('link',a.href)
 }
+article.onclick=followAnswerLink
 // Keep the textarea at its natural height so wrapping and scrolling never
 // depend on an intermediate frame of the wrapper's transition.
+function revealInputEnd(){
+  if(input.selectionStart===input.value.length&&input.scrollHeight>input.clientHeight)
+    input.scrollTop=input.scrollHeight
+}
 const inputSize=new ResizeObserver(([entry])=>{
   by('input-area').style.setProperty('--input-height',entry.borderBoxSize[0].blockSize+'px')
+  if(document.activeElement===input)revealInputEnd()
 })
 inputSize.observe(input,{box:'border-box'})
-input.oninput=update
+input.oninput=()=>{update();revealInputEnd()}
+input.addEventListener('keyup',e=>{if(e.key==='End')revealInputEnd()})
 input.onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(features.enabled('enter')||e.ctrlKey)){
-    e.preventDefault();if(!busy)submit()
+    e.preventDefault();if(!busy)submit();else navigation.queue()
   }
 }
 document.onkeydown=e=>{
@@ -1741,6 +1846,7 @@ document.onkeydown=e=>{
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
 }
 async function init(){
+  navigation.init()
   remindersUI.sync(await call('reminderSettings'))
   showUpdateStatus(await call('updateStatus'))
   info=await call('info')

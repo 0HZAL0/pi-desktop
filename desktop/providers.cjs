@@ -70,7 +70,7 @@ function cleanModel(m){
   const contextWindow=m.contextWindow??128000,maxTokens=m.maxTokens??8192
   if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||maxTokens<1||contextWindow<maxTokens)
     throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
-  return {id,name,contextWindow,maxTokens,images:m.images!==false,
+  return {id,name,contextWindow,maxTokens,images:m.images!==false,price:require('./prices.js').clean(m.price),
     supportedLevels:m.supportedLevels,
     manual:Array.isArray(m.manual)?m.manual.filter(k=>['name','contextWindow','maxTokens','api','images','supportedLevels'].includes(k)):undefined,
     match:typeof m.match==='string'?m.match.slice(0,320):undefined,

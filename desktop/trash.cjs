@@ -15,13 +15,19 @@ module.exports=function createTrash({library,root,data,save}){
     Object.assign(library,changes)
     try{save()}catch(error){Object.assign(library,previous);throw error}
   }
-  function remove({kind,key},mode=0){
+  function remove({kind,key,expected},mode=0){
     const group=library.projectsByMode[mode]
     const project=kind==='project'
     if(project){
       if(key===root||!group.folders.includes(key))throw Error('无法删除该工作区')
     }else if(kind!=='chat')throw Error('未知类型')
     const chats=library.chats.filter(c=>(c.mode??0)===mode&&(project?c.folder===key:c.id===key))
+    if(project&&expected){
+      const ids=new Set(expected.ids)
+      if(expected.mode!==mode||ids.size!==chats.length||chats.some(c=>!ids.has(c.id))||
+        expected.archived!==chats.filter(c=>c.archivedAt).length)
+        throw Error('项目会话已变化，请刷新后重新确认')
+    }
     if(!project&&!chats.length)throw Error('会话不存在')
     const folder=project?key:chats[0].folder
     const item={id:randomUUID(),kind,folder,chats,mode,deletedAt:Date.now()}

@@ -42,16 +42,24 @@
     owner=node
     timer=setTimeout(show,delay)
   }
-  document.addEventListener('pointerover',e=>{
+  // Repainting under a stationary pointer can fire pointerover/out during
+  // keyboard navigation. Only actual pointer movement takes back ownership.
+  function hover(e){
     if(e.pointerType!=='touch'&&!e.buttons)schedule(e.target.closest(selector),250)
+  }
+  document.addEventListener('pointerover',e=>{if(!keyboard)hover(e)},true)
+  document.addEventListener('pointermove',e=>{
+    if(!keyboard||e.pointerType==='touch')return
+    keyboard=false
+    hover(e)
   },true)
   document.addEventListener('pointerout',e=>{
-    if(owner&&!owner.contains(e.relatedTarget))hide()
+    if(!keyboard&&owner&&!owner.contains(e.relatedTarget))hide()
   },true)
   document.addEventListener('focusin',e=>{
     if(keyboard&&e.target.matches('button:focus-visible'))schedule(e.target.closest(selector),0)
   })
-  document.addEventListener('keydown',e=>{keyboard=e.key==='Tab'||e.key.startsWith('Arrow')},true)
+  document.addEventListener('keydown',e=>{keyboard=e.key==='Tab'||e.key==='Home'||e.key==='End'||e.key.startsWith('Arrow')},true)
   document.addEventListener('pointerdown',()=>{keyboard=false},true)
   for(const event of ['pointerdown','focusout','scroll','wheel','close','keydown','dragstart']){
     document.addEventListener(event,hide,true)

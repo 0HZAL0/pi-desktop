@@ -1,12 +1,28 @@
 // The browser delivers events over a native scrollbar to its scrollport.
 // Listen in capture so nested scrollers don't activate their ancestors.
-;(()=>{
-  function align(){
-    document.documentElement.style.setProperty('--bar-pixel',1/devicePixelRatio+'px')
-    document.documentElement.style.setProperty('--scrollbar',Math.round(6*devicePixelRatio)/devicePixelRatio+'px')
-    matchMedia('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change',align,{once:true})
+// When moving between displays keeps the same viewport, Chromium can skip
+// the resize and media-query events. Recheck on the next hover or focus.
+function watchPixelRatio(update){
+  let scale,query
+  function check(){
+    if(scale===devicePixelRatio)return
+    scale=devicePixelRatio
+    // A reported 1.24999997 must round 7.5 physical pixels up, like 1.25.
+    update(Math.round(scale*1e6)/1e6)
+    query?.removeEventListener('change',check)
+    query=matchMedia('(resolution: '+scale+'dppx)')
+    query.addEventListener('change',check)
   }
-  align()
+  check()
+  window.addEventListener('resize',check)
+  document.addEventListener('pointerover',check,true)
+  document.addEventListener('focusin',check,true)
+}
+;(()=>{
+  watchPixelRatio(scale=>{
+    document.documentElement.style.setProperty('--bar-pixel',1/scale+'px')
+    document.documentElement.style.setProperty('--scrollbar',Math.round(6*scale)/scale+'px')
+  })
   const timers=new WeakMap()
   let hot,held
   const scrollable=value=>value==='auto'||value==='scroll'

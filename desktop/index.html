@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="assistants.css">
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="insights.css">
 <body>
 <script src="theme.js"></script>
 <aside>
@@ -51,6 +52,12 @@
     </button>
     <span id="title"></span>
     <button id="unarchive" hidden aria-label="取消归档"><i data-lucide="archive-restore"></i>已归档</button>
+    <div id="run-actions">
+      <button id="studio" data-tip="工作工具" aria-label="工作工具"><i data-lucide="blocks"></i></button>
+      <button id="bench" data-tip="项目工作台" aria-label="项目工作台" hidden><i data-lucide="panels-top-left"></i></button>
+      <button id="directory" hidden data-tip="对话目录与收藏" aria-label="对话目录与收藏"><i data-lucide="list-tree"></i></button>
+      <button id="task-list" data-tip="后台任务与并发" aria-label="后台任务与并发"><i data-lucide="activity"></i><small aria-hidden="true"></small></button>
+    </div>
   </header>
   <div id="feed"><article></article></div>
   <h1 id="welcome">
@@ -67,6 +74,10 @@
       </div>
       <div id="tools">
         <button id="add" aria-label="添加文本文件或图片"><i data-lucide="plus"></i></button>
+        <button id="queue" hidden data-tip="追加指令与排队" aria-label="追加指令与排队"><i data-lucide="list-plus"></i><small></small></button>
+        <button id="permission" aria-label="编程权限" hidden></button>
+        <button id="changes" data-tip="文件修改记录" aria-label="文件修改记录" hidden><i data-lucide="file-diff"></i></button>
+        <button id="context-ring" aria-label="上下文用量" popovertarget="context-card" hidden><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/><circle cx="8" cy="8" r="7" pathLength="100"/></svg></button>
         <button id="model" popovertarget="model-menu" aria-haspopup="dialog">正在连接 Pi</button>
         <button id="effort" popovertarget="effort-menu" aria-haspopup="dialog" aria-label="思考强度" disabled>None</button>
         <button id="send" aria-label="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>
@@ -75,6 +86,7 @@
     <div id="notice" role="status"></div>
   </div>
 </main>
+<div id="context-card" popover="auto" role="dialog" aria-label="上下文用量"></div>
 <div id="quick-menu" popover="manual" aria-hidden="true"></div>
 <div id="effort-menu" popover="auto" role="dialog" aria-label="思考强度">
   <div id="effort-track"></div>
@@ -195,7 +207,18 @@
 <script src="assistant-name.js"></script>
 <script src="avatar-crop.js"></script>
 <script src="assistants.js"></script>
+<script src="prices.js"></script>
+<script src="totals.js"></script>
+<script src="message-identity.js"></script>
+<script src="insights.js"></script>
+<script src="changes.js"></script>
+<script src="navigation.js"></script>
 <script src="ui.js"></script>
+<script src="studio.js"></script>
+<script src="memory.js"></script>
+<script src="compare.js"></script>
+<script src="workbench.js"></script>
+<script src="workflows.js"></script>
 <script src="library.js"></script>
 <script src="session-menu.js"></script>
 </body></html>

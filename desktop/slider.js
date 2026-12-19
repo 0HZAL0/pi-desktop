@@ -51,18 +51,20 @@ function bindSlider(group,choose){
   })
 }
 
-function bindSliderDrag(group,targets,axis,preview,finish,grabOffset=()=>0){
+function bindSliderDrag(group,targets,axis,preview,finish,grabOffset){
   let drag
   for(const target of targets){
     target.onpointerdown=e=>{
       if(e.button!==0||!e.isPrimary||target.disabled)return
-      drag={id:e.pointerId,start:e[axis],offset:grabOffset(e)}
+      // A zero offset is a grab at the exact centre, not a track click.
+      const offset=grabOffset?.(e)
+      drag={id:e.pointerId,start:e[axis],offset:offset??0,grabbed:offset!=null}
       target.setPointerCapture(e.pointerId)
     }
   }
   // Pointer capture sends the trailing click to the original button after release.
   group.addEventListener('click',e=>{
-    if(e.detail&&drag?.moved){
+    if(e.detail&&(drag?.moved||drag?.grabbed)){
       e.preventDefault()
       e.stopPropagation()
     }
@@ -87,6 +89,7 @@ function bindSliderDrag(group,targets,axis,preview,finish,grabOffset=()=>0){
 function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=false}){
   const track=el('div','number-slider'),thumb=el('span','number-thumb')
   Object.assign(track,{id,tabIndex:0,role:'slider',ariaValueMin:String(min),ariaValueMax:String(max)})
+  thumb.setAttribute('aria-hidden','true')
   track.append(thumb)
   const marks=[min,25,50,75,max]
   const ticks=marks.map(n=>{
@@ -103,7 +106,11 @@ function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=fals
   function display(n){
     track.ariaValueNow=String(n)
     track.ariaValueText=n+unit
-    ticks.forEach((tick,i)=>tick.classList.toggle('current',marks[i]===n))
+    // Render the active value once, on the moving thumb. Leave enough space
+    // for the widest tick (100) on either side, even on the narrow track.
+    const center=index(clamp(n))
+    thumb.textContent=String(n)
+    ticks.forEach((tick,i)=>tick.classList.toggle('covered',Math.abs(center-i)<.84))
   }
   track.setValue=n=>{
     // A linked numeric field may accept values beyond the last quick selection.
@@ -124,7 +131,8 @@ function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=fals
   }
   function offset(e){
     const rect=thumb.getBoundingClientRect()
-    return e.clientX>=rect.left&&e.clientX<=rect.right?e.clientX-rect.left-rect.width/2:0
+    if(e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom)
+      return e.clientX-rect.left-rect.width/2
   }
   track.onclick=e=>{
     if(e.detail)commit(marks[Math.max(0,Math.min(marks.length-1,Math.round(position(e.clientX))))])

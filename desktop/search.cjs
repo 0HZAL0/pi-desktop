@@ -1,3 +1,4 @@
+const {key:messageKey}=require('./message-identity.js')
 const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads')
 const fs=require('node:fs'),path=require('node:path')
 
@@ -66,7 +67,7 @@ if(isMainThread){
       if(!text)continue
       const body=m.role==='assistant'?plainText(marked.lexer(text),' '):text
       const value=body.replace(/\s+/g,' ').trim()
-      texts.push({text:value,key:m.role+':'+m.timestamp})
+      texts.push({text:value,key:messageKey({...m,entryId:e.id})})
       chars+=value.length
     }
     cachedChars+=chars-(previous?.chars||0)

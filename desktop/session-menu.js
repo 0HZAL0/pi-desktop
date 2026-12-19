@@ -113,7 +113,10 @@ function showSidebarMenu(event,row,{session,folder}){
     }),true)
     archive.disabled=!visibleChats().some(c=>c.folder===folder)
     menu.append(el('hr',''))
-    const remove=item('folder-minus','移除项目',()=>confirmAction(remove,'delete','移除',()=>moveToTrash('project',folder)),true)
+    const remove=item('folder-minus','移除项目',()=>{
+      const scope=projectScope(folder)
+      confirmAction(remove,'delete','移除',()=>moveToTrash('project',folder,scope),null,scope)
+    },true)
     remove.className='danger'
     for(const action of [archive,remove])action.setAttribute('aria-haspopup','dialog')
   }

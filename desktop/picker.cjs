@@ -3,6 +3,7 @@ const fs=require('node:fs/promises'), path=require('node:path')
 const images={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 const text=/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html?|ya?ml|xml|log|csv|java|go|cpp|c|toml|mjs|cjs|sql|svg|ini|bat|cmd|ps1|sh|vue|svelte|h|cs|rb|php|swift|kt|rtf|tsv)$/i
 function mime(name,kind){
+  if(kind==='knowledge')return /\.(md|txt|csv|json|pdf|docx|xlsx)$/i.test(name)?'document':null
   if(kind==='assistant')return path.extname(name).toLowerCase()==='.json'?'backup':null
   if(kind==='avatar')return images[path.extname(name).toLowerCase()]||null
   if(kind==='piconfig'||kind==='pichat')return path.extname(name).toLowerCase()==='.'+kind?'backup':null

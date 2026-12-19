@@ -174,9 +174,13 @@ function guardChanges(dialog,owner,dirty,save,detail){
     if(!dirty())return exit()
     const prompt=by('unsaved')
     if(prompt.open)return
+    // A return can be followed by another exit before Chromium dispatches close.
+    // Don't let the earlier event consume the new prompt's handler.
+    if(prompt.onclose&&prompt.returnValue!=='return')return
     by('unsaved-detail').textContent=detail
     prompt.returnValue='return'
     prompt.onclose=()=>{
+      if(prompt.open)return
       prompt.onclose=null
       if(!dialog.open||!owner.isConnected)return
       if(prompt.returnValue==='save')save(exit)
@@ -192,7 +196,6 @@ function guardChanges(dialog,owner,dirty,save,detail){
   return leave
 }
 function providerDialog(title){
-  document.querySelectorAll('.provider-dialog:not([open])').forEach(node=>node.remove())
   const d=el('dialog','provider-dialog')
   d.ariaLabel=title
   d.setAttribute('closedby','any')
@@ -201,7 +204,7 @@ function providerDialog(title){
   header.append(el('strong','',title),close)
   d.append(header)
   document.body.append(d)
-  d.onclose=()=>motion.afterClose(d,()=>d.remove())
+  motion.disposeDialog(d)
   return d
 }
 function chooseRemote(ids,existing,protocol,add){
@@ -267,10 +270,10 @@ function modelEditor(item,index,done){
     <label>模型 ID<input id="provider-id" placeholder="上游提供的模型 ID" spellcheck="false"></label>
     <label>显示名称<input id="model-name" placeholder="默认使用模型 ID"></label>
     <div><button aria-expanded="false" aria-controls="model-advanced">高级参数</button>
-      <div class="fold-region" id="model-advanced" inert><div>
+      <div class="fold-region model-advanced" id="model-advanced" inert><div>
       <div class="provider-fields">
         <div class="model-rule">
-          <div><small>当前规则</small><span id="model-rule" role="status"></span></div>
+          <div><small>当前规则</small><span class="model-rule-text" id="model-rule" role="status"></span></div>
         </div>
         <div class="provider-line">
           <label>上下文长度<input id="context-window" type="number" min="1"></label>
@@ -283,13 +286,15 @@ function modelEditor(item,index,done){
       </div></div>
     </div>`
   d.append(fields)
-  const advanced=by('model-advanced'),toggle=settingsDisclosure(advanced.previousElementSibling)
+  const advanced=fields.querySelector('#model-advanced'),toggle=settingsDisclosure(advanced.previousElementSibling)
   toggle.onclick=()=>{
     advanced.inert=!advanced.inert
     toggle.ariaExpanded=String(!advanced.inert)
   }
-  const id=by('provider-id'),name=by('model-name'),context=by('context-window'),max=by('max-tokens')
+  const id=fields.querySelector('#provider-id'),name=fields.querySelector('#model-name')
+  const context=fields.querySelector('#context-window'),max=fields.querySelector('#max-tokens')
   id.value=m.id
+  const priceEditor=insights.priceEditor(advanced.firstElementChild,id,m)
   name.value=m.name===m.id?'':m.name
   context.value=m.contextWindow
   max.value=m.maxTokens
@@ -312,7 +317,7 @@ function modelEditor(item,index,done){
   const manual=new Set(m.manual??(index<0?[]:Object.keys(controls).filter(k=>k!=='api'||m.api)))
   const row=el('div','provider-line catalog-match'),summary=el('small','')
   summary.setAttribute('role','status')
-  const rule=by('model-rule')
+  const rule=fields.querySelector('#model-rule')
   const labels={exact:'模型 ID 精确匹配',prefix:'忽略厂商前缀',alias:'本地别名',confirmed:'已确认相似模型',
     pending:'默认参数 · 候选待确认',fallback:'名称格式化 · 默认参数'}
   const confirmed=()=>m.rule==='confirmed'||(!m.rule&&m.match?.includes('已确认'))
@@ -336,6 +341,7 @@ function modelEditor(item,index,done){
     }
   })
   rematch.id='model-rematch'
+  rematch.classList.add('model-rematch')
   rematch.dataset.tip='使用最新本地模型库，保留手动修改的参数'
   rule.closest('.model-rule').append(rematch)
   const accept=button(null,'采用',()=>apply(true))
@@ -415,13 +421,15 @@ function modelEditor(item,index,done){
     if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
     if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||m.maxTokens>m.contextWindow)
       return status.textContent='请检查高级参数，最大输出不能超过上下文长度'
+    if(!priceEditor.valid())return status.textContent='请检查价格，单价应为非负数'
+    m.price=priceEditor.value()
     done(m)
     d.close()
   })
   save.className='primary'
   footer.append(button(null,'取消',()=>d.requestClose()),save)
   d.append(status,footer)
-  const snapshot=()=>JSON.stringify([id.value,name.value,context.value,max.value,m.images,m.api,m.match,m.rule,m.matchedId,[...manual],
+  const snapshot=()=>JSON.stringify([priceEditor.value(),id.value,name.value,context.value,max.value,m.images,m.api,m.match,m.rule,m.matchedId,[...manual],
     ...Array.from(group.children,b=>b.ariaPressed)])
   const initial=snapshot()
   guardChanges(d,d,()=>snapshot()!==initial,()=>save.click(),'模型有未保存的更改。保存会更新模型列表，之后还需保存提供商。')
@@ -557,7 +565,7 @@ function editProvider(item){
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
     item.enabled,item.protocol,item.api,item.autoSuffix,
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
-      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual])
+      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price])
   ])
   const initial=snapshot()
   const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),

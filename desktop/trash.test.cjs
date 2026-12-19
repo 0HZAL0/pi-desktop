@@ -131,3 +131,20 @@ test('disabled retention, independent restore and permanent deletion',t=>{
   assert.deepEqual(files.map(f=>fs.existsSync(f)),[false,true,true])
   assert.equal(fs.readFileSync(source,'utf8'),'original')
 })
+
+test('project confirmation checks the current mode, chat set and archive count before removal',t=>{
+  const {trash,chats,library,folder,source}=fixture(t,[1,2,0])
+  chats[0].archivedAt=123
+  const expected={mode:1,ids:[chats[0].id],archived:1}
+  const item={kind:'project',key:folder,expected}
+  for(const patch of [{mode:2},{ids:[]},{ids:['other']},{archived:0}]){
+    assert.throws(()=>trash.remove({...item,expected:{...expected,...patch}},1),/已变化/)
+    assert.equal(trash.list(1).length,0)
+  }
+  trash.remove(item,1)
+  assert.equal(trash.list(1)[0].chats[0].archivedAt,123)
+  assert.ok(library.chats.includes(chats[1]))
+  trash.restore(trash.list(1)[0].id,1)
+  assert.equal(library.chats.length,3)
+  assert.equal(fs.readFileSync(source,'utf8'),'original')
+})

@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "items": {
+    "gpt-6.3-astra": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [
+        8,
+        40,
+        0.4,
+        null
+      ],
+      "limit": 272000,
+      "high": [
+        16,
+        60,
+        0.8,
+        null
+      ]
+    },
+    "gpt-6.2-sol": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [
+        2,
+        10,
+        0.1,
+        null
+      ],
+      "limit": 272000,
+      "high": [
+        4,
+        15,
+        0.2,
+        null
+      ]
+    },
+    "gpt-6.1-terra": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [
+        1,
+        5,
+        0.05,
+        null
+      ],
+      "limit": 272000,
+      "high": [
+        2,
+        7.5,
+        0.1,
+        null
+      ]
+    },
+    "gpt-6-luna": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [
+        0.1,
+        0.5,
+        0.01,
+        null
+      ],
+      "limit": 272000,
+      "high": [
+        0.2,
+        0.75,
+        0.02,
+        null
+      ]
+    },
+    "gpt-5.4": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+      "base": [
+        2.5,
+        15,
+        0.25,
+        null
+      ],
+      "limit": 272000
+    },
+    "gpt-5.4-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+      "base": [
+        0.75,
+        4.5,
+        0.075,
+        null
+      ]
+    },
+    "gpt-5-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5-mini",
+      "base": [
+        0.25,
+        2,
+        0.025,
+        null
+      ]
+    },
+    "gpt-4.1": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1",
+      "base": [
+        2,
+        8,
+        0.5,
+        null
+      ]
+    },
+    "gpt-4.1-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+      "base": [
+        0.4,
+        1.6,
+        0.1,
+        null
+      ]
+    },
+    "claude-opus-5-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        4,
+        20,
+        0.2,
+        5
+      ]
+    },
+    "claude-sonnet-5-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        2,
+        10,
+        0.1,
+        2.5
+      ]
+    },
+    "claude-haiku-5-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        0.1,
+        0.5,
+        0.01,
+        0.125
+      ],
+      "limit": 100000,
+      "high": [
+        0.5,
+        2.5,
+        0.05,
+        0.625
+      ]
+    },
+    "claude-opus-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        5,
+        25,
+        0.5,
+        6.25
+      ]
+    },
+    "claude-opus-4-8": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        5,
+        25,
+        0.5,
+        6.25
+      ]
+    },
+    "claude-opus-4-7": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        5,
+        25,
+        0.5,
+        6.25
+      ]
+    },
+    "claude-opus-4-6": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        5,
+        25,
+        0.5,
+        6.25
+      ]
+    },
+    "claude-opus-4-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        5,
+        25,
+        0.5,
+        6.25
+      ]
+    },
+    "claude-opus-4-5-20251101": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        5,
+        25,
+        0.5,
+        6.25
+      ]
+    },
+    "claude-sonnet-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        2,
+        10,
+        0.2,
+        2.5
+      ]
+    },
+    "claude-sonnet-4-6": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        3,
+        15,
+        0.3,
+        3.75
+      ]
+    },
+    "claude-haiku-4-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        1,
+        5,
+        0.1,
+        1.25
+      ]
+    },
+    "claude-haiku-4-5-20251001": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [
+        1,
+        5,
+        0.1,
+        1.25
+      ]
+    },
+    "gemini-4-carbon": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [
+        4,
+        20,
+        0.2,
+        null
+      ]
+    },
+    "gemini-4-neon": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [
+        3,
+        15,
+        0.15,
+        null
+      ]
+    }
+  }
+}

@@ -34,8 +34,8 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 /* scrollIntoView measures the new heading before its 5px slide settles. */
 .motion .project-group.session-motion .project-toggle{scroll-margin-bottom:var(--s2)}
 .motion .message-actions{transition:opacity 140ms ease-out}
-.motion #model-rematch{transition:background-color 140ms,scale 140ms var(--settle)}
-.motion #model-rematch svg{transition:rotate 235ms var(--settle)}
+.motion .model-rematch{transition:background-color 140ms,scale 140ms var(--settle)}
+.motion .model-rematch svg{transition:rotate 235ms var(--settle)}
 .motion .fold-region>div>*{transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms}
 .motion .fold-region[inert]>div>*{transition:opacity 105ms ease-out,translate 155ms var(--settle)}
 /* Restore the scroll offset smoothly when a sticky header reverses mid-fold. */
@@ -65,15 +65,15 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 }
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
 .motion #input-area{height:var(--input-height,auto);overflow:clip;transition:height 235ms var(--settle)}
-.motion :is(#model-menu,#effort-menu,#assistant-menu){
+.motion :is(#model-menu,#effort-menu,#assistant-menu,#context-card,.skill-menu){
   opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
-  transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete
+  transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete,var(--bar-motion)
 }
-.motion :is(#model-menu,#effort-menu,#assistant-menu):popover-open{
+.motion :is(#model-menu,#effort-menu,#assistant-menu,#context-card,.skill-menu):popover-open{
   opacity:1;transform:none;pointer-events:auto;
-  transition:opacity 140ms ease-out,transform 195ms var(--settle)
+  transition:opacity 140ms ease-out,transform 195ms var(--settle),var(--bar-motion)
 }
-@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
+@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu,#context-card,.skill-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
 /* Keep the track under the captured pointer throughout the fade. */
 .motion #quick-menu{opacity:0;transition:opacity 105ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
 .motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out}
@@ -87,7 +87,7 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 .motion #send svg{animation:swap 155ms var(--settle)}
 @keyframes swap{from{opacity:.25;transform:translateY(3px) scale(.8)}}
 .motion .toggle::before{transition:transform 205ms cubic-bezier(.22,.94,.33,1.22)}
-.motion .number-tick{transition:color 140ms}
+.motion .number-tick{transition:color 140ms,opacity 140ms ease-out}
 .motion dialog{
   opacity:0;transform:translateY(5px) scale(.985);
   transition:opacity 110ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete,var(--bar-motion)}

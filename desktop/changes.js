@@ -1,0 +1,137 @@
+const changeUI=(()=>{
+  const names={read:'只读',ask:'逐项确认',edit:'自动编辑',full:'完全访问'}
+  const icons={read:'eye',ask:'shield-check',edit:'file-pen',full:'shield-alert'}
+  let log=[]
+  function sync(){
+    const b=by('permission'),mode=info.permission||'ask'
+    by('bench').hidden=chat.mode!==2||chat.folder===info.root||!!chat.unlinked
+    by('changes').hidden=b.hidden=chat.mode!==2
+    if(b.hidden){log=[];return}
+    b.dataset.tip='项目权限 · '+names[mode]
+    b.dataset.policy=mode
+    b.replaceChildren(icon(icons[mode]),el('span','',names[mode]))
+    b.onclick=policy
+    by('changes').onclick=()=>show()
+  }
+  function policy(){
+    const d=insights.dialog('编程权限','access-dialog')
+    d.append(el('p','',chat.folder))
+    const hints=['允许读取与搜索，阻止写入和命令。','修改文件、运行命令前逐项询问。','允许直接编辑项目文件，运行命令前询问。','允许直接修改文件和运行命令。命令可能影响项目外的数据。']
+    for(const [i,[key,name]] of Object.entries(names).entries()){
+      const b=button(icons[key],name,async()=>{
+        if(key==='full'&&!(await ask('fullAccess',chat.folder)))return
+        try{info.permission=await call('permissions',key);sync();d.close()}catch(e){d.querySelector('small').textContent=providerError(e)}
+      })
+      b.ariaPressed=String(key===info.permission)
+      b.lastChild.append(el('em','',hints[i]))
+      if(key===info.permission)b.append(icon('check'))
+      b.disabled=busy
+      d.append(b)
+    }
+    d.append(el('small','',busy?'任务结束后可更改权限。':'按本机工作目录记忆。只读工具仍可读取项目以外的路径。'))
+    d.showModal()
+  }
+  function event(e){
+    if(e.type==='checkpoint-error')note('部分修改未能生成检查点，请检查工作目录。')
+    if(e.type==='changes'){summary();return}
+    if(e.type!=='approval')return
+    const panel=el('div','approval')
+    const resource=e.tool==='resource'
+    const head=el('strong','',resource?'允许本次工具请求？':e.tool==='bash'?'允许运行命令？':e.tool==='edit'?'允许编辑文件？':'允许写入文件？')
+    const details=el('div','approval-folder',e.folder)
+    const action=el('pre','',e.preview)
+    const footer=el('div','tool-actions')
+    panel.append(head,details)
+    if(e.path)panel.append(el('bdi','',e.path))
+    panel.append(action,el('small','',resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    for(const [value,text] of [['deny','拒绝'],['session','本会话允许'],['once','本次允许']]){
+      if(resource&&value==='session')continue
+      const b=button(null,text,async()=>{
+        for(const n of footer.children)n.disabled=true
+        try{await call('approve',{id:e.id,choice:value});panel.remove()}
+        catch(error){for(const n of footer.children)n.disabled=false;fail(error)}
+      })
+      if(value==='once')b.className='primary'
+      footer.append(b)
+    }
+    if(status?.isConnected)status.before(panel)
+    else article.append(panel)
+    bottom()
+  }
+  async function summary(){
+    const owner=chat?.id
+    if(chat?.mode!==2||!owner||!chat.title)return
+    const rows=await call('checkpoints')
+    if(owner!==chat?.id)return
+    log=rows
+    article.querySelector('.change-summary')?.remove()
+    if(!log.length)return
+    const f=log[0].files
+    const b=button('file-diff','最近修改 · '+f.length+' 个文件',()=>show())
+    b.className='change-summary'
+    for(const state of ['新增','修改','删除']){
+      const n=f.filter(x=>x.status===state).length
+      if(n)b.append(el('small','',state+' '+n))
+    }
+    article.append(b)
+  }
+  async function show(){
+    log=await call('checkpoints')
+    const d=insights.dialog('文件修改记录','change-dialog')
+    const content=el('section','change-list')
+    const error=el('small','change-error')
+    d.append(content,error,el('small','','检查点仅覆盖项目内普通 UTF-8 文件（单个 ≤ 2 MB）。命令仅对部分项目文件做快照，网络、进程及项目外的影响无法撤销。'))
+    d.showModal()
+    async function undo(item,index){
+      if(!await ask('revertFiles',index==null?'本轮 '+item.files.length+' 个文件':item.files[index].name))return
+      try{
+        log=await call('changeFile',{id:item.id,index,action:'undo'})
+        error.textContent='';list();summary()
+      }catch(e){error.textContent=providerError(e)}
+    }
+    function list(){
+      content.replaceChildren()
+      if(!log.length)content.append(el('p','','还没有文件修改记录。'))
+      for(const item of log){
+        const title=el('div','meter-line')
+        title.append(el('strong','',(item.undo?'恢复记录':'修改记录')+' · '+new Date(item.time).toLocaleString('zh-CN')))
+        if(item.files.length)title.append(button('undo-2',item.undo?'恢复整轮':'撤销整轮',()=>undo(item)))
+        content.append(title)
+        if(item.command)content.append(el('small','',item.partial?'命令快照覆盖不完整，请另行核对项目文件。':'命令快照仅覆盖部分工作目录。'))
+        for(const [index,f] of item.files.entries()){
+          const b=button('file-text',f.name,()=>view(item,index).catch(e=>error.textContent=providerError(e)))
+          b.append(el('small','',f.status),icon('chevron-right'));content.append(b)
+        }
+      }
+    }
+    async function view(item,index){
+      const id=item.id,file=await call('changeFile',{id,index})
+      const tools=el('div','diff-controls'),code=el('div','diff-code')
+      function draw(v){
+        code.className='diff-code '+v
+        code.replaceChildren()
+        if(v==='file')code.append(el('pre','',file.after??file.before))
+        else if(v==='split'){
+          const left=el('pre',''),right=el('pre','')
+          for(const part of file.parts){
+            const lines=part.text.split('\n').length-(part.text.endsWith('\n')?1:0)
+            const pad='\n'.repeat(lines)
+            left.append(el('span',part.mode==='del'?'del':'',part.mode==='add'?pad:part.text))
+            right.append(el('span',part.mode==='add'?'add':'',part.mode==='del'?pad:part.text))
+          }
+          code.append(left,right)
+        }else{
+          const block=el('pre','')
+          for(const p of file.parts)block.append(el('span',p.mode,p.text.replace(/^(?=.)/gm,p.mode==='add'?'+ ':p.mode==='del'?'- ':'  ')))
+          code.append(block)
+        }
+      }
+      tools.append(button('arrow-left','返回',list),segments({inline:'行内',split:'并排',file:'文件'},'inline',draw))
+      const actions=el('div','tool-actions')
+      actions.append(button('folder-open','资源管理器',()=>call('changeFile',{id,index,action:'reveal'})),button('undo-2','恢复此文件',()=>undo(item,index)))
+      content.replaceChildren(tools,el('p','',file.name),code,actions);draw('inline')
+    }
+    list()
+  }
+  return {event,sync,summary,show}
+})()

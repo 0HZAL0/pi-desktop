@@ -6,7 +6,7 @@ const {createHash}=require('node:crypto')
 const {execFileSync}=require('node:child_process')
 const pkg=require('../package.json')
 const root=path.resolve(__dirname,'..')
-const output=path.join(root,'dist','arm64')
+const output=path.join(root,'dist',process.env.PI_BUILD_DIR||(process.env.PI_PREVIEW_BUILD?'preview-build':''),'arm64')
 const version=pkg.devDependencies.electron
 const archive='electron-v'+version+'-win32-arm64.zip'
 
@@ -22,7 +22,7 @@ function checkArm64(file){
 }
 
 function build(dir){
-  for(const file of ['desktop','build/icon.ico','pi.cmd','README.md','LICENSE','package-lock.json'])
+  for(const file of ['desktop','build/icon.ico','pi.cmd','README.md','CHANGELOG.md','docs/motion.md','docs/screenshots/home-v2.0.0-light.png','docs/screenshots/home-v2.0.0-dark.png','LICENSE','package-lock.json'])
     fs.cpSync(path.join(root,file),path.join(dir,file),{recursive:true})
   pkg.build.directories={output}
   pkg.build.electronVersion=version

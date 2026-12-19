@@ -1,0 +1,61 @@
+// Run via scripts/review.cjs --smoke with PI_EXIT_CHECK=1.
+const {app}=require('electron'),assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path')
+module.exports=async({js,act,wait,sleep,library})=>{
+  const base=app.getPath('userData')
+  assert.match(path.basename(base),/^pi-test-/)
+  await act(`window.exitRecords=[]
+    document.addEventListener('close',e=>{
+      const d=e.target
+      if(!d.matches('.insight-dialog')||d.open)return
+      const s=getComputedStyle(d)
+      exitRecords.push({title:d.ariaLabel,connected:d.isConnected,locked:d.inert,layout:[s.display,s.flexDirection,s.overflow],
+        opacity:d.getAnimations({subtree:true}).filter(a=>a.effect?.target===d&&a.transitionProperty==='opacity').map(a=>a.effect.getTiming().duration).sort(),
+        height:d.offsetHeight})
+    },true)`)
+  const check=async (title,open)=>{
+    await act(open)
+    await wait("!!$('.insight-dialog[open]')")
+    await sleep(330)
+    const height=await js("$('.insight-dialog[open]').offsetHeight")
+    await act("$('.insight-dialog[open] header button').click()")
+    await wait("!$('.insight-dialog')")
+    const state=await js('exitRecords.at(-1)')
+    console.log(title,state)
+    assert.equal(state.title,title)
+    assert.ok(state.connected&&state.locked)
+    assert.deepEqual(state.opacity,[110,125])
+    assert.equal(state.height,height)
+    if(['工作工具','使用统计','项目工作台'].includes(title))assert.deepEqual(state.layout,['flex','column','hidden'])
+  }
+  await check('使用统计','insights.dashboard()')
+  await check('压缩上下文',"by('context-ring').click();by('context-card').querySelector('button').click()")
+  await check('工作工具',"studio.open('models')")
+  await check('后台任务',"by('task-list').click()")
+  await check('对话目录','navigation.directory()')
+  await check('收藏消息',"$('button[aria-label=收藏与标签]').click()")
+  await check('回答版本',"$('button[aria-label=比较回答版本]').click()")
+  await check('消息队列','busy=true;navigation.queue()')
+  await act(`navigation.queue();$('.queue-dialog[open]').close();navigation.queue()`)
+  await sleep(260)
+  assert.equal(await js(`navigation.event({type:'queue',queue:{steering:[],followUp:['新窗口内容']}})
+    document.querySelectorAll('.queue-dialog').length===1&&$('.queue-dialog').innerText.includes('新窗口内容')`),true)
+  await act("$('.queue-dialog').close();busy=false")
+  await wait("!$('.queue-dialog')")
+  await act("by('task-list').click();$('.task-dialog').close();by('task-list').click()")
+  await sleep(260)
+  assert.equal(await js(`navigation.event({type:'tasks',tasks:[{id:chat.id,title:'活动任务',mode:0}],unread:{},limit:3})
+    document.querySelectorAll('.task-dialog').length===1&&$('.task-dialog').innerText.includes('活动任务')`),true)
+  await act("$('.task-dialog').close();navigation.event({type:'tasks',tasks:[],unread:{},limit:3})")
+  await wait("!$('.task-dialog')")
+  const root=path.join(base,'exit-test')
+  fs.mkdirSync(root)
+  fs.writeFileSync(path.join(root,'test.txt'),'示例')
+  library.projectsByMode[2].folders.push(root)
+  await js("openChat(null,2,"+JSON.stringify(root)+")")
+  await wait("chat.mode===2&&ready")
+  await check('编程权限',"by('permission').click()")
+  await check('文件修改记录',"by('changes').click()")
+  await check('项目工作台',"by('bench').click()")
+  console.log('PASS 11 dynamic dialogs, rapid queue and task reopening')
+}

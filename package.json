@@ -10,16 +10,20 @@
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:win:arm64": "node scripts/build-arm64.cjs",
-    "test": "node --test desktop/catalog.test.cjs desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs desktop/reminders.test.cjs desktop/backups.test.cjs && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling"
+    "test": "node --test desktop/reliability.test.cjs desktop/preview.test.cjs desktop/studio.test.cjs desktop/changes.test.cjs desktop/usage.test.cjs desktop/catalog.test.cjs desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs desktop/reminders.test.cjs desktop/backups.test.cjs && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@highlightjs/cdn-assets": "11.13.0",
+    "diff": "8.0.4",
     "dompurify": "^3.5.1",
+    "fast-xml-parser": "^5.5.7",
+    "fflate": "^0.8.2",
     "highlight.js": "11.13.0",
     "koffi": "3.5.0",
     "lucide": "^1.91.0",
     "marked": "^18.4.1",
+    "pdfjs-dist": "^4.10.38",
     "sanitize-html": "2.18.2"
   },
   "optionalDependencies": {
@@ -28,14 +32,29 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "1.6.0",
+  "version": "2.0.0",
   "build": {
     "appId": "io.github.0hzal0.pi-desktop",
     "electronDist": "node_modules/electron/dist",
     "asar": false,
     "npmRebuild": false,
-    "files": ["desktop/**/*", "!desktop/*.test.cjs", "pi.cmd", "README.md", "LICENSE"],
-    "extraResources": [{"from": "build/icon.ico", "to": "icon.ico"}],
+    "files": [
+      "desktop/**/*",
+      "!desktop/*.test.cjs",
+      "pi.cmd",
+      "README.md",
+      "CHANGELOG.md",
+      "docs/motion.md",
+      "docs/screenshots/home-v2.0.0-light.png",
+      "docs/screenshots/home-v2.0.0-dark.png",
+      "LICENSE"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": "nsis",
@@ -47,7 +66,10 @@
       "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "runAfterFinish": false,
-      "installerLanguages": ["zh_CN", "en_US"]
+      "installerLanguages": [
+        "zh_CN",
+        "en_US"
+      ]
     }
   },
   "devDependencies": {

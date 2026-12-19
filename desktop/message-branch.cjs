@@ -1,5 +1,5 @@
 // Work only on the active path. A session file can also contain abandoned turns.
-function messageBranch(entries,{role,timestamp,action,text}){
+function messageBranch(entries,{role,timestamp,entryId,action,text}){
   const [header,...rows]=entries
   const byId=new Map(rows.map(e=>[e.id,e]))
   const path=[]
@@ -8,7 +8,7 @@ function messageBranch(entries,{role,timestamp,action,text}){
     path.push(e)
   }
   path.reverse()
-  const hits=path.filter(e=>e.type==='message'&&e.message.role===role&&e.message.timestamp===timestamp)
+  const hits=path.filter(e=>e.type==='message'&&e.message.role===role&&e.message.timestamp===timestamp&&(!entryId||e.id===entryId))
   if(hits.length!==1||!['assistant','user'].includes(role))throw Error('无法定位消息，请重新打开会话')
   const target=hits[0],index=path.indexOf(target)
   if(action==='edit'&&(typeof text!=='string'||!text.trim()))throw Error('消息不能为空')

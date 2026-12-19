@@ -64,7 +64,15 @@ function validate(data){
   const models=data.models.map(m=>readModel(m,true))
   const extra=data.supplements??[]
   if(!Array.isArray(extra)||models.length+extra.length>5000)throw Error('补充模型库无效')
-  return {version:data.version,models,supplements:extra.map(m=>readModel(m,false))}
+  const rates={}
+  const domains={OpenAI:'developers.openai.com',Anthropic:'platform.claude.com',Google:'ai.google.dev'}
+  for(const [id,r] of Object.entries(data.rates||{})){
+    const valid=a=>Array.isArray(a)&&a.length===4&&a.every(n=>n===null||Number.isFinite(n)&&n>=0&&n<1e9)
+    if(!seen.has(id)||!valid(r.base)||r.high&&!valid(r.high)||r.limit!=null&&!(Number.isSafeInteger(r.limit)&&r.limit>0)||
+      !Object.hasOwn(domains,r.maker)||!r.source.startsWith('https://'+domains[r.maker]+'/'))throw Error('模型价格规则无效')
+    rates[id]={maker:r.maker,source:r.source,base:r.base,high:r.high,limit:r.limit}
+  }
+  return {version:data.version,models,...(data.rates?{rates}:{}),supplements:extra.map(m=>readModel(m,false))}
 }
 let pi
 function builtins(){
@@ -140,7 +148,8 @@ function createCatalog(dir,fetch){
     write(prefs,next)
     settings=next
   }
-  return {status,configure,update,importSettings,
+  const rates=()=>({...require('./official-prices.json').items,...current.rates})
+  return {rates,status,configure,update,importSettings,
     automatic:()=>{if(settings.auto&&Date.now()-(settings.checked||0)>=86400000)return update()},
     records:()=>({...status(),github:current.models,supplements:current.supplements,pi:builtins()})}
 }

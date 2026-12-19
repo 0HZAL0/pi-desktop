@@ -188,6 +188,7 @@ async function apply(ctx,payload,policy,progress,restore=false){
         if(typeof c.sessionEffort==='string')record.sessionEffort=c.sessionEffort
         if(restore&&typeof c.assistantPrompt==='string')record.assistantPrompt=c.assistantPrompt
       }
+      if(uuid(c.usageRoot)||id!==c.id)record.usageRoot=uuid(c.usageRoot)?c.usageRoot:(c.parentChat||c.id)
       if(uuid(c.parentChat))record.parentChat=mapping.get(c.parentChat)||c.parentChat
       records.set(c.id,record)
       files.set(id,path.join(sessionDir,id,'imported-'+randomUUID()+'.jsonl'))
