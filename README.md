@@ -2,11 +2,20 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-**v2.0.0 正在本地进行发布候选验收，尚未发布。** 本页介绍候选版本的功能。[查看候选版更新日志](CHANGELOG.md) · [已发布的 Windows 版本](https://github.com/0HZAL0/pi-desktop/releases/latest)
+## 下载 Pi Desktop v2.0.0
+
+| Windows 电脑 | 安装包 |
+| --- | --- |
+| Intel 或 AMD 64 位处理器 | [下载 Windows x64 版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/Pi-Desktop-Setup-x64.exe) |
+| ARM 64 位处理器 | [下载 Windows ARM64 版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/Pi-Desktop-Setup-arm64.exe) |
+
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.0) · [SHA-256 校验值](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+
+升级前建议分别备份软件配置和聊天记录。两个安装包均未签名。ARM64 版已核验架构和包内文件，尚未在 ARM64 设备上实测。
 
 ## 界面预览
 
-**v2.0.0 候选版聊天主页** · 两张截图使用同一组本地示例会话和模型，点击图片可查看原图。
+**v2.0.0 聊天主页** · 两张截图使用同一组本地示例会话和模型，点击图片可查看原图。
 
 | 浅色模式 | 深色模式 |
 | :---: | :---: |
