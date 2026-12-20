@@ -2,18 +2,18 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-## 下载 Pi Desktop v2.0.0
+## 下载 Pi Desktop v2.0.1
 
-| Windows 电脑 | 安装包 |
+| Windows x64 | 下载 |
 | --- | --- |
-| Intel 或 AMD 64 位处理器 | [下载 Windows x64 版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/Pi-Desktop-Setup-x64.exe) |
-| ARM 64 位处理器 | [下载 Windows ARM64 版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/Pi-Desktop-Setup-arm64.exe) |
+| 安装版 | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-x64.exe) |
+| 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) |
 
-[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.0) · [SHA-256 校验值](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
-上方链接指向已发布的 v2.0.0。本文也介绍了尚未发布的本地开发功能。Windows x64 本地批次 `20261220-231701` 沿用 2.0.0 版本号，请使用[该批次的验收记录和校验值](docs/windows-x64-qa.md)核对文件。
+本次仅发布 Windows x64。ARM64 仍可下载 [v2.0.0 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/Pi-Desktop-Setup-arm64.exe)，请使用 [v2.0.0 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/SHA256SUMS.txt)。ARM64 客户端检查更新时可能提示当前版本缺少对应安装包。
 
-升级前建议分别备份软件配置和聊天记录。两个安装包均未签名。ARM64 版已核验架构和包内文件，尚未在 ARM64 设备上实测。
+两份 x64 文件均未签名。升级前请分别备份配置和聊天记录。便携版请另行备份 Data 和 Workspace。
 
 ## 界面预览
 
@@ -58,18 +58,18 @@ Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-
 当前安装包未进行代码签名，Windows 可能提示发布者未知。可在下载目录运行以下 PowerShell 命令，将结果与对应版本发布页的 SHA-256 值核对。
 
 ```powershell
-Get-FileHash .\Pi-Desktop-Setup-*.exe -Algorithm SHA256
+Get-FileHash .\Pi-Desktop-Setup-*.exe, .\Pi-Desktop-Portable-*.zip -Algorithm SHA256
 ```
 
 安装版的默认工作区位于 `%APPDATA%\Pi Desktop\workspace`。首次使用请按下方说明登录或配置模型服务。
 
-### Windows x64 便携版（本地构建）
+### Windows x64 便携版
 
 将 ZIP 完整解压到可写目录，双击 `App\Pi Desktop.exe`，设置便携密码后在「模型服务」添加自定义提供商。便携版内置 Git Bash、Python 和 pip，不使用 Pi 终端登录。迁移前先退出应用，将 `Data` 和 `Workspace` 一起备份并随程序移动。便携密码保护密钥等敏感资料，聊天和项目文件仍可直接读取。详见[便携使用说明](docs/portable-guide.txt)与[跨盘验收](docs/portable-qa.md)。
 
 ## 导入与导出
 
-本地开发版在「设置 → 软件配置备份」提供「一键迁移备份」。先导入聊天文件，再导入配置文件并选择工作资料。迁移范围和验收步骤见[本地验收说明](docs/audit-acceptance.md)。上方 v2.0.0 下载链接仍指向原发行版。
+v2.0.1 在「设置 → 软件配置备份」提供「一键迁移备份」。先导入聊天文件，再导入配置文件并选择工作资料。迁移范围和验收步骤见[本地验收说明](docs/audit-acceptance.md)。
 
 设置首页提供两个独立的备份入口。选择导出目录后自动生成带时间的文件名，导入时可以选取文件或将文件拖到导入区域。请先核对预览，仅导入可信的备份。
 
@@ -96,7 +96,7 @@ Get-FileHash .\Pi-Desktop-Setup-*.exe -Algorithm SHA256
 - **自动检查更新**默认开启，可选「每次启动」（默认）、「每天」、「每三天」或「每周」。后三档从上次成功检查起分别间隔 24、72、168 小时，软件关闭期间到期会在下次启动时检查。手动检查不受频率限制，成功后会重新计时。关闭自动检查会保留已选频率。
 - **自动更新**默认关闭。开启后，Windows 安装版发现新版本会自动下载并在退出应用时安装。关闭后可手动下载，保存好工作再点击「退出并安装」。源码版和免安装目录不会自动安装。
 
-客户端只从本仓库的 GitHub Releases 获取正式版。发布时请使用 `v主版本.次版本.修订号` 标签，同时上传 `Pi-Desktop-Setup-x64.exe` 和 `Pi-Desktop-Setup-arm64.exe`。客户端只选择与当前应用架构一致的安装包。下载完成和安装前均会核对 GitHub 提供的文件大小及 SHA-256 摘要。摘要缺失或不匹配时不会执行安装。
+客户端只从本仓库的 GitHub Releases 获取正式版。发布时请使用 `v主版本.次版本.修订号` 标签，按目标架构上传对应文件。便携版只检查同架构的 ZIP，退出并备份后手动替换 App 目录，保留 Data 和 Workspace。客户端只选择与当前应用架构一致的安装包。下载完成和安装前均会核对 GitHub 提供的文件大小及 SHA-256 摘要。摘要缺失或不匹配时不会执行安装。
 
 ## 从源码运行
 
@@ -289,7 +289,7 @@ npm.cmd run desktop
 | --- | --- | --- |
 | Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
 | Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
-| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.0.0/Pi-Desktop-Portable-x64.zip` |
+| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.0.1/Pi-Desktop-Portable-x64.zip` |
 
 ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 

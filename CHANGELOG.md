@@ -1,8 +1,8 @@
 # Pi Desktop 更新日志
 
-## 未发布 · 2026-12-20 本地开发版
+## [v2.0.1](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1) · Windows x64
 
-Windows x64 安装版和便携版沿用 2.0.0，构建批次为 `20261220-231701`。本节和 README 的归档说明在打包后补充。包内保留构建时的文档快照，原发行版及本地构建文件均未改动。详见[构建验收与校验清单](docs/windows-x64-qa.md)。
+提供 [安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-x64.exe)、[便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt)。两版均未签名。升级前请备份，便携版仅替换 App 目录，保留 Data 和 Workspace。ARM64 继续使用 v2.0.0。
 
 - **模型与思考**　不支持思考或仅启用关闭档时隐藏输入框控件。强制思考模型在输入框、助手和模型编辑器中隐藏关闭档，可选思考模型仍能关闭和重新开启。统一模型搜索，缺少可用模型时引导配置并保留草稿。
 - **附件与上下文**　支持系统多选、拖放、粘贴、文件夹筛选、项目引用和按页或工作表选择。显示提取结果与发送预算。已发送附件默认折叠，可单独编辑或移除。结构化记录避免误折叠普通正文，缺少可靠记录的旧消息保留原文。

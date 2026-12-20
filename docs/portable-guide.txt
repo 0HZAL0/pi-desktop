@@ -1,4 +1,4 @@
-Pi Desktop Portable · Windows x64
+Pi Desktop Portable 2.0.1 · Windows x64
 
 首次使用
 请把整个 Pi-Desktop-Portable 文件夹解压到可写的 U 盘或移动硬盘。不要直接在压缩包中运行。
@@ -35,4 +35,4 @@ Pi 没有运行时，可双击“一键安全弹出U盘.exe”。可单独复制
 如有占用，请先保存相关文件，手动关闭程序后重试，或勾选允许关闭的窗口再点“关闭所选并重试”。取消会保留挂载。
 只有看到“已安全弹出”才能拔盘。若没有收到确认、遇到权限限制、多分区或复合设备，请通过 Windows 安全弹出。
 请定期在其他介质上备份 Data 和 Workspace。更新时关闭程序并备份，下载 Windows x64 便携 ZIP，仅替换 App 目录，保留 Data 和 Workspace。回退时恢复旧 App 和相应的数据快照。
-本测试包未签名。解压前可在 PowerShell 中运行 Get-FileHash .\Pi-Desktop-Portable-x64.zip -Algorithm SHA256 核对校验清单。
+本版未签名。解压前可在 PowerShell 中运行 Get-FileHash .\Pi-Desktop-Portable-x64.zip -Algorithm SHA256 核对校验清单。

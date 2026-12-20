@@ -1,8 +1,14 @@
-# Pi Desktop Portable 2.0.0 · Windows x64 内置 Git Bash、Python 和 pip 版验收
+# Pi Desktop Portable · Windows x64 内置 Git Bash、Python 和 pip 版验收
 
-## 2026-12-20 · 批次 20261220-231701
+## v2.0.1 · Windows x64
 
-最新本地便携版为 `Pi-Desktop-Portable-x64.zip`，共 442291003 字节，SHA-256 为 `484e0efb23b2aaf66db0e1ddf638ef03c8c3e9f872e8fff30940a5235b219d23`。未签名、未发布。解压后包含 App、使用说明和一键安全弹出工具，首次运行才生成 Data 和 Workspace。完整核对方法与限制见 [Windows x64 构建验收](windows-x64-qa.md)。
+[下载便携 ZIP](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) · [SHA-256 清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt) · [2.0.1 发布验收](windows-x64-2.0.1-qa.md)
+
+直接运行最终 ZIP 内的程序，验证设密、重启解锁、聊天记录、附件、思考档位及撤销恢复。跨盘使用独立的临时解包副本。首次启动超时后单独重跑，在同机 E → C → E 完成三次启动，验证项目记忆、内置 Git Bash、离线 wheel、Python 项目独立依赖和正常退出。未验证跨电脑或物理弹出。下文保留历史批次。
+
+## v2.0.0 · 批次 20261220-231701
+
+该批次便携版为 `Pi-Desktop-Portable-x64.zip`，共 442291003 字节，SHA-256 为 `484e0efb23b2aaf66db0e1ddf638ef03c8c3e9f872e8fff30940a5235b219d23`。未签名、未发布。解压后包含 App、使用说明和一键安全弹出工具，首次运行才生成 Data 和 Workspace。完整核对方法与限制见 [Windows x64 构建验收](windows-x64-qa.md)。
 
 直接启动最终 ZIP 解出的原始程序，验证初次设置密码、空白资料、自定义提供商、聊天、附件、思考档位、正常退出和重启解锁。退出期间在临时资料中登记编程项目，重启后验证混合撤销、冲突保护与反向恢复。跨盘回归另外解出两份副本，只在副本入口加载测试驱动。
 
