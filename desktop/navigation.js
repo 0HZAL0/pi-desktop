@@ -45,6 +45,7 @@ const navigation=(()=>{
   }
   function event(e){
     if(e.type==='queue-error')note('队列副本写入失败，请检查本地存储')
+    if(e.type==='limit'){state.limit=e.limit;taskView?.()}
     if(e.type==='tasks'){
       state=e
       const task=by('task-list'),badge=task.lastElementChild,count=e.tasks.length
@@ -62,7 +63,7 @@ const navigation=(()=>{
     if(e.type==='done'||e.type==='failure')$('.queue-dialog[open]')?.close()
   }
   function tasks(){
-    const d=insights.dialog('后台任务','task-dialog')
+    const d=insights.dialog('运行中心','task-dialog')
     const rows=el('section','panel-stack')
     const counts=segments(Object.fromEntries([1,2,3,4,5,6].map(n=>[n,String(n)])),String(state.limit),n=>call('setConcurrency',Number(n)))
     const drawTasks=()=>{
@@ -84,7 +85,7 @@ const navigation=(()=>{
       }
     }
     for(const t of info.library.chats.filter(c=>c.paused)){
-      const b=button('play','继续 · '+t.title,async()=>{
+      const b=button('play','继续（新请求） · '+t.title,async()=>{
         d.close();await openChat(t.id)
         if(chat.id===t.id){input.value='请从上次中断的位置继续，先核对已完成的内容，不重复执行。';update();input.focus()}
       })
@@ -92,7 +93,8 @@ const navigation=(()=>{
     }
     taskView=drawTasks
     d.addEventListener('close',()=>{if(!d.open&&taskView===drawTasks)taskView=null})
-    d.append(rows,el('p','','同时运行的会话上限'),counts,el('p','','切换会话后任务继续运行。关闭所属窗口将停止其中的任务。'))
+    d.append(rows,el('p','','同时运行的会话上限'),counts,el('p','','暂停会结束请求。继续时可编辑提示词，重新发送将产生新请求。关闭窗口会停止其中的任务。'))
+    d.append(button('workflow','管理工作流与定时任务',()=>{d.close();studio.open('tasks')}))
     taskView();d.showModal()
   }
   function queue(){
@@ -199,10 +201,10 @@ const navigation=(()=>{
       for(const n of article.querySelectorAll('[data-message-key]')){
         const id=n.dataset.messageKey
         const label=n.classList.contains('answer')?'回复':'提问'
-        const preview=[...n.childNodes].filter(c=>!c.classList?.contains('message-actions')).map(c=>c.textContent).join(' ').trim().slice(0,160)
+        const preview=[...n.childNodes].filter(c=>!c.classList?.contains('message-actions')).map(c=>c.textContent).join(' ').trim()
         i++
         if(saved&&!marks[id]||!(preview+' '+(marks[id]||'')).toLowerCase().includes(filter.value.toLowerCase()))continue
-        const b=button(marks[id]?'bookmark':'message-square',preview,()=>{d.close();locate(n)})
+        const b=button(marks[id]?'bookmark':'message-square',preview.slice(0,160),()=>{d.close();locate(n)})
         b.prepend(el('small','',i+' · '+label))
         if(marks[id])b.append(el('small','',marks[id]))
         rows.append(b)

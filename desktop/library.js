@@ -60,7 +60,7 @@ function setupProjectDialog(){
     const added=await pick('createProject',{folder,title:name.value.trim()})
     if(!added)return by('project-cancel').focus()
     dialog.close()
-    await openChat(null,chat.mode,added,true)
+    await openChat(null,chat.mode,added)
     // Creation has already been saved even if the new workspace fails to open.
     if(!ready)await refreshLibrary({createdProject:added})
   }
@@ -193,7 +193,7 @@ async function refreshLibrary(change){
 async function moveToTrash(kind,key,scope){
   if(busy||opening)throw Error('请先结束当前操作')
   if(kind==='project'?chat?.folder===key:chat?.id===key){
-    await openChat(null,chat.mode,info.root,true)
+    await openChat(null,chat.mode,info.root)
     if(!ready)throw Error('无法切换到默认工作区')
   }
   await call('remove',{kind,key,expected:scope&&{mode:scope.mode,ids:scope.ids,archived:scope.archived}})

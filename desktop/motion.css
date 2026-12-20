@@ -65,15 +65,15 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 }
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
 .motion #input-area{height:var(--input-height,auto);overflow:clip;transition:height 235ms var(--settle)}
-.motion :is(#model-menu,#effort-menu,#assistant-menu,#context-card,.skill-menu){
+.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#attachment-menu,#context-card,.skill-menu){
   opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
   transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete,var(--bar-motion)
 }
-.motion :is(#model-menu,#effort-menu,#assistant-menu,#context-card,.skill-menu):popover-open{
+.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#attachment-menu,#context-card,.skill-menu):popover-open{
   opacity:1;transform:none;pointer-events:auto;
   transition:opacity 140ms ease-out,transform 195ms var(--settle),var(--bar-motion)
 }
-@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu,#context-card,.skill-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
+@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#attachment-menu,#context-card,.skill-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
 /* Keep the track under the captured pointer throughout the fade. */
 .motion #quick-menu{opacity:0;transition:opacity 105ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
 .motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out}

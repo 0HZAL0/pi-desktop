@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data:; media-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pi Desktop</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="assistants.css">
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="scrollbars.css">
 <link rel="stylesheet" href="insights.css">
+<link rel="stylesheet" href="attachments.css">
 <body>
 <script src="theme.js"></script>
 <aside>
@@ -27,7 +28,7 @@
       <button class="history-toggle" aria-controls="projects-fold" aria-expanded="true">项目<i data-lucide="chevron-right"></i></button>
       <button id="new-project" aria-label="新建项目" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
     </div>
-    <div class="fold-region" id="projects-fold"><div><section id="project-groups" hidden></section></div></div>
+    <div class="fold-region" id="projects-fold"><div><section id="project-groups" hidden></section><button id="open-folder" hidden><i data-lucide="folder-open"></i>打开文件夹</button></div></div>
     <div class="history-heading">
       <button class="history-toggle" aria-controls="recent-fold" aria-expanded="true">最近会话<i data-lucide="chevron-right"></i></button>
       <button id="new-recent" aria-label="新建会话（不关联项目）"><i data-lucide="plus"></i></button>
@@ -56,7 +57,7 @@
       <button id="studio" data-tip="工作工具" aria-label="工作工具"><i data-lucide="blocks"></i></button>
       <button id="bench" data-tip="项目工作台" aria-label="项目工作台" hidden><i data-lucide="panels-top-left"></i></button>
       <button id="directory" hidden data-tip="对话目录与收藏" aria-label="对话目录与收藏"><i data-lucide="list-tree"></i></button>
-      <button id="task-list" data-tip="后台任务与并发" aria-label="后台任务与并发"><i data-lucide="activity"></i><small aria-hidden="true"></small></button>
+      <button id="task-list" data-tip="运行中心 · 后台任务与并发" aria-label="运行中心 · 后台任务与并发"><i data-lucide="activity"></i><small aria-hidden="true"></small></button>
     </div>
   </header>
   <div id="feed"><article></article></div>
@@ -68,24 +69,28 @@
   </h1>
   <div id="center">
     <div id="box">
+      <div id="workspace-row" hidden><button id="workspace-name"></button><button id="workspace-code" hidden></button></div>
       <div id="attachments"></div>
       <div id="input-area">
         <textarea rows="1" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
       </div>
       <div id="tools">
-        <button id="add" aria-label="添加文本文件或图片"><i data-lucide="plus"></i></button>
+        <button id="add" aria-label="添加附件" data-tip="添加附件" popovertarget="attachment-menu" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
         <button id="queue" hidden data-tip="追加指令与排队" aria-label="追加指令与排队"><i data-lucide="list-plus"></i><small></small></button>
-        <button id="permission" aria-label="编程权限" hidden></button>
+        <button id="permission" aria-label="编程权限" popovertarget="permission-menu" aria-haspopup="dialog" hidden></button>
         <button id="changes" data-tip="文件修改记录" aria-label="文件修改记录" hidden><i data-lucide="file-diff"></i></button>
         <button id="context-ring" aria-label="上下文用量" popovertarget="context-card" hidden><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/><circle cx="8" cy="8" r="7" pathLength="100"/></svg></button>
         <button id="model" popovertarget="model-menu" aria-haspopup="dialog">正在连接 Pi</button>
-        <button id="effort" popovertarget="effort-menu" aria-haspopup="dialog" aria-label="思考强度" disabled>None</button>
+        <button id="effort" popovertarget="effort-menu" aria-haspopup="dialog" aria-label="思考强度" hidden disabled></button>
         <button id="send" aria-label="发送 Enter" disabled><i data-lucide="arrow-up"></i></button>
       </div>
     </div>
     <div id="notice" role="status"></div>
   </div>
 </main>
+<div id="attachment-menu" popover="auto" role="dialog" aria-label="添加附件"></div>
+<div id="attachment-drop" hidden>松开以添加文件或文件夹</div>
+<div id="permission-menu" popover="auto" role="dialog" aria-label="编程权限"></div>
 <div id="context-card" popover="auto" role="dialog" aria-label="上下文用量"></div>
 <div id="quick-menu" popover="manual" aria-hidden="true"></div>
 <div id="effort-menu" popover="auto" role="dialog" aria-label="思考强度">
@@ -199,6 +204,8 @@
 <script src="tooltip.js"></script>
 <script src="confirm.js"></script>
 <script src="updates.js"></script>
+<script src="ux-rules.js"></script>
+<script src="sent-attachments.js"></script>
 <script src="matcher.js"></script>
 <script src="providers.js"></script>
 <script src="system-prompts.js"></script>
@@ -210,9 +217,14 @@
 <script src="prices.js"></script>
 <script src="totals.js"></script>
 <script src="message-identity.js"></script>
+<script src="context-window.js"></script>
+<script src="window-controls.js"></script>
 <script src="insights.js"></script>
 <script src="changes.js"></script>
 <script src="navigation.js"></script>
+<script src="personal.js"></script>
+<script src="attachment-types.js"></script>
+<script src="attachments.js"></script>
 <script src="ui.js"></script>
 <script src="studio.js"></script>
 <script src="memory.js"></script>

@@ -86,30 +86,43 @@ function bindSliderDrag(group,targets,axis,preview,finish,grabOffset){
   }
 }
 
-function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=false}){
+function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=false,marks=[min,25,50,75,max],format=String}){
   const track=el('div','number-slider'),thumb=el('span','number-thumb')
   Object.assign(track,{id,tabIndex:0,role:'slider',ariaValueMin:String(min),ariaValueMax:String(max)})
   thumb.setAttribute('aria-hidden','true')
   track.append(thumb)
-  const marks=[min,25,50,75,max]
-  const ticks=marks.map(n=>{
-    const tick=el('span','number-tick',String(n))
-    tick.setAttribute('aria-hidden','true')
-    track.append(tick)
-    return tick
-  })
-  track.style.setProperty('--count',marks.length)
+  let last
+  const ticks=[]
+  // Keep the focusable track, pointer capture and thumb when the unit changes.
+  track.configure=next=>{
+    ;({min,max,marks,unit,format,allowOverflow}=next)
+    last=marks.length-1
+    track.ariaValueMin=String(min)
+    track.style.setProperty('--count',marks.length)
+    while(ticks.length>marks.length)ticks.pop().remove()
+    marks.forEach((n,i)=>{
+      if(!ticks[i]){
+        const tick=el('span','number-tick')
+        tick.setAttribute('aria-hidden','true')
+        track.append(tick)
+        ticks.push(tick)
+      }
+      ticks[i].textContent=format(n)
+    })
+  }
+  track.configure({min,max,marks,unit,format,allowOverflow})
   const clamp=n=>Math.max(min,Math.min(max,Math.round(n)))
-  // Attachments and line counts start at 1, volume starts at 0%.
-  const firstStep=marks[1]-min
-  const index=n=>n<=25?(n-min)/firstStep:n/25
+  function index(n){
+    const i=marks.findIndex(t=>t>=n)
+    return i<0?last:i===0?0:i-1+(n-marks[i-1])/(marks[i]-marks[i-1])
+  }
   function display(n){
     track.ariaValueNow=String(n)
     track.ariaValueText=n+unit
     // Render the active value once, on the moving thumb. Leave enough space
     // for the widest tick (100) on either side, even on the narrow track.
     const center=index(clamp(n))
-    thumb.textContent=String(n)
+    thumb.textContent=format(n)
     ticks.forEach((tick,i)=>tick.classList.toggle('covered',Math.abs(center-i)<.84))
   }
   track.setValue=n=>{
@@ -146,11 +159,17 @@ function numberSlider({id,min,max,value,unit,oninput,onchange,allowOverflow=fals
   }
   bindSliderDrag(track,[track],'clientX',(drag,x)=>{
     const progress=position(x)
-    drag.position=clamp(progress<=1?min+progress*firstStep:progress*25)
+    if(!last){drag.position=value;return}
+    const i=Math.max(0,Math.min(last-1,Math.floor(progress)))
+    drag.position=clamp(marks[i]+(progress-i)*(marks[i+1]-marks[i]))
     track.style.setProperty('--drag-index',Math.max(0,Math.min(marks.length-1,progress)))
     display(drag.position)
     oninput(drag.position)
-  },(drag,accept)=>commit(accept?drag.position:value),offset)
+  },(drag,accept)=>{
+    const changed=accept&&drag.position!==value
+    commit(accept?drag.position:value)
+    if(!changed)track.onrevert?.()
+  },offset)
   track.setValue(value)
   return track
 }

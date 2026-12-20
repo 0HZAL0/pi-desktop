@@ -31,6 +31,7 @@ function createBackups(ctx){
   }
   async function checkpoint(job,kind,ui,progress){
     const payload=kind==='config'?await config.snapshot(ctx,{includeProviders:true,includeKeys:true,includeAssistants:true,restore:true,ui}):await chat.snapshot(ctx,{...all,recovery:true},progress)
+    if(ctx.portable&&kind==='chat')payload.portable=ctx.library.portable
     const password=randomBytes(32).toString('hex')
     const key=await storage.encryptStringAsync(password)
     const bytes=await runWorker(job,'pack',kind,payload,password,version)
@@ -65,6 +66,33 @@ function createBackups(ctx){
     }
     const step=message=>{stage=message;return tick()}
     try{
+      if(op==='bundle'){
+        if(kind!=='config'||typeof opts.password!=='string'||opts.password.length<8)throw Error('请设置至少 8 位备份密码')
+        const dest=await ctx.pick(win,'destination')
+        if(!dest)return
+        const folder=path.join(dest,'Pi-Migration-'+Date.now()+'-'+randomUUID().slice(0,8))
+        const temp=folder+'.tmp'
+        await fs.promises.mkdir(temp)
+        try{
+          await step('整理配置与工作资料')
+          const settings=await config.snapshot(ctx,{ui:opts.ui,includeProviders:true,includeKeys:!!opts.includeKeys,includeAssistants:true,includeWork:true})
+          const write=async(type,payload,name)=>{
+            const bytes=await runWorker(job,'pack',type,payload,opts.password,version)
+            await fs.promises.writeFile(path.join(temp,name),bytes,{flag:'wx',mode:0o600,flush:true})
+          }
+          await write('config',settings,'Pi.piconfig')
+          await step('整理聊天、附件与收藏')
+          const chats=await chat.snapshot(ctx,{...all,format:'pichat',password:opts.password,reading:opts.reading},tick)
+          await write('chat',chats,'Pi.pichat')
+          await tick()
+          await fs.promises.rename(temp,folder)
+          return {file:folder}
+        }catch(error){
+          for(const name of ['Pi.piconfig','Pi.pichat'])await fs.promises.rm(path.join(temp,name),{force:true})
+          await fs.promises.rmdir(temp)
+          throw error
+        }
+      }
       if(op==='export'){
         const ext=opts.format
         if(!extensions[kind].includes(ext))throw Error('导出格式无效')
@@ -125,6 +153,7 @@ function createBackups(ctx){
         const end=4+file.readUInt32LE()
         const key=(await storage.decryptStringAsync(file.subarray(4,end))).result
         payload=(await runWorker(job,'unpack',file.subarray(end),kind,key)).payload
+        if(kind==='chat')ctx.portable?.restorePaths(payload)
       }else{
         const pending=previews.get(win)
         if(op!=='apply'||!pending?.payload||pending.kind!==kind||pending.token!==opts.token)throw Error('请重新预览备份')

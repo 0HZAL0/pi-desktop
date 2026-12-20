@@ -8,7 +8,7 @@ const digest=data=>crypto.createHash('sha256').update(data).digest()
 const derive=(password,salt)=>scrypt(password,salt,32,{N:65536,r:8,p:1,maxmem:128*1024*1024})
 const magic=Buffer.from('PIBK1')
 async function pack(kind,payload,password='',version=''){
-  if(payload.keys&&!password)throw Error('导出密钥必须设置密码')
+  if((payload.keys||payload.work||payload.reading)&&!password)throw Error('导出密钥必须设置密码')
   if(password&&password.length<8)throw Error('密码至少 8 位')
   const json=JSON.stringify({kind,version,date:Date.now(),payload})
   if(Buffer.byteLength(json)>limit)throw Error('备份超过 256 MB，请按项目或会话分批导出')
@@ -41,7 +41,7 @@ async function unpack(bytes,kind,password=''){
   try{result=JSON.parse((await expand(body,{maxOutputLength:limit})).toString())}
   catch{throw Error('无法解压或解析备份')}
   if(result?.kind!==kind||!result.payload||!Number.isFinite(result.date))throw Error('请选择对应类型的备份文件')
-  if(result.payload.keys&&!bytes[5])throw Error('拒绝导入未加密的密钥')
+  if((result.payload.keys||result.payload.work||result.payload.reading)&&!bytes[5])throw Error('拒绝导入未加密的密钥')
   return result
 }
 function readable(data,format){

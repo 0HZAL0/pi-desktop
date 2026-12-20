@@ -1,5 +1,5 @@
 // Work only on the active path. A session file can also contain abandoned turns.
-function messageBranch(entries,{role,timestamp,entryId,action,text}){
+function messageBranch(entries,{role,timestamp,entryId,action,text,images:editedImages,attachmentLayout}){
   const [header,...rows]=entries
   const byId=new Map(rows.map(e=>[e.id,e]))
   const path=[]
@@ -11,7 +11,7 @@ function messageBranch(entries,{role,timestamp,entryId,action,text}){
   const hits=path.filter(e=>e.type==='message'&&e.message.role===role&&e.message.timestamp===timestamp&&(!entryId||e.id===entryId))
   if(hits.length!==1||!['assistant','user'].includes(role))throw Error('无法定位消息，请重新打开会话')
   const target=hits[0],index=path.indexOf(target)
-  if(action==='edit'&&(typeof text!=='string'||!text.trim()))throw Error('消息不能为空')
+  if(action==='edit'&&(typeof text!=='string'||!text.trim()&&!(role==='user'&&editedImages?.length)))throw Error('消息不能为空')
   if(role==='assistant'&&['edit','branch'].includes(action)){
     const message=target.message
     const parts=Array.isArray(message.content)?message.content:[]
@@ -36,8 +36,14 @@ function messageBranch(entries,{role,timestamp,entryId,action,text}){
   const content=user.message.content
   const parts=Array.isArray(content)?content:[{type:'text',text:content}]
   const message=action==='edit'?text:parts.filter(p=>p.type==='text').map(p=>p.text).join('\n')
-  const images=parts.filter(p=>p.type==='image')
+  const images=action==='edit'&&editedImages!==undefined?editedImages:parts.filter(p=>p.type==='image')
+  if(!Array.isArray(images)||images.some(p=>p?.type!=='image'||typeof p.data!=='string'||!/^image\/(png|jpeg|gif|webp)$/.test(p.mimeType)))throw Error('图片内容无效')
   if(!message.trim()&&!images.length)throw Error('原消息为空')
-  return {entries:[header,...path.slice(0,path.indexOf(user))],replay:{message,images}}
+  const records=require('./attachment-record.cjs')
+  const i=path.indexOf(user),parent=path[i-1]
+  const map=action==='edit'?attachmentLayout:records.read(user,parent)
+  const replay={message,images}
+  if(map)replay.attachmentLayout=records.prepare(message,images,map).map
+  return {entries:[header,...path.slice(0,records.marker(parent)?i-1:i)],replay}
 }
 module.exports=messageBranch

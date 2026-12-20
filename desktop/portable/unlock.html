@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Pi Desktop 便携版</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:32px 38px;background:#faf9f5;color:#272722;font:14px/1.6 "Microsoft YaHei UI",sans-serif}
+header{display:flex;gap:10px;align-items:center;font-weight:600}
+b{padding:2px 8px;color:#965033;background:#f6e9dd;border-radius:6px;font-size:12px}
+h1{font-size:24px;margin:20px 0 6px}
+p,small{color:#6d6a64;margin:0 0 14px}
+input,button{width:100%;font:inherit;padding:10px 13px;border:1px solid #d7d5ce;border-radius:10px;margin:5px 0}
+input:focus-visible{outline:2px solid #b55c3d;outline-offset:1px}
+button{background:#292925;color:white;cursor:pointer;font-weight:600;border:0}
+button:disabled{opacity:.6}
+output{display:block;color:#aa3929;font-size:13px;min-height:24px}
+small{display:block;margin-top:12px}
+@media(prefers-color-scheme:dark){
+body{background:#20201e;color:#f4f2ef}p,small{color:#bfbcb5}
+input{background:#30302d;color:white;border-color:#565653}button{background:#f3f2ed;color:#222}output{color:#ffa993}
+}
+</style>
+<header>Pi Desktop <b>U 盘便携版</b></header>
+<h1>解锁便携版</h1>
+<p>输入便携密码，继续使用盘内的模型和会话。</p>
+<form autocomplete="off">
+<input type="password" required maxlength="512" aria-label="便携密码" placeholder="便携密码" autofocus>
+<input type="password" maxlength="512" aria-label="确认密码" placeholder="再次输入便携密码" hidden>
+<output role="alert"></output>
+<button>解锁</button>
+</form>
+<small>密码保护密钥、敏感参数、检查点和恢复点。普通聊天和项目文件仍可直接读取。</small>
+<script src="unlock.js"></script>
+</html>

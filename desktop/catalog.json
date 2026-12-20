@@ -1,5 +1,5 @@
 {
-  "version": 2026121605,
+  "version": 2026122003,
   "models": [
     {
       "id": "gpt-6.3-astra",
@@ -1280,6 +1280,23 @@
       "verifiedOn": "2026-12-16"
     },
     {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "name": "DeepSeek V4.1 Flash",
+      "contextWindow": 1000000,
+      "maxTokens": 384000,
+      "images": true,
+      "supportedLevels": [
+        "off",
+        "low",
+        "high",
+        "max"
+      ],
+      "api": "chat",
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "effortSource": "https://api-docs.deepseek.com/guides/thinking_mode",
+      "verifiedOn": "2026-12-20"
+    },
+    {
       "id": "deepseek-v4-flash",
       "name": "DeepSeek V4.1 Flash",
       "contextWindow": 1000000,
@@ -1373,9 +1390,9 @@
         "max"
       ],
       "api": "chat",
-      "source": "https://docs.z.ai/guides/llm/glm-5.3-flash",
+      "source": "https://docs.z.ai/guides/vlm/glm-5.3-flash",
       "effortSource": "https://docs.z.ai/guides/capabilities/thinking",
-      "verifiedOn": "2026-12-16"
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-5.2",
@@ -1484,18 +1501,18 @@
       "maxTokens": 128000,
       "images": true,
       "supportedLevels": [
-        "off",
-        "low",
-        "medium",
-        "high"
+        "medium"
       ],
       "api": "responses",
       "source": "https://developers.openai.com/api/docs/models/chat-latest",
       "effortSource": "https://developers.openai.com/api/docs/models/chat-latest",
       "verifiedOn": "2026-12-16",
-      "defaults": [
-        "supportedLevels"
-      ]
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/openai/models/chat-latest.toml",
+        "mode": "effort",
+        "note": "Responses 接口仅接受 Medium",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "gpt-5.6-cyber",
@@ -1504,6 +1521,7 @@
       "maxTokens": 128000,
       "images": true,
       "supportedLevels": [
+        "off",
         "low",
         "medium",
         "high",
@@ -1514,9 +1532,12 @@
       "source": "https://developers.openai.com/api/docs/models/gpt-5.6-cyber",
       "effortSource": "https://developers.openai.com/api/docs/models/gpt-5.6-cyber",
       "verifiedOn": "2026-12-16",
-      "defaults": [
-        "supportedLevels"
-      ]
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/openai/models/gpt-5.6-cyber.toml",
+        "mode": "effort",
+        "note": "按对应型号的推理强度列表",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "gpt-6-cyber",
@@ -1535,9 +1556,12 @@
       "source": "https://developers.openai.com/api/docs/models/gpt-6-cyber",
       "effortSource": "https://developers.openai.com/api/docs/models/gpt-6-cyber",
       "verifiedOn": "2026-12-16",
-      "defaults": [
-        "supportedLevels"
-      ]
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/openai/models/gpt-6-cyber.toml",
+        "mode": "effort",
+        "note": "按对应型号的推理强度列表",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "gpt-daybreak-blue-latest",
@@ -1557,9 +1581,12 @@
       "source": "https://developers.openai.com/api/docs/models/gpt-daybreak-blue-latest",
       "effortSource": "https://developers.openai.com/api/docs/models/gpt-daybreak-blue-latest",
       "verifiedOn": "2026-12-16",
-      "defaults": [
-        "supportedLevels"
-      ]
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/openai/models/gpt-daybreak-blue-latest.toml",
+        "mode": "effort",
+        "note": "已弃用别名，按最后对应型号的档位",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "gpt-daybreak-red-latest",
@@ -1579,46 +1606,46 @@
       "source": "https://developers.openai.com/api/docs/models/gpt-daybreak-red-latest",
       "effortSource": "https://developers.openai.com/api/docs/models/gpt-daybreak-red-latest",
       "verifiedOn": "2026-12-16",
-      "defaults": [
-        "supportedLevels"
-      ]
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/openai/models/gpt-daybreak-red-latest.toml",
+        "mode": "effort",
+        "note": "已弃用别名，按最后对应型号的档位",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "ernie-5.5-flash-preview",
       "name": "ERNIE 5.5 Flash Preview",
       "contextWindow": 1000000,
-      "maxTokens": 65536,
+      "maxTokens": 1000000,
       "images": false,
       "supportedLevels": [
-        "off"
+        "off",
+        "low",
+        "medium",
+        "high"
       ],
       "api": "chat",
-      "source": "https://cloud.baidu.com/product/qianfan_home/model_3.html",
+      "source": "https://intl.cloud.baidu.com/en/doc/qianfan/s/7m95lyy43-intl-en",
       "effortSource": "https://cloud.baidu.com/doc/qianfan-api/s/wmwbl48n4",
-      "verifiedOn": "2026-12-16",
-      "defaults": [
-        "maxTokens",
-        "supportedLevels"
-      ]
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "ernie-light-dt-1.0",
       "name": "ERNIE Light DT 1.0",
-      "contextWindow": 128000,
+      "contextWindow": 1000000,
       "maxTokens": 128000,
       "images": false,
       "supportedLevels": [
         "off",
-        "high"
+        "low",
+        "high",
+        "max"
       ],
       "api": "chat",
-      "source": "https://cloud.baidu.com/product/qianfan_home/model_3.html",
+      "source": "https://intl.cloud.baidu.com/en/doc/qianfan/s/7m95lyy43-intl-en",
       "effortSource": "https://cloud.baidu.com/doc/qianfan-api/s/wmwbl48n4",
-      "verifiedOn": "2026-12-16",
-      "defaults": [
-        "contextWindow",
-        "supportedLevels"
-      ]
+      "verifiedOn": "2026-12-20"
     }
   ],
   "supplements": [
@@ -1653,7 +1680,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "bailing",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "Ling-3.0-flash-VL",
@@ -1668,7 +1700,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "bailing",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "Ling-3.0-tiny",
@@ -1683,7 +1720,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "bailing",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "Ling-3.1-flash",
@@ -1698,7 +1740,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "bailing",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "Ling-3.2-flash",
@@ -1713,7 +1760,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "bailing",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "LongCat-2.0",
@@ -1728,7 +1780,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "longcat",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://longcat.chat/platform/docs/api/model-params",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "LongCat-2.5",
@@ -1743,7 +1800,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "longcat",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://longcat.chat/platform/docs/api/model-params",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "MiniMax-M3",
@@ -1758,7 +1820,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "minimax",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://platform.minimax.io/docs/api-reference/text-openai-api",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "MiniMax-M3.1-Flash",
@@ -1842,7 +1909,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "agnes",
-      "estimated": true
+      "estimated": false,
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/agnes/models/agnes-2.5-flash.toml",
+        "mode": "template",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "agnes-2.5-pro-alpha",
@@ -1857,7 +1930,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "agnes",
-      "estimated": true
+      "estimated": false,
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/agnes/models/agnes-2.5-pro-alpha.toml",
+        "mode": "template",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "agnes-3.0-flash",
@@ -1872,7 +1951,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "agnes",
-      "estimated": true
+      "estimated": false,
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/agnes/models/agnes-3.0-flash.toml",
+        "mode": "template",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "amazon.nova-2-lite-v1:0",
@@ -1974,7 +2059,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "cohere",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.cohere.com/docs/reasoning",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "command-a-reasoning-08-2025",
@@ -1989,7 +2079,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "cohere",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.cohere.com/docs/reasoning",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "command-r7b-arabic-02-2025",
@@ -2235,7 +2330,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "google",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "gemini-flash-latest",
@@ -2298,7 +2398,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "google",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://ai.google.dev/gemma/docs/core/prompt-structure",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "gemma-4-31b-it",
@@ -2313,7 +2418,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "google",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://ai.google.dev/gemma/docs/core/prompt-structure",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4-32b-0414-128k",
@@ -2342,7 +2452,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-4.5",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.5-air",
@@ -2357,7 +2472,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-4.5",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.5-flash",
@@ -2372,7 +2492,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-4.5",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.5v",
@@ -2387,7 +2512,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/vlm/glm-4.5v",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.6",
@@ -2402,7 +2532,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/capabilities/thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.6v",
@@ -2417,7 +2552,19 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/vlm/glm-4.6v",
+      "officialFields": [
+        "images",
+        "contextWindow"
+      ],
+      "verifiedOn": "2026-12-20",
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/zai/models/glm-4.6v.toml",
+        "mode": "toggle",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "glm-4.6v-flash",
@@ -2432,7 +2579,19 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/vlm/glm-4.6v",
+      "officialFields": [
+        "images",
+        "contextWindow"
+      ],
+      "verifiedOn": "2026-12-20",
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/zai/models/glm-4.6v-flash.toml",
+        "mode": "toggle",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "glm-4.7",
@@ -2447,7 +2606,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-4.7",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.7-flash",
@@ -2462,7 +2626,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-4.7",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-4.7-flashx",
@@ -2477,7 +2646,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-4.7",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-5",
@@ -2492,7 +2666,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/capabilities/thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-5-turbo",
@@ -2507,7 +2686,19 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/llm/glm-5-turbo",
+      "officialFields": [
+        "images",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20",
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/zai/models/glm-5-turbo.toml",
+        "mode": "toggle",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "glm-5.1",
@@ -2522,7 +2713,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/capabilities/thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "glm-5.3-flashx",
@@ -2569,7 +2765,19 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "zai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.z.ai/guides/vlm/glm-5v-turbo",
+      "officialFields": [
+        "images",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20",
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/zai/models/glm-5v-turbo.toml",
+        "mode": "toggle",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "gpt-6-astra-healthcare",
@@ -2720,12 +2928,17 @@
       "maxTokens": 30000,
       "images": true,
       "supportedLevels": [
-        "off"
+        "low"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "xai",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://docs.grok.com/developers/migration/may-15-retirement",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "grok-4.3",
@@ -2829,7 +3042,7 @@
       "name": "HUMAIN M3 Preview",
       "contextWindow": 204800,
       "maxTokens": 16384,
-      "images": false,
+      "images": true,
       "supportedLevels": [
         "off",
         "high"
@@ -2837,7 +3050,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "humain",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://node.humain.com/",
+      "officialFields": [
+        "images",
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "humain-m3-research-preview",
@@ -2852,7 +3071,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "humain",
-      "estimated": true
+      "estimated": false,
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/humain/models/humain-m3-research-preview.toml",
+        "mode": "toggle",
+        "note": "仅开关，None 关闭，High 开启",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "hy4",
@@ -2922,12 +3147,18 @@
       "maxTokens": 32768,
       "images": true,
       "supportedLevels": [
-        "off"
+        "high"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "kimi-code-plan-global",
-      "estimated": true
+      "estimated": false,
+      "review": {
+        "source": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "mode": "fixed",
+        "note": "固定开启，High 表示启用，不传强度",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "kimi-k2.6",
@@ -2942,12 +3173,14 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "moonshotai",
-      "estimated": true,
+      "estimated": false,
       "officialUrl": "https://platform.kimi.ai/docs/pricing/chat",
       "officialFields": [
-        "contextWindow"
+        "contextWindow",
+        "supportedLevels"
       ],
-      "verifiedOn": "2026-12-16"
+      "verifiedOn": "2026-12-20",
+      "effortSource": "https://platform.kimi.com/docs/api/chat"
     },
     {
       "id": "kimi-k2.7-code",
@@ -2956,19 +3189,23 @@
       "maxTokens": 262144,
       "images": true,
       "supportedLevels": [
-        "low",
-        "medium",
         "high"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "moonshotai",
-      "estimated": true,
+      "estimated": false,
       "officialUrl": "https://platform.kimi.ai/docs/pricing/chat",
       "officialFields": [
         "contextWindow"
       ],
-      "verifiedOn": "2026-12-16"
+      "verifiedOn": "2026-12-16",
+      "review": {
+        "source": "https://platform.kimi.com/docs/api/chat",
+        "mode": "fixed",
+        "note": "固定开启，High 表示启用，不传强度",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "kimi-k2.7-code-highspeed",
@@ -2977,19 +3214,23 @@
       "maxTokens": 262144,
       "images": true,
       "supportedLevels": [
-        "low",
-        "medium",
         "high"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "moonshotai",
-      "estimated": true,
+      "estimated": false,
       "officialUrl": "https://platform.kimi.ai/docs/pricing/chat",
       "officialFields": [
         "contextWindow"
       ],
-      "verifiedOn": "2026-12-16"
+      "verifiedOn": "2026-12-16",
+      "review": {
+        "source": "https://platform.kimi.com/docs/api/chat",
+        "mode": "fixed",
+        "note": "固定开启，High 表示启用，不传强度",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "kimi-k3",
@@ -3115,7 +3356,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "xiaomi",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/other/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "mimo-v2.6-pro",
@@ -3130,7 +3376,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "xiaomi",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/other/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "mimo-v2.6-pro-ultraspeed",
@@ -3145,7 +3396,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "xiaomi",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/other/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "ministral-14b-2512",
@@ -3453,12 +3709,18 @@
       "maxTokens": 64000,
       "images": true,
       "supportedLevels": [
-        "off"
+        "high"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "nova",
-      "estimated": true
+      "estimated": false,
+      "review": {
+        "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/nova/models/nova-2-pro-v1.toml",
+        "mode": "fixed",
+        "note": "支持推理，未列可调档位，沿用服务端默认值",
+        "checkedOn": "2026-12-20"
+      }
     },
     {
       "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
@@ -3473,7 +3735,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "nvidia",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "nvidia/nemotron-3-ultra-550b-a55b",
@@ -3504,7 +3771,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "nvidia",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
@@ -3519,7 +3791,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "nvidia",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -3529,12 +3806,18 @@
       "images": true,
       "supportedLevels": [
         "off",
+        "medium",
         "high"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "nvidia",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "openpangu-2.0-flash",
@@ -3583,7 +3866,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "poolside",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://huggingface.co/poolside/Laguna-M.1",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "poolside/laguna-s-2.1",
@@ -3593,12 +3881,17 @@
       "images": false,
       "supportedLevels": [
         "off",
-        "high"
+        "max"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "poolside",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://poolside.ai/blog/introducing-laguna-s-2-1",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "poolside/laguna-xs-2.1",
@@ -3613,12 +3906,17 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "poolside",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://huggingface.co/poolside/Laguna-XS-2.1",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen-doc-turbo",
       "name": "Qwen Doc Turbo",
-      "contextWindow": 131072,
+      "contextWindow": 262144,
       "maxTokens": 8192,
       "images": false,
       "supportedLevels": [
@@ -3627,11 +3925,37 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba-cn",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://help.aliyun.com/zh/model-studio/qwen-doc-turbo",
+      "officialFields": [
+        "contextWindow",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen-flash-character",
       "name": "Qwen Flash Character",
+      "contextWindow": 8192,
+      "maxTokens": 4096,
+      "images": false,
+      "supportedLevels": [
+        "off"
+      ],
+      "api": "",
+      "source": "https://models.dev/api.json",
+      "reference": "alibaba",
+      "estimated": false,
+      "officialUrl": "https://help.aliyun.com/zh/model-studio/qwen-flash-character",
+      "officialFields": [
+        "contextWindow",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20"
+    },
+    {
+      "id": "qwen-plus-character",
+      "name": "Qwen Plus Character",
       "contextWindow": 32768,
       "maxTokens": 32768,
       "images": false,
@@ -3641,27 +3965,19 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": false
-    },
-    {
-      "id": "qwen-plus-character",
-      "name": "Qwen Plus Character",
-      "contextWindow": 131072,
-      "maxTokens": 32768,
-      "images": false,
-      "supportedLevels": [
-        "off"
+      "estimated": false,
+      "officialUrl": "https://help.aliyun.com/zh/model-studio/qwen-plus-character",
+      "officialFields": [
+        "contextWindow",
+        "maxTokens"
       ],
-      "api": "",
-      "source": "https://models.dev/api.json",
-      "reference": "alibaba",
-      "estimated": false
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen-plus-character-ja",
       "name": "Qwen Plus Character (Japanese)",
       "contextWindow": 8192,
-      "maxTokens": 512,
+      "maxTokens": 4096,
       "images": false,
       "supportedLevels": [
         "off"
@@ -3669,7 +3985,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://help.aliyun.com/zh/model-studio/qwen-plus-character-ja",
+      "officialFields": [
+        "contextWindow",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.5-omni-flash",
@@ -3724,13 +4046,15 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true,
+      "estimated": false,
       "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-27b",
       "officialFields": [
         "contextWindow",
-        "maxTokens"
+        "maxTokens",
+        "supportedLevels"
       ],
-      "verifiedOn": "2026-12-16"
+      "verifiedOn": "2026-12-20",
+      "effortSource": "https://huggingface.co/Qwen/Qwen3.6-27B"
     },
     {
       "id": "qwen3.6-35b-a3b",
@@ -3745,13 +4069,15 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true,
+      "estimated": false,
       "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-35b-a3b",
       "officialFields": [
         "contextWindow",
-        "maxTokens"
+        "maxTokens",
+        "supportedLevels"
       ],
-      "verifiedOn": "2026-12-16"
+      "verifiedOn": "2026-12-20",
+      "effortSource": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking"
     },
     {
       "id": "qwen3.6-flash",
@@ -3766,7 +4092,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.6-plus",
@@ -3781,7 +4112,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.7-flash",
@@ -3796,7 +4132,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.7-max",
@@ -3811,7 +4152,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.7-plus",
@@ -3826,7 +4172,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.8-flash",
@@ -3843,7 +4194,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
+      "officialFields": [
+        "contextWindow",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen3.8-max",
@@ -3878,12 +4235,19 @@
         "off",
         "low",
         "medium",
-        "xhigh"
+        "high",
+        "xhigh",
+        "max"
       ],
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen-omni",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen4-35b-a3b",
@@ -3900,7 +4264,13 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "alibaba",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
+      "officialFields": [
+        "contextWindow",
+        "maxTokens"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "qwen4-max",
@@ -3938,7 +4308,12 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "sakana",
-      "estimated": true
+      "estimated": false,
+      "officialUrl": "https://console.sakana.ai/models?model=sakana-namazu",
+      "officialFields": [
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "sarvam-105b",
@@ -4197,7 +4572,15 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "stepfun",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://platform.stepfun.ai/docs/en/guides/models/step-5",
+      "officialFields": [
+        "maxTokens",
+        "contextWindow",
+        "images",
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "step-5-preview",
@@ -4213,7 +4596,15 @@
       "api": "",
       "source": "https://models.dev/api.json",
       "reference": "stepfun",
-      "estimated": false
+      "estimated": false,
+      "officialUrl": "https://platform.stepfun.ai/docs/en/guides/models/step-5-preview",
+      "officialFields": [
+        "maxTokens",
+        "contextWindow",
+        "images",
+        "supportedLevels"
+      ],
+      "verifiedOn": "2026-12-20"
     },
     {
       "id": "tiny-aya-earth",

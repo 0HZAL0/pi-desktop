@@ -1,4 +1,6 @@
 // Receive credentials once over the private IPC pipe, outside CLI args and tool environments.
+import limits from './context-budget.cjs'
+import attachments from './attachment-record.cjs'
 export default async function(pi){
   const providers=await new Promise((resolve,reject)=>{
     process.once('message',resolve)
@@ -42,9 +44,39 @@ export default async function(pi){
     })
   })
   let generation={}
+  let attachmentRecord
+  // Pi appends the user entry immediately after the message_end extension hook.
+  // The direct parent and digest identify the turn even across branch copies.
+  pi.on('message_end',({message})=>{
+    if(message.role!=='user')return
+    const pending=attachmentRecord
+    attachmentRecord=undefined
+    const record=attachments.matches(message,pending)?pending:
+      attachments.prepare(attachments.text(message),Array.isArray(message.content)?message.content.filter(p=>p.type==='image'):[])
+    pi.appendEntry(attachments.type,record)
+  })
   let prompt='',session,nativeCompact=true
-  pi.on('session_before_compact',e=>{
+  let summaryError
+  pi.on('session_before_compact',async(e,ctx)=>{
+    summaryError=''
     if(!nativeCompact&&e.reason!=='manual')return {cancel:true}
+    const b=generation.budget
+    if(!b?.reduced)return
+    // Pi's default summarizer bypasses before_provider_request. Keep its
+    // preparation, cut point, history and usage, but guard its own transport.
+    try{
+      const {compact}=await import('@earendil-works/pi-coding-agent')
+      const stream=(model,context,options)=>ctx.modelRegistry.streamSimple(model,context,{
+        ...options,headers:generation.headers,
+        onPayload(payload){limits.fitRequest(payload,model.api,b);return payload},
+        transformHeaders:headers=>applyHeaders(headers,ctx)
+      })
+      const compaction=await compact(e.preparation,ctx.model,undefined,undefined,e.customInstructions,e.signal,ctx.thinkingLevel,stream)
+      return {compaction}
+    }catch(error){
+      summaryError=error.message
+      return {cancel:true}
+    }
   })
   // Only the public Responses summary event is forwarded. Ignore reasoning_text and thinking_delta.
   pi.on('provider_stream_event',({data})=>{
@@ -64,7 +96,7 @@ export default async function(pi){
   pi.on('before_provider_request',({payload},ctx)=>{
     const api=ctx.model?.api
     const gemini=api?.startsWith('google-')
-    const target=gemini?(payload.generationConfig??={}):payload
+    const target=gemini?(payload.config??={}):payload
     if(generation.topK!=null)target[gemini?'topK':'top_k']=generation.topK
     if(generation.stop)target[gemini?'stopSequences':api==='anthropic-messages'?'stop_sequences':'stop']=generation.stop
     for(const k of ['frequency','presence'])if(generation[k]!=null)target[k+(gemini?'Penalty':'_penalty')]=generation[k]
@@ -76,6 +108,15 @@ export default async function(pi){
       const field=gemini?'maxOutputTokens':api?.includes('responses')?'max_output_tokens':
         'max_completion_tokens' in payload?'max_completion_tokens':'max_tokens'
       target[field]=Math.min(generation.output,ctx.model?.maxTokens||generation.output)
+    }
+    try{
+      limits.fitRequest(payload,api,generation.budget)
+    }catch(e){
+      // Pi catches exceptions thrown by extension handlers and would keep the
+      // original payload. Cancel the run and prevent adapter serialization too.
+      if(process.connected)process.send({type:'budget-error',error:e.message})
+      ctx.abort()
+      return {get model(){throw e},toJSON(){throw e}}
     }
     const identity="You are Claude Code, Anthropic's official CLI for Claude."
     if(prompt===null||payload?.system?.[0]?.text!==identity)return payload
@@ -100,10 +141,11 @@ export default async function(pi){
       services=next
     }
     else if(type==='generation')generation=next
+    else if(type==='attachment-record')attachmentRecord=next
     else if(type==='compaction-policy')nativeCompact=next
     else if(type==='set')prompt=next
-    else if(type!=='preview')return
-    const value=type==='preview'?session?.getSystemPrompt():undefined
+    else if(type!=='preview'&&type!=='summary-error')return
+    const value=type==='preview'?session?.getSystemPrompt():type==='summary-error'?summaryError:undefined
     if(process.connected)process.send({type:'prompt-response',id,value})
   })
   for(const {provider,config,manualAnthropic} of providers){
@@ -120,9 +162,11 @@ export default async function(pi){
     pi.registerProvider(provider,config)
   }
   // Pi requires a non-empty credential for registration. Remove the placeholder on the wire.
-  pi.on('before_provider_headers',({headers},ctx)=>{
+  function applyHeaders(headers,ctx){
     if(generation.headers)Object.assign(headers,generation.headers)
-    if(!providers.some(p=>p.anonymous&&p.provider===ctx.model?.provider))return
-    for(const name of ['authorization','x-api-key','x-goog-api-key'])headers[name]=null
-  })
+    if(providers.some(p=>p.anonymous&&p.provider===ctx.model?.provider))
+      for(const name of ['authorization','x-api-key','x-goog-api-key'])headers[name]=null
+    return headers
+  }
+  pi.on('before_provider_headers',({headers},ctx)=>{applyHeaders(headers,ctx)})
 }

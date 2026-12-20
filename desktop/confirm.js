@@ -1,6 +1,6 @@
 let confirmation=document.createElement('dialog')
 
-function ask(kind,detail){
+function ask(kind,detail,plan={}){
   if(confirmation.open)return Promise.resolve(false)
   const dialog=confirmation=document.createElement('dialog')
   dialog.id='confirmation'
@@ -11,23 +11,33 @@ function ask(kind,detail){
   dialog.setAttribute('aria-describedby','confirm-warning confirm-path')
   document.body.append(dialog)
   const [symbol,title,warning,detailIcon,label,action,tone]={
+    discardTool:['pencil','放弃未保存的编辑？','返回可继续编辑当前内容。','file','当前页面','放弃修改','danger'],
     discardFile:['file-pen','放弃未保存的修改？','文件会保留磁盘上的版本。','file','文件','放弃修改','danger'],
     manualWrite:['file-pen','保存项目文件？','将先创建检查点。若文件已有外部更改，将中止保存。','file','文件','确认保存'],
     runWorkflow:['workflow','执行这项工作流？','将按顺序在新聊天中发送各步指令和上一步的响应，可能产生费用。','play','工作流','执行一次'],
     schedule:['clock','启用每天自动运行？','仅在客户端运行时按本机时间发送，错过不补跑。每一步可能产生费用。','clock','任务和时间','启用'],
     deleteWorkflow:['trash-2','移除这项工作流？','停止后续计划，保留运行记录和已有聊天。','workflow','工作流','移除','danger'],
-    syncPrefs:['folder-sync','同步设备设置？','建议先备份。仅同步界面偏好、上下文策略、附件上限和并发数。','folder','选择目录后执行','选择目录'],
+    syncPrefs:['folder-sync','同步设备设置？','覆盖前会保存原配置副本。同步目录由你选择的服务传输。','folder','核对差异','确认同步'],
     clearMessages:['trash-2','清空待发消息？','将清除当前会话的追加指令、排队消息和待恢复副本。当前回复会继续生成。','messages-square','会话','清空','danger'],
     manualShell:['square-terminal','在此项目执行命令？','命令可操作项目以外的文件和系统。检查点只能覆盖部分项目文本，无法撤销命令的其他影响。','folder','目录和命令','执行一次'],
     compare:['columns-2','发送给多个模型？','每个模型会创建独立聊天并产生用量。仅发送本次输入，不包含已有历史。','messages-square','所选模型','开始对比'],
+    modelDependency:['unlink','移除被引用的模型？','关联工作流和助手需要重新选择模型。保存提供商后更改生效。','box','受影响的配置','继续移除','danger'],
+    clearPip:['trash-2','清理便携版 pip 缓存？','将删除公共及独立环境的下载缓存和构建缓存，不影响已安装的依赖。','hard-drive','清理范围','清理缓存','danger'],
+    reclaimNote:['folder-input','重新关联这条资料？','将转到当前项目或助手，默认不参与检索。','file','资料','确认关联'],
+    replaceDocument:['file-text','选择新文件替换文档？','将重新提取正文，保留原作用域与检索开关。原文档副本会被覆盖。','file','当前资料','选择文件'],
     eraseNote:['trash-2','删除这条资料？','本地资料将永久删除，已发送的引用保留在原会话中。','file','资料','删除','danger'],
     remote:['globe','允许本次外部请求？','将向以下地址发送所列请求。请先核对服务、内容和操作。','send','请求','允许本次'],
     fullAccess:['shield-alert','授予完全访问权限？','Pi 可以直接修改文件和执行命令。命令可能影响项目外的文件及系统，无法保证撤销。仅在信任项目和模型时开启。','folder','工作目录','授予完全访问'],
-    revertFiles:['undo-2','恢复修改前的内容？','恢复前会校验当前文件，并保留反向检查点。不会撤销命令的网络请求、进程或其他系统副作用。','file-diff','将恢复','确认恢复'],
+    mixedUndo:['undo-2','确认撤销本轮文件修改？','操作前会检查冲突并保留反向检查点，命令的外部影响无法撤销。','files','本次操作','确认撤销'],
+    mixedRestore:['redo-2','确认恢复本轮文件修改？','操作前会检查冲突并保留反向检查点，命令的外部影响无法撤销。','files','本次操作','确认恢复'],
+    closeDrafts:['file-warning','放弃草稿并关闭窗口？','关闭后，以下内容将丢失。返回编辑可以继续处理草稿。','files','当前窗口','放弃并关闭','danger'],
+    undoDelete:['trash-2','确认删除本轮新增的文件？','以下文件将从磁盘删除。操作前会检查冲突并保留反向检查点，命令的外部影响无法撤销。','file-diff','本次操作','确认删除','danger'],
+    undoRecreate:['file-plus','重建已删除的文件？','操作前会检查冲突并保留反向检查点，命令的外部影响无法撤销。','file-diff','本次操作','确认重建'],
+    revertFiles:['undo-2','恢复修改前的内容？','恢复前会校验当前文件，并保留反向检查点。不会撤销命令的网络请求、进程或其他系统副作用。','file-diff','本次操作','确认恢复'],
     clearUsage:['chart-column','清空使用统计？','所有请求统计将被永久删除，清空前的历史不会重新导入。聊天记录和项目文件会保留。','database','删除范围','清空统计','danger'],
     project:['folder-plus','信任并添加此项目？','查阅模式可读取文件，编程模式可读写文件和执行命令，<strong>权限不限于此文件夹</strong>。添加后，切换或恢复编程模式将不再询问。','folder-open','项目文件夹','信任并添加'],
     removeProject:['folder-minus','删除这个项目？','仅将当前模式下的项目和会话移到回收站，包含已归档的会话。<strong>不会删除磁盘上的项目文件。</strong>','folder','项目及会话','移到回收站','danger'],
-    purge:['trash-2','永久删除？','所选记录和包含的会话将永久删除，<strong>无法撤销</strong>。项目源文件不受影响。','trash-2','删除内容','永久删除','danger'],
+    purge:['trash-2','永久删除？','所选记录、会话、收藏、队列及关联检查点将永久删除，<strong>无法撤销</strong>。项目源文件不受影响。','trash-2','删除内容','永久删除','danger'],
     retention:['clock-3','更改自动删除时间？','按移入回收站的时间计算，已到期的项目和会话将立即永久删除。','clock-3','即将清理','确认更改','danger'],
     link:['external-link','打开外部链接？','此链接将在默认浏览器中打开。请确认你信任目标网站。','link','目标网址','打开链接']
   }[kind]
@@ -50,6 +60,9 @@ function ask(kind,detail){
     </footer>
   </form>`
   dialog.querySelector('#confirm-path').textContent=detail
+  if(plan.summary)dialog.querySelector('#confirm-warning').prepend(plan.summary+'。',document.createElement('br'))
+  if(plan.danger)dialog.dataset.tone='danger'
+  if(kind==='closeDrafts')dialog.querySelector('#confirm-cancel').textContent='返回编辑'
   lucide.createIcons({root:dialog})
   dialog.returnValue='cancel'
   return new Promise(resolve=>{

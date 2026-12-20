@@ -1,0 +1,246 @@
+const {ipcMain,BrowserWindow}=require('electron'),assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path')
+const handle=ipcMain.handle.bind(ipcMain)
+let writes=0,fail=false,delay=0,mockUnknown=false
+ipcMain.handle=(name,fn)=>handle(name,async(e,op,args)=>{
+  if(mockUnknown&&op==='contextStats'){
+    const result=await fn(e,op,args)
+    delete result.contextUsage.tokens
+    return result
+  }
+  if(op!=='setWindow')return fn(e,op,args)
+  writes++
+  if(fail)throw Error('模拟写入失败')
+  const ms=delay
+  const result=await fn(e,op,args)
+  if(ms)await new Promise(r=>setTimeout(r,ms))
+  return result
+})
+module.exports=async({win,wc,js,act,wait,close,save,sleep,requests,output})=>{
+  const tokens=value=>({kind:'tokens',value})
+  const results={},frames={}
+  await js("call('newWindow',chat.id)")
+  const other=BrowserWindow.getAllWindows().find(w=>w!==win)
+  const peer=s=>other.webContents.executeJavaScript(s)
+  for(let i=0;i<140&&!await peer('typeof ready!=="undefined"&&ready');i++)await sleep(100)
+  win.focus();wc.focus()
+  const open="settings();manageFeatures();by('options-window').previousElementSibling.querySelector('button').click();window.ed=by('options-window').querySelector('.window-editor');window.f=ed.querySelector('input');window.go=v=>ed.querySelector('.segments:not([hidden]) [value='+v+']').click()"
+  if(process.env.PI_WINDOW_INTERACTION==='edge'){
+    mockUnknown=true
+    await js('insights.refresh()')
+    assert.ok(await js("by('context-ring').classList.contains('unknown')&&by('context-card').querySelector('strong').textContent==='未知'"))
+    mockUnknown=false
+    await js('insights.refresh()')
+    console.log('PASS missing meter, dashed ring and return to known usage')
+    await act("window.eventsSeen=0;pi.listen(e=>{if(e.type==='insights')eventsSeen++})")
+    await save('global',tokens(65536))
+    await sleep(120)
+    assert.equal(await js("eventsSeen"),0)
+    await assert.rejects(peer("call('setWindow',{scope:'global',expected:{kind:'tokens',value:43333},value:{kind:'tokens',value:73333}})"),/其他窗口修改/)
+    assert.equal(await js("eventsSeen"),0)
+    console.log('PASS equal main-process save and stale expected value do not broadcast')
+    await act(open);await sleep(300)
+    await act("f.focus();f.select()")
+    await wc.insertText('49200')
+    wc.sendInputEvent({type:'keyDown',keyCode:'Left'})
+    wc.sendInputEvent({type:'keyUp',keyCode:'Left'})
+    await sleep(90)
+    await peer("call('setWindow',{scope:'mode',mode:2,value:{kind:'full'}})")
+    await sleep(150)
+    await wc.insertText('1')
+    assert.equal(await js('f.value'),'492010')
+    console.log('PASS keyboard caret position held across remote save')
+    await act("f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));go('code')")
+    assert.equal(await js('f.value'),'65536')
+    await act("go('global');go('percent')")
+    await wait("info.insights.windows.global.kind==='percent'")
+    await act("f.focus();f.select()")
+    await wc.insertText('41')
+    wc.sendInputEvent({type:'keyDown',keyCode:'Enter'})
+    wc.sendInputEvent({type:'keyUp',keyCode:'Enter'})
+    await wait("info.insights.windows.global.value===41")
+    await close()
+    await act(open)
+    assert.equal(await js("f.value"),'41')
+    console.log('PASS keyboard Enter and reopen')
+    other.close()
+    return
+  }
+  await save('global',tokens(131072))
+  await act(open)
+  await sleep(350)
+  writes=0
+  await act("go('custom')")
+  await sleep(170)
+  results.custom=[await js('f.value'),writes]
+  await save('global',tokens(63333));await save('model',tokens(65536))
+  await sleep(180);writes=0
+  await act("go('tokens')")
+  await sleep(200)
+  results.tokens=[await js('f.value'),writes]
+  await save('global',tokens(63333));await sleep(130)
+  await act("f.focus();f.value='49000';f.dispatchEvent(new Event('input'))")
+  await peer("call('setWindow',{scope:'mode',mode:1,value:{kind:'full'}})")
+  await sleep(150)
+  results.draft=await js('[f.value,document.activeElement===f]')
+  await act("f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+  await act("window.oldTrack=ed.querySelector('.number-slider');go('percent')")
+  await sleep(250)
+  results.unit=await js("[f.value,oldTrack===ed.querySelector('.number-slider')]")
+  await act("go('tokens')");await sleep(260)
+  results.roundTrip=await js("f.value")
+  const sample=async(action,expr)=>js(`new Promise(resolve=>{const a=[],start=performance.now();${action};function frame(){const t=performance.now()-start;a.push([Math.round(t),${expr}]);if(t<450)requestAnimationFrame(frame);else resolve(a)}frame()})`)
+  frames.scope=await sample("go('chat')","...Array.from(ed.querySelectorAll('.segments')).map(n=>[n.hidden,getComputedStyle(n).opacity,n.offsetHeight]),ed.offsetHeight")
+  await close()
+  win.setSize(760,550);await sleep(300)
+  await act("by('context-ring').click();window.card=by('context-card');window.q=card.querySelector('details')")
+  await sleep(350)
+  frames.quick=await sample("q.open=true","card.scrollTop,card.scrollHeight-card.clientHeight,by('context-ring').getBoundingClientRect().top-card.getBoundingClientRect().bottom")
+  console.log('ACTUAL',JSON.stringify(results),'FRAMES',frames.quick.length)
+  fs.writeFileSync(path.join(output,'interaction.json'),JSON.stringify({results,frames},null,2))
+  assert.deepEqual(results,{custom:['131072',0],tokens:['63333',0],draft:['49000',true],unit:['24',true],roundTrip:'63333'})
+  console.log('PASS repeated clicks, unsaved peer input and unit round trip')
+  const motion=await js("document.body.classList.contains('motion')")
+  assert.ok(frames.quick.every(f=>Math.abs(f[3]-8)<1))
+  assert.ok(frames.quick.at(-1)[1]>0&&Math.abs(frames.quick.at(-1)[1]-frames.quick.at(-1)[2])<2)
+  if(motion){
+    assert.ok(frames.quick.some(f=>f[1]>0&&f[1]<frames.quick.at(-1)[1]-10))
+    assert.ok(frames.quick.filter(f=>f[0]>300).every(f=>Math.abs(f[1]-frames.quick.at(-1)[1])<=1))
+  }
+  console.log('PASS anchored expansion',motion,frames.quick.at(-1))
+  await act("window.qf=q.querySelector('input');window.qu=v=>q.querySelector('[value='+v+']').click();qu('percent')")
+  await sleep(320)
+  await act("qf.value='31';qf.dispatchEvent(new Event('change'));qu('custom')")
+  await sleep(320)
+  const round=await js("(()=>{const trace=[];for(const v of ['tokens','percent']){qu(v);trace.push([qf.value,q.querySelector('.window-row [aria-pressed=true]').value])}return trace})()")
+  assert.equal(await js('qf.value'),'31')
+  await sleep(400)
+  console.log('PASS rapid quick unit round trip',round)
+  assert.deepEqual(round,[['81264','tokens'],['31','percent']])
+  assert.equal(await js('qf.value'),'31')
+  await act("q.open=false");await sleep(290)
+  await act("q.open=true;requestAnimationFrame(()=>{card.dispatchEvent(new WheelEvent('wheel'));card.scrollTop=0})")
+  await sleep(360)
+  assert.equal(await js("card.scrollTop"),0)
+  await act("q.open=false;q.open=true;q.open=false")
+  await sleep(300)
+  assert.equal(await js("card.scrollTop"),0)
+  console.log('PASS user scroll and reverse cancel following')
+  await close()
+  win.setSize(1240,820);await sleep(250)
+  await act(open);await sleep(310)
+  const edit=v=>"f.focus();f.value='"+v+"';f.dispatchEvent(new Event('input'))"
+  const send=v=>act(edit(v)+";f.dispatchEvent(new Event('change'))")
+  const write=v=>peer("call('setWindow',{scope:'global',value:{kind:'tokens',value:"+v+"}})")
+  const esc="f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))"
+  await act(edit(45678))
+  await write(58888);await sleep(130)
+  assert.deepEqual(await js("[f.value,document.activeElement===f,ed.querySelector('.window-notice').hidden]"),['45678',true,false])
+  await act("f.dispatchEvent(new Event('change'));go('code');go('global')")
+  assert.deepEqual(await js("[f.value,info.insights.windows.global.value]"),['45678',58888])
+  await act(esc);assert.equal(await js('f.value'),'58888')
+  await act(edit(55333));await write(54444);await sleep(100)
+  await act("ed.querySelector('.window-notice button').click()")
+  await wait('info.insights.windows.global.value===55333')
+  console.log('PASS same-layer conflict, page switch, Escape and keep local')
+  fail=true
+  await send(62222)
+  await wait("ed.innerText.includes('保存失败')")
+  assert.equal(await js('f.value'),'62222')
+  fail=false
+  await act("ed.querySelector('.window-notice button').click()")
+  await wait('info.insights.windows.global.value===62222')
+  console.log('PASS simulated failure and retry')
+  delay=600
+  await send(51111)
+  await wait("info.insights.windows.global.value===51111")
+  delay=0
+  await send(53333)
+  await wait("info.insights.windows.global.value===53333")
+  await write(54444);await sleep(700)
+  assert.deepEqual(await js("[f.value,info.insights.windows.global.value]"),['54444',54444])
+  assert.equal(await peer("info.insights.windows.global.value"),54444)
+  console.log('PASS delayed first response never overwrites second or peer')
+  await act("window.t=ed.querySelector('.number-slider');t.scrollIntoView({block:'center'})")
+  await sleep(250)
+  const [x,y]=await js("(()=>{const r=t.firstChild.getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()")
+  const pointer=(type,d=0)=>wc.sendInputEvent({type,x:x+d,y,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
+  await act("t.addEventListener('pointerdown',e=>window.grab=e.pointerId)")
+  pointer('mouseDown');pointer('mouseMove',35)
+  await wait("t.classList.contains('dragging')")
+  await write(63333);await sleep(100)
+  assert.equal(await js("t.hasPointerCapture(grab)&&f.value!=='63333'"),true)
+  await act('t.releasePointerCapture(grab)');pointer('mouseMove',37);pointer('mouseUp',37)
+  await sleep(180)
+  assert.deepEqual(await js("[t.classList.contains('dragging'),f.value,info.insights.windows.global.value]"),[false,'63333',63333])
+  console.log('PASS real pointer capture, peer broadcast, cancelled drag')
+  writes=0
+  await act("window.constFocus=ed.querySelector('.segments:not([hidden]) [value=custom]');constFocus.focus();constFocus.dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
+  assert.equal(writes,0)
+  await act("go('percent');go('tokens');go('percent');go('tokens')")
+  await sleep(450)
+  assert.deepEqual(await js("[t===ed.querySelector('.number-slider'),f.value,!!ed.querySelector('.window-ghost')]"),[true,'63333',false])
+  console.log('PASS keyboard reselect and interrupted unit transition')
+  await act("go('chat');go('global');go('code');go('global')")
+  await sleep(380)
+  frames.labels=await sample("go('chat')","ed.querySelector('.window-policies').offsetHeight, getComputedStyle(ed.querySelector('.window-policies .segments:not([hidden]) button')).opacity,!!ed.querySelector('.window-ghost'),ed.offsetHeight")
+  assert.equal(new Set(frames.labels.map(f=>f[1])).size,1)
+  assert.equal(frames.labels.some(f=>f[3]),motion)
+  if(motion)assert.ok(frames.labels.some(f=>Number(f[2])>0&&Number(f[2])<1))
+  await act("features.set('motion',false);applyFeatures();go('global');go('percent')")
+  assert.equal(await js("ed.getAnimations({subtree:true}).length"),0)
+  await wait("info.insights.windows.global.kind==='percent'")
+  const key=k=>act("t.dispatchEvent(new KeyboardEvent('keydown',{key:'"+k+"'}))")
+  await key('Home');await wait("info.insights.windows.global.value===1")
+  await key('End');await wait("info.insights.windows.global.value===100")
+  await act("go('tokens')")
+  await wait("info.insights.windows.global.value===262144")
+  await key('Home');await wait("info.insights.windows.global.value===4096")
+  await act(edit(4095))
+  assert.ok(await js("ed.innerText.includes('至少 4096')"))
+  await act(esc)
+  assert.equal(await js("f.value"),'4096')
+  console.log('PASS 1–100%, token upper and lower limits, invalid input')
+  await close()
+  await act(open)
+  await wait("f.value==='4096'")
+  frames.geometry=[]
+  // Keep the OS result and check the exact CSS viewport too when DPI rounding
+  // prevents Windows from producing the requested client area.
+  for(const [width,height] of [[760,550],[960,640],[1240,820],[1440,900],[1920,1080]]){
+    win.setContentSize(width,height);await sleep(190)
+    const [w,h,dpr]=await js('[innerWidth,innerHeight,devicePixelRatio]')
+    assert.ok(Math.abs(width-w)<=2&&Math.abs(height-h)<=2,JSON.stringify([width,height,w,h]))
+    const emulate=w!==width||h!==height
+    if(emulate){
+      wc.debugger.attach('1.3')
+      await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:dpr,mobile:false})
+      await sleep(150)
+    }
+    for(const dark of [false,true]){
+      await act("theme("+dark+");ed.scrollIntoView({block:'center'})")
+      const box=await js(`(()=>{
+        const nodes=[ed.firstChild,ed.querySelector('.window-policies'),ed.querySelector('.number-slider'),ed.querySelector('.window-row'),f]
+        const [a,b,t,row,input]=nodes.map(n=>n.getBoundingClientRect())
+        return {size:[innerWidth,innerHeight],dark:document.body.classList.contains('dark'),gaps:[b.top-a.bottom,t.top-b.bottom,row.top-t.bottom],
+         edges:[a.left,b.left,t.left,a.right,b.right,t.right,row.right],overflow:nodes.map(n=>n.scrollWidth-n.clientWidth)}
+      })()`)
+      frames.geometry.push({...box,os:[w,h],emulate})
+      assert.ok(box.size.every((v,i)=>Math.abs(v-[width,height][i])<=1),JSON.stringify(box))
+      assert.equal(box.dark,dark)
+      assert.ok(box.gaps.every((v,i)=>Math.abs(v-[12,12,8][i])<1))
+      assert.ok(box.edges.every((v,i)=>Math.abs(v-box.edges[i<3?0:3])<1))
+      assert.ok(box.overflow.every(v=>v<2))
+    }
+    if(emulate){
+      await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
+      wc.debugger.detach()
+    }
+  }
+  console.log('PASS reopened persisted setting and 10 theme/size measurements')
+  fs.writeFileSync(path.join(output,'interaction.json'),JSON.stringify({results,frames},null,2))
+  console.log('PASS fixed policy track, motion and immediate mode')
+  assert.equal(requests.length,1)
+  other.close()
+}
+module.exports.failNextWrites=value=>{fail=value}

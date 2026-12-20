@@ -2,6 +2,7 @@ const fs=require('node:fs'), path=require('node:path'), http=require('node:http'
 const {app,WebContentsView}=require('electron')
 const startDark=process.argv.includes('--smoke-dark')
 let firstFrame,lastRequest
+exports.lastRequest=()=>lastRequest
 exports.setup=async dir=>{
   if(startDark){
     // Seed the temporary profile before the main window exists.
@@ -26,8 +27,10 @@ exports.setup=async dir=>{
       }
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
       lastRequest=JSON.parse(body)
+      if(process.env.PI_ATTACHMENT_QA&&body.includes('附件失败样例'))return res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'本地模拟请求失败'}}))
       if(process.env.PI_REVIEW_VERSION==='1.12'&&body.includes('模拟切换')&&lastRequest.model==='fixture')
         return res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'本地模拟 · 主模型不可用'}}))
+      if(process.env.PI_UX_QA&&JSON.stringify(lastRequest.messages.at(-1)).includes('后台草稿失败'))return setTimeout(()=>res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'模拟拒绝'}})),1600)
       res.writeHead(200,{'Content-Type':'text/event-stream'})
       function chunk(delta,finish_reason=null){
         res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}],...(finish_reason?{usage:{prompt_tokens:21452,completion_tokens:38,total_tokens:21490}}:{})})+'\n\n')
@@ -35,6 +38,11 @@ exports.setup=async dir=>{
       if(process.env.PI_REVIEW_VERSION==='1.10'&&lastRequest.messages.at(-1)?.role==='user'&&body.includes('本地网页测试')){
         if(!lastRequest.tools?.some(t=>t.function?.name==='desktop_resource'))return res.end()
         chunk({role:'assistant',tool_calls:[{index:0,id:'web_'+Date.now(),type:'function',function:{name:'desktop_resource',arguments:JSON.stringify({operation:'read',argument:'https://example.org/design'})}}]})
+        chunk({},'tool_calls');res.end('data: [DONE]\n\n');return
+      }
+      if(process.env.PI_UX_QA&&lastRequest.messages.at(-1)?.role==='user'&&body.includes('审批写入样例')){
+        const args={path:'summary.txt',content:'合计129'}
+        chunk({role:'assistant',tool_calls:[{index:0,id:'write_'+Date.now(),type:'function',function:{name:'write',arguments:JSON.stringify(args)}}]})
         chunk({},'tool_calls');res.end('data: [DONE]\n\n');return
       }
       if(process.env.PI_REVIEW_VERSION==='1.8'&&lastRequest.messages.at(-1)?.role==='user'&&body.includes('检查点测试')){
@@ -58,7 +66,7 @@ exports.setup=async dir=>{
   })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   process.env.PI_CODING_AGENT_DIR=dir
-  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local',reasoning:true,thinkingLevelMap:{xhigh:'xhigh',max:'max'}},{id:'coding',name:'Coding Local'},{id:'alternate',name:'Second Local'}]}}}))
+  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local',input:['text','image'],reasoning:true,thinkingLevelMap:{xhigh:'xhigh',max:'max'}},{id:'coding',name:'Coding Local',input:['text']},{id:'alternate',name:'Second Local'}]}}}))
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
@@ -517,7 +525,7 @@ exports.check=async win=>{
       const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
       fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'sidebar-tip.png'),preview.toPNG())
     }
-    await checkTip('#add','添加文本文件或图片')
+    await checkTip('#add','添加附件')
     await checkTip('#send','发送 Enter')
     await checkTip('#user',await js('info.user'))
     if(!await js("$('#tooltip').getBoundingClientRect().bottom<$('#user').getBoundingClientRect().top"))throw Error('Tooltip did not flip')
@@ -570,7 +578,7 @@ exports.check=async win=>{
     for(let i=0;i<5;i++){
       try{
         const preview=await win.webContents.capturePage()
-        fs.writeFileSync('preview.png',preview.toPNG())
+        fs.writeFileSync(path.join(process.env.PI_TEST_OUTPUT||'.','preview.png'),preview.toPNG())
         break
       }catch(e){
         if(i===4||!String(e).includes('UnknownVizError'))throw e
@@ -683,11 +691,13 @@ exports.check=async win=>{
     await wait("by('context-window').value==='1050000' && by('max-tokens').value==='64000' && by('provider-id').value==='proxy/gpt-6.3-astra' && $('.model-level [value=low]').ariaPressed==='true' && !$('.model-level [value=minimal]')")
     await js("by('model-advanced').previousElementSibling.click()")
     await wait("by('model-rule').textContent.includes('已确认相似模型') && by('model-rematch').offsetHeight>0")
+    await wait("$('.model-level [value=off]').hidden")
     await checkSettingsColumns(1,1)
     await js("by('context-window').value=100000;by('model-rematch').click()")
     await wait("!by('model-rematch').hasAttribute('aria-busy') && by('context-window').value==='1050000' && by('max-tokens').value==='64000' && by('model-rule').textContent.includes('gpt-6.3-astra')")
     await js("by('provider-id').value='openai/gpt-5.5';by('provider-id').dispatchEvent(new Event('input'));by('model-rematch').click()")
     await wait("by('model-rule').textContent.includes('忽略厂商前缀') && by('model-name').value==='GPT-5.5' && by('max-tokens').value==='64000'")
+    await wait("!$('.model-level [value=off]').hidden")
     await js("by('provider-id').value='';by('provider-id').dispatchEvent(new Event('input'))")
     await wait("by('model-rematch').disabled && by('model-rule').textContent.includes('等待输入')")
     await js("$('.provider-dialog').close()")
@@ -755,7 +765,7 @@ exports.check=async win=>{
     await wait("!updateState.autoCheck && updateState.autoUpdate && !$('#update-frequency button:enabled')")
     await wait("!$('#update-frequency').closest('.fold-region').offsetHeight")
     await js("by('back').click();by('close').click()")
-    const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('插件与功能')).click()"
+    const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('功能与偏好')).click()"
     await js(manage)
     await wait("modal.open && by('feature-recent').ariaChecked==='true'")
     if(await js("!!$('#tips,#feature-tips')"))throw Error('Retired home shortcuts still present')
@@ -875,9 +885,7 @@ exports.check=async win=>{
     await wait("ready && model.id==='alternate' && !modal.open")
     await reload()
     await wait("ready && model.provider==='fixture' && model.id==='alternate'")
-    await js("by('effort').click()")
-    await wait("document.querySelectorAll('#effort-track button').length===1 && $('#effort-track button').value==='off'")
-    await js("by('effort-menu').hidePopover()")
+    await wait("by('effort').hidden&&by('effort').disabled&&!by('effort').offsetWidth&&!by('effort-track').childElementCount")
     const modelFile=path.join(app.getPath('userData'),'models.json')
     const config=fs.readFileSync(modelFile,'utf8')
     const limited=JSON.parse(config)
@@ -1193,7 +1201,8 @@ exports.check=async win=>{
     await libraryButton('删除会话')
     await popAction('删除')
     await wait("!libraryPending && !info.library.chats.length")
-    await js("by('close').click();settings();by('value-attachment').click()")
+    await wait("!input.value&&!files.length")
+    await js("by('close').click();input.value='draft';settings();by('value-attachment').click()")
     await wait("by('attachment-limit')?.value==='5' && !by('options-attachment').inert && by('heading').textContent==='设置'")
     await wait("by('attachment-summary').textContent==='每条消息的附件总大小上限'")
     await checkDrawerValue('attachment','5 MB')
@@ -1237,7 +1246,7 @@ exports.check=async win=>{
     await wait("by('value-attachment').textContent==='1 MB' && info.attachmentLimit.mb===1")
     await js("by('close').click();submit()")
     await wait("!busy && files.length===1 && by('notice').textContent.includes('1 MB')")
-    await js("files=[];attachments();note();by('add').click()")
+    await js("files=[];attachments();note();by('add').click();by('attachment-browse').click()")
     const cancelled=await picker("box.open && current && !loading")
     if(!await cancelled("message.textContent.includes('1 MB')"))throw Error('Attachment limit missing from picker')
     const large=path.join(app.getPath('userData'),'large.txt')
@@ -1252,7 +1261,7 @@ exports.check=async win=>{
     await wait("by('options-attachment').inert && !by('options-attachment').offsetHeight")
     await js("by('close').click()")
     console.log('PASS attachment limits, combined size, existing drafts, picker and reset')
-    await js("theme(true);by('add').click()")
+    await js("theme(true);by('add').click();by('attachment-browse').click()")
     const file=await picker("box.open && current && !loading")
     if(!await file("document.body.classList.contains('dark')"))throw Error('Picker theme mismatch')
     await panel(file,'#picker')
@@ -1341,7 +1350,7 @@ exports.check=async win=>{
       if(approve){
         await trust("get('confirm-enter').click()")
         await wait(`ready && chat.folder.endsWith('desktop') && info.library.folders.length===2 && $('.project-toggle span').textContent==='${title}' && !by('project-dialog').open`)
-        if(title==='桌面项目'&&!await js("input.value==='项目草稿'"))throw Error('Project draft lost')
+        if(title==='桌面项目'&&!await js("!input.value&&!files.length&&personal.load({mode:1,folder:info.root})?.text==='项目草稿'"))throw Error('Project draft not isolated')
         await js("input.value='';update()")
       }else{
         await trust('confirmation.requestClose()')
@@ -1943,7 +1952,7 @@ exports.check=async win=>{
     console.log('PASS model memory, fallback, history, saved modes, new chat, project trust and cancellation')
     console.log('PASS delete, file selection, folder navigation and external link confirmation')
     console.log('PASS motion, sidebar, switches, persistence, reset, RPC stream, model, restore, abort. Reduced motion:',reduced)
-    app.quit()
+    app.exit(0)
   }catch(e){
     console.error(e,await js("document.body.innerText.slice(-800)"))
     console.error('Focus and hover',await js("({focus:document.hasFocus(),active:document.activeElement.id,hover:[...document.querySelectorAll(':hover')].map(n=>n.id||n.tagName),tip:by('tooltip')?.textContent,popovers:[...document.querySelectorAll(':popover-open,dialog[open]')].map(n=>n.id)})"))

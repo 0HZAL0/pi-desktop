@@ -5,6 +5,20 @@ const {spawn}=require('node:child_process')
 const {createProviders}=require('./providers.cjs')
 const prompts=require('./system-prompts.cjs')
 
+test('固定思考模型忽略旧配置中多余的关闭档，不影响可切换模型',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-fixed-effort-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{})
+  await store.save({protocol:'gpt',name:'test',url:'http://127.0.0.1:12345',models:[
+    {id:'required',thinkingControl:'fixed',supportedLevels:['off','high']},
+    {id:'optional',thinkingControl:'toggle',supportedLevels:['off','high']}
+  ]})
+  const [required,optional]=(await store.runtime())[0].config.models
+  assert.equal(required.thinkingLevelMap.off,null)
+  assert.equal(optional.thinkingLevelMap.off,undefined)
+  assert.deepEqual(store.list()[0].models.map(m=>m.supportedLevels),[['high'],['off','high']])
+})
+
 test('mode prompts distinguish disabled, custom and native settings',()=>{
   const entries=prompts.validate(prompts.defaults)
   assert.equal(prompts.resolve(undefined,0),'')
@@ -113,6 +127,11 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   keys.manual=await store.save({protocol:'claude',name:'custom',url:url+'/proxy',autoSuffix:false,key:'manual-test',models:['demo']})
   const oauth='sk-ant-oat-mock'
   keys[oauth]=await store.save({protocol:'claude',name:'local-oauth',url,key:oauth+'-test',models:['demo']})
+  const match=require('./matcher.js')(require('./catalog.cjs').createCatalog(dir).records())
+  const reviewed=['kimi-k2.7-code','kimi-k2.7-code-highspeed','kimi-for-coding-highspeed','nova-2-pro-v1',
+    'glm-4.6v','glm-4.6v-flash','glm-5-turbo','glm-5v-turbo','humain-m3-research-preview',
+    'agnes-2.5-flash','agnes-2.5-pro-alpha','agnes-3.0-flash']
+  const reviewedId=await store.save({protocol:'gpt',name:'reviewed',url,key:'local-test',models:reviewed.map(id=>match(id,'gpt'))})
   const providers=await store.runtime()
   const child=spawn('node_modules/node-win-x64/bin/node.exe',[
     'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js','--mode','rpc',
@@ -168,6 +187,25 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   assert.equal(requests.at(-1).pathname,'/v1/responses')
   assert.equal(requests.at(-1).body.reasoning?.effort,'xhigh')
   assert.equal(requests.at(-1).key,undefined)
+  for(const modelId of reviewed){
+    const fixed=/^(kimi-|nova-)/.test(modelId)
+    child.stdin.write(JSON.stringify({type:'set_model',provider:'desktop-'+reviewedId,modelId})+'\n')
+    await until('response')
+    child.stdin.write('{"type":"get_available_thinking_levels"}\n')
+    assert.deepEqual((await until('response')).data.levels,fixed?['high']:['off','high'],modelId)
+    for(const level of fixed?['high']:['off','high']){
+      child.stdin.write(JSON.stringify({type:'set_thinking_level',level})+'\n')
+      await until('response')
+      child.stdin.write('{"type":"prompt","message":"Hello"}\n')
+      await until('agent_settled')
+      const {body}=requests.at(-1)
+      assert.equal(body.model,modelId)
+      assert.equal(body.reasoning_effort,undefined,modelId)
+      if(fixed)assert.equal(body.thinking,undefined,modelId)
+      else if(modelId.startsWith('agnes-'))assert.equal(body.chat_template_kwargs?.enable_thinking,level==='high',modelId)
+      else assert.equal(body.thinking?.type,level==='high'?'enabled':'disabled',modelId)
+    }
+  }
 })
 
 test('empty list, migration, multiple providers, sorting, disabled state and probes',async t=>{

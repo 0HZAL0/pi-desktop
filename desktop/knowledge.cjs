@@ -1,44 +1,23 @@
 const fs=require('node:fs/promises'),path=require('node:path')
-const {unzipSync,strFromU8}=require('fflate')
-const {XMLParser}=require('fast-xml-parser')
-const parser=new XMLParser({ignoreAttributes:false,parseTagValue:false,removeNSPrefix:true,processEntities:false})
-const array=x=>x==null?[]:Array.isArray(x)?x:[x]
-function text(t){
-  if(typeof t==='string')return t
-  if(Array.isArray(t))return t.map(text).join('')
-  if(t?.['#text'])return t['#text']
-  return text(t?.t??t?.r??'')
-}
-function office(file){
-  let total=0
-  const entries=unzipSync(file.bytes,{filter:f=>{
-    if(!/^(word\/document|xl\/(sharedStrings|worksheets\/sheet\d+))\.xml$/.test(f.name))return false
-    if((total+=f.originalSize)>12000000)throw Error('文档解压后过大')
-    return true
-  }})
-  const parse=k=>parser.parse(strFromU8(entries[k]))
-  const doc='word/document.xml'
-  if(entries[doc]){
-    const body=parse(doc).document.body
-    return array(body.p).map((p,i)=>['段落 '+(i+1),text(p)]).filter(([,s])=>s.trim())
-  }
-  const dict='xl/sharedStrings.xml'
-  const shared=entries[dict]?array(parse(dict).sst.si).map(text):[]
-  return Object.keys(entries).filter(k=>k.includes('worksheets/')).flatMap(k=>
-    array(parse(k).worksheet.sheetData.row).map((r,i)=>[path.basename(k,'.xml')+' · 行 '+(r['@_r']||i+1),
-      array(r.c).map(c=>c['@_t']==='s'?shared[+c.v]:text(c.is??c.v)).join(' | ')]))
-}
+const {office}=require('./attachment-docs.cjs')
 async function pages(file){
-  if(/\.(docx|xlsx)$/i.test(file.name))return office(file)
+  if(/\.(docx|xlsx|pptx)$/i.test(file.name))return office(file)
   if(/\.pdf$/i.test(file.name)){
-    const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const task=getDocument({data:Uint8Array.from(file.bytes),isEvalSupported:false,disableFontFace:true,useSystemFonts:false})
+    // Text extraction needs no canvas. The legacy build loads a native Skia
+    // binding eagerly and can crash Electron when a parsing worker exits.
+    const {getDocument}=await import('pdfjs-dist/build/pdf.mjs')
+    const assets=path.dirname(require.resolve('pdfjs-dist/package.json'))
+    const task=getDocument({data:Uint8Array.from(file.bytes),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,
+      standardFontDataUrl:path.join(assets,'standard_fonts')+path.sep,cMapUrl:path.join(assets,'cmaps')+path.sep,cMapPacked:true})
     try{
       const doc=await task.promise,rows=[]
+      let total=0
       if(doc.numPages>300)throw Error('单次最多 300 页')
       for(let n=1;n<=doc.numPages;n++){
         const page=await doc.getPage(n)
-        rows.push(['第 '+n+' 页',(await page.getTextContent()).items.map(x=>x.str).join(' ')])
+        const body=(await page.getTextContent()).items.map(x=>(x.str||'')+(x.hasEOL?'\n':'')).join(' ')
+        if((total+=body.length)>4000000)throw Error('PDF 正文超过 400 万字，请拆分文件')
+        rows.push(['第 '+n+' 页',body])
         page.cleanup()
       }
       return rows
@@ -99,8 +78,10 @@ function rank(items,q,budget){
       }
     }
   }
-  const rows=[]
+  const rows=[],seen=new Set()
   for(const p of parts.sort((a,b)=>b.score-a.score)){
+    if(seen.has(p.block))continue
+    seen.add(p.block)
     const text='['+[p.title,p.location].filter(Boolean).join(' · ')+']\n'+p.block
     rows.push({...p,text:text.slice(0,budget)})
     budget-=text.length+2

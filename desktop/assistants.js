@@ -234,6 +234,7 @@ async function assistantEditor(entry,defaults){
   const config=el('div','provider-fields')
   advanced.append(settingsDisclosure(el('summary','','模型与会话设置')),config)
   const modelTitle=el('span','','默认模型'),modelRows=el('div','assistant-models')
+  let effort=el('div','')
   function modelsList(){
     modelRows.replaceChildren()
     for(const m of [null,...models]){
@@ -246,8 +247,12 @@ async function assistantEditor(entry,defaults){
       b.ariaPressed=String(match)
       modelRows.append(b)
     }
+    const target=a.model?models.find(m=>m.id===a.model.id&&m.provider===a.model.provider):model
+    const labels={auto:'跟随',...effortLabels(target)}
+    const next=segments(labels,Object.hasOwn(labels,a.level)?a.level:'auto',v=>{a.level=v==='auto'?'':v})
+    effort.replaceWith(next)
+    effort=next
   }
-  const effort=segments({auto:'跟随',...effortLabels()},a.level||'auto',v=>{a.level=v==='auto'?'':v})
   const override=providerSwitch('允许单独设置会话提示词',a.allowOverride,on=>{
     a.allowOverride=on;override.ariaChecked=String(on);refreshOverride()
   })
@@ -286,6 +291,7 @@ async function assistantEditor(entry,defaults){
         await call('saveSystemPrompts',{entries,original:defaults.entries})
       }else{
         const updateLocal=!remove&&!local.hidden&&initialLocal!==localValue
+        if(a.level==='off'&&!effort.querySelector('[value=off]'))a.level=''
         const id=await call('saveAssistant',{entry:a,remove,override:updateLocal?{id:chat.id,text:localValue}:undefined})
         if(remove)result={removed:id}
         else if(!a.id)result={use:{...a,id}}
@@ -316,6 +322,9 @@ async function assistantEditor(entry,defaults){
     const remove=button('trash-2','',()=>confirmAction(remove,'delete','删除',()=>persist(()=>d.close(),true)))
     remove.ariaLabel=remove.dataset.tip='删除助手，保留历史会话'
     extra.append(copy,download,remove)
+    call('dependencies',{assistant:a.id}).then(({tasks,notes,tools})=>{
+      if(tasks.length||notes||tools)status.textContent='删除会影响 '+tasks.length+' 个工作流、'+notes+' 条资料、'+tools+' 项工具配置。请先调整关联。'
+    }).catch(()=>{})
   }
   footer.append(extra,button(null,'取消',()=>leave(()=>d.close())),save)
   if(defaults)panel.append(el('strong','','默认助手'))

@@ -6,7 +6,8 @@ function createMatcher({github,supplements=[],pi,aliases}){
       const origin=m.officialUrl?'官方 + models.dev':source
       const match=m.publisher?m.publisher+' 官方'+(m.defaults?.length?' · '+m.defaults.map(k=>
         ({contextWindow:'上下文',maxTokens:'输出',supportedLevels:'档位'})[k]).join('、')+'待核对':' · GitHub'):origin+(m.estimated?' · 档位待核对':'')
-      index.set(m.id.toLowerCase(),{...m,match})
+      const effort=m.review?(' · 思考设置来自'+(m.review.source.startsWith('https://github.com/')?' models.dev':'官方')+' · '+m.review.note):''
+      index.set(m.id.toLowerCase(),{...m,match:match+effort})
     }
   }
   return (id,protocol,confirm=false)=>{

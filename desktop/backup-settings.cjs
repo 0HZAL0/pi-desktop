@@ -22,7 +22,7 @@ function settings(ctx,ui){
   const {library:l,root,updater,catalog,toneFile}=ctx
   const {autoCheck,autoUpdate,intervalDays}=updater.status()
   const {auto,aliases}=catalog.status()
-  const state={ui:uiValues(ui),insights:l.insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
+  const state={ui:uiValues(ui),concurrency:l.concurrency??3,insights:l.insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
     updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},
@@ -32,6 +32,7 @@ function settings(ctx,ui){
 }
 async function snapshot(ctx,opts){
   const out={settings:settings(ctx,opts.ui)}
+  if(opts.includeWork||opts.restore)out.work=require('./backup-work.cjs').snapshot(ctx,opts.restore)
   if(opts.includeAssistants)out.assistants=(ctx.library.assistants||[]).filter(a=>opts.restore||!a.deleted)
   if(opts.includeProviders)Object.assign(out,await ctx.providers.backup(opts.includeKeys))
   return out
@@ -39,7 +40,7 @@ async function snapshot(ctx,opts){
 function preview(payload){
   if(!payload?.settings||payload.providers&&!Array.isArray(payload.providers)||payload.keys&&!Array.isArray(payload.keys))throw Error('软件配置格式无效')
   const list=payload.providers||[]
-  return {assistantCount:payload.assistants?.length||0,providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
+  return {work:payload.work?{notes:payload.work.notes.length,tasks:payload.work.workflows.length}:null,assistantCount:payload.assistants?.length||0,providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
     models:list.reduce((n,p)=>n+p.models.length,0),keys:payload.keys?.length||0,hasProviders:!!payload.providers}
 }
 function mergeUI(local,incoming){
@@ -51,7 +52,7 @@ function mergeUI(local,incoming){
 async function prepare(ctx,payload,opts){
   const {library:l,providers,catalog,updater,root,toneFile,data,save}=ctx
   const {includeSettings,includeProviders,includeKeys,overwrite,restore}=opts
-  if(!includeSettings&&!includeProviders&&!includeKeys&&!opts.includeAssistants)throw Error('请至少选择一项配置')
+  if(!includeSettings&&!includeProviders&&!includeKeys&&!opts.includeAssistants&&!opts.includeWork)throw Error('请至少选择一项配置')
   if(includeProviders&&!payload.providers||includeKeys&&!payload.keys)throw Error('备份不包含所选内容')
   const plan=includeProviders||includeKeys?await providers.prepareImport(payload,opts):null
   const old=settings(ctx,opts.ui)
@@ -66,10 +67,15 @@ async function prepare(ctx,payload,opts){
       return mapped?{...a,model:{...a.model,provider:'desktop-'+mapped}}:a
     })
   }
+  if((opts.includeWork||restore)&&payload.work)require('./backup-work.cjs').prepare(ctx,next,payload.work,opts,plan)
   let audio,rules
   if(includeSettings){
     if(![0,1,2].includes(s.mode)||!Number.isInteger(s.attachmentMB)||s.attachmentMB<1||s.attachmentMB>100||
       !Array.isArray(s.retention)||s.retention.length!==3||s.retention.some(d=>![0,1,7,30].includes(d)))throw Error('配置内容无效')
+    if(s.concurrency!=null){
+      if(!Number.isInteger(s.concurrency)||s.concurrency<1||s.concurrency>6)throw Error('并发设置无效')
+      if(overwrite||l.concurrency==null)next.concurrency=s.concurrency
+    }
     if(overwrite||l.attachmentMB==null)next.attachmentMB=s.attachmentMB
     if(overwrite||l.showPi==null)next.showPi=!!s.showPi
     if(overwrite||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
@@ -85,7 +91,17 @@ async function prepare(ctx,payload,opts){
       if(![0,1,2].includes(mode)||typeof p!=='string'||typeof id!=='string'||!['off','minimal','low','medium','high','xhigh','max'].includes(v.level))throw Error('思考强度配置无效')
       efforts[JSON.stringify([mode,provider(p),id])]={level:v.level}
     }
-    if(s.insights&&(overwrite||!l.insights))next.insights=require('./usage.cjs').prefs(s.insights)
+    if(s.insights){
+      const incoming=require('./usage.cjs').prefs(s.insights)
+      const {clean}=require('./context-window.js')
+      const windows=clean(incoming.windows,provider)
+      if(overwrite||!l.insights)next.insights={...incoming,windows}
+      else if(s.insights.windows){
+        const local=clean(l.insights.windows)
+        next.insights={...l.insights,windows:{global:l.insights.windows?.global||windows.global,
+          modes:{...windows.modes,...local.modes},models:{...windows.models,...local.models}}}
+      }
+    }
     next.lastModelByMode=overwrite?models:{...models,...l.lastModelByMode}
     next.efforts=overwrite?efforts:{...efforts,...l.efforts}
     if(overwrite||!l.reminders){

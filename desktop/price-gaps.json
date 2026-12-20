@@ -1,0 +1,74 @@
+[
+  {
+    "id": "agnes-2.5-flash",
+    "source": "https://agnes-ai.com/en/docs/pricing",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/agnes/models/agnes-2.5-flash.toml",
+    "note": "目录记录为零，未确认旧版 Flash 的长期免费条件"
+  },
+  {
+    "id": "c4ai-aya-vision-32b",
+    "source": "https://docs.cohere.com/docs/models",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/cohere/models/c4ai-aya-vision-32b.toml",
+    "note": "未公布生产单价，不套用 Aya Expanse 的价格"
+  },
+  {
+    "id": "tiny-aya-earth",
+    "source": "https://docs.cohere.com/docs/tiny-aya",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/cohere/models/tiny-aya-earth.toml",
+    "note": "无公开生产价，试用免费不作按量单价"
+  },
+  {
+    "id": "tiny-aya-fire",
+    "source": "https://docs.cohere.com/docs/tiny-aya",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/cohere/models/tiny-aya-fire.toml",
+    "note": "无公开生产价，试用免费不作按量单价"
+  },
+  {
+    "id": "tiny-aya-global",
+    "source": "https://docs.cohere.com/docs/tiny-aya",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/cohere/models/tiny-aya-global.toml",
+    "note": "无公开生产价，试用免费不作按量单价"
+  },
+  {
+    "id": "tiny-aya-water",
+    "source": "https://docs.cohere.com/docs/tiny-aya",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/cohere/models/tiny-aya-water.toml",
+    "note": "无公开生产价，试用免费不作按量单价"
+  },
+  {
+    "id": "kimi-for-coding",
+    "source": "https://www.kimi.com/code/",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/kimi-code-plan-global/models/kimi-for-coding.toml",
+    "note": "订阅额度，目录以零占位，未提供按量价"
+  },
+  {
+    "id": "kimi-for-coding-highspeed",
+    "source": "https://www.kimi.com/code/",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/kimi-code-plan-global/models/kimi-for-coding-highspeed.toml",
+    "note": "订阅额度，目录以零占位，未提供按量价"
+  },
+  {
+    "id": "nova-2-pro-v1",
+    "source": "https://aws.amazon.com/bedrock/pricing/",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/nova/models/nova-2-pro-v1.toml",
+    "note": "预览型号，目录记录为零，未核实生产价格"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-bolt-e4b",
+    "source": "https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/nvidia/models/nvidia/nemotron-3.5-bolt-e4b.toml",
+    "note": "试用端点免费，未公布按量生产价格"
+  },
+  {
+    "id": "poolside/laguna-m.1",
+    "source": "https://poolside.ai/blog/introducing-laguna-xs2-m1",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/poolside/models/poolside/laguna-m.1.toml",
+    "note": "发布时限免，目录零值为占位，当前未确认按量价"
+  },
+  {
+    "id": "sensenova-6.8-flash-lite",
+    "source": "https://token.sensetime.com/docs/guides/account/model-list",
+    "reference": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/sensenova/models/sensenova-6.8-flash-lite.toml",
+    "note": "公测期间的零值不代表当前定价，需以 TokenPlan 工作台为准"
+  }
+]

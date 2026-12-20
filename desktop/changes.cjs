@@ -49,12 +49,12 @@ function scan(root){
   walk(root)
   return out
 }
-function changes({data,library,save,send,storage}){
+function changes({data,library,save,send,storage,identity}){
   const dir=path.join(data,'checkpoints')
   fs.mkdirSync(dir,{recursive:true})
   const grants=new Set(),pending=new Map(),active=new Map()
   let turn,session,revision=0
-  const key=c=>hash(path.resolve(c.folder).toLowerCase())
+  const key=c=>hash(identity?identity(c.folder):path.resolve(c.folder).toLowerCase())
   const policy=c=>library.permissions?.[key(c)]||'ask'
   function setPolicy(c,value){
     if(c.mode!==2||!policies.includes(value))throw Error('无效的项目权限')
@@ -84,7 +84,7 @@ function changes({data,library,save,send,storage}){
     return item
   }
   function stats(item){
-    return {id:item.id,time:item.time,files:item.files.map(({name,before,after})=>({name,status:before===null?'新增':after===null?'删除':'修改'})),
+    return {id:item.id,time:item.time,unfinished:!!item.inProgress,reviewed:item.reviewed,files:item.files.map(({name,before,after})=>({name,status:before===null?'新增':after===null?'删除':'修改'})),
       command:!!item.command,partial:!!item.partial,undo:item.undo}
   }
   function list(c){
@@ -93,7 +93,7 @@ function changes({data,library,save,send,storage}){
     return fs.readdirSync(dir).filter(name=>name.startsWith(prefix)&&name.endsWith('.bin')).flatMap(name=>{
       try{
         const item=read(c,name.slice(prefix.length,-4))
-        return item.files.length||item.command?[stats(item)]:[]
+        return item.files.length||item.command||item.inProgress?[stats(item)]:[]
       }catch{return []}
     }).sort((a,b)=>b.time-a.time)
   }
@@ -175,6 +175,23 @@ function changes({data,library,save,send,storage}){
       return true
     }catch(err){locks.delete(lock);throw err}
   }
+  function review(c,id){
+    if(turn||locks.has(key(c)))throw Error('请等操作完成后再核对')
+    const item=read(c,id)
+    if(!item.inProgress)throw Error('记录已更新，请重新打开')
+    for(const [name,before] of item.inProgress){
+      const after=capture(resolve(c.folder,path.join(c.folder,name)))
+      const prior=item.files.find(f=>f.name===name)
+      if(prior)prior.after=after
+      else if(before!==after)item.files.push({name,before,after})
+    }
+    item.files=item.files.filter(f=>f.before!==f.after)
+    item.reviewed=true
+    item.partial=true
+    delete item.inProgress
+    write(c,item)
+    return list(c)
+  }
   function view(c,id,index){
     const f=read(c,id).files[index]
     if(!f)throw Error('未找到文件版本')
@@ -185,6 +202,7 @@ function changes({data,library,save,send,storage}){
   function revert(c,id,index){
     if(c.mode!==2||policy(c)==='read'||turn||locks.has(key(c)))throw Error('当前只读或项目忙，无法恢复')
     const item=read(c,id)
+    if(item.inProgress)throw Error('请先核对未完成的操作')
     const selected=index==null?item.files:[item.files[index]]
     const paths=selected.map(f=>{
       const file=resolve(c.folder,path.join(c.folder,f.name))
@@ -210,7 +228,7 @@ function changes({data,library,save,send,storage}){
     }
     return list(c)
   }
-  return {list,begin,end,authorize,finish,policy,setPolicy,cancel,view,revert,
+  return {list,review,begin,end,authorize,finish,policy,setPolicy,cancel,view,revert,
     answer:({id,choice})=>pending.get(id)?.(choice),
     file(c,id,index){return resolve(c.folder,path.join(c.folder,read(c,id).files[index].name))}}
 }

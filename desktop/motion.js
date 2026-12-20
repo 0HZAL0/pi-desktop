@@ -212,5 +212,32 @@ const motion = (() => {
       if(!dialog.open)afterClose(dialog,()=>dialog.remove())
     })
   }
-  return {swapPage,disposeDialog,sync,home,reveal,liftPicker,streamFade,page,measure,selection,afterClose,rollLabel,rollContent}
+  // Fade only the previous labels, without cloning interactive controls or IDs.
+  function crossfade(node,direction){
+    node.querySelector('.window-ghost')?.remove()
+    if(!document.body.classList.contains('motion')||!node.offsetWidth)return
+    const rect=node.getBoundingClientRect()
+    const ghost=el('div','window-ghost')
+    ghost.inert=true
+    for(const item of node.querySelectorAll('button,.number-tick:not(.covered),.number-thumb')){
+      if(!item.offsetWidth)continue
+      const pos=item.getBoundingClientRect(),label=el('span','',item.textContent)
+      Object.assign(label.style,{left:pos.left-rect.left+'px',top:pos.top-rect.top+'px',width:pos.width+'px',height:pos.height+'px'})
+      ghost.append(label)
+    }
+    node.append(ghost)
+    const fade=play(ghost,[{opacity:1},{opacity:0}],105)
+    const remove=()=>ghost.remove()
+    if(fade)fade.finished.then(remove,remove)
+    else remove()
+    node.classList.remove('window-enter')
+    node.style.setProperty('--shift',14*direction+'px')
+    void node.offsetWidth
+    node.classList.add('window-enter')
+    const enter=node.getAnimations({subtree:true}).find(a=>a.animationName==='window-enter')
+    const finish=()=>{if(!node.getAnimations({subtree:true}).some(a=>a.animationName==='window-enter'))node.classList.remove('window-enter')}
+    if(enter)enter.finished.then(finish,finish)
+    else finish()
+  }
+  return {crossfade,swapPage,disposeDialog,sync,home,reveal,liftPicker,streamFade,page,measure,selection,afterClose,rollLabel,rollContent}
 })()

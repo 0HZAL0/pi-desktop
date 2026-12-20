@@ -1,0 +1,81 @@
+// Isolated real Pi RPC fixture for a model with mandatory reasoning.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
+const {setTimeout:delay}=require('node:timers/promises')
+const {app}=require('electron')
+if(!process.argv.includes('--smoke'))throw Error('仅限临时测试目录')
+const smoke=require('../desktop/smoke.cjs'),setup=smoke.setup
+smoke.setup=async dir=>{
+  assert.match(path.basename(dir),/^pi-test-/)
+  await setup(dir)
+  const file=path.join(dir,'models.json'),config=JSON.parse(fs.readFileSync(file))
+  config.providers.fixture.models.push({id:'mandatory',name:'始终思考',reasoning:true,thinkingLevelMap:{off:null,medium:null,minimal:null}})
+  fs.writeFileSync(file,JSON.stringify(config))
+}
+smoke.check=async win=>{
+  const wc=win.webContents,js=s=>wc.executeJavaScript(s)
+  const wait=async s=>{
+    for(let i=0;i<160;i++){if(await js(s))return;await delay(75)}
+    throw Error('timeout '+s)
+  }
+  const choose=id=>js("chooseModel(models.find(m=>m.id==='"+id+"'))")
+  const shot=async name=>{
+    await delay(320)
+    fs.writeFileSync(path.join(process.env.PI_TEST_OUTPUT,name+'.png'),(await wc.capturePage()).toPNG())
+  }
+  try{
+    await wait("typeof ready!=='undefined'&&ready&&models.some(m=>m.id==='mandatory')")
+    win.setSize(760,550)
+    await choose('mandatory')
+    await js("by('effort').click()")
+    await wait("!!$('#effort-menu:popover-open')")
+    assert.deepEqual(await js("Array.from(by('effort-track').querySelectorAll('button'),b=>b.value)"),['high','low'])
+    assert.ok(await js("!by('effort').hidden&&model.thinkingLevel!=='off'"))
+    await shot('mandatory')
+    await assert.rejects(js("call('effort',{...model,level:'off'})"),/不支持/)
+    await js("$('#effort-track [value=low]').click()")
+    await wait("model.thinkingLevel==='low'")
+    await js("by('effort-menu').hidePopover();by('effort').dispatchEvent(new WheelEvent('wheel',{deltaY:90,cancelable:true}))")
+    assert.ok(await js("!!wheelPick&&!quickMenu.innerText.includes('关闭')&&model.thinkingLevel==='low'"))
+    await choose('fixture')
+    await wait("!!$('#effort-track [value=off]')&&!wheelPick")
+    await js("by('effort').click();$('#effort-track [value=off]').click()")
+    await wait("model.thinkingLevel==='off'")
+    await shot('optional')
+    await choose('alternate')
+    assert.ok(await js("by('effort').hidden&&!by('effort').offsetWidth"))
+    await choose('mandatory')
+    await wait("model.thinkingLevel==='low'&&!$('#effort-track [value=off]')")
+    console.log('PASS mandatory, optional, unsupported, wheel, IPC and model switch')
+    await js("void assistantEditor({name:'验证',model:{id:'mandatory',provider:'fixture'},level:'off'})")
+    await js("$('.assistant-options').open=true")
+    const track="$('.assistant-models + span + .segments')"
+    assert.ok(await js("!"+track+".querySelector('[value=off]')&&"+track+".querySelector('[value=auto]').ariaPressed==='true'"))
+    await js("[...document.querySelectorAll('.assistant-models button')].find(b=>b.textContent.includes('Pi Local')).click()")
+    assert.ok(await js("!!"+track+".querySelector('[value=off]')"))
+    await js("[...document.querySelectorAll('.assistant-models button')].find(b=>b.textContent.includes('始终思考')).click()")
+    assert.ok(await js("!"+track+".querySelector('[value=off]')"))
+    await js("$('.assistant-editor').close()")
+    await wait("!$('.assistant-editor')")
+    console.log('PASS assistant default follows selected model')
+    win.setSize(960,740)
+    await js("call('catalogRecords').then(records=>{matchModel=createMatcher(records);modelEditor({protocol:'gpt',models:[]},-1,m=>window.savedModel=m)})")
+    const id=async v=>{await js("by('provider-id').value='"+v+"';by('provider-id').dispatchEvent(new Event('input'))");await delay(440)}
+    await js("by('model-advanced').previousElementSibling.click()")
+    await id('gpt-6.3-astra')
+    await wait("$('.model-level [value=off]').hidden&&!$('.model-level [value=off]').offsetWidth")
+    await js("$('.model-level').scrollIntoView({block:'center'})")
+    await shot('model-settings')
+    await id('gpt-5.5')
+    await wait("!$('.model-level [value=off]').hidden")
+    await id('kimi-k2.7-code')
+    await wait("$('.model-level [value=off]').hidden")
+    await js("$('.provider-dialog .primary').click()")
+    await wait("!!window.savedModel")
+    assert.deepEqual(await js("savedModel.supportedLevels"),['high'])
+    assert.equal(await js('savedModel.level'),'high')
+    assert.equal(smoke.lastRequest(),undefined)
+    console.log('PASS catalog capability, fixed thinking, editor switch and saved levels')
+    app.exit(0)
+  }catch(e){console.error(e,await js("document.body.innerText.slice(-550)"));app.exit(1)}
+}
+require('../desktop/main.cjs')

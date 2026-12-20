@@ -6,7 +6,7 @@
 #context-ring.unknown circle:last-child{stroke-dasharray:7 5;stroke-dashoffset:0}
 body.motion #context-ring circle{transition:stroke-dashoffset 205ms var(--settle),stroke 140ms}
 #context-card{position:fixed;position-anchor:--meter;position-area:top span-left;place-self:end;inset:auto;
- --offset:32px;margin:0 calc(-1 * var(--offset)) 8px 0;width:252px;max-width:calc(100% + var(--offset) - 8px);
+ --offset:32px;margin:0 calc(-1 * var(--offset)) 8px 0;width:308px;max-width:calc(100% + var(--offset) - 8px);
  max-height:min(70vh,100% - 16px);overflow:auto;overscroll-behavior:contain;transform-origin:bottom right;
  background:var(--popover-bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-control);padding:12px;box-shadow:var(--menu-shadow);font-size:13px}
 #context-card .meter-line strong{min-width:0;overflow-wrap:anywhere;text-align:right}
@@ -18,7 +18,8 @@ body.motion #context-ring circle{transition:stroke-dashoffset 205ms var(--settle
 .meter-line{font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 6px;color:var(--soft)}
 .meter-line strong{font-weight:500;color:var(--ink)}
 #context-card>.meter-line:first-child{font-size:14px;font-weight:600;color:var(--ink)}
-#context-card>.meter-line:first-child strong,.answer-metrics strong{color:var(--accent)}
+#context-card>.meter-line:first-child strong{color:var(--tone)}
+.answer-metrics strong{color:var(--accent)}
 .insight-options{gap:0}
 .insight-options button[role=switch]{padding:9px 0}
 .insight-dialog p{line-height:1.7;color:var(--soft)}
@@ -105,7 +106,7 @@ dialog.usage-dialog[open]{display:flex}
 
 #tools :is(#permission,#changes){flex:none;height:28px;align-self:end;padding:5px;color:var(--soft)}
 #permission[data-policy=full]{color:var(--danger)}
-#permission svg,#changes svg,.change-dialog svg:not(:where(header svg,.code-toolbar svg)),.access-dialog svg:not(:where(header svg)),.change-summary svg{width:16px;height:16px}
+#permission svg,#changes svg,.change-dialog svg:not(:where(header svg,.code-toolbar svg)),#permission-menu svg,.change-summary svg{width:16px;height:16px}
 @container(max-width:610px){#permission span{display:none}}
 @container(max-width:470px){#tools #model{max-width:26%}}
 .approval{margin:14px 0;padding:16px;border:1px solid var(--accent);border-radius:12px;background:var(--dialog-bg);font-size:13px;overflow-wrap:anywhere}
@@ -118,12 +119,22 @@ dialog.usage-dialog[open]{display:flex}
 .approval .tool-actions button:first-child{margin-right:auto;color:var(--danger)}
 .change-summary{font-size:13px;color:var(--soft);margin-block:12px;border:1px solid var(--line)}
 .change-summary small{margin-left:8px}
-.access-dialog>button,.change-list>button{width:100%;gap:12px}
-.access-dialog>button[aria-pressed=true]{background:var(--selected)}
-.access-dialog>button span,.change-list>button span{flex:1;min-width:0;overflow-wrap:anywhere}
-.access-dialog em{display:block;font-style:normal;color:var(--soft);font-size:12px;margin-top:4px}
-.access-dialog>small,.change-dialog>small{display:block;margin-top:14px}
-.access-dialog p,.change-list p{user-select:text;overflow-wrap:anywhere;font-size:13px}
+#permission{anchor-name:--permission-trigger}
+body:has(#permission-menu:popover-open) #permission{background:var(--hover)}
+#permission-menu{position-anchor:--permission-trigger;position-area:top span-right;place-self:end start;
+  width:368px;max-height:calc(100% - 16px);overflow:auto;overscroll-behavior:contain;transform-origin:bottom left}
+#permission-menu strong{display:block;padding:6px 8px 0;font-weight:600}
+#permission-menu :is(p,em,small){display:block;font:inherit;font-size:12px;line-height:18px;color:var(--soft)}
+#permission-menu p{margin:4px 8px 8px;user-select:text;overflow-wrap:anywhere}
+#permission-menu button,.change-list>button{width:100%;gap:12px}
+#permission-menu button[aria-pressed=true]{background:var(--selected)}
+#permission-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#permission-menu button:disabled{opacity:.5}
+#permission-menu button span,.change-list>button span{flex:1;min-width:0;overflow-wrap:anywhere}
+#permission-menu em{margin-top:2px}
+#permission-menu small{margin:6px 8px 0;padding:8px 0 4px;border-top:1px solid var(--line)}
+.change-dialog>small{display:block;margin-top:14px}
+.change-list p{user-select:text;overflow-wrap:anywhere;font-size:13px}
 dialog.change-dialog{width:min(840px,94vw)}
 .change-list{max-height:55vh;overflow:auto}
 .change-list .meter-line{margin-top:12px;font-size:13px;border-top:1px solid var(--line)}
@@ -162,6 +173,12 @@ dialog.change-dialog{width:min(840px,94vw)}
 .motion .run-mark[data-kind=busy]{animation:busy-spin 1s infinite linear}
 @keyframes busy-spin{to{transform:rotate(360deg)}}
 .panel-stack{max-height:42vh;overflow:auto;margin-block:12px}
+.storage-line{display:flex;justify-content:space-between;gap:12px;padding-block:6px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.storage-line bdi,.storage-line kbd{color:var(--soft)}
+.shortcut-list [role=switch]{width:100%;justify-content:space-between}
+.shortcut-list>small{display:block;line-height:1.6;padding-block:4px 12px}
+.recent-row>button[data-draft]::before{content:attr(data-draft);color:var(--accent);font-size:12px;margin-right:4px}
+.studio-stack[hidden],.studio-row[hidden]{display:none}
 .task-row,.directory-dialog .panel-stack button{display:flex;align-items:center;gap:4px;width:100%}
 .task-row button:first-child{flex:1;min-width:0}
 .task-row button:first-child span,.directory-dialog .panel-stack button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
@@ -296,3 +313,40 @@ dialog.workbench{width:min(860px,94vw)}
 .comparison-answer h6{font-size:15px}
 .compare-results>small{grid-column:1/-1}
 
+#context-card .meter-grid,#context-card .meter-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 6px}
+#context-card .meter-grid .meter-line{font-size:12px;gap:4px}
+#context-card .meter-actions button{justify-content:center;padding-inline:4px}
+#context-card .meter-line{padding-block:4px}
+.window-editor,.window-custom{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+.window-editor>.segments+.window-policies,.window-custom{margin-top:var(--s3)}
+.window-policies{position:relative;min-width:0;overflow:clip;border-radius:var(--radius-control)}
+.window-ghost{position:absolute;inset:0;pointer-events:none;overflow:clip}
+.window-ghost span{position:absolute;display:grid;place-items:center;color:var(--soft);font-size:12px}
+.motion .window-policies.window-enter button,.motion .number-slider.window-enter .number-tick:not(.covered){
+ animation:window-enter 155ms var(--settle) 40ms backwards
+}
+@keyframes window-enter{from{opacity:0;translate:var(--shift) 0}}
+.motion .window-editor .number-slider:not(.dragging) .number-thumb{
+ transition:width 205ms var(--settle),transform 205ms var(--settle)
+}
+.window-editor .number-slider{overflow:clip;grid-template-columns:repeat(var(--count),minmax(0,1fr))}
+.window-custom{gap:var(--s2)}
+.window-row{display:flex;justify-content:end;align-items:center;gap:var(--s2);min-width:0}
+.window-row .segments{width:110px;min-width:0}
+.window-editor .window-row input[type=number]{flex:none;width:98px;height:34px;text-align:right;font:13px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--field-bg);border:1px solid var(--line);border-radius:var(--radius-control);padding:4px 8px;outline-color:var(--accent)}
+.window-editor .number-tick,.window-editor .number-thumb{font-size:12px}
+body:not(.dark) .window-editor :is(.number-tick,.segments button[aria-pressed=false]){color:#605d56}
+.window-editor input::-webkit-inner-spin-button{appearance:none}
+.window-editor .segments{background:var(--slider-track)}
+#context-card .window-editor .segments button,#list .window-editor .segments button,.window-editor .segments button{padding:0;min-width:0;height:28px;font-size:12px;justify-content:center}
+#list .window-editor .window-row>button,#context-card .window-row>button,.window-editor .window-row>button{flex:none;width:32px;height:32px;padding:0;justify-content:center;color:var(--soft)}
+.window-row button svg{width:16px;height:16px}
+.window-editor .window-hint{margin-top:var(--s3);font-size:12px;color:var(--soft);overflow-wrap:anywhere;line-height:1.5;white-space:pre-line}
+.window-hint .window-warning:not(:empty){display:block;color:var(--danger);margin-top:var(--s1)}
+.window-editor .window-notice{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s2);flex-wrap:wrap}
+.window-notice small{flex:1 0 124px;font-size:12px;overflow-wrap:anywhere}
+:is(#context-card,#list,dialog) .window-editor :is(.window-notice button,.window-jump){width:auto;padding:3px 5px;font-size:12px;color:var(--ink)}
+.window-editor .window-jump{display:inline-flex;margin-left:var(--s1);vertical-align:middle;text-decoration:underline;text-underline-offset:3px}
+#context-card .quick-window{border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
+#context-card .quick-window summary{font-size:13px;padding:6px}
+#context-card .window-row input[type=number]{width:84px;padding:4px}

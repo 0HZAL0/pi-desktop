@@ -1,4 +1,4 @@
-studio.register('models','模型',async({panel,area,api,btn,hint,report,id})=>{
+studio.register('models','模型',async({panel,area,api,btn,hint,report,id,d,protect})=>{
   const {field,row,select}=studio
   if(!models.length){panel.append(hint('请先在设置的模型服务中添加模型。'));return}
   const choices=models.map((m,i)=>[String(i),m.name+' · '+m.group])
@@ -6,15 +6,22 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id})=>{
   const a=select('模型 A',choices,current),b=select('模型 B',choices,(current+1)%models.length)
   const backup=select('故障转移',[['','关闭故障转移'],...choices])
   const input=field('输入同一个问题，分别发送给两个模型','','area')
-  const results=el('div','compare-results')
+  const results=el('div','compare-results'),extrasRow=row()
+  extrasRow.hidden=true
   const run=btn('columns-2','开始对比',async()=>{
     const message=input.value.trim()
     const pair=[models[a.value],models[b.value]],fallback=models[backup.value]
     if(!message||a.value===b.value||pair.includes(fallback))throw Error('请填写问题并选择不同的模型')
     if(!await ask('compare',pair.map(m=>m.name).join(' / ')+(fallback?' · 备用 '+fallback.name:'')))return
+    extrasRow.hidden=true
     results.replaceChildren(hint('两个模型正在独立生成，可从运行列表分别停止。'))
     try{
       const rows=await api('compare',{message,models:pair,fallback})
+      show(rows,message)
+      await history()
+    }catch(e){results.replaceChildren();throw e}
+  },'primary')
+  function show(rows,message){
       results.replaceChildren()
       for(const t of rows){
         const box=el('section','studio-stack compare-column')
@@ -22,16 +29,55 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id})=>{
         const cost=usageTotals.format(t.costSummary??{value:t.cost??null},n=>n.toLocaleString('zh-CN',{maximumFractionDigits:6})+' '+info.insights.currency)
         box.append(el('strong','',(t.retried?'备用 · ':'')+t.model.name),
           hint(tokens+' Token · '+(t.speed?.toFixed(1)??'未知')+' Token/s · '+(cost==='未知'?'费用未知':cost)))
+        if(t.first!=null||t.duration!=null)box.append(hint([t.first!=null?'首字 '+t.first+' ms':'',t.duration!=null?'用时 '+(t.duration/1000).toFixed(2)+' s':''].filter(Boolean).join(' · ')))
         if(t.retried)box.append(hint('用量含原模型和备用模型，速度为备用模型的生成速度'))
         if(t.retries)box.append(hint('连接重试 '+t.retries+' 次 · 用量含各次请求'))
         if(t.text)box.append(comparisonAnswer(t.text))
         if(t.aborted||t.failed||t.error||!t.text)
           box.append(el('small',t.failed?'studio-error':'',t.error||(t.aborted?'已停止':t.failed?'请求失败':'没有文字输出')))
+        if(t.historyError)box.append(hint('对比索引保存失败，原会话仍可查阅'))
+        if(t.id)box.append(btn('messages-square','继续此会话',()=>{d.close();openChat(t.id,0,info.root,false,true,{navigate:true})}))
         results.append(box)
       }
-    }catch(e){results.replaceChildren();throw e}
-  },'primary')
-  area('并行对比',row(a,b),input,row(backup,run),hint('仅对比时生效。请求失败且没有输出时，备用模型最多重试一次，可能额外计费。'),results)
+      const columns=[...results.querySelectorAll('.comparison-answer')]
+      let syncing=false
+      const sync=providerSwitch('同步滚动',false,on=>sync.ariaChecked=String(on))
+      sync.hidden=columns.length!==2
+      for(const col of columns)col.onscroll=()=>{
+        if(syncing||sync.ariaChecked!=='true')return
+        const other=columns.find(n=>n!==col)
+        if(!other)return
+        syncing=true
+        other.scrollTop=col.scrollTop/Math.max(1,col.scrollHeight-col.clientHeight)*(other.scrollHeight-other.clientHeight)
+        requestAnimationFrame(()=>{syncing=false})
+      }
+      const download=btn('download','导出文本',()=>{
+        const a=el('a','')
+        a.href=URL.createObjectURL(new Blob([[message,...rows.map(t=>t.model.name+'\n'+(t.text||t.error||''))].join('\n\n')],{type:'text/plain;charset=utf-8'}))
+        a.download='Pi-Compare-'+Date.now()+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+      })
+      extrasRow.hidden=false
+      extrasRow.replaceChildren(sync,download)
+  }
+  const recent=el('div','studio-stack')
+  async function history(){
+    const list=await api('comparisons')
+    recent.replaceChildren()
+    if(!list.length)return
+    const entries=list.map(t=>btn('history',new Date(t.at).toLocaleString()+' · '+t.title,async()=>{
+      const rows=await api('comparisons',{key:t.key})
+      input.value=rows[0].question
+      for(const [i,select] of [a,b].entries()){
+        const index=models.findIndex(m=>m.id===rows[i].model.id&&m.provider===rows[i].model.provider)
+        if(index>=0)select.value=String(index)
+      }
+      show(rows,rows[0].question);results.scrollIntoView({block:'nearest'})
+    }))
+    recent.append(settingsDetails('最近对比 · '+list.length,...entries))
+  }
+  if(models.length<2){run.disabled=true;panel.append(hint('并行对比需要至少两个已启用的模型。生成参数仍可单独设置。'))}
+  area('并行对比',row(a,b),input,row(backup,run),hint('仅对比时生效。请求失败且没有输出时，备用模型最多重试一次，可能额外计费。'),results,extrasRow,recent)
+  await history()
   const target=select('选择要管理的模型',choices,current)
   const fallback=select('普通聊天备用模型',[['','普通聊天 · 关闭故障转移'],...choices])
   const fields=[['temperature','温度 · 0–2'],['topP','Top P · 0–1'],['output','最大输出 · Token']].map(([key,label])=>[key,field(label,'','number')])
@@ -63,6 +109,9 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id})=>{
     const idx=models.findIndex(m=>m.id===prefs.fallback?.id&&m.provider===prefs.fallback?.provider)
     fallback.value=idx<0?'':String(idx)
     if(key===target.value)for(const [name,f] of fields)f.value=prefs[name]??''
+    const snapshot=()=>JSON.stringify([...fields,...advanced].map(([,el])=>el.value).concat([stop.value,headers.value,params.value,usage.ariaChecked,clear.ariaChecked,fallback.value]))
+    const initial=snapshot()
+    protect(()=>snapshot()!==initial)
     if(values)status.textContent='已保存，下次发送生效'
   }
   target.onchange=()=>load().catch(report)

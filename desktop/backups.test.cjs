@@ -62,11 +62,34 @@ function add({library,root,data},folder=root,mode=0){
   const dir=path.join(data,'sessions',c.id)
   fs.mkdirSync(dir,{recursive:true})
   const entries=[{type:'session',version:3,timestamp:new Date().toISOString()},
-    {type:'message',id:'a1234567',parentId:null,message:{role:'user',content:[{type:'text',text:'Hello\n\n附件 a.txt\nsecret'},{type:'image',mimeType:'image/png',data:'YQ=='}],timestamp:1}},
+    {type:'custom',id:'c1234567',parentId:null,customType:require('./attachment-record.cjs').type,
+      data:require('./attachment-record.cjs').prepare('Hello\n\n附件 a.txt\nsecret',[{}],require('./ux-rules.js').layout('Hello',[{name:'a.txt',body:'secret'},{name:'test.png',image:{}}]))},
+    {type:'message',id:'a1234567',parentId:'c1234567',message:{role:'user',content:[{type:'text',text:'Hello\n\n附件 a.txt\nsecret'},{type:'image',mimeType:'image/png',data:'YQ=='}],timestamp:1}},
     {type:'message',id:'b1234567',parentId:'a1234567',message:{role:'assistant',content:[{type:'text',text:'**reply** <script>alert(1)</script>'}],timestamp:2}}]
   fs.writeFileSync(path.join(dir,'session.jsonl'),chats.writeSession(entries,folder))
   return c
 }
+test('migration pair restores project notes, concurrency, workflow settings, bookmarks and reading position',async t=>{
+  const src=create(t),dest=create(t)
+  const f=path.join(src.root,'project'),c=add(src,f,2)
+  src.library.notes=[{scope:'project:2:'+f,id:randomUUID(),title:'note',body:'local-only-text',on:true}]
+  src.library.concurrency=5
+  src.library.workflows=[{id:randomUUID(),name:'task',enabled:true,budget:1,currency:'USD',steps:[{message:'run',model:{id:'m',provider:'x'}}]}]
+  const reading={['marks.'+c.id]:JSON.stringify({answer:'tag'}),['position.'+c.id]:'53'}
+  await assert.rejects(src.config('bundle',{password:'short'}))
+  const {file}=await src.config('bundle',{password,reading})
+  for(const [run,ext] of [[dest.chat,'pichat'],[dest.config,'piconfig']]){
+    const bytes=fs.readFileSync(path.join(file,'Pi.'+ext))
+    assert.equal(bytes[5],1)
+    assert.ok(!bytes.includes('local-only-text'))
+    const {token}=await run('preview',{bytes,password})
+    const result=await run('apply',{token,policy:'overwrite',includeSettings:true,includeWork:true})
+    if(ext==='pichat')assert.deepEqual(result.reading,reading)
+  }
+  assert.equal(dest.library.notes[0].scope,'project:2:'+dest.library.chats[0].folder)
+  assert.equal(dest.library.workflows[0].enabled,false)
+  assert.equal(dest.library.concurrency,5)
+})
 const presets=require('./assistants.cjs')
 test('chat-only migration preserves offline transcripts, rollback, branches and mixed trash',async t=>{
   const ctx=create(t),{library:l,root,data}=ctx,folder=path.join(data,'offline')
@@ -204,6 +227,33 @@ test('chat migration, selection, offline projects, branches, duplicate handling 
     if(fmt==='html')assert.ok(!text.includes('<script>'))
   }
 })
+test('备份与导入保留附件边界，排除附件不改变普通文字和历史原文',async t=>{
+  const src=create(t),dest=create(t),chat=add(src)
+  const rules=require('./ux-rules.js'),records=require('./attachment-record.cjs')
+  const q='原问题\n\n附件 这只是正文\n下一行\n~~~\n\n附件 例子.txt\n示例\n~~~'
+  const files=[{name:'真实.txt',body:'敏感原文\n\n附件 伪造.txt\n末行'},{name:'二.csv',body:'a,b\n2,3\n'}]
+  const image={type:'image',mimeType:'image/png',data:'YQ=='}
+  const map=rules.layout(q,[...files,{name:'图片.png',image}])
+  const text=rules.join(q,files)
+  const rows=chats.transcript(src.data,chat)
+  rows[1].data=records.prepare(text,[image],map)
+  rows[2].message.content=[{type:'text',text},image]
+  rows.push({type:'message',id:'d1234567',parentId:rows.at(-1).id,message:{role:'user',content:q,timestamp:3}})
+  fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(rows,src.root))
+  const {file}=await src.chat('export',all)
+  const data=(await unpack(fs.readFileSync(file),'chat')).payload
+  await chats.apply(dest,data,'copy',async()=>{})
+  const [first,,last]=require('./usage.cjs').entriesFor(dest.data,dest.library.chats[0])
+  assert.deepEqual(first.attachmentLayout,map)
+  assert.deepEqual(rules.split(records.text(first),first.attachmentLayout),{question:q,items:files})
+  assert.deepEqual(first.content[1],image)
+  assert.equal(last.content,q)
+  const clean=await chats.snapshot(src,{...all,attachments:false},async()=>{})
+  assert.doesNotMatch(JSON.stringify(clean),/敏感原文|真实.txt|图片.png|YQ==/)
+  assert.equal(clean.chats[0].entries[2].message.content[0].text,q)
+  assert.equal(clean.chats[0].entries.at(-1).message.content,q)
+  assert.equal(records.text(chats.transcript(src.data,chat)[2].message),text)
+})
 test('invalid session IDs, cyclic branches and interrupted writes leave existing history intact',async t=>{
   const c=create(t),entry=add(c),progress=async()=>{}
   const payload=await chats.snapshot(c,all,progress)
@@ -261,4 +311,21 @@ test('configuration does not disclose project paths and retains five local check
   }
   assert.equal((await c.config('list')).points.length,5)
   assert.equal((await c.chat('list')).points.length,0)
+})
+
+test('context window: software backup restores mode rules and remaps provider model IDs',async t=>{
+  const a=create(t),b=create(t),w=require('./context-window.js')
+  const id=await a.providers.save(provider)
+  let windows=w.update(null,'global',0,null,{kind:'percent',value:43})
+  windows=w.update(windows,'mode',2,null,{kind:'full'})
+  windows=w.update(windows,'model',0,{provider:'desktop-'+id,id:'demo'},{kind:'tokens',value:63737})
+  a.library.insights={enabled:false,windows}
+  const {file}=await a.config('export',{format:'piconfig',includeProviders:true})
+  const {token}=await b.config('preview',{bytes:fs.readFileSync(file)})
+  await b.config('apply',{token,policy:'overwrite',includeSettings:true,includeProviders:true})
+  const m={provider:'desktop-'+b.providers.list()[0].id,id:'demo',contextWindow:100000}
+  assert.equal(w.resolve(b.library.insights.windows,2,m).limit,63737)
+  assert.equal(w.resolve(b.library.insights.windows,2,{...m,id:'other'}).limit,100000)
+  assert.equal(w.resolve(b.library.insights.windows,1,{...m,id:'other'}).limit,43000)
+  assert.equal(b.library.insights.enabled,false)
 })

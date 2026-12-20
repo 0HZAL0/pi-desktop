@@ -47,7 +47,7 @@ function backupPage(kind,selection={}){
   panel.append(tabs,content,progress,status)
   const summary=el('small','backup-count')
   const opts={format:ext,scope:selection.id?'chats':selection.folder?'projects':'all',
-    assistants:[],includeAssistants:false,modes:selection.mode==null?[0,1,2]:[selection.mode],projects:[],chats:selection.id?[selection.id]:[],
+    assistants:[],includeAssistants:false,includeWork:false,modes:selection.mode==null?[0,1,2]:[selection.mode],projects:[],chats:selection.id?[selection.id]:[],
     archived:true,trash:false,attachments:true,includeProviders:false,includeKeys:false,encrypted:false}
   const hint=text=>el('small','',text)
   const date=time=>new Date(time).toLocaleString('zh-CN',{hour12:false})
@@ -121,7 +121,7 @@ function backupPage(kind,selection={}){
   }
   function exportOptions(){
     const passwordBox=password(true)
-    const refreshPassword=()=>passwordBox.area.hidden=!(isConfig?opts.includeKeys:opts.format===ext&&opts.encrypted)
+    const refreshPassword=()=>passwordBox.area.hidden=!(isConfig?opts.includeKeys||opts.includeWork:opts.format===ext&&opts.encrypted)
     if(isConfig){
       const card=el('div','backup-card')
       card.append(el('strong','','软件设置'),hint('包含外观与侧栏、插件、通知与音频、附件限制、更新和回收站设置，以及模型偏好与匹配规则。不含聊天记录和登录凭据。'))
@@ -131,7 +131,8 @@ function backupPage(kind,selection={}){
         keys.hidden=!on
         if(!on){opts.includeKeys=false;keys.ariaChecked='false'}
         refreshPassword()
-      }),keys)
+      }),keys,toggle(opts,'includeWork','加密工作资料 · 提示词、记忆、文档、工作流、模型参数、MCP 和 Skills',refreshPassword),
+        hint('工作资料可能包含工具令牌和请求头。迁移建议先导出加密聊天，再导入工作资料。工作流与工具需重新启用。用量库、检查点、队列、执行历史和项目文件另行保留。'))
     }else{
       const selectionArea=el('div','backup-selection')
       const modesBar=el('div','backup-chips')
@@ -180,7 +181,7 @@ function backupPage(kind,selection={}){
       const detail=hint('')
       function formatHint(){
         encryption.hidden=opts.format!==ext
-        detail.textContent=opts.format===ext?'完整备份可导入 Pi Desktop。文件与工具结果可能含有隐私内容。':'阅读格式不能重新导入，且不加密。分享前请检查聊天和工具输出。'
+        detail.textContent=opts.format===ext?'加密备份还会包含收藏和阅读位置。文件与工具结果可能含有隐私内容。':'阅读格式不能重新导入，且不加密。分享前请检查聊天和工具输出。'
         refreshPassword()
       }
       const scopes=el('div','')
@@ -192,17 +193,34 @@ function backupPage(kind,selection={}){
       drawScopes()
       content.append(scopes,
         modesBar,selectionArea,summary,toggle(opts,'archived','包含归档会话',choose),toggle(opts,'trash','包含回收站',choose),
-        toggle(opts,'attachments','包含已保存的附件'),hint('导出格式'),
+        toggle(opts,'attachments','包含已保存的附件'),hint('关闭后会移除图片和有附件记录的文字。旧消息中无法区分的附件文字会保留，分享前请核对正文。'),hint('导出格式'),
         segments({pichat:'备份',md:'MD',html:'HTML',json:'JSON',txt:'TXT'},opts.format,v=>{opts.format=v;formatHint()}),detail,encryption)
       choose()
       formatHint()
+    }
+    if(isConfig){
+      const bundle=password(true)
+      const args={}
+      const box=settingsDetails('一键迁移备份',hint('生成两个加密文件。包含软件配置、助手、提供商、工作资料（含工具令牌及请求参数）、全部聊天、附件、回收站、收藏和阅读位置。请分别导入聊天与配置。'),
+        toggle(args,'includeKeys','同时备份提供商 API 密钥'),bundle.area,
+        action('导出迁移备份',()=>{
+          const password=bundle.read()
+          if(!password)return
+          const reading=Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(marks|position)\./.test(k)))
+          run('bundle',{...args,password,reading},r=>{
+            for(const field of bundle.area.querySelectorAll('input'))field.value=''
+            message('迁移备份已保存 · '+r.file)
+          })
+        }))
+      content.prepend(box)
     }
     refreshPassword()
     content.append(passwordBox.area,action(isConfig?'导出软件配置':'导出聊天记录',()=>{
       const password=passwordBox.area.hidden?'':passwordBox.read()
       if(password===undefined)return
       if(!isConfig&&opts.scope!=='all'&&!opts[opts.scope].length)return message('请先选择要导出的内容',true)
-      run('export',{...opts,password},result=>{
+      const reading=!isConfig&&password?Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(marks|position)\./.test(k))):undefined
+      run('export',{...opts,password,reading},result=>{
         message('导出成功 · '+result.file)
         for(const field of passwordBox.area.querySelectorAll('input'))field.value=''
       })
@@ -235,6 +253,7 @@ function backupPage(kind,selection={}){
         card.append(list)
       }
       content.append(toggle(options,'includeSettings','软件设置'))
+      if(result.work)content.append(toggle(options,'includeWork','工作资料与敏感参数 · '+result.work.notes+' 条资料、'+result.work.tasks+' 个工作流'),hint('导入后工具授权和定时将关闭。请核对备用模型、服务地址及关联项目。'))
       if(result.assistantCount)content.append(toggle(options,'includeAssistants','聊天助手及提示词 · '+result.assistantCount))
       if(result.hasProviders)content.append(toggle(options,'includeProviders','提供商配置'))
       if(result.keys)content.append(toggle(options,'includeKeys','API 密钥'))
@@ -247,6 +266,7 @@ function backupPage(kind,selection={}){
     }
     content.append(hint('覆盖前自动创建本地恢复点。'),action('确认导入',()=>run('apply',options,async r=>{
       const resultText=isConfig?(options.includeSettings?'软件设置 · ':'')+(options.includeAssistants?'聊天助手 · ':'')+r.imported+' 个提供商 · '+r.secrets+' 个密钥':r.imported+' 个会话'
+      if(r.reading)for(const [k,v] of Object.entries(r.reading))localStorage.setItem(k,v)
       inventory=await request('list')
       draw()
       message('导入完成 · '+resultText+' · 跳过 '+r.skipped+' · 失败 0')

@@ -16,6 +16,7 @@ function row(name,icon,click){
 }
 function update(error){
   message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 '+config.limitMB+' MB')
+  if(!error&&!loading&&config.kind==='attachments'&&!selected.size)message.textContent='文档、源码、图片和媒体 · 合计不超过 '+config.limitMB+' MB'
   if(!error&&!loading&&config.kind==='sound')message.textContent=selected.size?'已选择一个音频文件':'MP3、WAV、OGG、FLAC · 不超过 10 MB'
   if(!error&&!loading&&config.kind==='avatar')message.textContent=selected.size?'已选择一张图片':'PNG、JPG、WebP、GIF · 不超过 '+config.limitMB+' MB'
   if(!error&&!loading&&backup)message.textContent=selected.size?[...selected][0].split('\\').pop():'请选择 .'+(config.kind==='assistant'?'json':config.kind)+' 文件'
@@ -39,7 +40,8 @@ function render(){
       if(full===droppedFolder)b.setAttribute('aria-pressed','true')
       frag.append(b)
     }else{
-      const b=row(item.name,/\.(png|jpe?g|gif|webp)$/i.test(item.name)?'Image':'FileText',()=>{
+      const b=row(item.name,/\.(png|jpe?g|gif|webp)$/i.test(item.name)?'Image':'FileText',event=>{
+        if(event.detail>1&&selected.has(full))return
         entries.querySelector('.located')?.classList.remove('located')
         if(selected.has(full))selected.delete(full)
         else{
@@ -124,7 +126,7 @@ function enableDrop(){
     e.preventDefault()
     clear()
     const files=Array.from(e.dataTransfer.files)
-    if(files.length)browse(null,config.kind==='files'?files:files.slice(0,1))
+    if(files.length)browse(null,['files','attachments'].includes(config.kind)?files:files.slice(0,1))
   }
 }
 async function init(){

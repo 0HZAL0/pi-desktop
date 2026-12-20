@@ -253,7 +253,7 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #effort span::before{content:"\200b";font-size:14px}
 #effort:disabled{opacity:.55}
 body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #effort{background:var(--hover)}
-#model-menu,#effort-menu,#quick-menu,#assistant-menu{
+#model-menu,#effort-menu,#quick-menu,#assistant-menu,#permission-menu,#attachment-menu{
   position:fixed;position-area:top span-left;inset:auto;
   place-self:end;margin:0 0 8px;width:332px;max-width:calc(100% - 12px);max-height:min(400px,100% - 56px);
   padding:var(--menu-pad);background:var(--popover-bg);color:var(--ink);border:1px solid var(--line);
@@ -526,6 +526,8 @@ dialog[aria-labelledby="heading"][open]{display:flex}
   margin-inline:calc(-1 * var(--row-pad)) calc(var(--bar-gap) - var(--panel-pad))
 }
 #list:empty{display:none}
+#list .preference-group{margin:12px 0 4px;padding-inline:var(--row-pad);font-size:12px;color:var(--soft);font-weight:600}
+#list .preference-group:not(:first-child){border-top:1px solid var(--line);padding-top:16px}
 #list p{color:var(--soft);padding:0 var(--s2);line-height:1.7}
 .row{display:flex;align-items:center}
 .managing #list>button,.row button:first-child{width:100%;min-width:0;padding:var(--s3) var(--row-pad);gap:var(--s3);overflow-wrap:anywhere}

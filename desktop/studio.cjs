@@ -54,6 +54,27 @@ function github(raw){
   if(!/^\/[\w.-]+\/[\w.-]+\/[^/]+\/(.*\/)?SKILL\.md$/i.test(u.pathname)||u.search)throw Error('请填写 GitHub 上的 SKILL.md 文件链接')
   return 'https://raw.githubusercontent.com'+u.pathname
 }
+async function skillFolder(folder){
+  const path=require('node:path'),fs=require('node:fs/promises')
+  let size=0,files=0
+  async function read(file){
+    const stat=await fs.lstat(file)
+    if(!stat.isFile()||stat.nlink>1||(size+=stat.size)>200000||++files>40)throw Error('技能只支持普通 Markdown，最多 40 份、共 200 KB')
+    return fs.readFile(file,'utf8')
+  }
+  if(!(await fs.lstat(folder)).isDirectory())throw Error('请选择普通技能目录')
+  let body=await read(path.join(folder,'SKILL.md'))
+  const refs=path.join(folder,'references')
+  const stat=await fs.lstat(refs).catch(e=>{if(e.code!=='ENOENT')throw e})
+  if(stat?.isDirectory()){
+    for(const item of await fs.readdir(refs,{withFileTypes:true})){
+      if(!item.isFile()||!item.name.toLowerCase().endsWith('.md'))continue
+      body+='\n\n## references/'+item.name+'\n'+await read(path.join(refs,item.name))
+    }
+  }
+  if(!body.trim()||body.length>200000)throw Error('技能内容为空或超出上限')
+  return {id:randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||path.basename(folder),body,on:false}
+}
 function studio({library,save,owner,pick,test,root,storage,documents}){
   const persist=(key,value)=>{
     const old=library[key]
@@ -74,7 +95,7 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
   }
   const api={
     memory:require("./memory.cjs").memory({library,owner,persist,pick,root,documents}),
-    async resources({id,op,key,value,url,q,tool,args,token,command,server}){
+    async resources({id,op,key,value,url,q,tool,args,token,command,server,title,body:content}){
       const c=owner()
       if(!c||id!==c.id)throw Error('请重新打开当前会话')
       const name=scope(c)
@@ -82,7 +103,29 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
       const change=patch=>expose(persist('resources',{...all(),[name]:{...config(),...patch}})[name])
       const patch=(k,target,diff)=>change({[k]:config()[k].map(t=>t.id===target?{...t,...diff}:t)})
       const log=(title,ok)=>change({log:[{title,ok,time:Date.now()},...(config().log||[])].slice(0,40)})
+      const unique=(name,item,skip)=>{
+        const same=t=>name==='skills'?t.body.trim()===item.body.trim()||item.source&&item.source===t.source:
+          item.command?t.command?.toLowerCase()===item.command.toLowerCase()&&JSON.stringify(t.args)===JSON.stringify(item.args):item.url===t.url
+        if(config()[name].some(t=>t.id!==skip&&same(t)))throw Error(name==='skills'?'相同技能已添加，请编辑或更新原技能':'服务已添加，请编辑已有配置')
+      }
       if(op==='get')return expose(config())
+      if(op==='edit'&&key==='mcp'){
+        const old=config().mcp.find(t=>t.id===server)
+        if(!old)throw Error('服务已移除')
+        const spec=old.command?localSpec(command,JSON.parse(args||'[]')):{url:endpoint(url).href}
+        unique(key,spec,server)
+        const item={...spec,id:server,title:String(title||'').trim().slice(0,80),on:false,allowed:[],tools:[]}
+        if(spec.url===old.url)item.secret=old.secret
+        return change({mcp:config().mcp.map(t=>t===old?item:t)})
+      }
+      if((op==='edit'||op==='rollback')&&key==='skills'){
+        const old=config().skills.find(t=>t.id===value)
+        if(!old)throw Error('技能已移除')
+        const body=op==='rollback'?old.previous:content
+        if(!body?.trim()||body.length>200000)throw Error('技能不能为空或超过 20 万字')
+        unique(key,{body},old.id)
+        return patch(key,old.id,{body,previous:old.body,title:String(title||old.title).slice(0,80),on:false})
+      }
       if(op==='auto')return change({auto:!!value})
       if(op==='permission'){
         const t=config().mcp.find(s=>s.id===server)
@@ -99,28 +142,49 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
           ...t.url?{url:endpoint(t.url).href}:localSpec(t.command,t.args),id:randomUUID(),on:false
         }))
         if(!next.length)throw Error('未找到 mcpServers，认证请单独设置')
-        return change({mcp:[...config().mcp,...next]})
+        const seen=new Set(config().mcp.map(t=>t.url))
+        const added=next.filter(t=>!seen.has(t.url)&&seen.add(t.url))
+        if(!added.length)throw Error('所有服务均已添加')
+        return change({mcp:[...config().mcp,...added]})
       }
       if(op==='auth'){
         const secret=token?storage.encryptString(token).toString('base64'):''
         return patch('mcp',server,{secret})
       }
-      if(op==='github'||op==='refresh'){
+      if(op==='directory'&&key==='skills'){
+        const dir=await documents('folder')
+        if(!dir)return
+        const item=await skillFolder(dir)
+        if(owner()!==c)throw Error('会话已切换')
+        unique(key,item)
+        return change({skills:[...config().skills,item]})
+      }
+      if(op==='github'||op==='refresh'||op==='previewUpdate'){
         const old=config().skills.find(t=>t.id===value)
         const source=github(old?.source||url)
         const body=test?'# 示例技能\n按顺序整理任务。':(await request(source)).text
         if(body.length>200000)throw Error('技能文件过大')
         const item={id:value||randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||source.split('/').at(-2),source,body,on:false}
+        if(owner()!==c)throw Error('会话已切换')
+        unique('skills',item,old?.id)
+        if(op==='previewUpdate')return {body,title:item.title}
+        if(old)item.previous=old.body
         return old?patch('skills',value,item):change({skills:[...config().skills,item]})
       }
       if(op==='read')return change({read:!!value})
       if(op==='search')return change({search:value?endpoint(value).href:''})
       if(op==='add'){
-        if(key==='mcp')return change({mcp:[...config().mcp,{id:randomUUID(),...(command?localSpec(command,JSON.parse(args||'[]')):{url:endpoint(url).href}),on:false}]})
+        if(key==='mcp'){
+          const item={id:randomUUID(),...(command?localSpec(command,JSON.parse(args||'[]')):{url:endpoint(url).href}),on:false}
+          unique('mcp',item)
+          return change({mcp:[...config().mcp,item]})
+        }
         const file=(await pick())?.[0]
         if(!file)return expose(config())
         if(!/\.md$/i.test(file.name))throw Error('请选择 SKILL.md 文件')
         const body=file.bytes.toString('utf8')
+        if(owner()!==c||!body.trim()||body.length>200000)throw Error('会话已切换或技能内容为空、超过 20 万字')
+        unique('skills',{body})
         return change({skills:[...config().skills,{id:randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||file.name,body,on:false}]})
       }
       if(['mcp','skills'].includes(key)&&['toggle','remove'].includes(op))
@@ -150,7 +214,7 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
             if(t.secret)init.headers.Authorization='Bearer '+storage.decryptString(Buffer.from(t.secret,'base64'))
             return request(address,init,id)
           })
-          if(!tool)patch('mcp',t.id,{tools:rows,allowed:(t.allowed||[]).filter(n=>rows.some(r=>r.title===n))})
+          if(!tool)patch('mcp',t.id,{tools:rows,checkedAt:Date.now(),allowed:(t.allowed||[]).filter(n=>rows.some(r=>r.title===n))})
           log(label,true)
           return rows
         }catch(e){log(label,false);throw e}

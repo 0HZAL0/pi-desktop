@@ -15,16 +15,16 @@ function versionParts(version){
     throw Error('无法识别发布版本号')
   return version.replace(/^v/,'').split('.').map(Number)
 }
-function releaseInfo(release,current,arch=process.arch){
+function releaseInfo(release,current,arch=process.arch,portable=false){
   if(release.draft||release.prerelease)return null
   const v=versionParts(release.tag_name),local=versionParts(current)
   const diff=v.findIndex((n,i)=>n!==local[i])
   if(diff<0||v[diff]<local[diff])return null
   if(!['x64','arm64'].includes(arch))throw Error('暂不支持当前处理器架构的自动更新')
-  const installer='Pi-Desktop-Setup-'+arch+'.exe'
+  const installer=portable?'Pi-Desktop-Portable-'+arch+'.zip':'Pi-Desktop-Setup-'+arch+'.exe'
   const asset=release.assets?.find(a=>a.name===installer&&a.state==='uploaded')
   if(!asset||!Number.isSafeInteger(asset.size)||asset.size<=0||asset.size>1024**3||
-     !/^sha256:[a-f0-9]{64}$/.test(asset.digest))throw Error('新版缺少可校验的 Windows '+arch+' 安装包，请查看发布页')
+     !/^sha256:[a-f0-9]{64}$/.test(asset.digest))throw Error(portable?'新版尚无可校验的便携版 ZIP，请查看发布页':'新版缺少可校验的 Windows '+arch+' 安装包，请查看发布页')
   return {version:v.join('.'),size:asset.size,hash:asset.digest.slice(7),
     url:releases+'/download/'+release.tag_name+'/'+installer}
 }
@@ -40,7 +40,8 @@ function verify(file,release){
   }finally{fs.closeSync(fd)}
 }
 
-function createUpdater({version,dir,preferences={},save,notify,fetch,install,now=Date.now}){
+function createUpdater({version,dir,preferences={},save,notify,fetch,install,now=Date.now,portable=false}){
+  if(portable)install=null
   // A running Windows installer cannot remove its own executable.
   function cleanup(){
     if(!install||!fs.existsSync(dir))return
@@ -85,7 +86,7 @@ function createUpdater({version,dir,preferences={},save,notify,fetch,install,now
       const response=await fetch(latest,{headers:{Accept:'application/vnd.github+json','User-Agent':'Pi-Desktop/'+version},
         cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)})
       if(!response.ok)throw Error('GitHub 请求失败（HTTP '+response.status+'）')
-      release=releaseInfo(await response.json(),version)
+      release=releaseInfo(await response.json(),version,process.arch,portable)
       state.checkedAt=now()
       try{save({...prefs,checkedAt:state.checkedAt})}
       catch(e){console.error('无法保存检查时间',e.message)}

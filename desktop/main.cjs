@@ -1,5 +1,9 @@
-const {app,BrowserWindow,ipcMain,shell,Menu,net,safeStorage,Notification}=require('electron')
+const {app,BrowserWindow,ipcMain,shell,Menu,net,Notification}=require('electron')
+const portable=require('../package.json').portable?require('./portable/entry.cjs'):null
+const safeStorage=portable?portable.storage:require('electron').safeStorage
 const alerts=require('./reminders.cjs')
+const contextWindows=require('./context-window.js')
+const limits=require('./context-budget.cjs')
 const prompts=require('./system-prompts.cjs')
 const assistants=require('./assistants.cjs')
 let migrationWarning=''
@@ -11,51 +15,57 @@ const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const appDir=path.resolve(__dirname,'..')
 const appVersion=require('../package.json').version
-const appId='io.github.0hzal0.pi-desktop'
+const appId=portable?.appId||'io.github.0hzal0.pi-desktop'
 const appIcon=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(appDir,'build','icon.ico')
 const windowColors=dark=>dark
   ?{color:'#191919',symbolColor:'#eee'}
   :{color:'#faf9f5',symbolColor:'#444'}
-const test=process.argv.includes('--smoke')
-app.setName('Pi Desktop')
-if(process.platform==='win32'){
+const test=!portable&&process.argv.includes('--smoke')
+if(!portable)app.setName('Pi Desktop')
+if(!portable&&process.platform==='win32'){
   app.setAppUserModelId(appId)
   app.setToastActivatorCLSID('{53B8AC4A-2432-4851-AFC6-CB494EF8E425}')
 }
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
 const data=app.getPath('userData'), index=path.join(data,'library.json')
 // Keep the installed application immutable and work in a user-owned directory.
-const root=app.isPackaged&&!test?path.join(data,'workspace'):appDir
+const root=portable?.root||(app.isPackaged&&!test?path.join(data,'workspace'):appDir)
 if(root!==appDir)fs.mkdirSync(root,{recursive:true})
 const library=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):{chats:[],folders:[root]}
+if(portable&&fs.existsSync(index)&&(!library.portable?.root||!library.portable.profile||!library.projectsByMode))
+  throw Error('便携版会话索引缺少路径信息，已停止载入。请从备份恢复或通过导入功能迁移安装版数据。')
 const migrateProjects=!library.projectsByMode&&fs.existsSync(index)
 // Seed each mode once from the previous global preference.
 library.lastModelByMode??=library.lastModel?{0:library.lastModel,1:library.lastModel,2:library.lastModel}:{}
 const {initProjects,replaceGroup}=require('./projects.cjs')
-initProjects(library,root)
+// Seed only the previous root. The portable migration maps it to the new location.
+initProjects(library,portable&&library.portable?library.portable.root:root)
 function save(){
+  if(portable)return portable.replace(index,JSON.stringify(library))
   fs.writeFileSync(index+'.tmp',JSON.stringify(library))
   fs.renameSync(index+'.tmp',index)
 }
-const trash=require('./trash.cjs')({library,root,data,save})
+if(portable)migrationWarning=portable.relocate(library,save)||''
+for(const n of library.notes||[])if(n.scope==='assistant:undefined')n.scope='assistant:'
+const windows=new Map()
+const trash=require('./trash.cjs')({library,root,data,save,removed:ids=>broadcast({type:'purged',ids})})
 const defaultMB=5,maxMB=100
 const validLimit=mb=>Number.isInteger(mb)&&mb>=1&&mb<=maxMB
 function attachmentLimit(){
   const mb=validLimit(library.attachmentMB)?library.attachmentMB:defaultMB
   return {mb,bytes:mb*1024*1024,defaultMB,maxMB}
 }
-const windows=new Map()
 const systemUser=test?'Alex':os.userInfo().username
 const displayName=()=>library.displayName||systemUser
 const catalog=require('./catalog.cjs').createCatalog(data,(...args)=>net.fetch(...args))
 require('./prices.js').set(catalog.rates())
 const providers=require('./providers.cjs').createProviders(data,safeStorage,(...args)=>net.fetch(...args),catalog)
 const counters=require('./usage.cjs')
-const ledger=counters.openUsage(data,library,root,providers)
-const installed=app.isPackaged&&!test&&process.platform==='win32'&&
+const ledger=counters.openUsage(data,library,root,providers,portable?.identity)
+const installed=!portable&&app.isPackaged&&!test&&process.platform==='win32'&&
   fs.existsSync(path.join(path.dirname(process.execPath),'Uninstall Pi Desktop.exe'))
 const updater=createUpdater({
-  version:appVersion,dir:path.join(data,'updates'),preferences:library.updates,
+  version:appVersion,portable:!!portable,dir:path.join(data,'updates'),preferences:library.updates,
   save(prefs){
     const before=library.updates
     library.updates=prefs
@@ -121,7 +131,7 @@ const reminders=alerts.reminders({
 })
 const historyBackup=require('./backup-chats.cjs')
 const backups=require('./backups.cjs').createBackups({
-  library,root,data,storage:safeStorage,version:appVersion,providers,updater,catalog,toneFile,save,
+  library,root,data,portable,storage:safeStorage,version:appVersion,providers,updater,catalog,toneFile,save,
   busy:()=>[...windows.values()].some(r=>r.busy()),
   pick:(win,kind)=>pick(win,kind,{start:app.getPath('downloads')}),
   progress:(win,progress)=>win.webContents.send('pi-event',{type:'backup-progress',progress}),
@@ -134,7 +144,7 @@ const backups=require('./backups.cjs').createBackups({
 const workflows=require('./workflows.cjs').workflows({library,save,pool:()=>windows.values().next().value,locked:()=>backups.locked(),
   previousText:id=>{
     const c=library.chats.find(t=>t.id===id)
-    const last=c&&counters.entriesFor(data,c).findLast(t=>t.role==='assistant')
+    const last=c&&counters.entriesFor(data,c).find(t=>t.role==='assistant'&&t.stopReason!=='error'&&!t.errorMessage)
     return last?.content?.filter?.(p=>p.type==='text').map(p=>p.text).join('\n')
   }
 })
@@ -166,7 +176,7 @@ function createRuntime(win,initialId,deliver){
   }
   const approvals=new Map(),tools=new Map()
   let proc,current,serial=0,writingId,stale=false,reply,cancelled
-  const edits=require('./changes.cjs').changes({data,library,save,send,storage:safeStorage})
+  const edits=require('./changes.cjs').changes({data,library,save,send,storage:safeStorage,identity:portable?.identity})
   const mode=()=>current?.mode??0
   const projects=()=>library.projectsByMode[mode()]
   const unlinked=folder=>!!projects().projectMeta[folder]?.unlinked
@@ -193,7 +203,7 @@ function createRuntime(win,initialId,deliver){
     const chats=library.chats.filter(inMode)
     const profiles=(library.assistants||[]).map(({id,name,avatar,deleted})=>({id,name,avatar,deleted}))
     const {folders,projectMeta}=projects()
-    return {prices:catalog.rates(),permission:mode()===2?edits.policy(current):'read',insights:counters.prefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
+    return {portable:!!portable,prices:catalog.rates(),projectIdentity:current?.folder&&portable?portable.identity(current.folder):current?.folder,permission:mode()===2?edits.policy(current):'read',insights:counters.prefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
@@ -239,7 +249,10 @@ function createRuntime(win,initialId,deliver){
     settled()
     const p=proc
     proc=null
-    p?.kill()
+    // The Pi RPC agent performs its own shutdown on stdin EOF. The off-drive
+    // worker also waits for any remaining processes before it requests removal.
+    if(portable?.exiting)p?.stdin.end()
+    else p?.kill()
     for(const job of pending.values()) job.reject(Error('Pi 已断开'))
     pending.clear()
   }
@@ -253,20 +266,40 @@ function createRuntime(win,initialId,deliver){
   }
   function send(event){
     if(event.type==='text')liveText+=event.delta
-    if(event.type==='approval')approvals.set(event.id,event)
+    if(event.type==='approval'){
+      approvals.set(event.id,event)
+      send({type:'tool-progress',tool:{...tools.get(event.id),id:event.id,name:event.tool==='resource'?'desktop_resource':event.tool,phase:'waiting'}})
+    }
     if(event.type==='tool-progress'){
       const t=event.tool,prev=tools.get(t.id)
-      tools.set(t.id,{...t,command:t.command||prev?.command,path:t.path||prev?.path})
+      if(t.phase!=='end'){
+        if(approvals.has(t.id))t.phase='waiting'
+        else if(prev?.phase==='denied')t.phase='denied'
+        else if(t.phase==='start'&&['write','edit','bash','desktop_resource'].includes(t.name)&&!prev)t.phase='checking'
+      }
+      if(prev?.phase==='denied')t.denied=true
+      event.tool={...t,command:t.command||prev?.command,path:t.path||prev?.path}
+      tools.set(t.id,event.tool)
     }
     if(['text','summary','summary-end','answer-end'].includes(event.type))event.liveId=liveId
     deliver(event)
   }
   let summaryStart,summaryMs,publicText=''
-  let retry
+  let retry,budgetError
+  function windowFor(m=activeModel){return contextWindows.resolve(library.insights?.windows,mode(),m)}
+  function setWindows(windows,windowRequest){
+    const previous=library.insights
+    if(JSON.stringify(contextWindows.clean(previous?.windows))===JSON.stringify(windows))
+      return windowRequest?{unchanged:true}:counters.prefs(previous)
+    library.insights={...counters.prefs(previous),windows}
+    try{save()}catch(e){library.insights=previous;throw e}
+    broadcast({type:'insights',prefs:library.insights,windowRequest})
+    return library.insights
+  }
   async function completeTurn(e){
     const owner=writingId
     if(!owner)return
-    if(retry?.target&&!retry.blocked&&!retry.used&&!e.aborted&&!cancelled&&!liveText&&
+    if(retry?.target&&(!retry.images?.length||retry.target.input?.includes("image"))&&!retry.blocked&&!retry.used&&!e.aborted&&!cancelled&&!liveText&&
       reply?.stopReason==='error'&&!reply.content?.some(p=>p.type==='toolCall'||p.type==='text'&&p.text)){
       const state=retry,target=state.target
       state.used=true
@@ -278,25 +311,38 @@ function createRuntime(win,initialId,deliver){
         const marker='[Pi Desktop · 备用重试 '+randomUUID()+']'
         current.fallbacks={...current.fallbacks,[marker]:target.name}
         save()
-        await promptControl('generation',generationFor(target))
+        await promptControl('compaction-policy',nativeCompact())
+        const backup=generationFor(target)
+        backup.budget.floor=limits.checkTurn(backup.budget,state.used,state.message,state.images,state.system)
+        await promptControl('generation',backup)
         if(owner!==writingId||cancelled)throw Error('已取消')
         send({type:'fallback',model:activeModel,fallbacks:current.fallbacks})
         const result=await rpc('prompt',{message:marker,images:[]})
         if(result?.disposition!=='handled')return
-      }catch{if(owner!==writingId)return}
+      }catch(e){
+        if(owner!==writingId)return
+        if(/窗口|上下文/.test(e.message)){
+          budgetError='备用模型 · '+e.message
+          send({type:'budget-error',error:budgetError})
+        }
+      }
     }
     if(owner!==writingId)return
+    const changed=retry?.policy!==library.insights
     settled(e.aborted?null:'done')
-    send({type:'done',failed,aborted:!!e.aborted||cancelled})
+    send({type:'done',skipThreshold:changed,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted||cancelled})
     retry=null
   }
   const params=require('./parameters.cjs')
-  const generationFor=m=>params.decode(library.generation?.[JSON.stringify([m.provider,m.id])]||{},m,safeStorage)
+  const generationFor=m=>{
+    const generation=params.decode(library.generation?.[contextWindows.key(m)]||{},m,safeStorage)
+    return {...generation,budget:limits.budget(library.insights,mode(),m,generation)}
+  }
   let liveId
   let compressing=false,started=0,firstByte=null,requestStart=0
   function nativeCompact(){
     const prefs=counters.prefs(library.insights)
-    return prefs.enabled&&prefs.policy==='native'
+    return prefs.enabled&&prefs.policy==='native'&&!windowFor().reduced
   }
   function identified(c,messages){
     const raw=c.title?counters.entriesFor(data,c):[]
@@ -305,7 +351,10 @@ function createRuntime(win,initialId,deliver){
     const visible=ms=>ms.filter(m=>m.role==='user'||m.role==='assistant')
     const saved=visible(raw),live=visible(messages)
     if(saved.length<=live.length&&saved.every((m,i)=>m.role===live[i].role&&m.timestamp===live[i].timestamp)){
-      for(let i=0;i<saved.length;i++)live[i].entryId=saved[i].entryId
+      for(let i=0;i<saved.length;i++){
+        live[i].entryId=saved[i].entryId
+        if(saved[i].attachmentLayout)live[i].attachmentLayout=saved[i].attachmentLayout
+      }
     }
     if(c.title&&!writingId)try{ledger.ingest(c);ledger.attachLiveIds(c,messages)}catch{send({type:'meter-error'})}
     return counters.history(messages)
@@ -357,24 +406,39 @@ function createRuntime(win,initialId,deliver){
         error:counters.sanitize(e.errorMessage||e.finalError),aborted:e.aborted})
     }
   }
+  function environment(c){
+    if(!portable)return process.env
+    const id=c.mode===2&&library.projectsByMode[2].projectMeta[c.folder]?.pythonId
+    return portable.environment(id||undefined)
+  }
   function start(chat,custom){
     stop()
+    portable?.check(chat.folder)
     const dir=path.join(data,'sessions',chat.id)
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
     if(chat.mode!==2)args.push('--no-context-files','--system-prompt','','--append-system-prompt','')
+    if(portable&&chat.mode===2&&!portable.pythonError&&portable.hasBash())args.push('--append-system-prompt',
+      'Portable Windows environment with Git Bash and Python 3.13. Use python to run scripts and python -m pip install for project dependencies. Packages persist on the portable drive. Do not modify system Python, global PATH or the bundled runtime.')
     if(chat.mode===0)args.push('--tools','desktop_resource')
     else if(chat.mode===1)args.push('--tools','read,grep,find,ls,desktop_resource')
+    else if(portable&&(!portable.hasBash()||portable.pythonError))args.push('--tools','read,grep,find,ls,edit,write,desktop_resource')
     else args.push('--tools','read,grep,find,ls,bash,edit,write,desktop_resource')
     if(test)args.push('--provider','fixture','--model','fixture')
     args.push('-e',path.join(__dirname,'provider-extension.mjs'))
     const bin=path.join(appDir,'node_modules','node-win-'+process.arch,'bin')
+    const childEnv=environment(chat)
     const p=proc=spawn(path.join(bin,'node.exe'),[path.join(appDir,'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'),...args],{
       cwd:chat.folder,windowsHide:true,stdio:['pipe','pipe','pipe','ipc'],
-      env:{...process.env,PATH:bin+';'+process.env.PATH}
+      env:{...childEnv,PATH:bin+';'+childEnv.PATH}
     })
     p.once('message',msg=>{if(msg==='providers'&&proc===p&&p.connected)p.send(custom)})
     p.on('message',msg=>{
+      if(proc===p&&msg?.type==='budget-error'&&writingId){
+        if(retry)retry.blocked=true
+        budgetError=msg.error
+        send({type:'budget-error',error:msg.error})
+      }
       if(proc===p&&msg?.type==='resource'){
         const finish=result=>{if(proc===p&&p.connected)p.send({type:'resource-result',id:msg.id,...result},()=>{})}
         if(!writingId||cancelled||retry?.automated)return finish({error:'任务无外部调用权限'})
@@ -386,6 +450,7 @@ function createRuntime(win,initialId,deliver){
       }
       if(proc===p&&msg?.type==='authorize'){
         const answer=value=>{
+          if(proc===p&&writingId)send({type:'tool-progress',tool:{...tools.get(msg.id),name:msg.name,id:msg.id,phase:value===true?'running':'denied'}})
           if(proc===p&&p.connected)p.send({id:msg.id,type:'authorization',prompt:value},()=>{})
         }
         if(!writingId||cancelled)answer('当前没有已授权的任务')
@@ -429,8 +494,7 @@ function createRuntime(win,initialId,deliver){
         }else if(e.type==='message_update'&&e.assistantMessageEvent?.type==='text_delta'){
           if(summaryStart&&summaryMs==null){summaryMs=Date.now()-summaryStart;send({type:'summary-end',ms:summaryMs})}
           send({type:'text',delta:e.assistantMessageEvent.delta,startedAt:e.message?.timestamp})
-        }else if(e.type==='tool_execution_start')send({type:'tool',name:e.toolName})
-        else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
+        }else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
           reply=e.message
           send({type:'answer-end',durationMs:reply.durationMs})
         }
@@ -447,7 +511,7 @@ function createRuntime(win,initialId,deliver){
   const effortKey=m=>JSON.stringify([mode(),m.provider,m.id])
   async function activateModel(choice){
     const available=await rpc('get_available_thinking_levels')
-    const levels=available.levels.filter(l=>l!=='minimal')
+    const levels=require('./ux-rules.js').effortLevels(choice,available.levels)
     const preset=assistants.profile(library,current)
     const pref=(preset&&current.selectedModel&&matches(choice,current.selectedModel)&&current.sessionEffort)||
       (preset?.level&&levels.includes(preset.level)?preset.level:library.efforts?.[effortKey(choice)]?.level)
@@ -456,8 +520,8 @@ function createRuntime(win,initialId,deliver){
       choice.defaultLevel?levels[0]:undefined
     if(level)await rpc('set_thinking_level',{level})
     let {thinkingLevel}=await rpc('get_state')
-    if(thinkingLevel==='minimal'&&levels.length){
-      thinkingLevel=levels.includes('low')?'low':levels[0]
+    if(levels.length&&!levels.includes(thinkingLevel)){
+      thinkingLevel=level??(levels.includes('low')?'low':levels[0])
       await rpc('set_thinking_level',{level:thinkingLevel})
     }
     activeModel={...choice,levels,thinkingLevel}
@@ -469,6 +533,7 @@ function createRuntime(win,initialId,deliver){
   }
   async function addProject(folder,title){
     const owner=mode()
+    portable?.check(folder)
     if(!await pick(win,'project',{start:folder}))return null
     if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
     if(existingFolder(folder))throw Error('该文件夹已在项目列表中')
@@ -480,23 +545,115 @@ function createRuntime(win,initialId,deliver){
   const {internal:resources,...resourceActions}=require('./studio.cjs').studio({library,save,owner:()=>current,test,root,storage:safeStorage,
       documents:kind=>pick(win,kind,{start:app.getPath('documents'),attachmentLimit:()=>({mb:16,bytes:16777216})}),
       pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
+  let syncPlan
   const actions={
     ...resourceActions,
+    comparisons:({key}={})=>{
+      const list=(library.comparisons||[]).filter(t=>t.ids.every(id=>library.chats.some(c=>c.id===id)))
+      if(!key)return list.map(t=>({key:t.key,at:t.at,title:library.chats.find(c=>c.id===t.ids[0]).title}))
+      const entry=list.find(t=>t.key===key)
+      if(!entry)throw Error('对比会话已移除')
+      return entry.ids.map((id,i)=>{
+        const messages=counters.entriesFor(data,library.chats.find(c=>c.id===id))
+        const text=m=>typeof m?.content==='string'?m.content:m?.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n')||''
+        const first=messages.findIndex(m=>m.role==='user')
+        const stop=messages.findIndex((m,i)=>i>first&&m.role==='user')
+        const replies=messages.slice(first+1,stop<0?undefined:stop)
+        const rows=ledger.read(id,replies).filter(r=>r.entryId&&replies.some(m=>m.entryId===r.entryId))
+        const totals=require('./totals.js')
+        return {id,model:entry.models[i],tokenSummary:totals.tokens(rows),costSummary:totals.aggregate(rows,'cost'),speed:rows.at(-1)?.speed,first:rows[0]?.first,
+          text:text(replies.findLast(m=>m.role==='assistant'&&text(m))),question:text(messages.find(m=>m.role==='user'))}
+      })
+    },
+    ...(portable?{
+      portableStatus:()=>({base:portable.base,free:portable.free(),git:portable.hasBash(),python:portable.pythonError||'',
+        project:mode()===2&&current.folder!==root&&!unlinked(current.folder),isolated:!!projects().projectMeta[current?.folder]?.pythonId}),
+      pythonScope:async({id,isolated})=>{
+        if(current?.id!==id||mode()!==2||unlinked(current.folder)||portable.pythonError||typeof isolated!=='boolean')throw Error('项目环境不可用')
+        if([...windows.values()].some(r=>r.busy()))throw Error('请等待任务完成')
+        const meta=projects().projectMeta[current.folder]
+        const previous=meta?.pythonId||meta?.priorPythonId||randomUUID()
+        if(isolated)portable.environment(previous)
+        updateProject(current.folder,{pythonId:isolated?previous:undefined,priorPythonId:previous})
+        broadcast({type:'providers-changed'})
+      },
+      portableOpen:which=>portable.open(which),
+      async portablePassword({oldPassword,password}){
+        if(portable.changing)throw Error('正在修改密码')
+        portable.changing=true
+        try{await safeStorage.change(oldPassword,password)}finally{portable.changing=false}
+      },
+      async portableExit(options){
+        await require('./portable/eject.cjs').prepare({
+          portable,save,session:require('electron').session.defaultSession,eject:options?.eject===true,
+          busy:()=>backups.locked()||workflows.busy()||[...windows.values()].some(r=>r.busy())
+        })
+        setImmediate(()=>app.quit())
+      }
+    }:{}),
     workflows:workflows.action,
     async exchange(args){
-      const dir=await pick(win,'folder',{start:app.getPath('documents')})
-      if(!dir)return
+      const sync=require('./sync.cjs')
+      if(args.preview){
+        const dir=await pick(win,'folder',{start:app.getPath('documents')})
+        if(!dir)return
+        const plan=sync.describe(dir,args.ui,library)
+        if(!plan.remote&&args.op==='pull')throw Error('目录中没有共享配置')
+        syncPlan={...plan,dir,op:args.op,token:randomUUID()}
+        return {...plan,token:syncPlan.token}
+      }
+      const plan=syncPlan
+      syncPlan=null
+      if(!plan||args.token!==plan.token||args.op!==plan.op)throw Error('请重新选择同步目录')
+      const dir=plan.dir
       if(backups.locked()||[...windows.values()].some(r=>r.busy()))throw Error('请先等待当前操作完成')
-      const result=require('./sync.cjs').exchange(dir,args,library,save)
-      if(result.ui)broadcast({type:'insights',prefs:library.insights})
+      if(args.op==='pull'){
+        const backup=path.join(data,'sync-history')
+        fs.mkdirSync(backup,{recursive:true})
+        fs.writeFileSync(path.join(backup,Date.now()+'-'+randomUUID()+'.json'),JSON.stringify({version:1,settings:plan.local}),{flag:'wx'})
+      }
+      const result=sync.exchange(dir,{...args,revision:plan.revision},library,save)
+      if(result.ui){
+        broadcast({type:'settings-synced',ui:result.ui,limit:attachmentLimit(),concurrency:library.concurrency})
+        broadcast({type:'insights',prefs:library.insights})
+      }
       return result
+    },
+    attachmentPaste(id){if(current?.id===id)win.webContents.paste()},
+    attachmentParse:file=>require('./attachment-parser.cjs').isolated(file,attachmentLimit().bytes),
+    attachmentOcr:data=>require('./attachment-ocr.cjs')(data),
+    attachmentBudget(id){
+      if(id!==current?.id||!activeModel)return null
+      const {reserve,limit}=generationFor(activeModel).budget
+      const system=assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode()))
+      return {reserve,limit,system:limits.estimate(system||'')}
+    },
+    async attachmentProject(args){
+      if(!current||args.id!==current.id||!mode()||unlinked(current.folder))throw Error('请先打开关联项目')
+      requireProject(current.folder)
+      portable?.check(current.folder)
+      if(args.op==='list')return require('./attachment-project.cjs').list(current.folder)
+      if(args.op!=='view'||require('./attachment-types.js').kind(args.name)!=='text')throw Error('仅可引用项目文本')
+      if(require('./attachment-types.js').skip(args.name))throw Error('已排除隐藏文件和依赖目录')
+      return require('./workbench.cjs').workbench(current,edits,{op:args.op,name:args.name,offset:args.offset})
     },
     async workbench(args){
       if(!current||args.id!==current.id||mode()!==2||current.folder===root||unlinked(current.folder))throw Error('请先打开已关联的编程项目')
       requireProject(current.folder)
+      portable?.check(current.folder)
       if(benchBusy||writingId||compressing)throw Error('项目忙，请稍后再试')
       benchBusy=true
-      try{return await require('./workbench.cjs').workbench(current,edits,args)}
+      try{
+        if(!current.title&&['write','shell'].includes(args.op)&&edits.policy(current)!=='read'){
+          const old=library.chats
+          current.title='工作台 · '+(args.name||'终端').slice(0,40)
+          library.chats=[current,...old]
+          try{save()}catch(e){library.chats=old;delete current.title;throw e}
+          send({type:'session-created',chat:current})
+        }
+        if(portable?.pythonError&&args.op==='shell')throw Error(portable.pythonError)
+        return await require('./workbench.cjs').workbench(current,edits,args,environment(current))
+      }
       finally{benchBusy=false}
     },
     generation({provider,id,values}){
@@ -526,8 +683,9 @@ function createRuntime(win,initialId,deliver){
       return edits.setPolicy(current,value)
     },
     approve(args){
-      approvals.delete(args.id)
+      if(!approvals.delete(args.id))throw Error('授权请求已结束')
       if(external.has(args.id)){
+        send({type:'tool-progress',tool:{...tools.get(args.id),phase:args.choice==='once'&&!cancelled&&writingId?'running':'denied'}})
         external.get(args.id)(args.choice==='once'&&!cancelled&&!!writingId)
         external.delete(args.id)
       }else edits.answer(args)
@@ -596,9 +754,46 @@ function createRuntime(win,initialId,deliver){
       }
       return out
     },
+    storageReport:()=>require('./storage.cjs').report(data,portable),
+    clearPip:async()=>{
+      if([...windows.values()].some(r=>r.busy()))throw Error('请等待所有任务完成')
+      await require('./storage.cjs').clearPip(portable)
+    },
+    orphanNotes:()=>{
+      const active=new Set(['global','assistant:','assistant:undefined',...(library.assistants||[]).filter(a=>!a.deleted).map(a=>'assistant:'+a.id)])
+      for(const [i,g] of library.projectsByMode.entries())for(const f of g.folders)active.add('project:'+i+':'+f)
+      for(const t of library.trash)if(t.kind==='project')active.add('project:'+t.mode+':'+t.folder)
+      return (library.notes||[]).filter(t=>!active.has(t.scope)).map(({id,title,scope,doc,body})=>({id,title,scope,doc,length:body.length}))
+    },
+    reclaimNote:({id,target})=>{
+      const note=actions.orphanNotes().find(t=>t.id===id)
+      if(!note||!current||!['remove','current'].includes(target))throw Error('资料归属已变更，请重新打开')
+      const choices=require('./memory.cjs').scopes(current,root)
+      const scope=Object.keys(choices).at(-1)
+      if(target==='current'&&scope==='global')throw Error('请在具体项目或助手中操作')
+      const before=library.notes
+      library.notes=before.flatMap(t=>t.id!==id?[t]:target==='remove'?[]:[{...t,scope,on:false}])
+      try{save()}catch(e){library.notes=before;throw e}
+    },
+    chatInventory:()=>library.chats.map(({id,mode,title,assistantId,folder})=>({id,mode:mode||0,title,assistantId,folder})).concat(library.trash.flatMap(t=>t.chats.map(c=>({id:c.id,deleted:true})))),
+    dependencies:({assistant,provider,model})=>{
+      const scope='assistant:'+assistant
+      const resources=library.resources?.[scope]
+      const match=s=>assistant?s.assistantId===assistant:s.model?.provider==='desktop-'+provider&&(!model||s.model?.id===model)
+      return {tasks:(library.workflows||[]).filter(t=>t.steps.some(match)).map(t=>t.name),
+        notes:(library.notes||[]).filter(t=>t.scope===scope).length,tools:(resources?.skills.length||0)+(resources?.mcp.length||0),
+        presets:(library.assistants||[]).filter(a=>!assistant&&match(a)).length}
+    },
+    projectChanges:()=>{
+      if(mode()!==2||unlinked(current.folder))throw Error('请先关联编程项目')
+      return library.chats.filter(c=>c.mode===2&&c.folder===current.folder).flatMap(c=>
+        edits.list(c).map(t=>({chatId:c.id,title:c.title,time:t.time,files:t.files.map(f=>f.name)}))).sort((a,b)=>b.time-a.time)
+    },
     checkpoints:()=>edits.list(current),
     changeFile({id,index,action}){
       if(mode()!==2||unlinked(current.folder))throw Error('当前工作区不可访问')
+      portable?.check(current.folder)
+      if(action==='review')return edits.review(current,id)
       if(action==='undo')return edits.revert(current,id,index)
       if(action==='reveal'){if(!test)shell.showItemInFolder(edits.file(current,id,index));return}
       return edits.view(current,id,index)
@@ -612,14 +807,21 @@ function createRuntime(win,initialId,deliver){
       if(!writingId&&current.title)ledger.ingest(current)
       const rows=ledger.read(id,current.title?counters.entriesFor(data,current):[])
       const tokens=stats.assistantMessages&&stats.tokens?.total===0?null:stats.tokens
-      return {contextUsage:stats.contextUsage,assistantMessages:stats.assistantMessages,tokens,rows,
+      return {contextUsage:contextWindows.usage(stats.contextUsage,windowFor()),assistantMessages:stats.assistantMessages,tokens,rows,
         costSummary:counters.aggregate(rows,'cost'),cost:rows.length&&rows.every(r=>r.cost!=null)?rows.reduce((n,r)=>n+r.cost,0):null}
+    },
+    setWindow({scope,mode:idx,model,value,expected,windowRequest}){
+      if(scope==='model'&&!modelInfo(model))throw Error('模型不可用，请重新选择')
+      const current=contextWindows.preference(library.insights?.windows,scope,idx,model)
+      if(expected!==undefined&&!contextWindows.same(current,expected)&&!contextWindows.same(current,value))
+        throw Error('此范围已在其他窗口修改，请确认要保留的值')
+      return setWindows(contextWindows.update(library.insights?.windows,scope,idx,model,value),windowRequest)
     },
     async setInsights(value){
       const prev=library.insights
-      library.insights=counters.prefs(value)
+      // Active turns retain the budget and policy acknowledged at dispatch.
+      library.insights=counters.prefs({...value,windows:prev?.windows})
       try{
-        if(proc)await promptControl('compaction-policy',nativeCompact())
         save()
       }catch(e){library.insights=prev;throw e}
       broadcast({type:'insights',prefs:library.insights})
@@ -629,7 +831,16 @@ function createRuntime(win,initialId,deliver){
       if(current?.id!==id||!current?.title||!activeModel||stale||compressing||[...windows.values()].some(r=>r.writing(id)))throw Error('会话不可压缩或正在运行')
       compressing=true
       try{
-        const result=await rpc('compact',{customInstructions:String(focus||'').trim().slice(0,3000)||undefined})
+        await promptControl('generation',generationFor(activeModel))
+        let result
+        try{result=await rpc('compact',{customInstructions:String(focus||'').trim().slice(0,3000)||undefined})}
+        catch(e){
+          if(/Compaction cancelled/i.test(e.message)){
+            const reason=await promptControl('summary-error')
+            if(reason)throw Error(reason)
+          }
+          throw e
+        }
         if(!result?.summary)throw Error('暂时没有足够的历史可供压缩')
         for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(id)
         broadcast({type:'library-changed',reload:id},win)
@@ -701,6 +912,7 @@ function createRuntime(win,initialId,deliver){
       const dest=await pick(win,'folder',{start:root})
       if(!dest||!await pick(win,'project',{start:dest}))return
       if(group!==projects()||owner!==mode()||backups.locked())throw Error('项目已变化，请重试')
+      portable?.check(dest)
       if(existingFolder(dest)||!fs.statSync(dest).isDirectory())throw Error('请选择尚未关联的有效目录')
       const created=[],meta={...group.projectMeta}
       meta[dest]={...meta[folder]}
@@ -713,6 +925,7 @@ function createRuntime(win,initialId,deliver){
           if(historyBackup.sessionFile(data,c))created.push(copyHistory(c,c.id,dest))
           return {...c,folder:dest}
         }
+        require('./memory.cjs').migrateScopes(library,owner,folder,dest)
         library.chats=library.chats.map(move)
         library.trash=library.trash.map(t=>t.folder===folder&&t.mode===owner?{...t,folder:dest,chats:t.chats.map(move)}:t)
         saveProjects({folders:group.folders.map(f=>f===folder?dest:f),projectMeta:meta})
@@ -740,7 +953,7 @@ function createRuntime(win,initialId,deliver){
       if(tone==='custom'&&library.reminderFile)return fs.readFileSync(toneFile)
       throw Error('请选择提示音文件')
     },
-    providers:()=>({items:providers.list(),showPi:!!library.showPi,catalog:catalog.records()}),
+    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records()}),
     catalogStatus:catalog.status,
     catalogRecords:catalog.records,
     catalogSettings:catalog.configure,
@@ -750,9 +963,24 @@ function createRuntime(win,initialId,deliver){
     async saveProvider(arg){
       if([...windows.values()].some(r=>r.busy()))throw Error('请等待回复生成完毕再保存')
       if(typeof arg.showPi==='boolean'){
+        if(portable)throw Error('便携版仅支持自定义提供商')
         library.showPi=arg.showPi
         save()
-      }else await providers.save(arg)
+      }else {
+        for(const m of arg.models||[]){
+          if(!arg.id||!Object.hasOwn(m,'windowExpected'))continue
+          const current=contextWindows.preference(library.insights?.windows,'model',mode(),{provider:'desktop-'+arg.id,id:m.id.trim()})
+          if(!contextWindows.same(current,m.windowExpected)&&!contextWindows.same(current,m.windowRule))
+            throw Error('此模型的窗口已在其他窗口修改，请重新编辑并确认窗口设置')
+        }
+        const id=await providers.save(arg)
+        if(id&&Array.isArray(arg.models)){
+          let windows=library.insights?.windows
+          for(const m of arg.models)if(Object.hasOwn(m,'windowRule'))
+            windows=contextWindows.update(windows,'model',mode(),{provider:'desktop-'+id,id:m.id.trim()},m.windowRule)
+          if(windows!==library.insights?.windows)setWindows(windows)
+        }
+      }
       broadcast({type:'providers-changed'})
     },
     updateStatus:updater.status,
@@ -778,10 +1006,14 @@ function createRuntime(win,initialId,deliver){
       const stats=await fs.promises.stat(last.folder).catch(()=>null)
       return stats?.isDirectory()?last:{unavailable:true}
     },
-    async open({id,mode,folder,remember=true,resume,slotFolder,assistantId}){
+    async open({id,mode,folder,remember=true,resume,slotFolder,assistantId,navigate}){
       if(benchBusy)throw Error('工作台正在操作文件')
       if(compressing)throw Error('正在压缩上下文')
-      if(id)current=findChat(id)
+      if(id){
+        const entry=library.chats.find(c=>c.id===id)
+        if(!entry||(!navigate&&current&&!inMode(entry)))throw Error('当前模式下找不到会话')
+        current=entry
+      }
       else {
         if(![0,1,2].includes(mode))throw Error('无效的模式')
         const group=library.projectsByMode[mode]
@@ -826,12 +1058,12 @@ function createRuntime(win,initialId,deliver){
         projects().lastFolder=current.folder
         save()
       }
-      const builtin=choices.models.filter(m=>test?m.provider==='fixture':library.showPi&&!m.provider.startsWith('desktop-'))
-        .map(({id,name,provider,api,baseUrl})=>({id,name,provider,api,baseUrl,group:'Pi · '+provider}))
+      const builtin=choices.models.filter(m=>test?m.provider==='fixture'&&!process.env.PI_UX_HIDE_FIXTURE:!portable&&library.showPi&&!m.provider.startsWith('desktop-'))
+        .map(({id,name,provider,api,baseUrl,input,contextWindow,maxTokens,reasoning,thinkingLevelMap})=>({id,name,provider,api,input,baseUrl,contextWindow,maxTokens,reasoning,thinkingLevelMap,group:'Pi · '+provider}))
       const added=custom.flatMap(({provider,config,levels})=>config.models
         .map((m,i)=>({...m,defaultLevel:levels[i]}))
         .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
-        .map(({id,name,defaultLevel,api})=>({id,name,provider,api,baseUrl:config.baseUrl,group:config.name,defaultLevel})))
+        .map(({id,name,defaultLevel,api,input,contextWindow,maxTokens,reasoning,thinkingLevelMap})=>({id,name,provider,api,input,contextWindow,maxTokens,reasoning,thinkingLevelMap,baseUrl:config.baseUrl,group:config.name,defaultLevel})))
       available=test?[...builtin,...added]:[...added,...builtin]
       const modeModel=library.lastModelByMode[current.mode]
       // Explicit history opens follow the session. Slider switches follow the destination mode.
@@ -848,9 +1080,11 @@ function createRuntime(win,initialId,deliver){
           if(!warning&&!current.title)current.selectedModel=modelKey(target)
         }catch{warning='未能恢复上次选择的模型，请确认当前模型。'}
       }
+      if(portable?.pythonError)warning+=' '+portable.pythonError+' · 暂停终端命令，仍可备份和查阅。'
+      if(portable&&current.mode===2&&!portable.hasBash())warning+=' 内置 Git Bash 缺少文件，仍可读写文件。请从便携版压缩包恢复完整的 App 文件夹。'
       return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
-    async prompt({message,images,title,attachmentBytes=0},automated=false){
+    async prompt({message,images,title,attachmentBytes=0,attachmentLayout},automated=false,onDispatch){
       if(benchBusy)throw Error("工作台正在操作文件")
       if(unlinked(current.folder))throw Error('请先关联项目目录')
       const limit=attachmentLimit()
@@ -859,7 +1093,9 @@ function createRuntime(win,initialId,deliver){
       if(journal.busy(current.id)||[...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
       if(stale)throw Error('其他窗口已更新会话，请重新打开后再发送')
       if(!activeModel)throw Error('请先选择已启用的模型')
+      if(images?.length&&!activeModel.input?.includes('image'))throw Error('此模型不支持图片，请切换模型或仅发送识别文字')
       if(compressing)throw Error('正在压缩上下文')
+      budgetError=undefined
       started=Date.now();firstByte=null;requestStart=0
       queue={steering:[],followUp:[]};approvals.clear();tools.clear();failed=false;liveText=''
       edits.begin(current)
@@ -873,13 +1109,18 @@ function createRuntime(win,initialId,deliver){
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')
         }
         // Don't persist or send this turn until Pi acknowledges the selected policy.
-        await promptControl('compaction-policy',nativeCompact())
+        await promptControl('compaction-policy',!automated&&nativeCompact())
         require('./prices.js').set(catalog.rates())
         const generation=generationFor(activeModel)
-        retry={automated,target:!automated&&mode()===0&&modelInfo(generation.fallback)}
+        const system=assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode()))
+        const used=current.title?(await rpc('get_session_stats').catch(()=>null))?.contextUsage?.tokens:0
+        generation.budget.floor=limits.checkTurn(generation.budget,used,message,images,system)
+        if(cancelled)throw Error('本轮已停止')
+        retry={automated,message,images,used,system,policy:library.insights,target:!automated&&mode()===0&&modelInfo(generation.fallback)}
         await promptControl('resources',automated?[]:resources.available())
         await promptControl('generation',generation)
-        await promptControl('set',assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode())))
+        await promptControl('set',system)
+        await promptControl('attachment-record',require('./attachment-record.cjs').prepare(message,images||[],attachmentLayout))
         const created=!current.title
         if(created)current.title=title.slice(0,42)
         current.selectedModel=modelKey(activeModel)
@@ -888,6 +1129,7 @@ function createRuntime(win,initialId,deliver){
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
         if(created)send({type:'session-created',chat:current})
+        onDispatch?.()
         const result=await rpc('prompt',{message,images})
         if(result?.disposition==='handled')settled()
         return result
@@ -932,6 +1174,10 @@ function createRuntime(win,initialId,deliver){
       if(!folder)return null
       return existingFolder(folder)||addProject(folder)
     },
+    async linkReviewFolder(folder){
+      if(mode()!==2||folder===root||!library.projectsByMode[1].folders.includes(folder)||library.projectsByMode[1].projectMeta?.[folder]?.unlinked||unlinked(folder))throw Error('请先关联查阅项目')
+      return existingFolder(folder)||addProject(folder,library.projectsByMode[1].projectMeta?.[folder]?.title)
+    },
     async chooseProjectFolder(){
       const folder=await pick(win,'folder',{start:current?.folder||root})
       if(!folder)return null
@@ -950,7 +1196,7 @@ function createRuntime(win,initialId,deliver){
       if(added)projectSource=null
       return added
     },
-    attachments:used=>pick(win,'files',{start:current?.folder||root,used,attachmentLimit}),
+    attachments:used=>pick(win,'attachments',{start:current?.folder||root,used,attachmentLimit}),
     setAttachmentLimit(mb){
       if(!validLimit(mb))throw Error('请输入 1 至 '+maxMB+' 之间的整数')
       const previous=library.attachmentMB
@@ -1021,8 +1267,10 @@ function createRuntime(win,initialId,deliver){
         snapshot=require('./message-branch.cjs')(historyBackup.transcript(data,entry),operation)
         if(snapshot.replay){
           if(!activeModel)throw Error('请先选择模型')
-          const size=snapshot.replay.images.reduce((n,p)=>n+Buffer.byteLength(p.data,'base64'),0)
-          if(size>attachmentLimit().bytes)throw Error('图片超过当前附件大小限制')
+          const {items}=require('./ux-rules.js').split(snapshot.replay.message,snapshot.replay.attachmentLayout)
+          const size=snapshot.replay.images.reduce((n,p)=>n+Buffer.byteLength(p.data,'base64'),0)+items.reduce((n,f)=>n+Buffer.byteLength(f.body),0)
+          if(size>attachmentLimit().bytes)throw Error('附件超过当前大小限制')
+          if(snapshot.replay.images.length&&!activeModel.input?.includes('image'))throw Error('当前模型不支持图片')
           snapshot.replay.attachmentBytes=size
         }
       }
@@ -1062,7 +1310,7 @@ function createRuntime(win,initialId,deliver){
     restore:id=>trash.restore(id,mode()),
     purge:ids=>trash.purge(ids,mode()),
     retention:days=>trash.retention(days,mode()),
-    login:()=>{spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:appDir,windowsHide:true}).unref()},
+    login:()=>{if(portable)throw Error('便携版不支持 Pi 终端登录');spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:appDir,windowsHide:true}).unref()},
     copy:text=>require('electron').clipboard.writeText(text),
     async link(url){
       const u=new URL(url)
@@ -1087,16 +1335,16 @@ function createRuntime(win,initialId,deliver){
     invalidate(id){if(current?.id===id)stale=true},
     uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
 }
-if(!app.requestSingleInstanceLock())app.quit()
+if(!portable&&!app.requestSingleInstanceLock())app.quit()
 else {
   app.on('second-instance',()=>{
     const win=windows.keys().next().value
     if(win?.isMinimized())win.restore()
     if(win?.isVisible())win.focus()
   })
-  app.on('before-quit',()=>{reminders.clear();for(const r of windows.values())r.stop()})
-  app.once('will-quit',()=>{ledger.close();updater.quit()})
-  app.whenReady().then(async()=>{
+  // A close can still be cancelled while the draft warning is on screen.
+  app.once('will-quit',()=>{reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
+  const startup=app.whenReady().then(async()=>{
     try{
       assistants.migrate(library,root,data,save,historyBackup.sessionFile)
       if(migrateProjects)save()
@@ -1111,14 +1359,14 @@ else {
     if(test)await require('./smoke.cjs').setup(data)
     else {
       workflows.recover()
-      setInterval(()=>workflows.tick().catch(()=>{}),15000).unref()
+      setInterval(()=>{if(!portable?.exiting)workflows.tick().catch(()=>{})},15000).unref()
       const refreshCatalog=()=>catalog.automatic()?.catch(()=>{})
       refreshCatalog()
       setInterval(refreshCatalog,3600000).unref()
     }
     Menu.setApplicationMenu(null)
     const changes=new Set(['rename','pin','move','branch','messageBranch','folder','archive','remove','restore','purge','retention',
-      'createProject','renameProject','pinProject','foldProject','archiveProject'])
+      'linkReviewFolder','createProject','renameProject','pinProject','foldProject','archiveProject'])
     ipcMain.handle('pi',async(event,action,arg)=>{
       const win=BrowserWindow.fromWebContents(event.sender)
       const runtime=windows.get(win)
@@ -1128,16 +1376,23 @@ else {
         throw Error('正在处理备份，请稍后再试')
       if(runtime.mode()===0&&(['folder','move','associate','chooseProjectFolder'].includes(action)||action.endsWith('Project')||
         action==='remove'&&arg?.kind==='project'))throw Error('聊天模式不使用项目')
-      const result=await runtime.actions[action](arg)
+      if(portable?.exiting)throw Error('便携版正在退出，请等待安全弹出结果')
+      const track=portable&&action!=='portableExit'
+      if(track)portable.pendingActions=(portable.pendingActions||0)+1
+      let result
+      try{result=await runtime.actions[action](arg)}
+      finally{if(track)portable.pendingActions--}
       if(changes.has(action))broadcast({type:'library-changed'},win)
       return result
     })
     await createWindow()
+    portable?.ready()
     if(!test){
       setTimeout(()=>updater.scheduledCheck(true),5000).unref()
       setInterval(()=>updater.scheduledCheck(),60000).unref()
     }
   })
+  if(portable)startup.catch(portable.fail)
 }
 async function createWindow(initialId){
   const initial=windowColors(true)
@@ -1156,6 +1411,17 @@ async function createWindow(initialId){
     emit:event=>{if(!win.isDestroyed())win.webContents.send('pi-event',event)}
   })
   windows.set(win,runtime)
+  let checking=false,approved=false
+  win.on('close',event=>{
+    if(approved||win.webContents.isCrashed()||portable?.exiting)return
+    event.preventDefault()
+    if(checking)return
+    checking=true
+    win.webContents.executeJavaScript('typeof personal==="undefined"||personal.confirmClose()').then(ok=>{
+      if(!ok||win.isDestroyed())return
+      approved=true;win.close()
+    }).catch(e=>console.error('检查窗口草稿失败',e.message)).finally(()=>{checking=false})
+  })
   win.once('closed',()=>{backups.cancel(win);windows.delete(win);runtime.stop()})
   const painted=new Promise(resolve=>win.once('ready-to-show',resolve))
   await Promise.all([painted,win.loadFile(path.join(__dirname,'index.html'))])

@@ -81,8 +81,10 @@ test('catalog preserves official priority, source labels, snapshots and compatib
   assert.equal(match('z-ai/glm-5.4','gpt').publisher,'智谱')
   assert.equal(match('qwen/qwen4-max','gpt').maxTokens,262144)
   assert.match(match('kimi-k3','gpt').match,/官方 \+ models.dev/)
-  assert.match(match('mimo-v2.6-pro','gpt').match,/档位待核对/)
-  assert.match(match('ernie-5.5-flash-preview','gpt').match,/输出、档位待核对/)
+  assert.match(match('mimo-v2.6-pro','gpt').match,/官方 \+ models.dev/)
+  assert.deepEqual(match('mimo-v2.6-pro','gpt').supportedLevels,['off','high'])
+  assert.equal(match('ernie-5.5-flash-preview','gpt').maxTokens,1000000)
+  assert.deepEqual(match('ernie-light-dt-1.0','gpt').supportedLevels,['off','low','high','max'])
   assert.equal(match('mistral-embed','gpt').match,'本地规则 · 默认参数')
   assert.throws(()=>validate({...bundled,supplements:[{...bundled.supplements[0],id:'GPT-6.3-ASTRA'}]}))
   assert.throws(()=>validate({...bundled,supplements:[{...bundled.supplements[0],source:'https://example.com'}]}))
@@ -92,6 +94,28 @@ test('catalog preserves official priority, source labels, snapshots and compatib
     assert.equal(picked.source,m.source)
     assert.ok(picked.supportedLevels.length&&!picked.supportedLevels.includes('minimal'))
   }
+})
+test('Flash model IDs match exactly with verified prices, including the full DeepSeek gateway ID',t=>{
+  const catalog=createCatalog(temp(t)),match=matcher(catalog.records())
+  const id='deepseek-ai/DeepSeek-V4.1-Flash',glm='glm-5.3-flash'
+  for(const [model,max,levels] of [[id,384000,['off','low','high','max']],[glm,131072,['low','high','max']]]){
+    const m=match(model,'gpt')
+    assert.equal(m.id,model)
+    assert.equal(m.rule,'exact')
+    assert.equal(m.matchedId,model)
+    assert.equal(m.api,'chat')
+    assert.equal(m.contextWindow,1000000)
+    assert.equal(m.maxTokens,max)
+    assert.equal(m.images,true)
+    assert.deepEqual(m.supportedLevels,levels)
+    assert.equal(catalog.rates()[model].maker,m.publisher)
+  }
+  const rates={[id]:catalog.rates()[id],[glm]:catalog.rates()[glm]}
+  assert.deepEqual(validate({...bundled,rates}).rates[id].peak,[0.3,1.2,0.006,null])
+  for(const override of [{peak:[1]},{peak:[1,2,-1,null]},{source:'https://api-docs.deepseek.com.example.org/'},{limit:100}]){
+    assert.throws(()=>validate({...bundled,rates:{[id]:{...rates[id],...override}}}),/价格/)
+  }
+  assert.throws(()=>validate({...bundled,rates:{...rates,[id.toLowerCase()]:rates[id]}}),/价格/)
 })
 test('confirmed match and target persist alongside manual overrides',async t=>{
   const dir=temp(t),store=createProviders(dir)

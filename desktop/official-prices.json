@@ -1,281 +1,1507 @@
 {
-  "version": 1,
+  "version": 4,
+  "verifiedOn": "2026-12-20",
   "items": {
     "gpt-6.3-astra": {
       "maker": "OpenAI",
       "source": "https://developers.openai.com/api/docs/pricing/",
-      "base": [
-        8,
-        40,
-        0.4,
-        null
-      ],
+      "base": [8, 40, 0.4, 10],
       "limit": 272000,
-      "high": [
-        16,
-        60,
-        0.8,
-        null
-      ]
+      "high": [16, 60, 0.8, 20]
     },
-    "gpt-6.2-sol": {
+    "gpt-5.5": {
       "maker": "OpenAI",
-      "source": "https://developers.openai.com/api/docs/pricing/",
-      "base": [
-        2,
-        10,
-        0.1,
-        null
-      ],
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.5",
+      "base": [5, 30, 0.5, null],
       "limit": 272000,
-      "high": [
-        4,
-        15,
-        0.2,
-        null
-      ]
-    },
-    "gpt-6.1-terra": {
-      "maker": "OpenAI",
-      "source": "https://developers.openai.com/api/docs/pricing/",
-      "base": [
-        1,
-        5,
-        0.05,
-        null
-      ],
-      "limit": 272000,
-      "high": [
-        2,
-        7.5,
-        0.1,
-        null
-      ]
-    },
-    "gpt-6-luna": {
-      "maker": "OpenAI",
-      "source": "https://developers.openai.com/api/docs/pricing/",
-      "base": [
-        0.1,
-        0.5,
-        0.01,
-        null
-      ],
-      "limit": 272000,
-      "high": [
-        0.2,
-        0.75,
-        0.02,
-        null
-      ]
+      "high": [10, 45, 1, null]
     },
     "gpt-5.4": {
       "maker": "OpenAI",
       "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
-      "base": [
-        2.5,
-        15,
-        0.25,
-        null
-      ],
-      "limit": 272000
+      "base": [2.5, 15, 0.25, null],
+      "limit": 272000,
+      "high": [5, 22.5, 0.5, null]
     },
-    "gpt-5.4-mini": {
+    "gpt-4o": {
       "maker": "OpenAI",
-      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
-      "base": [
-        0.75,
-        4.5,
-        0.075,
-        null
-      ]
-    },
-    "gpt-5-mini": {
-      "maker": "OpenAI",
-      "source": "https://developers.openai.com/api/docs/models/gpt-5-mini",
-      "base": [
-        0.25,
-        2,
-        0.025,
-        null
-      ]
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "base": [2.5, 10, 1.25, null]
     },
     "gpt-4.1": {
       "maker": "OpenAI",
       "source": "https://developers.openai.com/api/docs/models/gpt-4.1",
-      "base": [
-        2,
-        8,
-        0.5,
-        null
-      ]
-    },
-    "gpt-4.1-mini": {
-      "maker": "OpenAI",
-      "source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
-      "base": [
-        0.4,
-        1.6,
-        0.1,
-        null
-      ]
+      "base": [2, 8, 0.5, null]
     },
     "claude-opus-5-5": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        4,
-        20,
-        0.2,
-        5
-      ]
+      "base": [4, 20, 0.2, 5]
     },
     "claude-sonnet-5-5": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        2,
-        10,
-        0.1,
-        2.5
-      ]
+      "base": [2, 10, 0.1, 2.5]
     },
     "claude-haiku-5-5": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        0.1,
-        0.5,
-        0.01,
-        0.125
-      ],
+      "base": [0.1, 0.5, 0.01, 0.125],
       "limit": 100000,
-      "high": [
-        0.5,
-        2.5,
-        0.05,
-        0.625
-      ]
+      "high": [0.5, 2.5, 0.05, 0.625]
+    },
+    "gemini-3.1-pro-preview": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [2, 12, 0.2, null],
+      "limit": 200000,
+      "high": [4, 18, 0.4, null]
+    },
+    "gpt-4.1-2025-04-14": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1",
+      "base": [2, 8, 0.5, null]
+    },
+    "gpt-4.1-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+      "base": [0.4, 1.6, 0.1, null]
+    },
+    "gpt-4.1-mini-2025-04-14": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+      "base": [0.4, 1.6, 0.1, null]
+    },
+    "gpt-4o-2024-08-06": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "base": [2.5, 10, 1.25, null]
+    },
+    "gpt-4o-2024-11-20": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "base": [2.5, 10, 1.25, null]
+    },
+    "gpt-4o-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+      "base": [0.15, 0.6, 0.075, null]
+    },
+    "gpt-4o-mini-2024-07-18": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+      "base": [0.15, 0.6, 0.075, null]
+    },
+    "gpt-5.1": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.1",
+      "base": [1.25, 10, 0.125, null]
+    },
+    "gpt-5.1-2025-11-13": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.1",
+      "base": [1.25, 10, 0.125, null]
+    },
+    "gpt-5.2": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.2",
+      "base": [1.75, 14, 0.175, null]
+    },
+    "gpt-5.2-2025-12-11": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.2",
+      "base": [1.75, 14, 0.175, null]
+    },
+    "gpt-5.2-pro": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.2-pro",
+      "base": [21, 168, null, null]
+    },
+    "gpt-5.2-pro-2025-12-11": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.2-pro",
+      "base": [21, 168, null, null]
+    },
+    "gpt-5.3-codex": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.3-codex",
+      "base": [1.75, 14, 0.175, null]
+    },
+    "gpt-5.4-2026-03-05": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+      "base": [2.5, 15, 0.25, null],
+      "limit": 272000,
+      "high": [5, 22.5, 0.5, null]
+    },
+    "gpt-5.4-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+      "base": [0.75, 4.5, 0.075, null]
+    },
+    "gpt-5.4-mini-2026-03-17": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+      "base": [0.75, 4.5, 0.075, null]
+    },
+    "gpt-5.4-nano": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-nano",
+      "base": [0.2, 1.25, 0.02, null]
+    },
+    "gpt-5.4-nano-2026-03-17": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-nano",
+      "base": [0.2, 1.25, 0.02, null]
+    },
+    "gpt-5.4-pro": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-pro",
+      "base": [30, 180, null, null],
+      "limit": 272000,
+      "high": [60, 270, null, null]
+    },
+    "gpt-5.4-pro-2026-03-05": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-pro",
+      "base": [30, 180, null, null],
+      "limit": 272000,
+      "high": [60, 270, null, null]
+    },
+    "gpt-5.5-2026-04-23": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.5",
+      "base": [5, 30, 0.5, null],
+      "limit": 272000,
+      "high": [10, 45, 1, null]
+    },
+    "gpt-5.5-pro": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [30, 180, 30, null],
+      "note": "缓存读取无折扣",
+      "limit": 272000,
+      "high": [60, 270, 60, null]
+    },
+    "gpt-5.5-pro-2026-04-23": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [30, 180, 30, null],
+      "note": "缓存读取无折扣",
+      "limit": 272000,
+      "high": [60, 270, 60, null]
+    },
+    "gpt-5.6": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.6",
+      "base": [5, 30, 0.5, 6.25],
+      "limit": 272000,
+      "high": [10, 45, 1, 12.5]
+    },
+    "gpt-5.6-luna": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+      "base": [0.2, 1.2, 0.02, null],
+      "limit": 272000,
+      "high": [0.4, 1.7999999999999998, 0.04, null]
+    },
+    "gpt-5.6-sol": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+      "base": [5, 30, 0.5, 6.25],
+      "limit": 272000,
+      "high": [10, 45, 1, 12.5]
+    },
+    "gpt-5.6-terra": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
+      "base": [2, 12, 0.2, null],
+      "limit": 272000,
+      "high": [4, 18, 0.4, null]
+    },
+    "gpt-6-astra": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+      "base": [10, 50, 1, 12.5],
+      "limit": 272000,
+      "high": [20, 75, 2, 25]
+    },
+    "gpt-6-luna": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [0.1, 0.5, 0.01, 0.125],
+      "limit": 272000,
+      "high": [0.2, 0.75, 0.02, 0.25]
+    },
+    "gpt-6-sol": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+      "base": [2, 10, 0.2, 2.5],
+      "limit": 272000,
+      "high": [4, 15, 0.4, 5]
+    },
+    "gpt-6.1-sol": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+      "base": [2, 10, 0.1, 2.5],
+      "limit": 272000,
+      "high": [4, 15, 0.2, 5]
+    },
+    "gpt-6.1-terra": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [1, 5, 0.05, 1.25],
+      "limit": 272000,
+      "high": [2, 7.5, 0.1, 2.5]
+    },
+    "gpt-6.2-astra": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "base": [8, 40, 0.4, 10],
+      "limit": 272000,
+      "high": [16, 60, 0.8, 20]
+    },
+    "gpt-6.2-sol": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [2, 10, 0.1, 2.5],
+      "limit": 272000,
+      "high": [4, 15, 0.2, 5]
+    },
+    "claude-fable-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [10, 50, 1, 12.5]
+    },
+    "claude-fable-5-1": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [10, 50, 0.25, 12.5]
+    },
+    "claude-fable-5-2": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [8, 40, 0.2, 10]
+    },
+    "claude-mythos-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [10, 50, 1, 12.5]
+    },
+    "claude-mythos-5-1": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [10, 50, 0.25, 12.5]
+    },
+    "claude-mythos-5-2": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [8, 40, 0.2, 10]
     },
     "claude-opus-5": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        5,
-        25,
-        0.5,
-        6.25
-      ]
+      "base": [5, 25, 0.5, 6.25]
     },
     "claude-opus-4-8": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        5,
-        25,
-        0.5,
-        6.25
-      ]
+      "base": [5, 25, 0.5, 6.25]
     },
     "claude-opus-4-7": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        5,
-        25,
-        0.5,
-        6.25
-      ]
+      "base": [5, 25, 0.5, 6.25]
     },
     "claude-opus-4-6": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        5,
-        25,
-        0.5,
-        6.25
-      ]
-    },
-    "claude-opus-4-5": {
-      "maker": "Anthropic",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        5,
-        25,
-        0.5,
-        6.25
-      ]
-    },
-    "claude-opus-4-5-20251101": {
-      "maker": "Anthropic",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        5,
-        25,
-        0.5,
-        6.25
-      ]
+      "base": [5, 25, 0.5, 6.25]
     },
     "claude-sonnet-5": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        2,
-        10,
-        0.2,
-        2.5
-      ]
+      "base": [2, 10, 0.2, 2.5]
     },
     "claude-sonnet-4-6": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        3,
-        15,
-        0.3,
-        3.75
-      ]
+      "base": [3, 15, 0.3, 3.75]
     },
     "claude-haiku-4-5": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        1,
-        5,
-        0.1,
-        1.25
-      ]
+      "base": [1, 5, 0.1, 1.25]
     },
     "claude-haiku-4-5-20251001": {
       "maker": "Anthropic",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "base": [
-        1,
-        5,
-        0.1,
-        1.25
-      ]
+      "base": [1, 5, 0.1, 1.25]
     },
-    "gemini-4-carbon": {
-      "maker": "Google",
-      "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "base": [
-        4,
-        20,
-        0.2,
-        null
-      ]
+    "claude-opus-4-5": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [5, 25, 0.5, 6.25]
+    },
+    "claude-opus-4-5-20251101": {
+      "maker": "Anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "base": [5, 25, 0.5, 6.25]
     },
     "gemini-4-neon": {
       "maker": "Google",
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "base": [
-        3,
-        15,
-        0.15,
-        null
-      ]
+      "base": [3, 15, 0.15, null],
+      "changeOn": "2027-01-12",
+      "next": [3, 15, 0.15, 3.75]
+    },
+    "gemini-4-carbon": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [4, 20, 0.2, null],
+      "changeOn": "2027-01-12",
+      "next": [4, 20, 0.2, 5]
+    },
+    "gemini-4-hydrogen": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [1.5, 7.5, 0.075, null],
+      "changeOn": "2027-01-12",
+      "next": [1.5, 7.5, 0.075, 1.875]
+    },
+    "gemini-3.8-flash": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.75, 3.75, 0.075, null],
+      "changeOn": "2027-01-01",
+      "next": [1.5, 7.5, 0.15, null]
+    },
+    "gemini-3.6-flash": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.75, 3.75, 0.075, null],
+      "changeOn": "2027-01-01",
+      "next": [1.5, 7.5, 0.15, null]
+    },
+    "gemini-3.5-flash-lite": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.3, 2.5, 0.03, null]
+    },
+    "gemini-3.1-flash-lite": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.25, 1.5, 0.025, null]
+    },
+    "gemini-3.1-pro-preview-customtools": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [2, 12, 0.2, null],
+      "limit": 200000,
+      "high": [4, 18, 0.4, null]
+    },
+    "gemini-3-flash-preview": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/models/gemini-3-flash-preview",
+      "base": [0.5, 3, 0.05, null]
+    },
+    "gemini-4-argon": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [4, 20, 0.2, null],
+      "changeOn": "2027-01-12",
+      "next": [4, 20, 0.2, 5]
+    },
+    "gemini-3.7-flash": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.75, 3.75, 0.075, null],
+      "changeOn": "2027-01-01",
+      "next": [1.5, 7.5, 0.15, null]
+    },
+    "gemini-3.5-flash": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.75, 3.75, 0.075, null],
+      "changeOn": "2027-01-01",
+      "next": [1.5, 7.5, 0.15, null]
+    },
+    "gemini-2.5-flash": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.3, 2.5, 0.03, null]
+    },
+    "gemini-2.5-pro": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.75, 3.75, 0.075, null],
+      "changeOn": "2027-01-01",
+      "next": [1.5, 7.5, 0.15, null]
+    },
+    "deepseek-flash": {
+      "maker": "DeepSeek",
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "base": [0.15, 0.6, 0.003, null],
+      "peak": [0.3, 1.2, 0.006, null]
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash": {
+      "maker": "DeepSeek",
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "base": [0.15, 0.6, 0.003, null],
+      "peak": [0.3, 1.2, 0.006, null]
+    },
+    "deepseek-v4-flash": {
+      "maker": "DeepSeek",
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "base": [0.15, 0.6, 0.003, null],
+      "peak": [0.3, 1.2, 0.006, null]
+    },
+    "deepseek-v4-flash-vision-exp": {
+      "maker": "DeepSeek",
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "base": [0.15, 0.6, 0.003, null],
+      "peak": [0.3, 1.2, 0.006, null]
+    },
+    "deepseek-v4-pro": {
+      "maker": "DeepSeek",
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "base": [0.66, 1.98, 0.022, null],
+      "peak": [1.32, 3.96, 0.044, null]
+    },
+    "glm-5.4": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [1.4, 4.4, 0.26, null]
+    },
+    "glm-5.3": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [1.4, 4.4, 0.26, null]
+    },
+    "glm-5.3-flash": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.15, 0.5, 0.03, null]
+    },
+    "glm-5.2": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [1.4, 4.4, 0.26, null]
+    },
+    "command-r-08-2024": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/command-r",
+      "base": [0.15, 0.6, null, null]
+    },
+    "command-a-vision-07-2025": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/command-a-vision",
+      "base": [0, 0, 0, 0],
+      "note": "厂商试用与生产密钥在限额内免费"
+    },
+    "command-a-03-2025": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/command-a",
+      "base": [2.5, 10, null, null]
+    },
+    "command-a-translate-08-2025": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/command-a-translate",
+      "base": [0, 0, 0, 0],
+      "note": "厂商试用与生产密钥在限额内免费"
+    },
+    "command-r-plus-08-2024": {
+      "maker": "Cohere",
+      "source": "https://cohere.com/pricing",
+      "base": [2.5, 10, null, null]
+    },
+    "command-r7b-12-2024": {
+      "maker": "Cohere",
+      "source": "https://cohere.com/blog/command-r7b",
+      "base": [0.0375, 0.15, null, null]
+    },
+    "chat-latest": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [5, 30, 0.5, null]
+    },
+    "gpt-5.6-cyber": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.6-cyber",
+      "base": [12.5, 75, 1.25, 15.625],
+      "limit": 272000,
+      "high": [25, 112.5, null, null],
+      "note": "长输入按型号页倍数估算，长档缓存价待核实"
+    },
+    "gpt-6-cyber": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6-cyber",
+      "base": [20, 100, 2, 25],
+      "limit": 272000,
+      "high": [40, 150, 4, 50]
+    },
+    "gpt-daybreak-blue-latest": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/guides/daybreak",
+      "base": [5, 30, 0.5, 6.25],
+      "note": "已弃用别名，按最后公开的 GPT-5.6 对应型号估算",
+      "limit": 272000,
+      "high": [10, 45, 1, 12.5]
+    },
+    "gpt-daybreak-red-latest": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.6-cyber",
+      "base": [12.5, 75, 1.25, 15.625],
+      "note": "已弃用别名，按最后公开的 GPT-5.6 对应型号估算",
+      "limit": 272000,
+      "high": [25, 112.5, null, null]
+    },
+    "ernie-5.5-flash-preview": {
+      "maker": "百度",
+      "source": "https://cloud.baidu.com/product/qianfan.html",
+      "base": [1, 4, 0.1, null],
+      "currency": "CNY",
+      "daytime": true,
+      "note": "北京时间 08:00–22:00，其他时段待核对"
+    },
+    "ernie-light-dt-1.0": {
+      "maker": "百度",
+      "source": "https://cloud.baidu.com/product/qianfan.html",
+      "base": [8, 28, 0.8, null],
+      "currency": "CNY"
+    },
+    "Beam-1.0-501B-A23B": {
+      "maker": "Reflection",
+      "source": "https://openrouter.ai/reflection/beam-1.0-501b-a23b",
+      "base": [0.125, 0.4, 0.015, null],
+      "note": "付费托管端点，厂商试用额度另计"
+    },
+    "Ling-3.0-flash": {
+      "maker": "蚂蚁百灵",
+      "source": "https://developer.ant-ling.com/zh-CN/docs/models/price/",
+      "base": [0.5, 1.5, 0.1, null],
+      "currency": "CNY",
+      "note": "原价，不含限时折扣"
+    },
+    "Ling-3.0-flash-VL": {
+      "maker": "蚂蚁百灵",
+      "source": "https://developer.ant-ling.com/zh-CN/docs/models/price/",
+      "base": [0.5, 1.5, 0.1, null],
+      "currency": "CNY",
+      "note": "原价，不含限时折扣"
+    },
+    "Ling-3.0-tiny": {
+      "maker": "蚂蚁百灵",
+      "source": "https://openrouter.ai/inclusionai/ling-3.0-tiny",
+      "base": [0.021, 0.063, null, null],
+      "note": "历史挂牌价，2026-11-30 后该端点无服务，仅作估算"
+    },
+    "Ling-3.1-flash": {
+      "maker": "蚂蚁百灵",
+      "source": "https://developer.ant-ling.com/zh-CN/docs/models/price/",
+      "base": [2, 6, 0.4, null],
+      "currency": "CNY",
+      "note": "原价，不含限时折扣"
+    },
+    "Ling-3.2-flash": {
+      "maker": "蚂蚁百灵",
+      "source": "https://developer.ant-ling.com/zh-CN/docs/models/price/",
+      "base": [2, 6, 0.4, null],
+      "currency": "CNY",
+      "note": "原价，不含限时折扣"
+    },
+    "LongCat-2.0": {
+      "maker": "美团",
+      "source": "https://longcat.chat/platform/docs/zh/pricing/long-cat-2.0",
+      "base": [0.75, 2.95, 0.015, null],
+      "note": "原价，不含限时折扣"
+    },
+    "LongCat-2.5": {
+      "maker": "美团",
+      "source": "https://longcat.chat/platform/docs/pricing/longcat-2.5",
+      "base": [0.3, 1.2, 0.006, null],
+      "note": "按量计费限时优惠"
+    },
+    "MiniMax-M3": {
+      "maker": "MiniMax",
+      "source": "https://platform.minimax.io/docs/pricing/overview.md",
+      "base": [0.3, 1.2, 0.06, null],
+      "note": "标准服务，按 512K 分档",
+      "limit": 512000,
+      "high": [0.6, 2.4, 0.12, null]
+    },
+    "MiniMax-M3.1-Flash": {
+      "maker": "MiniMax",
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "base": [0.15, 0.6, 0.015, null]
+    },
+    "MiniMax-M4": {
+      "maker": "MiniMax",
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "base": [0.8, 3.1, 0.05, null]
+    },
+    "MiniMax-M4-Highspeed": {
+      "maker": "MiniMax",
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "base": [1.6, 6.2, 0.1, null]
+    },
+    "agnes-2.5-pro-alpha": {
+      "maker": "Agnes",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/agnes/models/agnes-2.5-pro-alpha.toml",
+      "base": [0.45, 0.9, 0.0038, null],
+      "note": "历史 Alpha 报价，当前官网未单列"
+    },
+    "agnes-3.0-flash": {
+      "maker": "Agnes",
+      "source": "https://agnes-ai.com/en/docs/pricing",
+      "base": [0.05, 0.15, 0.005, null],
+      "note": "标准价，限免期间实际费用为零"
+    },
+    "amazon.nova-2-lite-v1:0": {
+      "maker": "Amazon",
+      "source": "https://aws.amazon.com/blogs/machine-learning/pair-nova-2-lite-with-claude-for-cost-optimized-document-processing/",
+      "base": [0.3, 2.5, null, null],
+      "note": "Amazon Bedrock 参考价，按区域浮动"
+    },
+    "amazon.nova-lite-v1:0": {
+      "maker": "Amazon",
+      "source": "https://aws.amazon.com/blogs/machine-learning/prompting-for-the-best-price-performance/",
+      "base": [0.06, 0.24, 0.006, 0.06],
+      "note": "Amazon Bedrock 参考价，按区域浮动"
+    },
+    "amazon.nova-micro-v1:0": {
+      "maker": "Amazon",
+      "source": "https://aws.amazon.com/blogs/machine-learning/prompting-for-the-best-price-performance/",
+      "base": [0.035, 0.14, 0.0035, 0.035],
+      "note": "Amazon Bedrock 参考价，按区域浮动"
+    },
+    "amazon.nova-pro-v1:0": {
+      "maker": "Amazon",
+      "source": "https://aws.amazon.com/blogs/machine-learning/prompting-for-the-best-price-performance/",
+      "base": [0.8, 3.2, 0.08, 0.8],
+      "note": "Amazon Bedrock 参考价，按区域浮动"
+    },
+    "c4ai-aya-expanse-32b": {
+      "maker": "Cohere",
+      "source": "https://cohere.com/pricing",
+      "base": [0.5, 1.5, null, null]
+    },
+    "command-a-plus-05-2026": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/command-a-plus",
+      "base": [0, 0, 0, 0],
+      "note": "厂商试用与生产密钥在限额内免费"
+    },
+    "command-a-reasoning-08-2025": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/command-a-reasoning",
+      "base": [0, 0, 0, 0],
+      "note": "厂商试用与生产密钥在限额内免费"
+    },
+    "command-r7b-arabic-02-2025": {
+      "maker": "Cohere",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/cohere/models/command-r7b-arabic-02-2025.toml",
+      "base": [0.0375, 0.15, null, null],
+      "note": "Arabic 版本，缓存价格未知"
+    },
+    "dola-seed-2-1-turbo-260628": {
+      "maker": "BytePlus",
+      "source": "https://docs.byteplus.com/en/docs/modelark/model-pricing",
+      "base": [0.5, 2.5, 0.1, null]
+    },
+    "doubao-seed-2-0-lite-260428": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [0.6, 3.6, 0.12, null],
+      "currency": "CNY",
+      "limit": 32768,
+      "high": [0.9, 5.4, 0.18, null],
+      "upperLimit": 131072,
+      "upper": [1.8, 10.8, 0.36, null]
+    },
+    "doubao-seed-2-0-mini-260428": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [0.2, 2, 0.04, null],
+      "currency": "CNY",
+      "limit": 32768,
+      "high": [0.4, 4, 0.08, null],
+      "upperLimit": 131072,
+      "upper": [0.8, 8, 0.16, null]
+    },
+    "doubao-seed-2-1-lite-260915": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [0.8, 2.7, 0.16, null],
+      "currency": "CNY"
+    },
+    "doubao-seed-2-1-pro-260628": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [6, 30, 1.2, null],
+      "currency": "CNY"
+    },
+    "doubao-seed-2-1-pro-260915": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [6, 30, 1.2, null],
+      "currency": "CNY"
+    },
+    "doubao-seed-2-1-turbo-260628": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [3, 15, 0.6, null],
+      "currency": "CNY"
+    },
+    "doubao-seed-2-2-turbo-261215": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/trae-cn/billing-items",
+      "base": [3, 15, 0.15, null],
+      "currency": "CNY",
+      "note": "火山引擎 TRAE 中国站参考价"
+    },
+    "doubao-seed-character-260628": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [0.8, 2, 0.16, null],
+      "currency": "CNY",
+      "limit": 32768,
+      "high": [1.2, 6, 0.16, null]
+    },
+    "doubao-seed-evolving": {
+      "maker": "火山引擎",
+      "source": "https://docs.volcengine.com/docs/ark/model-pricing",
+      "base": [6, 30, 1.2, null],
+      "currency": "CNY"
+    },
+    "fugu": {
+      "maker": "Sakana AI",
+      "source": "https://console.sakana.ai/pricing",
+      "base": [5, 25, 0.25, null],
+      "startsAt": "2027-01-05T01:00:00Z",
+      "limit": 271999,
+      "high": [7, 35, 0.35, null],
+      "note": "生效前按后端模型计费，无法按 ID 推算。生效后满 272K 采用第二档"
+    },
+    "fugu-ultra": {
+      "maker": "Sakana AI",
+      "source": "https://console.sakana.ai/pricing",
+      "base": [5, 30, 0.5, null],
+      "note": "默认 v2.0，不含内置工具费用",
+      "limit": 272000,
+      "high": [10, 45, 1, null]
+    },
+    "fugu-ultra-20260615": {
+      "maker": "Sakana AI",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/sakana/models/fugu-ultra-20260615.toml",
+      "base": [5, 30, 0.5, null],
+      "note": "按 2026-06-15 快照分档，不含编排和工具费用",
+      "limit": 272000,
+      "high": [10, 45, 1, null]
+    },
+    "gemini-2.5-flash-lite": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0.1, 0.4, 0.01, null]
+    },
+    "gemini-flash-latest": {
+      "maker": "Google",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/google/models/gemini-flash-latest.toml",
+      "base": [0.75, 3.75, 0.075, null],
+      "changeOn": "2027-01-01",
+      "next": [1.5, 7.5, 0.15, null],
+      "note": "Google 动态别名，按 gemini-3.8-flash 的快照价格，路由可能改变"
+    },
+    "gemini-flash-lite-latest": {
+      "maker": "Google",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/google/models/gemini-flash-lite-latest.toml",
+      "base": [0.3, 2.5, 0.03, null],
+      "note": "Google 动态别名，按 gemini-3.5-flash-lite 的快照价格，路由可能改变"
+    },
+    "gemini-pro-latest": {
+      "maker": "Google",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/google/models/gemini-pro-latest.toml",
+      "base": [2, 12, 0.2, null],
+      "limit": 200000,
+      "high": [4, 18, 0.4, null],
+      "note": "Google 动态别名，按 gemini-3.1-pro-preview 的快照价格，路由可能改变"
+    },
+    "gemma-4-26b-a4b-it": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0, 0, 0, 0],
+      "note": "开发者 API 免费层，无付费层报价"
+    },
+    "gemma-4-31b-it": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "base": [0, 0, 0, 0],
+      "note": "开发者 API 免费层，无付费层报价"
+    },
+    "glm-4-32b-0414-128k": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.1, 0.1, null, null]
+    },
+    "glm-4.5": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.6, 2.2, 0.11, null]
+    },
+    "glm-4.5-air": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.2, 1.1, 0.03, null]
+    },
+    "glm-4.5-flash": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0, 0, 0, 0]
+    },
+    "glm-4.5v": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.6, 1.8, 0.11, null]
+    },
+    "glm-4.6": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.6, 2.2, 0.11, null]
+    },
+    "glm-4.6v": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.3, 0.9, 0.05, null]
+    },
+    "glm-4.6v-flash": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0, 0, 0, 0]
+    },
+    "glm-4.7": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.6, 2.2, 0.11, null]
+    },
+    "glm-4.7-flash": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0, 0, 0, 0]
+    },
+    "glm-4.7-flashx": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.07, 0.4, 0.01, null]
+    },
+    "glm-5": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [1, 3.2, 0.2, null]
+    },
+    "glm-5-turbo": {
+      "maker": "智谱",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/zai/models/glm-5-turbo.toml",
+      "base": [1.2, 4, 0.24, 0],
+      "note": "Z.AI 历史目录价，当前官网未单列"
+    },
+    "glm-5.1": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [1.4, 4.4, 0.26, null]
+    },
+    "glm-5.3-flashx": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.37, 1.25, 0.075, null]
+    },
+    "glm-5.3-flashx-legal": {
+      "maker": "智谱",
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "base": [0.37, 1.25, 0.075, null]
+    },
+    "glm-5v-turbo": {
+      "maker": "智谱",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/zai/models/glm-5v-turbo.toml",
+      "base": [1.2, 4, 0.24, 0],
+      "note": "Z.AI 历史目录价，当前官网未单列"
+    },
+    "gpt-6-astra-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [10, 50, 1, null],
+      "limit": 272000,
+      "high": [20, 75, 2, null]
+    },
+    "gpt-6-luna-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [0.1, 0.5, 0.01, 0.125],
+      "note": "Healthcare 标准档，缓存写入按 30 分钟",
+      "limit": 272000,
+      "high": [0.2, 0.75, 0.02, 0.25]
+    },
+    "gpt-6.1-sol-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [2, 10, 0.1, null],
+      "limit": 272000,
+      "high": [4, 15, 0.2, null]
+    },
+    "gpt-6.1-terra-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [1, 5, 0.05, 1.25],
+      "note": "Healthcare 标准档，缓存写入按 30 分钟",
+      "limit": 272000,
+      "high": [2, 7.5, 0.1, 2.5]
+    },
+    "gpt-6.2-astra-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [8, 40, 0.4, 10],
+      "limit": 272000,
+      "high": [16, 60, 0.8, 20]
+    },
+    "gpt-6.2-sol-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "base": [2, 10, 0.1, 2.5],
+      "limit": 272000,
+      "high": [4, 15, 0.2, 5]
+    },
+    "gpt-6.3-astra-healthcare": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/pricing/",
+      "base": [8, 40, 0.4, 10],
+      "limit": 272000,
+      "high": [16, 60, 0.8, 20]
+    },
+    "grok-4.20-0309-non-reasoning": {
+      "maker": "xAI",
+      "source": "https://docs.grok.com/developers/pricing",
+      "base": [1.25, 2.5, 0.2, null],
+      "limit": 199999,
+      "high": [2.5, 5, 0.4, null],
+      "note": "按官方转发的 Grok 4.3 估算"
+    },
+    "grok-4.20-0309-reasoning": {
+      "maker": "xAI",
+      "source": "https://docs.grok.com/developers/pricing",
+      "base": [1.25, 2.5, 0.2, null],
+      "limit": 199999,
+      "high": [2.5, 5, 0.4, null],
+      "note": "按官方转发的 Grok 4.3 估算"
+    },
+    "grok-4.3": {
+      "maker": "xAI",
+      "source": "https://docs.grok.com/developers/pricing",
+      "base": [1.25, 2.5, 0.2, null],
+      "limit": 199999,
+      "high": [2.5, 5, 0.4, null]
+    },
+    "grok-4.5": {
+      "maker": "xAI",
+      "source": "https://docs.grok.com/developers/pricing",
+      "base": [2, 6, 0.3, null],
+      "limit": 199999,
+      "high": [4, 12, 0.6, null]
+    },
+    "grok-4.6": {
+      "maker": "xAI",
+      "source": "https://docs.grok.com/developers/pricing",
+      "base": [2, 6, 0.5, null],
+      "limit": 199999,
+      "high": [4, 12, 1, null]
+    },
+    "grok-4.7": {
+      "maker": "xAI",
+      "source": "https://docs.grok.com/developers/pricing",
+      "base": [2, 6, 0.5, null],
+      "limit": 199999,
+      "high": [4, 12, 1, null]
+    },
+    "humain-m3-preview": {
+      "maker": "HUMAIN",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/humain/models/humain-m3-preview.toml",
+      "base": [0.3, 1.2, null, null],
+      "note": "按 HUMAIN Node 预览模型目录快照估算"
+    },
+    "humain-m3-research-preview": {
+      "maker": "HUMAIN",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/humain/models/humain-m3-research-preview.toml",
+      "base": [0.3, 1.2, null, null],
+      "note": "按 HUMAIN Node 预览模型目录快照估算"
+    },
+    "hy4": {
+      "maker": "腾讯云",
+      "source": "https://cloud.tencent.com/document/product/1823/133811",
+      "base": [6, 18, 0.3, null],
+      "currency": "CNY",
+      "note": "刊例价"
+    },
+    "hy4-flash": {
+      "maker": "腾讯云",
+      "source": "https://cloud.tencent.com/document/product/1823/133811",
+      "base": [0.5, 2, 0.02, null],
+      "currency": "CNY",
+      "note": "刊例价"
+    },
+    "ibm/granite-4-h-small": {
+      "maker": "IBM",
+      "source": "https://www.ibm.com/docs/en/watsonx/saas?topic=solutions-supported-foundation-models",
+      "base": [0.0636, 0.265, null, null]
+    },
+    "kimi-k2.6": {
+      "maker": "Moonshot AI",
+      "source": "https://platform.kimi.com/docs/pricing/chat",
+      "base": [6.5, 27, 1.1, null],
+      "currency": "CNY",
+      "note": "中国站存量用户"
+    },
+    "kimi-k2.7-code": {
+      "maker": "Moonshot AI",
+      "source": "https://platform.kimi.com/docs/pricing/chat",
+      "base": [6.5, 27, 1.3, null],
+      "currency": "CNY",
+      "note": "中国站存量用户"
+    },
+    "kimi-k2.7-code-highspeed": {
+      "maker": "Moonshot AI",
+      "source": "https://platform.kimi.com/docs/pricing/chat",
+      "base": [13, 54, 2.6, null],
+      "currency": "CNY",
+      "note": "中国站存量用户"
+    },
+    "kimi-k3": {
+      "maker": "Moonshot AI",
+      "source": "https://platform.kimi.ai/",
+      "base": [3, 15, 0.3, 3],
+      "note": "国际站，缓存写入按 5 分钟"
+    },
+    "kimi-k3.1-pro": {
+      "maker": "Moonshot AI",
+      "source": "https://platform.kimi.ai/",
+      "base": [2, 10, 0.2, 2],
+      "note": "国际站，缓存写入按 5 分钟"
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "maker": "Moonshot AI",
+      "source": "https://platform.kimi.ai/",
+      "base": [4, 20, 0.2, 4],
+      "note": "国际站，缓存写入按 5 分钟"
+    },
+    "mercury-2": {
+      "maker": "Inception",
+      "source": "https://www.inceptionlabs.ai/blog/introducing-mercury-2",
+      "base": [0.25, 0.75, null, null]
+    },
+    "mercury-2.5": {
+      "maker": "Inception",
+      "source": "https://www.inceptionlabs.ai/blog/introducing-mercury-2-5",
+      "base": [0.2, 0.75, null, null]
+    },
+    "mercury-3": {
+      "maker": "Inception",
+      "source": "https://www.inceptionlabs.ai/blog/introducing-mercury-3",
+      "base": [0.2, 0.7, 0.02, null],
+      "note": "原价，不含限时折扣"
+    },
+    "mimo-v2.6-flash": {
+      "maker": "小米",
+      "source": "https://mimo.mi.com/docs/pricing",
+      "base": [0.14, 0.28, 0.0028, null]
+    },
+    "mimo-v2.6-pro": {
+      "maker": "小米",
+      "source": "https://mimo.mi.com/docs/pricing",
+      "base": [0.435, 0.87, 0.0036, null]
+    },
+    "mimo-v2.6-pro-ultraspeed": {
+      "maker": "小米",
+      "source": "https://mimo.mi.com/docs/pricing",
+      "base": [4.35, 8.7, 0.036, null]
+    },
+    "ministral-14b-2512": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.2, 0.2, 0.02, null]
+    },
+    "ministral-14b-latest": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.2, 0.2, 0.02, null]
+    },
+    "ministral-3b-2512": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.1, 0.1, 0.01, null]
+    },
+    "ministral-3b-latest": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.1, 0.1, 0.01, null]
+    },
+    "ministral-8b-2512": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.15, 0.15, 0.015, null]
+    },
+    "ministral-8b-latest": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.15, 0.15, 0.015, null]
+    },
+    "mistral-large-4": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.7, 2.1, 0.07, null]
+    },
+    "mistral-large-latest": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.7, 2.1, 0.07, null]
+    },
+    "mistral-small-2603": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.15, 0.6, 0.015, null]
+    },
+    "mistral-small-latest": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/inference/pricing",
+      "base": [0.15, 0.6, 0.015, null]
+    },
+    "muse-ember-1.0": {
+      "maker": "Meta",
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "base": [0.1, 0.5, 0.004, null],
+      "limit": 200000,
+      "high": [0.3, 1.5, 0.012, null]
+    },
+    "muse-ember-1.1": {
+      "maker": "Meta",
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "base": [0.07, 0.35, 0.002, null]
+    },
+    "muse-spark-1.1": {
+      "maker": "Meta",
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "base": [1.25, 4.25, 0.15, null]
+    },
+    "muse-spark-1.2": {
+      "maker": "Meta",
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "base": [1.25, 4.25, 0.15, null]
+    },
+    "muse-spark-1.3": {
+      "maker": "Meta",
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "base": [1.25, 4.25, 0.15, null]
+    },
+    "muse-wonder-1.0": {
+      "maker": "Meta",
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "base": [4, 20, 0.2, null]
+    },
+    "north-mini-code-1-0": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/north-mini-code-1.0",
+      "base": [0, 0, 0, 0],
+      "note": "试用与生产密钥在限额内免费，专属部署除外"
+    },
+    "north-mini-code-1.0": {
+      "maker": "Cohere",
+      "source": "https://docs.cohere.com/docs/north-mini-code-1.0",
+      "base": [0, 0, 0, 0],
+      "note": "试用与生产密钥在限额内免费，专属部署除外"
+    },
+    "nova-2-lite-v1": {
+      "maker": "Amazon",
+      "source": "https://aws.amazon.com/blogs/machine-learning/pair-nova-2-lite-with-claude-for-cost-optimized-document-processing/",
+      "base": [0.3, 2.5, null, null],
+      "note": "Amazon Bedrock 参考价，按区域浮动"
+    },
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": {
+      "maker": "NVIDIA",
+      "source": "https://github.com/anomalyco/models.dev/blob/77a04af251306262e8d534afbd0d2287eea04bee/providers/vultr/models/nemotron-3-nano-omni-30b-a3b-reasoning.toml",
+      "base": [0.1, 0.25, null, null],
+      "note": "Vultr 付费托管价，不适用于免费试用"
+    },
+    "nvidia/nemotron-3-ultra-550b-a55b": {
+      "maker": "NVIDIA",
+      "source": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b",
+      "base": [0.3, 1.2, 0.06, null],
+      "note": "付费端点，不含 :free"
+    },
+    "nvidia/nemotron-3.5-lightning-30b-a3b": {
+      "maker": "NVIDIA",
+      "source": "https://openrouter.ai/nvidia/nemotron-3.5-lightning",
+      "base": [0.02, 0.096, 0.01, null],
+      "note": "30B A3B 对应付费端点，非免费版"
+    },
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": {
+      "maker": "NVIDIA",
+      "source": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl",
+      "base": [0.15, 0.47, 0.02, null],
+      "note": "120B A12B 对应付费端点，非免费版"
+    },
+    "openpangu-2.0-flash": {
+      "maker": "华为云",
+      "source": "https://support.huaweicloud.com/price-maas/price-maas-0002.html",
+      "base": [0.8, 1.6, 0.2, null],
+      "currency": "CNY"
+    },
+    "openpangu-2.0-pro": {
+      "maker": "华为云",
+      "source": "https://support.huaweicloud.com/price-maas/price-maas-0002.html",
+      "base": [3.2, 14.5, 0.8, null],
+      "currency": "CNY",
+      "limit": 32767,
+      "high": [4.8, 17.6, 1.2, null]
+    },
+    "poolside/laguna-s-2.1": {
+      "maker": "Poolside",
+      "source": "https://poolside.ai/blog/introducing-laguna-s-2-1",
+      "base": [0.1, 0.2, 0.01, null],
+      "note": "按官方列出的 OpenRouter 1M 付费端点估算，免费端点请手动设置"
+    },
+    "poolside/laguna-xs-2.1": {
+      "maker": "Poolside",
+      "source": "https://poolside.ai/blog/introducing-laguna-xs-2-1",
+      "base": [0.1, 0.2, 0.05, null],
+      "note": "按付费端点估算，免费端点请手动设置"
+    },
+    "qwen-doc-turbo": {
+      "maker": "阿里云",
+      "source": "https://help.aliyun.com/zh/model-studio/qwen-doc-turbo",
+      "base": [0.6, 1, 0.12, 0.75],
+      "currency": "CNY",
+      "note": "北京，读取按隐式缓存，写入按显式创建"
+    },
+    "qwen-flash-character": {
+      "maker": "阿里云",
+      "source": "https://help.aliyun.com/zh/model-studio/qwen-flash-character",
+      "base": [0.25, 1.5, 0.05, null],
+      "currency": "CNY",
+      "note": "全球部署"
+    },
+    "qwen-plus-character": {
+      "maker": "阿里云",
+      "source": "https://help.aliyun.com/zh/model-studio/qwen-plus-character",
+      "base": [0.8, 2, 0.16, null],
+      "currency": "CNY",
+      "note": "全球部署"
+    },
+    "qwen-plus-character-ja": {
+      "maker": "阿里云",
+      "source": "https://help.aliyun.com/zh/model-studio/qwen-plus-character-ja",
+      "base": [3.67, 10.275, 0.734, null],
+      "currency": "CNY",
+      "note": "国际部署"
+    },
+    "qwen3.5-omni-flash": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "base": [0.4, 2.2, null, null],
+      "note": "国际部署"
+    },
+    "qwen3.5-omni-plus": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "base": [1.4, 8.3, null, null],
+      "note": "国际部署"
+    },
+    "qwen3.6-27b": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "base": [0.6, 3.6, null, null],
+      "note": "国际部署"
+    },
+    "qwen3.6-35b-a3b": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "base": [0.375, 2.25, null, null],
+      "note": "国际部署"
+    },
+    "qwen3.6-flash": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-flash",
+      "base": [0.25, 1.5, 0.05, 0.3125],
+      "note": "国际部署，读取按隐式缓存，写入按显式创建",
+      "limit": 262144,
+      "high": [1, 4, 0.2, 1.25]
+    },
+    "qwen3.6-plus": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus",
+      "base": [0.5, 3, 0.1, 0.625],
+      "note": "国际部署，读取按隐式缓存，写入按显式创建",
+      "limit": 262144,
+      "high": [2, 6, 0.4, 2.5]
+    },
+    "qwen3.7-flash": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
+      "base": [0.028, 0.11, 0.006, 0.034],
+      "note": "全球部署，读取按隐式缓存，写入按显式创建",
+      "limit": 32768,
+      "high": [0.083, 0.33, 0.017, 0.103],
+      "upperLimit": 262144,
+      "upper": [0.165, 0.66, 0.033, 0.206]
+    },
+    "qwen3.7-max": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "base": [2.5, 7.5, 0.5, 3.125],
+      "note": "国际部署，读取按隐式缓存，写入按显式创建"
+    },
+    "qwen3.7-plus": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
+      "base": [0.4, 1.6, 0.08, 0.5],
+      "note": "国际部署，读取按隐式缓存，写入按显式创建",
+      "limit": 262144,
+      "high": [1.2, 4.8, 0.24, 1.5]
+    },
+    "qwen3.8-flash": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
+      "base": [0.15, 0.47, 0.016, 0.2],
+      "note": "国际部署，读取按隐式缓存，写入按显式创建"
+    },
+    "qwen3.8-max": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
+      "base": [2, 6, 0.25, 2.5],
+      "note": "国际部署，读取按隐式缓存，写入按显式创建"
+    },
+    "qwen3.8-omni-flash": {
+      "maker": "阿里云",
+      "source": "https://help.aliyun.com/zh/model-studio/model-pricing",
+      "base": [0.8, 2.7, 0.1, null],
+      "currency": "CNY",
+      "note": "全球部署"
+    },
+    "qwen4-35b-a3b": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
+      "base": [0.057, 0.339, 0.003, 0.071],
+      "note": "全球部署，写入按 5 分钟估算，1 小时为 0.113",
+      "write1h": 0.113
+    },
+    "qwen4-max": {
+      "maker": "阿里云",
+      "source": "https://www.alibabacloud.com/blog/qwen4-max-one-flagship-for-complex-work-and-at-a-price-that-scales_603806",
+      "base": [1.5, 4.5, 0.075, null],
+      "note": "国际部署，按隐式缓存估算"
+    },
+    "sakana-namazu": {
+      "maker": "Sakana AI",
+      "source": "https://console.sakana.ai/pricing",
+      "base": [1.9, 6, 0.3, null],
+      "note": "按当前别名 v1.0 估算，不含工具调用"
+    },
+    "sarvam-105b": {
+      "maker": "Sarvam AI",
+      "source": "https://docs.sarvam.ai/api/getting-started/pricing",
+      "base": [10, 25, 0.25, null],
+      "currency": "INR",
+      "note": "印度卢比，按上线优惠价"
+    },
+    "sarvam-105b-conversations": {
+      "maker": "Sarvam AI",
+      "source": "https://docs.sarvam.ai/api/getting-started/pricing",
+      "base": [10, 25, 0.25, null],
+      "currency": "INR",
+      "note": "印度卢比，按上线优惠价"
+    },
+    "seed-2-0-code-preview-260328": {
+      "maker": "BytePlus",
+      "source": "https://docs.byteplus.com/en/docs/ModelArk/model-pricing",
+      "base": [0.5, 3, 0.1, null],
+      "limit": 131072,
+      "high": [1, 6, 0.2, null]
+    },
+    "seed-2-0-lite-260428": {
+      "maker": "BytePlus",
+      "source": "https://docs.byteplus.com/en/docs/modelark/model-pricing",
+      "base": [0.25, 2, 0.05, null],
+      "limit": 131072,
+      "high": [0.5, 4, 0.1, null]
+    },
+    "seed-2-0-mini-260428": {
+      "maker": "BytePlus",
+      "source": "https://docs.byteplus.com/en/docs/modelark/model-pricing",
+      "base": [0.1, 0.4, 0.02, null],
+      "limit": 131072,
+      "high": [0.2, 0.8, 0.04, null]
+    },
+    "seed-2-0-pro-260328": {
+      "maker": "BytePlus",
+      "source": "https://docs.byteplus.com/en/docs/ModelArk/model-pricing",
+      "base": [0.5, 3, 0.1, null],
+      "limit": 131072,
+      "high": [1, 6, 0.2, null]
+    },
+    "solar-mini-4-5": {
+      "maker": "Upstage",
+      "source": "https://console.upstage.ai/docs/models/compare/generative-intelligence",
+      "base": [0.03, 0.12, 0.003, null]
+    },
+    "solar-mini4": {
+      "maker": "Upstage",
+      "source": "https://console.upstage.ai/ko/docs/models/solar-mini-4",
+      "base": [0.05, 0.2, 0.005, null]
+    },
+    "solar-pro4": {
+      "maker": "Upstage",
+      "source": "https://console.upstage.ai/docs/models/compare/generative-intelligence",
+      "base": [0.15, 0.6, 0.03, null]
+    },
+    "step-1o-turbo-vision": {
+      "maker": "StepFun",
+      "source": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "base": [0.36, 1.15, 0.07, null]
+    },
+    "step-3.5-flash": {
+      "maker": "StepFun",
+      "source": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "base": [0.1, 0.3, 0.02, null]
+    },
+    "step-3.5-flash-2603": {
+      "maker": "StepFun",
+      "source": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "base": [0.1, 0.3, 0.02, null]
+    },
+    "step-3.7-flash": {
+      "maker": "StepFun",
+      "source": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "base": [0.2, 1.15, 0.04, null]
+    },
+    "step-5": {
+      "maker": "StepFun",
+      "source": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "base": [1, 2.7, 0.1, 1]
+    },
+    "step-5-preview": {
+      "maker": "StepFun",
+      "source": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "base": [1, 2.7, 0.1, 1]
+    },
+    "voxtral-small-2507": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/models/model-cards/voxtral-small-25-07",
+      "base": [0.1, 0.3, null, null]
+    },
+    "voxtral-small-latest": {
+      "maker": "Mistral AI",
+      "source": "https://docs.mistral.ai/models/model-cards/voxtral-small-25-07",
+      "base": [0.1, 0.3, null, null]
+    },
+    "gpt-5-mini": {
+      "maker": "OpenAI",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5-mini",
+      "base": [0.25, 2, 0.025, null]
     }
   }
 }

@@ -1,0 +1,38 @@
+Pi Desktop Portable · Windows x64
+
+首次使用
+请把整个 Pi-Desktop-Portable 文件夹解压到可写的 U 盘或移动硬盘。不要直接在压缩包中运行。
+双击 App\Pi Desktop.exe，设置 4～6 位数字或 8 到 512 个字符的便携密码。短数字密码容易被猜中，建议使用长密码。
+可在“设置 → U 盘便携版 → 修改便携密码”中更改。请保管好密码以及 Data\portable.key，丢失后无法恢复加密内容。
+仅在可信电脑上使用。密码保护模型密钥、敏感参数、工具令牌、检查点和恢复点。聊天、项目和一般设置仍可直接读取，系统及外部工具也可能留下本机记录。
+
+开始工作
+在设置的“模型服务”中添加提供商。联网服务需要网络和可用凭据。便携版不使用 Pi 终端登录。
+可从原安装版分别导出 .piconfig 和 .pichat，再到便携版对应的备份页面导入。导出 API 密钥时必须设置备份密码，聊天也建议加密。
+项目源码需另行复制。请把项目放到 Workspace 下，再从项目菜单添加或关联文件夹。编程模式已内置 Git for Windows 2.56.1.windows.2 和 Git Bash。无需在电脑上安装 Git，首次启动也无需下载。请保留完整的 App\Git 目录。
+AI 的 Bash 命令和工作台的 Git 功能使用随包工具。手动终端仍为 PowerShell，可输入 git --version 或 bash -c "git --version"。项目自行指定的 Shell 和其他开发工具需另行确认。
+访问私有仓库仍需配置相应凭据。Git 来源及许可证位置见 App\PortableGit.txt。
+跨电脑或移动目录后，请重新确认项目权限、外部文件夹和定时任务。项目位置恢复期间不要拔盘。
+
+Python 与 pip
+编程模式和工作台已内置 Windows x64 Python 3.13.17、pip 26.2.2。启动无需联网或安装到电脑。可以直接让 AI 在编程模式下运行脚本或安装依赖，按原有权限设置审批命令。
+  python 脚本.py
+  python -m pip install -r requirements.txt
+  pip install requests
+  python -m pip list
+  python -m pip install --no-index --find-links ./wheels -r requirements.txt
+普通安装默认写入 Data\python\Python313，默认由各便携项目共用。在已关联的编程项目中打开“设置 → U 盘便携版”，可为当前项目启用独立 Python 依赖。独立环境使用 Data 下带项目标识的 python- 子目录，首次使用需重装所需依赖。切换时保留原环境。缓存保存在 Data\python\cache。换电脑请带上整个便携目录，升级只替换 App。单独复制 App 不会带走已装依赖。
+只从可信来源安装包。访问 PyPI 需要联网，也可使用自备离线 wheel。优先选兼容 CPython 3.13 和 Windows x64 的 wheel，需编译或依赖外部程序的包可能仍需额外工具。项目虚拟环境、可编辑安装和写死绝对路径的第三方脚本不保证可迁移。
+请在便携版内运行上述命令。不要用系统终端单独启动 App 内的解释器，不要自行升级内置 pip 或指定系统安装路径。Python 及 pip 来源和便携适配说明见 App\PortablePython.txt。
+
+迁移与维护
+“设置 → 软件配置备份 → 导出 → 一键迁移备份”可生成两个加密文件。建议先导入 Pi.pichat，再导入 Pi.piconfig 并勾选需要的工作资料、助手和提供商。导入的工作流和工具须重新核对并启用。项目源码、Python 依赖、独立用量库、队列和检查点请随 Data 与 Workspace 单独备份。
+“设置 → 存储空间”可检查用量、清理 pip 缓存、处理未关联资料。Python 运行文件缺失时会暂停命令执行，可先备份数据再用完整压缩包修复 App。
+
+退出与更新
+请先结束任务并保存文件，进入“设置 → U 盘便携版 → 退出并安全弹出 U 盘”。助手会等待 Pi 退出，再请求 Windows 弹出。
+Pi 没有运行时，可双击“一键安全弹出U盘.exe”。可单独复制到 U 盘根目录使用，工具只识别自身所在的 U 盘。
+如有占用，请先保存相关文件，手动关闭程序后重试，或勾选允许关闭的窗口再点“关闭所选并重试”。取消会保留挂载。
+只有看到“已安全弹出”才能拔盘。若没有收到确认、遇到权限限制、多分区或复合设备，请通过 Windows 安全弹出。
+请定期在其他介质上备份 Data 和 Workspace。更新时关闭程序并备份，下载 Windows x64 便携 ZIP，仅替换 App 目录，保留 Data 和 Workspace。回退时恢复旧 App 和相应的数据快照。
+本测试包未签名。解压前可在 PowerShell 中运行 Get-FileHash .\Pi-Desktop-Portable-x64.zip -Algorithm SHA256 核对校验清单。

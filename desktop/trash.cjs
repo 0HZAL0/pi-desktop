@@ -7,7 +7,7 @@ const periods=[0,1,7,30]
 
 // Moving an item only changes the index. Session files retain their original
 // UUID directories so that restoring a project also restores its full history.
-module.exports=function createTrash({library,root,data,save}){
+module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
   library.trash??=[]
   if(!periods.includes(library.retention))library.retention=0
   function commit(changes){
@@ -77,6 +77,27 @@ module.exports=function createTrash({library,root,data,save}){
       trash:remaining
     })
   }
+  // Commit deletion intent with the index first. Retry interrupted cleanup at startup.
+  function sweep(){
+    const pending=library.pendingPurge
+    if(!pending?.length)return
+    const live=new Set(library.chats.concat(library.trash.flatMap(t=>t.chats)).map(c=>c.id))
+    const base=path.join(data,'sessions'),points=path.join(data,'checkpoints')
+    const keys=new Set()
+    for(const id of pending){
+      if(live.has(id)||! /^[a-f0-9-]{36}$/.test(id))continue
+      const dir=path.join(base,id)
+      if([base,dir,points].some(p=>fs.lstatSync(p,{throwIfNoEntry:false})?.isSymbolicLink()))throw Error('无法清理链接目录')
+      fs.rmSync(dir,{recursive:true,force:true})
+      keys.add(require('node:crypto').createHash('sha256').update(id).digest('hex'))
+    }
+    if(fs.existsSync(points))for(const file of fs.readdirSync(points)){
+      if(keys.has(file.slice(0,64))&&/^[a-f0-9]{64}-[a-f0-9-]{36}\.bin(?:\.tmp)?$/.test(file))fs.unlinkSync(path.join(points,file))
+    }
+    removed(pending.filter(id=>!live.has(id)))
+    commit({pendingPurge:[]})
+  }
+  if(library.pendingPurge?.length)try{sweep()}catch(e){console.warn('稍后重试回收站清理',e.message)}
   function purge(ids,mode){
     const {selected:items,remaining}=partition(new Set(ids),mode)
     if(!items.length)return false
@@ -90,18 +111,21 @@ module.exports=function createTrash({library,root,data,save}){
          fs.lstatSync(dir,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('无法清理链接目录')
       return dir
     })
-    // Never pass a project folder to filesystem deletion.
-    for(const dir of dirs)fs.rmSync(dir,{recursive:true,force:true})
-    const changes={trash:remaining}
+    const deleted=new Set(dirs.map(dir=>path.basename(dir)))
+    const changes={trash:remaining,pendingPurge:[...new Set([...(library.pendingPurge||[]),...deleted])]}
+    if(library.queueJournal)changes.queueJournal=Object.fromEntries(Object.entries(library.queueJournal).filter(([id])=>!deleted.has(id)))
+    if(library.comparisons)changes.comparisons=library.comparisons.filter(t=>!t.ids.some(id=>deleted.has(id)))
     if(library.assistants?.some(a=>a.deleted)){
       const used=new Set(library.chats.concat(remaining.flatMap(t=>t.chats)).map(c=>c.assistantId))
       changes.assistants=library.assistants.filter(a=>!a.deleted||used.has(a.id))
     }
     commit(changes)
+    sweep()
     return true
   }
   const period=mode=>library.retentionByMode?.[mode]??library.retention
   function expire(now=Date.now(),modes=[0,1,2]){
+    if(library.pendingPurge?.length)sweep()
     let changed=false
     for(const mode of modes){
       const days=period(mode)

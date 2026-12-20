@@ -77,6 +77,7 @@ function manageUpdates(){
       catch{by('update-message').textContent='无法保存设置，请重试'}
     })
     b.id=key
+    if(info.portable&&key==='autoUpdate')b.hidden=true
     b.setAttribute('role','switch')
     b.ariaLabel=label
     b.lastChild.append(el('em','',detail))
@@ -105,7 +106,7 @@ function manageUpdates(){
     }
   }
   list.append(button('external-link','查看 GitHub 发布页',()=>call('updateReleases')))
-  if(!updateState.installed)list.append(el('p','update-hint','当前为非安装版，可检查版本并前往发布页下载。自动安装仅在 Windows 安装版生效。'))
+  if(!updateState.installed)list.append(el('p','update-hint',info.portable?'请下载 x64 便携 ZIP，退出后备份 Data 和 Workspace，仅替换 App 文件夹。':'当前为非安装版，可检查版本并前往发布页下载。自动安装仅在 Windows 安装版生效。'))
   showUpdateStatus(updateState)
   resized()
   motion.page(1)

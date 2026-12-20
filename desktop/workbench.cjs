@@ -3,29 +3,57 @@ const {execFile}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {resolve,capture}=require('./changes.cjs')
 const {sanitize}=require('./usage.cjs')
-function run(cwd,file,args){
+function run(cwd,file,args,env){
   return new Promise(resolve=>{
     execFile(file,args,{cwd,timeout:30000,maxBuffer:256*1024,windowsHide:true,encoding:'utf8',
-      env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}},
+      env:{...env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}},
     (e,out,err)=>resolve({ok:!e,output:sanitize(out+err||(e?.message??'执行完成'))})).stdin?.end()
   })
 }
-function git(cwd,op){
-  if(!fs.existsSync(path.join(cwd,'.git')))throw Error('项目根目录没有 Git 仓库')
-  const file=process.env.PATH.split(path.delimiter).filter(p=>path.isAbsolute(p)).map(p=>path.join(p,'git.exe')).find(p=>fs.existsSync(p))
-  if(!file)throw Error('未找到 Git')
-  const args=op==='status'?['status','--short','--branch','--ignore-submodules=all']:
-    ['diff','--no-ext-diff','--no-textconv','--ignore-submodules=all',...(op==='staged'?['--cached']:[])]
-  return run(cwd,file,['-c','core.fsmonitor=false','-c','core.quotePath=false','--no-pager',...args])
+async function searchFiles(root,query,contents){
+  const needle=String(query||'').trim().toLowerCase()
+  if(!needle||needle.length>200)throw Error('请输入 1–200 个字符')
+  const rows=[],stack=[root]
+  let count=0,bytes=0,partial=false
+  while(stack.length){
+    const dir=stack.pop()
+    if(dir!==root)resolve(root,dir)
+    for(const entry of await fs.promises.readdir(dir,{withFileTypes:true})){
+      if(++count>10000||rows.length>=100||bytes>16*1024**2)return {rows,partial:true}
+      if(entry.isSymbolicLink()||['node_modules','.git','dist','build','.venv','target','vendor'].includes(entry.name))continue
+      const file=path.join(dir,entry.name),name=path.relative(root,file)
+      if(entry.isDirectory()){stack.push(file);continue}
+      if(!entry.isFile())continue
+      if(!contents){
+        if(name.toLowerCase().includes(needle))rows.push({name,file:name})
+      }else try{
+        const text=capture(resolve(root,file))
+        if(text==null)continue
+        bytes+=Buffer.byteLength(text)
+        const offset=text.toLowerCase().indexOf(needle)
+        if(offset>=0)rows.push({name:name+' · 行 '+text.slice(0,offset).split('\n').length,file:name,offset})
+      }catch{partial=true}
+    }
+  }
+  return {rows,partial}
 }
-async function workbench(c,edits,{op,name,original,content,command}){
+function git(cwd,op,env){
+  if(!fs.existsSync(path.join(cwd,'.git')))throw Error('项目根目录没有 Git 仓库')
+  const file=env.PATH.split(path.delimiter).filter(p=>path.isAbsolute(p)).map(p=>path.join(p,'git.exe')).find(p=>fs.existsSync(p))
+  if(!file)throw Error('未找到 Git')
+  const args=op==='log'?['log','-30','--oneline','--no-decorate']:op==='status'?['status','--short','--branch','--ignore-submodules=all']:
+    ['diff','--no-ext-diff','--no-textconv','--ignore-submodules=all',...(op==='staged'?['--cached']:[])]
+  return run(cwd,file,['-c','core.fsmonitor=false','-c','core.quotePath=false','--no-pager',...args],env)
+}
+async function workbench(c,edits,{op,name,original,content,command,offset=0},env=process.env){
   const cwd=c.folder
-  if(['status','diff','staged'].includes(op))return git(cwd,op)
+  if(['status','diff','staged','log'].includes(op))return git(cwd,op,env)
+  if(op==='search')return searchFiles(cwd,name,!!content)
   if(op==='tree'){
     const dir=name?resolve(cwd,name):cwd
     return fs.readdirSync(dir,{withFileTypes:true}).filter(f=>!f.isSymbolicLink()&&(f.isDirectory()||f.isFile())&&f.name!=='.git')
       .map(f=>({name:f.name,file:path.relative(cwd,path.join(dir,f.name)),dir:f.isDirectory()}))
-      .sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN')).slice(0,1000)
+      .sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN')).slice(offset,offset+1000)
   }
   if(op==='view')return capture(resolve(cwd,name))
   if(!['write','shell'].includes(op))throw Error('未知操作')
@@ -38,7 +66,7 @@ async function workbench(c,edits,{op,name,original,content,command}){
     await edits.authorize(c,{name:shell?'bash':'write',input:{path:name,content,command},id},true)
     if(shell){
       const file=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
-      return await run(cwd,file,['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command])
+      return await run(cwd,file,['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command],env)
     }
     const file=resolve(cwd,name)
     if(capture(file)!==original)throw Error('文件已在外部修改，请重新读取后再保存')

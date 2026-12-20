@@ -7,13 +7,35 @@ function clean({ui,insights,attachmentMB,concurrency}){
     !Number.isInteger(concurrency)||concurrency<1||concurrency>6)throw Error('同步数据格式不正确')
   return {ui:uiValues(ui),insights:prefs(insights),attachmentMB,concurrency}
 }
-function exchange(folder,{op,ui},library,save){
+function describe(folder,ui,library){
   const file=path.join(folder,'pi-desktop-settings-v1.json')
+  const stat=fs.lstatSync(file,{throwIfNoEntry:false})
+  const local=clean({ui,insights:library.insights,attachmentMB:library.attachmentMB??5,concurrency:library.concurrency??3})
+  if(stat&&(!stat.isFile()||stat.size>1024**2))throw Error('无效的同步文件')
+  const bytes=stat&&fs.readFileSync(file)
+  const revision=require('node:crypto').createHash('sha256').update(JSON.stringify(local)).update(bytes||'').digest('hex')
+  const labels={ui:'外观与偏好',insights:'上下文和用量',attachmentMB:'附件上限',concurrency:'并发数'}
+  let remote
+  if(bytes){
+    const raw=JSON.parse(bytes)
+    if(raw.version!==1)throw Error('同步版本不兼容')
+    remote=clean(raw.settings)
+  }
+  return {file,revision,time:stat?.mtimeMs,local,remote,
+    fields:Object.keys(labels).filter(k=>JSON.stringify(remote?.[k])!==JSON.stringify(local[k])).map(k=>labels[k])}
+}
+function exchange(folder,{op,ui,revision},library,save){
+  const file=path.join(folder,'pi-desktop-settings-v1.json')
+  if(revision&&revision!==describe(folder,ui,library).revision)throw Error('配置已更改，请重新预览')
   if(op==='push'){
     const value=clean({ui,insights:library.insights,attachmentMB:library.attachmentMB??5,concurrency:library.concurrency??3})
     const temp=file+'.'+randomUUID()
     fs.writeFileSync(temp,JSON.stringify({version:1,settings:value}),{flag:'wx'})
-    fs.renameSync(temp,file)
+    try{
+      if(revision&&revision!==describe(folder,ui,library).revision)throw Error('配置已更改，请重新预览')
+      if(fs.existsSync(file))fs.copyFileSync(file,file+'.'+randomUUID()+'.previous',fs.constants.COPYFILE_EXCL)
+      fs.renameSync(temp,file)
+    }finally{fs.rmSync(temp,{force:true})}
     return {file}
   }
   if(op==='pull'){
@@ -28,4 +50,4 @@ function exchange(folder,{op,ui},library,save){
     return {file,ui}
   }
 }
-module.exports={exchange}
+module.exports={exchange,describe}

@@ -21,6 +21,39 @@ test('usage: price matching, empty pricing, invalid and unknown counters',()=>{
   assert.equal(prefs({threshold:101,policy:'fake'}).threshold,80)
   assert.equal(prefs().policy,'native')
 })
+test('Flash prices distinguish cached input, peak boundaries, weekends and holidays',()=>{
+  const id='deepseek-ai/DeepSeek-V4.1-Flash'
+  const fee=(model,time)=>estimate({input:1000000,output:1000000,cacheRead:1000000,cacheWrite:0},
+    automatic(model,{}, {timestamp:Date.parse(time)}))
+  assert.equal(fee('glm-5.3-flash','2026-12-21T09:00:00Z'),0.68)
+  for(const [time,peak] of [['00:59:59',false],['01:00:00',true],['03:59:59',true],['04:00:00',false],
+      ['06:00:00',true],['09:59:59',true],['10:00:00',false]]){
+    assert.equal(fee(id,'2026-12-21T'+time+'Z'),peak?1.506:0.753)
+  }
+  for(const date of ['2026-12-20','2026-10-01','2027-02-10','2027-09-15']){
+    assert.equal(fee(id.toLowerCase(),date+'T02:00:00Z'),0.753)
+  }
+  assert.equal(automatic('proxy/'+id),null)
+  assert.deepEqual(automatic('glm-5.3-flashx').base,[0.37,1.25,0.075,null])
+  assert.equal(automatic('glm-5.3-flashx-test'),null)
+  assert.equal(estimate({input:1,output:1,cacheRead:0,cacheWrite:1},automatic(id)),null)
+})
+test('Flash ledger uses the original message time, persists cost and honors manual prices',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-price-test-'))
+  const library={chats:[],trash:[],projectsByMode:{}}
+  const model='deepseek-ai/DeepSeek-V4.1-Flash',item={id:model}
+  const open=()=>openUsage(dir,library,dir,{list:()=>[{id:'qa',models:[item]}]})
+  let db=open()
+  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true})})
+  const add=(time)=>db.record({id:'qa',folder:dir},{timestamp:Date.parse('2026-12-21T'+time+'Z'),
+    model,provider:'desktop-qa',usage:{input:1000,output:100,cacheRead:300,cacheWrite:0}})
+  add('01:10:00')
+  add('04:10:00')
+  item.price={input:1,output:3,cacheRead:0.1,currency:'USD'}
+  add('06:10:00')
+  db.close();db=open()
+  assert.deepEqual(db.read().map(r=>r.cost),[0.0004218,0.0002109,0.00133])
+})
 test('usage: database contains no bodies, deduplicates forks, persists clear watermark and supports exchange rates',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-usage-'))
   const library={chats:[],trash:[],projectsByMode:{},insights:{}}

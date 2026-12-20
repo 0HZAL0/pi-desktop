@@ -27,6 +27,7 @@ function edit(l,save,raw,remove=false){
   const list=l.assistants||[],old=find(l,raw.id)
   if(raw.id&&(!old||old.deleted||old.revision!==raw.revision))throw Error('助手已在其他窗口更改，请重新打开')
   if(remove&&!old)throw Error('无法删除默认助手')
+  if(remove&&(l.workflows||[]).some(t=>t.steps.some(s=>s.assistantId===old.id)))throw Error('请先编辑引用此助手的工作流，再删除助手')
   const entry=remove?{...old,deleted:true}:{...validate(raw),id:old?.id||randomUUID()}
   entry.revision=randomUUID()
   if(!remove&&(entry.name==='默认助手'||list.some(a=>!a.deleted&&a.id!==entry.id&&a.name===entry.name)))throw Error('助手名称已存在')

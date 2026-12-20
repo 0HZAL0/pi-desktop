@@ -1,8 +1,8 @@
 const providerTypes={gpt:'OpenAI',claude:'Anthropic',gemini:'Gemini'}
 const providerUrls={gpt:'https://api.openai.com',claude:'https://api.anthropic.com',gemini:'https://generativelanguage.googleapis.com'}
 const providerApis={chat:'Chat Completions',responses:'Responses'}
-function effortLabels(){
-  return {off:'None',low:'Low',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
+function effortLabels(model){
+  return {...(uxRules.canTurnOff(model)&&{off:'关闭'}),low:'Low',medium:'Medium',high:'High',xhigh:'xHigh',max:'Max'}
 }
 const providerError=e=>e.message.split('Error: ').pop()
 
@@ -130,6 +130,24 @@ async function catalogPanel(){
   motion.page(1)
 }
 
+function returnToComposer(){
+  // A provider can finish loading before or after the editor returns to the list.
+  if(!modal.open||!modal.dataset.fromComposer||!by('provider-new')||!ready||!model)return false
+  modal.close()
+  input.focus()
+  note('模型已就绪，请核对草稿后手动发送。')
+  return true
+}
+async function connectProvider(add=false){
+  if(!modal.open){
+    modal.dataset.fromComposer='1'
+    modal.addEventListener('close',()=>{if(!modal.open)delete modal.dataset.fromComposer},{once:true})
+    providerPanel('模型服务',settings).append(el('p','connection-hint','正在读取本机模型配置…'))
+    modal.showModal()
+  }
+  await manageProviders()
+  if(add&&modal.open)by('provider-new')?.click()
+}
 async function manageProviders(){
   const previous=by('list').firstChild
   let data
@@ -140,6 +158,7 @@ async function manageProviders(){
   const refreshing=!!by('provider-new')
   const panel=providerPanel('模型服务',settings)
   const status=el('small','provider-status')
+  if(!models.length&&(input.value||files.length))panel.append(el('p','connection-hint','尚未发送，草稿已保留。连接模型后请手动发送。'))
   panel.append(status)
   async function save(arg){
     try{
@@ -150,6 +169,8 @@ async function manageProviders(){
   }
   try{
     const {items,showPi}=data
+    info.prices=data.catalog.prices
+    info.priceGaps=data.catalog.priceGaps
     matchModel=createMatcher(data.catalog)
     const add=button('plus','添加提供商',()=>editProvider({name:'',enabled:true,protocol:'gpt',api:'chat',url:'',autoSuffix:true,models:[]}))
     add.id='provider-new'
@@ -162,8 +183,11 @@ async function manageProviders(){
       toggle.ariaLabel='启用 '+p.name
       return [open,toggle]
     },next=>save({order:next.map(p=>p.id)})),add,
-    providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),button('database','模型数据库',catalogPanel),status)
+    info.portable?el('small','','便携版仅使用自定义提供商，不读取本机 Pi 登录。'):providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),button('database','模型数据库',catalogPanel),
+    button('sliders-horizontal','生成参数、备用模型与对比',()=>{modal.close();studio.open('models')}),
+    button('refresh-cw','刷新模型配置',()=>{modal.close();openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)}),status)
   }catch(e){status.textContent=providerError(e)}
+  if(returnToComposer())return
   resized()
   if(!refreshing)motion.page(returning?-1:1)
 }
@@ -207,7 +231,8 @@ function providerDialog(title){
   motion.disposeDialog(d)
   return d
 }
-function chooseRemote(ids,existing,protocol,add){
+function chooseRemote(ids,existing,protocol,add,provider=''){
+  const candidates=ids.map(id=>({...matchModel(id,protocol),provider}))
   const d=providerDialog('获取模型')
   const query=el('input',''),list=el('div','remote-models'),selected=new Set()
   query.placeholder='搜索模型'
@@ -222,7 +247,7 @@ function chooseRemote(ids,existing,protocol,add){
   footer.append(summary,button(null,'取消',()=>d.requestClose()),accept)
   d.append(query,bar,list,footer)
   function render(){
-    const matches=ids.filter(id=>id.toLowerCase().includes(query.value.trim().toLowerCase()))
+    const matches=uxRules.searchModels(candidates,query.value).map(t=>t.id)
     const available=matches.filter(id=>!existing.has(id))
     function refresh(){
       count.textContent='全选 · '+matches.length+' 个模型'
@@ -298,6 +323,7 @@ function modelEditor(item,index,done){
   name.value=m.name===m.id?'':m.name
   context.value=m.contextWindow
   max.value=m.maxTokens
+  const syncWindow=windowControls.advanced(advanced.firstElementChild,item,m,id,context)
   const images=providerSwitch('图片支持',m.images,on=>{m.images=on;images.ariaChecked=String(on)})
   fields.querySelector('.model-images').append(images)
   const group=fields.querySelector('.model-level')
@@ -331,6 +357,9 @@ function modelEditor(item,index,done){
       const catalog=await call('catalogRecords')
       if(!d.open||request!==revision||key!==id.value.trim())return
       matchModel=createMatcher(catalog)
+      info.prices=catalog.prices
+      info.priceGaps=catalog.priceGaps
+      priceEditor.refresh()
       const candidate=matchModel(key,item.protocol)
       apply(confirmed()&&(!m.matchedId||m.matchedId===candidate.matchedId))
       motion.reveal(rule,3,155)
@@ -351,9 +380,13 @@ function modelEditor(item,index,done){
   id.parentElement.after(row)
   let timer,applying=false
   function describe(){
+    syncWindow()
     const key=id.value.trim()
     row.hidden=!key
-    const candidate=key&&matchModel(key,item.protocol)
+    const candidate=key&&matchModel(key,item.protocol,confirmed())
+    // This editor configures capabilities. Allow custom IDs to opt back in.
+    const off=group.querySelector('[value=off]')
+    off.hidden=!!key&&(!uxRules.canTurnOff(candidate)||m.thinkingControl==='fixed')
     accept.hidden=!candidate?.suggestion||confirmed()
     reset.hidden=!manual.size
     rematch.disabled=!key
@@ -375,6 +408,7 @@ function modelEditor(item,index,done){
     m.match=record.match
     m.rule=record.rule
     m.matchedId=record.matchedId
+    m.thinkingControl=record.review?.mode
     status.textContent=''
     for(const [k,control] of Object.entries(controls)){
       if(manual.has(k))continue
@@ -398,6 +432,7 @@ function modelEditor(item,index,done){
     })
   }
   id.oninput=()=>{
+    syncWindow()
     revision++
     rematch.removeAttribute('aria-busy')
     rematch.disabled=!id.value.trim()
@@ -415,13 +450,15 @@ function modelEditor(item,index,done){
     m.name=name.value.trim()||m.id
     m.maxTokens=max.valueAsNumber
     m.contextWindow=context.valueAsNumber
-    m.supportedLevels=Array.from(group.querySelectorAll('[aria-pressed=true]'),b=>b.value)
+    m.supportedLevels=Array.from(group.querySelectorAll('[aria-pressed=true]:not([hidden])'),b=>b.value)
     if(!m.supportedLevels.length)return status.textContent='请至少选择一个支持的思考强度'
+    if(!m.supportedLevels.includes(m.level))m.level=m.supportedLevels[0]
     if(!m.id||/[\s?#\\$]/.test(m.id)||m.id.length>256)return status.textContent='请输入有效的模型 ID'
     if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
     if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||m.maxTokens>m.contextWindow)
       return status.textContent='请检查高级参数，最大输出不能超过上下文长度'
     if(!priceEditor.valid())return status.textContent='请检查价格，单价应为非负数'
+    if(!advanced.querySelector('.window-editor').valid())return status.textContent='请先确认上下文窗口大小'
     m.price=priceEditor.value()
     done(m)
     d.close()
@@ -429,7 +466,7 @@ function modelEditor(item,index,done){
   save.className='primary'
   footer.append(button(null,'取消',()=>d.requestClose()),save)
   d.append(status,footer)
-  const snapshot=()=>JSON.stringify([priceEditor.value(),id.value,name.value,context.value,max.value,m.images,m.api,m.match,m.rule,m.matchedId,[...manual],
+  const snapshot=()=>JSON.stringify([priceEditor.value(),m.windowRule,id.value,name.value,context.value,max.value,m.images,m.api,m.match,m.rule,m.matchedId,[...manual],
     ...Array.from(group.children,b=>b.ariaPressed)])
   const initial=snapshot()
   guardChanges(d,d,()=>snapshot()!==initial,()=>save.click(),'模型有未保存的更改。保存会更新模型列表，之后还需保存提供商。')
@@ -533,7 +570,14 @@ function editProvider(item){
       }))
       test.ariaLabel='测试连接 '+m.name
       test.dataset.tip='测试连接 · 发送一条简短请求'
-      const del=button('x','',()=>{item.models.splice(i,1);render()})
+      const del=button('x','',async()=>{
+        if(item.id){
+          const {tasks,presets}=await call('dependencies',{provider:item.id,model:m.id})
+          if((tasks.length||presets)&&!await ask('modelDependency',m.name+' · '+tasks.length+' 个工作流、'+presets+' 个助手'))return
+        }
+        const index=item.models.indexOf(m)
+        if(index>=0){item.models.splice(index,1);render()}
+      })
       del.ariaLabel='移除 '+m.name
       return [edit,test,del]
     },next=>{item.models=next;render()}))
@@ -551,7 +595,7 @@ function editProvider(item){
     chooseRemote(ids,new Set(item.models.map(m=>m.id)),item.protocol,selected=>{
       for(const id of selected)item.models.push(matchModel(id,item.protocol))
       render()
-    })
+    },name.value)
   })
   function persist(arg,exit=manageProviders){
     run(async()=>{
@@ -565,7 +609,7 @@ function editProvider(item){
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
     item.enabled,item.protocol,item.api,item.autoSuffix,
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
-      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price])
+      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
   ])
   const initial=snapshot()
   const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),
@@ -577,6 +621,9 @@ function editProvider(item){
     if(remove.dataset.confirm)return persist({id:item.id,remove:true})
     remove.dataset.confirm='yes'
     remove.textContent='确认删除'
+    call('dependencies',{provider:item.id}).then(({tasks,presets})=>{
+      if(remove.dataset.confirm&&(tasks.length||presets))remove.textContent='确认删除 · 影响 '+tasks.length+' 个工作流、'+presets+' 个助手'
+    }).catch(()=>{})
   }
   remove.onblur=()=>{delete remove.dataset.confirm;remove.textContent='删除提供商'}
   modal.addEventListener('close',()=>{

@@ -6,9 +6,11 @@ const pricing=require('./prices.js')
 const {transcript,sessionFile}=require('./backup-chats.cjs')
 const number=n=>Number.isFinite(n)&&n>=0?n:null
 const prefs=v=>({
+  windows:require('./context-window.js').clean(v?.windows),
   enabled:v?.enabled!==false,policy:['native','custom','ask'].includes(v?.policy)?v.policy:'native',
   threshold:Number.isInteger(v?.threshold)&&v.threshold>=10&&v.threshold<=99?v.threshold:80,
-  currency:v?.currency==='CNY'?'CNY':'USD',rate:number(v?.rate)>0&&v.rate<=10000?v.rate:null
+  currency:v?.currency==='CNY'?'CNY':'USD',rate:number(v?.rate)>0&&v.rate<=10000?v.rate:null,
+  inrRate:number(v?.inrRate)>0&&v.inrRate<=10000?v.inrRate:null
 })
 function sanitize(text){
   return String(text??'')
@@ -60,13 +62,18 @@ function entriesFor(data,c){
   const branch=[]
   let e=entries.at(-1)
   while(e?.id&&map.delete(e.id)){
-    if(e.type==='message')branch.push({...e.message,entryId:e.id})
+    if(e.type==='message'){
+      const m={...e.message,entryId:e.id}
+      const layout=require('./attachment-record.cjs').read(e,map.get(e.parentId))
+      if(layout)m.attachmentLayout=layout
+      branch.push(m)
+    }
     if(e.type==='compaction')branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore})
     e=map.get(e.parentId)
   }
   return branch.reverse()
 }
-function openUsage(data,library,root,providers){
+function openUsage(data,library,root,providers,identity=folder=>folder){
   const db=new DatabaseSync(path.join(data,'usage.sqlite'))
   db.exec('PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS requests(key TEXT PRIMARY KEY,chat TEXT,stamp INTEGER,metrics TEXT); CREATE INDEX IF NOT EXISTS chat_time ON requests(chat,stamp); CREATE TABLE IF NOT EXISTS reset(at INTEGER)')
   // Bind live measurements and legacy rows to Pi's persistent entry IDs once available.
@@ -108,14 +115,14 @@ function openUsage(data,library,root,providers){
       if(previous){bind.run(event,previous.key);return}
     }
     const manual=(items??providers.list()).find(p=>'desktop-'+p.id===provider)?.models.find(p=>p.id===model)?.price
-    const price=manual??pricing.automatic(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL})
+    const price=manual??pricing.automatic(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL,timestamp:t})
     const cost=price?pricing.estimate(counts,price):null
     const duration=number(m.durationMs)??number(timing.duration)
     const first=number(timing.first)??number(m.timeToFirstTokenMs)
     const metrics={legacy,liveId:timing.liveId,...counts,model,provider,first,duration,cost,currency:price?.currency||'USD',
       summaryMs:number(timing.summaryMs),speed:first!=null&&duration>first&&counts.output!=null?counts.output*1000/(duration-first):null,
       mode:c.mode??0,assistant:c.assistantId||'',kind,
-      project:c.folder===root?'':createHash('sha256').update(c.folder).digest('hex'),
+      project:c.folder===root?'':createHash('sha256').update(identity(c.folder)).digest('hex'),
       outcome:m.stopReason==='aborted'?'中止':m.stopReason==='error'||m.errorMessage||m.isError?'失败':'成功'}
     add.run(fingerprint,c.id,t,JSON.stringify(metrics))
     if(event)bind.run(event,fingerprint)
@@ -159,7 +166,7 @@ function openUsage(data,library,root,providers){
     const profiles=new Map(library.assistants?.map(a=>[a.id,a.name]))
     const projects=new Map()
     for(const [mode,g] of Object.entries(library.projectsByMode))for(const f of g.folders)
-      projects.set(mode+createHash('sha256').update(f).digest('hex'),g.projectMeta[f]?.title||path.basename(f))
+      projects.set(mode+createHash('sha256').update(identity(f)).digest('hex'),g.projectMeta[f]?.title||path.basename(f))
     const labels=new Map(library.chats.map((c,i)=>[c.id,c.title||'对话 '+(i+1)]))
     const settings=prefs(library.insights)
     // Include inherited replies only when their actual IDs occur on this branch.
@@ -175,8 +182,12 @@ function openUsage(data,library,root,providers){
       db.prepare(select+' ORDER BY r.stamp,r.rowid').all()
     return rows.map(row=>{
       const {legacy,...m}=JSON.parse(row.metrics)
-      if(m.cost!=null&&m.currency!==settings.currency)m.cost=settings.rate?
-        m.cost*(settings.currency==='CNY'?settings.rate:1/settings.rate):null
+      m.sourceCurrency=m.currency
+      if(m.cost!=null&&m.cost!==0&&m.currency!==settings.currency){
+        const perDollar={USD:1,CNY:settings.rate,INR:settings.inrRate}
+        const from=perDollar[m.currency],to=perDollar[settings.currency]
+        m.cost=from&&to?m.cost/from*to:null
+      }
       return {...m,eventId:row.event||row.key,entryId:entries.get(row.event),currency:settings.currency,providerId:m.provider,modelId:encodeURIComponent(m.provider)+'/'+encodeURIComponent(m.model),
         assistantId:m.mode?'none':m.assistant||'default',projectId:m.project?m.mode+m.project:'default:'+m.mode,modeId:String(m.mode),stamp:row.stamp,chat:labels.get(row.chat)||'已移除的会话',chatId:row.chat,
         mode:['聊天','查阅','编程'][m.mode],assistant:m.mode?'无':profiles.get(m.assistant)||'默认助手',

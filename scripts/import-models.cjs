@@ -65,6 +65,20 @@ function supplement(db,pi,asOf){
       known.add(key)
     }
   }
+  // Retain field-level reviews across refreshes of the secondary index.
+  const reviewed=new Map(catalog.supplements.filter(m=>m.officialFields||m.review).map(m=>[m.id,m]))
+  for(const m of out){
+    const old=reviewed.get(m.id)
+    if(old?.review&&old.reference===m.reference){
+      m.review=old.review
+      m.supportedLevels=old.supportedLevels
+      m.estimated=false
+    }
+    if(!old?.officialFields||old.verifiedOn<(m.verifiedOn||''))continue
+    for(const key of old.officialFields)m[key]=old[key]
+    if(old.officialFields.includes('supportedLevels'))m.estimated=false
+    for(const key of ['officialUrl','officialFields','effortSource','verifiedOn'])m[key]=old[key]
+  }
   return out.sort((a,b)=>a.id<b.id?-1:1)
 }
 const [file,version]=process.argv.slice(2)

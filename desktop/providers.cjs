@@ -62,16 +62,19 @@ function supportedLevels(m,protocol){
   if(!Array.isArray(m.supportedLevels))throw Error('思考强度列表无效')
   const selected=allowed.filter(l=>m.supportedLevels.includes(l)||l==='low'&&m.supportedLevels.includes('minimal'))
   if(!selected.length)throw Error('请为 '+m.id+' 至少选择一个支持的思考档位')
-  return selected
+  // Older editor versions could add "off" to a fixed-reasoning model.
+  return m.thinkingControl==='fixed'&&selected.length>1?selected.filter(l=>l!=='off'):selected
 }
 function cleanModel(m){
   if(typeof m==='string')m={id:m}
   const id=modelId(m.id),name=m.name?.trim()||id
+  const control=m.thinkingControl??m.review?.mode
   const contextWindow=m.contextWindow??128000,maxTokens=m.maxTokens??8192
   if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||maxTokens<1||contextWindow<maxTokens)
     throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
   return {id,name,contextWindow,maxTokens,images:m.images!==false,price:require('./prices.js').clean(m.price),
     supportedLevels:m.supportedLevels,
+    thinkingControl:['fixed','toggle','template'].includes(control)?control:undefined,
     manual:Array.isArray(m.manual)?m.manual.filter(k=>['name','contextWindow','maxTokens','api','images','supportedLevels'].includes(k)):undefined,
     match:typeof m.match==='string'?m.match.slice(0,320):undefined,
     rule:['alias','confirmed','exact','prefix','pending','fallback'].includes(m.rule)?m.rule:undefined,
@@ -115,6 +118,7 @@ function createProviders(dir,storage,fetch,catalog){
         match??=require('./matcher.js')((catalog??require('./catalog.cjs').createCatalog(dir)).records())
         const record=match(m.id,p.protocol)
         m.supportedLevels=record.supportedLevels
+        m.thinkingControl=record.review?.mode
         // Preserve legacy values which differ from the old add-model defaults on rematch.
         const defaults={name:m.id,contextWindow:128000,maxTokens:8192,images:true,api:''}
         m.manual??=Object.keys(defaults).filter(k=>m[k]!=null&&m[k]!==defaults[k])
@@ -240,8 +244,17 @@ function createProviders(dir,storage,fetch,catalog){
             if(!supported.includes(level))thinkingLevelMap[level]=null
             else if(level==='xhigh'||level==='max')thinkingLevelMap[level]=level
           }
+          const api=apiFor(p,m)
+          let compat
+          // A single "high" entry represents enabled thinking, not an effort accepted by the server.
+          if(api==='openai-completions'&&!m.manual?.includes('supportedLevels')&&new URL(baseUrl).hostname!=='openrouter.ai'){
+            if(m.thinkingControl==='fixed')compat={thinkingFormat:'openai',supportsReasoningEffort:false}
+            if(m.thinkingControl==='toggle')compat={thinkingFormat:'deepseek',supportsReasoningEffort:false}
+            if(m.thinkingControl==='template')compat={thinkingFormat:'chat-template',supportsReasoningEffort:false,
+              chatTemplateKwargs:{enable_thinking:{$var:'thinking.enabled'}}}
+          }
           return {
-            id:m.id,name:m.name,api:apiFor(p,m),reasoning:supported.some(l=>l!=='off'),input:m.images?['text','image']:['text'],
+            id:m.id,name:m.name,api,...(compat&&{compat}),reasoning:supported.some(l=>l!=='off'),input:m.images?['text','image']:['text'],
             thinkingLevelMap,
             contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
           }

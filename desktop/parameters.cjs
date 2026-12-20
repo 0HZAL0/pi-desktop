@@ -52,4 +52,4 @@ function decode(prefs,model,storage,publicOnly=false){
   for(const [k,v] of Object.entries({headers,params}))if(v)rest[k]=JSON.parse(storage.decryptString(Buffer.from(v,'base64')))
   return rest
 }
-module.exports={encode,decode,capabilities}
+module.exports={encode,decode,capabilities,validateJSON}

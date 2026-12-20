@@ -46,12 +46,19 @@ function transcript(data,c){
 function offlineMessages(data,c){
   return session().buildSessionContext(transcript(data,c).filter(e=>e.type!=='session')).messages
 }
-function omitAttachments(entry){
+function omitAttachments(entry,parent){
   const msg=entry.message
   if(!msg)return entry
+  const records=require('./attachment-record.cjs')
+  const map=records.read(entry,parent)
+  // A legacy marker is indistinguishable from prose. Only redact verified spans.
+  if(map?.files.length){
+    const question=records.text(msg).slice(0,map.question)
+    if(typeof msg.content==='string')msg.content=question
+    else msg.content=[{type:'text',text:question},...msg.content.filter(p=>p.type!=='text')]
+  }
   const redact=p=>{
     if(p.type==='image')return {type:'text',text:'[已省略图片]'}
-    if(msg.role==='user'&&p.type==='text')return {...p,text:p.text.split('\n\n附件 ')[0]}
     return p
   }
   if(Array.isArray(msg.content))msg.content=msg.content.map(redact)
@@ -75,7 +82,11 @@ async function snapshot({library,root,data},opts,progress){
   for(const [i,c] of items.entries()){
     await progress(i,items.length)
     const entries=transcript(data,c)
-    if(!opts.attachments)entries.forEach(omitAttachments)
+    if(!opts.attachments){
+      const byId=new Map(entries.map(e=>[e.id,e]))
+      for(const e of entries)omitAttachments(e,byId.get(e.parentId))
+      for(const e of entries)if(require('./attachment-record.cjs').marker(e))delete e.data
+    }
     const header=entries[0]
     const parent=header?.parentSession&&path.basename(path.dirname(header.parentSession))
     const record={...c}
@@ -91,7 +102,9 @@ async function snapshot({library,root,data},opts,progress){
         trash.push({...t,mode,chats:group.map(c=>c.id)})
     }
   }
-  return {root,projects:groups,chats:records,trash}
+  const result={root,projects:groups,chats:records,trash}
+  if(opts.reading&&opts.format==='pichat'&&opts.password)result.reading=Object.fromEntries(Object.entries(opts.reading).filter(([key])=>ids.has(key.slice(key.indexOf('.')+1))))
+  return result
 }
 function verify(payload){
   const {root,chats,projects,trash}=payload
@@ -159,6 +172,7 @@ async function apply(ctx,payload,policy,progress,restore=false){
     const group=groups[p.mode],match=p.mode===0?root:restore?(p.folder===payload.root?root:p.folder):resolveProject(ctx,p,payload.root)
     const folder=match||path.join(data,'unlinked',randomUUID())
     const meta=metadata(p.meta)
+    if(restore)for(const k of ['pythonId','priorPythonId'])if(uuid(p.meta?.[k]))meta[k]=p.meta[k]
     if(p.mode!==0&&(!match||restore&&p.meta?.unlinked||group.projectMeta[folder]?.unlinked)){
       meta.title||=path.basename(p.original)||'未关联项目'
       meta.unlinked=p.original
@@ -236,11 +250,25 @@ async function apply(ctx,payload,policy,progress,restore=false){
         undo.push(()=>fs.renameSync(target,staged))
       }
     }
+    if(library.notes)library.notes=library.notes.map(t=>{
+      const match=/^project:([12]):(.+)$/s.exec(t.scope)
+      const target=match&&folders.get(projectKey(Number(match[1]),match[2]))
+      return target?{...t,scope:'project:'+match[1]+':'+target.folder}:t
+    })
     library.chats=active.concat(restore?[]:library.chats.filter(c=>!files.has(c.id)))
     library.projectsByMode=groups
     library.trash=trash
     try{save()}catch(error){Object.assign(library,before);throw error}
-    return {imported:records.size,skipped}
+    const reading={}
+    for(const [key,value] of Object.entries(payload.reading||{})){
+      const match=/^(marks|position)\.([a-f0-9-]{36})$/.exec(key)
+      if(!match||!mapping.has(match[2])||typeof value!=='string')continue
+      if(match[1]==='marks'){
+        try{const entries=JSON.parse(value);if(!entries||typeof entries!=='object'||Array.isArray(entries)||!Object.values(entries).every(v=>typeof v==='string'))continue}catch{continue}
+      }else if(value!=='end'&&!Number.isFinite(Number(value)))continue
+      reading[match[1]+'.'+mapping.get(match[2])]=value
+    }
+    return {imported:records.size,skipped,...(Object.keys(reading).length?{reading}:{})}
   }catch(error){
     for(const revert of undo.reverse())try{revert()}catch{rollbackFailed=true}
     if(rollbackFailed)throw Error('回滚未完成，原文件保留在 '+staging)

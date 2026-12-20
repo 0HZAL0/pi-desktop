@@ -1,0 +1,98 @@
+// Extended configuration is always inside the password-protected backup.
+const {validate}=require('./workflows.cjs')
+const {endpoint,github}=require('./studio.cjs')
+const {localSpec}=require('./mcp-local.cjs')
+const uuid=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)
+function check(condition){if(!condition)throw Error('工作资料格式无效')}
+function snapshot({library:l,storage},restore){
+  const data=structuredClone({notes:l.notes||[],workflows:l.workflows||[],resources:l.resources||{},
+    generation:l.generation||{},systemPrompts:l.systemPrompts||require('./system-prompts.cjs').defaults})
+  if(restore){data.portable=l.portable;return data}
+  const unpack=encoded=>storage.decryptString(Buffer.from(encoded,'base64'))
+  for(const group of Object.values(data.resources)){
+    for(const t of group.mcp)if(t.secret)t.secret=unpack(t.secret)
+    delete group.log
+  }
+  for(const p of Object.values(data.generation))for(const field of ['params','headers'])if(p[field])p[field]=unpack(p[field])
+  return data
+}
+function prepare(ctx,next,raw,{overwrite,restore},plan){
+  const data=structuredClone(raw)
+  if(restore){
+    for(const k of ['notes','generation','resources','systemPrompts','workflows'])next[k]=data[k]
+    if(ctx.portable&&data.portable?.id!==ctx.library.portable?.id){
+      for(const task of next.workflows)task.enabled=false
+      if(data.portable)ctx.portable.restoreNotes?.(next.notes,data.portable)
+    }
+    return
+  }
+  const seal=text=>ctx.storage.encryptString(text).toString('base64')
+  const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
+  const merge=(local={},remote)=>overwrite?{...local,...remote}:{...remote,...local}
+  function rows(local=[],incoming){
+    const map=new Map(local.map(t=>[t.id,t]))
+    for(const t of incoming){
+      check(uuid(t.id))
+      if(overwrite||!map.has(t.id))map.set(t.id,t)
+    }
+    return [...map.values()]
+  }
+  const prompts=require('./system-prompts.cjs').validate(data.systemPrompts)
+  if(overwrite||!next.systemPrompts)next.systemPrompts=prompts
+  for(const n of data.notes){
+    if(n.scope==='assistant:undefined')n.scope='assistant:'
+    check(typeof n.body==='string'&&n.body.length<=200000&&typeof n.title==='string'&&
+      /^(global$|project:[12]:.|assistant:)/.test(n.scope))
+    if(n.sections)check(n.sections.every(s=>Array.isArray(s)&&s.length===2&&s.every(t=>typeof t==='string')))
+    const match=/^project:([12]):(.+)$/s.exec(n.scope)
+    if(match){
+      const g=next.projectsByMode[match[1]]
+      const f=g.folders.find(f=>g.projectMeta[f]?.unlinked===match[2])
+      if(f)n.scope='project:'+match[1]+':'+f
+    }
+  }
+  next.notes=require('./memory.cjs').checked(rows(next.notes,data.notes))
+  const tasks=data.workflows.map(t=>{
+    if(ctx.library.executions?.some(r=>r.taskId===t.id&&r.pending))throw Error('请先处理待恢复的工作流')
+    const task=validate(t)
+    for(const step of task.steps)step.model.provider=provider(step.model.provider)
+    check(['CNY','USD'].includes(t.currency))
+    return {...task,id:t.id,currency:t.currency,revision:task.id}
+  })
+  next.workflows=rows(next.workflows,tasks)
+  const resources={}
+  for(const [key,s] of Object.entries(data.resources)){
+    check(/^(mode:[12]|assistant:(default|[a-f0-9-]{36}))$/i.test(key))
+    const skills=s.skills.map(t=>{
+      check(uuid(t.id)&&typeof t.title==='string'&&typeof t.body==='string'&&t.body.length<=1048576)
+      return {id:t.id,title:t.title,body:t.body,on:false,source:t.source?github(t.source):undefined}
+    })
+    const mcp=s.mcp.map(t=>{
+      check(uuid(t.id)&&(!t.secret||typeof t.secret==='string'))
+      const spec=t.command?localSpec(t.command,t.args):{url:endpoint(t.url).href}
+      return {...spec,id:t.id,title:String(t.title||''),on:false,allowed:[],secret:!t.command&&t.secret?seal(t.secret):''}
+    })
+    resources[key]={skills,mcp,auto:false,read:false,search:s.search?endpoint(s.search).href:''}
+  }
+  next.resources=merge(next.resources,resources)
+  const generation={}
+  for(const [key,p] of Object.entries(data.generation)){
+    const [source,id]=JSON.parse(key)
+    check(typeof source==='string'&&typeof id==='string')
+    const out={pin:p.pin}
+    for(const k of ['temperature','topP','output','topK','frequency','presence'])if(p[k]!=null){
+      check(Number.isFinite(p[k]));out[k]=p[k]
+    }
+    if(p.stop){check(Array.isArray(p.stop)&&p.stop.every(t=>typeof t==='string'));out.stop=p.stop}
+    if(p.usage===true)out.usage=true
+    if(p.fallback)out.fallback={provider:provider(p.fallback.provider),id:p.fallback.id}
+    for(const k of ['headers','params'])if(p[k]){
+      check(provider(source)===source&&typeof p.pin==='string')
+      require('./parameters.cjs').validateJSON(p[k],k==='headers')
+      out[k]=seal(p[k])
+    }
+    generation[JSON.stringify([provider(source),id])]=out
+  }
+  next.generation=merge(next.generation,generation)
+}
+module.exports={snapshot,prepare}

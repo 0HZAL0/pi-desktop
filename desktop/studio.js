@@ -21,7 +21,18 @@ const studio=(()=>{
       input.value+=(input.value?'\n\n':'')+text
       input.dispatchEvent(new Event('input'));d.close();input.focus()
     }
-    const switchTab=key=>draw(key,++visit)
+    let guard
+    const leave=async fn=>{
+      if(guard?.dirty()&&!await ask('discardTool','未保存的字段将被清除'))return false
+      guard=null
+      fn()
+      return true
+    }
+    const switchTab=async key=>{
+      if(!await leave(()=>draw(key,++visit)))tabs.setValue(tab)
+    }
+    d.querySelector('header button').onclick=()=>d.requestClose()
+    d.oncancel=e=>{if(guard?.dirty()){e.preventDefault();leave(()=>d.close())}}
     const tabs=segments(pages,pages[first]?first:'web',switchTab)
     d.append(tabs,body,err)
     body.setAttribute('aria-live','polite')
@@ -94,7 +105,8 @@ const studio=(()=>{
             }
           }catch(e){results.replaceChildren();throw e}
         }
-        const ctx={panel,api,hint,area,draw:refresh,insert,btn,toggle,report,d,id}
+        const protect=fn=>{if(current())guard={dirty:()=>panel.isConnected&&fn()}}
+        const ctx={panel,api,hint,area,draw:refresh,insert,btn,toggle,report,d,id,protect}
         const custom=handlers[key]
         if(custom)return await custom(ctx)
         config=await action('get')
@@ -118,16 +130,35 @@ const studio=(()=>{
             service.append(local)
           }else{
             const url=field('GitHub · SKILL.md 文件链接')
-            area('本地技能',hint('只导入 Markdown，安装或更新后默认停用。输入 / 选择已启用的技能。'),row(btn('file-plus','导入 SKILL.md',()=>update('add'))),row(url,btn('download','安装',async()=>{
+            area('本地技能',hint('只导入 Markdown，安装或更新后默认停用。输入 / 选择已启用的技能。'),row(btn('file-plus','导入 SKILL.md',()=>update('add')),btn('folder-open','技能目录',()=>update('directory'))),hint('目录只读取 SKILL.md 和 references 下的 Markdown，不加载脚本。'),row(url,btn('download','安装',async()=>{
               if(await ask('remote',url.value))await update('github',{url:url.value})
             })))
           }
+          const filter=field(key==='skills'?'搜索技能':'搜索服务')
+          const cards=[]
+          filter.oninput=()=>{for(const [node,text] of cards)node.hidden=!text.toLowerCase().includes(filter.value.trim().toLowerCase())}
+          if(config[key].length>1)panel.append(filter)
           for(const t of config[key]){
             const a=area(t.title||t.url,toggle('允许使用',t.on,()=>update('toggle',{value:t.id})))
             if(key==='skills'){
               a.append(el('pre','',t.body))
               if(t.source)a.append(row(hint(t.source),btn('refresh-cw','更新',async()=>{
-                if(await ask('remote',t.source))await update('refresh',{value:t.id})
+                if(!await ask('remote',t.source))return
+                const next=await action('previewUpdate',{value:t.id})
+                if(next.body===t.body)return report(Error('已是最新内容'))
+                const preview=insights.dialog('核对技能更新','studio usage-dialog')
+                const before=el('section','studio-stack'),after=el('section','studio-stack')
+                before.append(hint('当前版本'),el('pre','',t.body))
+                after.append(hint('新版本'),el('pre','',next.body))
+                const cols=el('div','compare-results')
+                cols.append(before,after)
+                const content=el('section','studio-body usage-report')
+                content.append(cols)
+                preview.append(content,btn('check','更新并停用',async()=>{
+                  preview.close()
+                  await update('edit',{value:t.id,title:next.title,body:next.body})
+                },'primary'))
+                preview.showModal()
               })))
             }else{
               if(!t.command){
@@ -142,7 +173,25 @@ const studio=(()=>{
                 }
               }
             }
+            cards.push([a,[t.title,t.url,t.body].join(' ')])
+            if(t.checkedAt)a.append(hint('上次连接成功 · '+new Date(t.checkedAt).toLocaleString()))
+            if(t.title&&t.url)a.append(hint(t.url))
             const actions=row()
+            const edit=btn('pencil','编辑',()=>{
+              const name=field('名称',t.title),content=field(t.body?'技能正文':t.command?'可执行文件':'服务地址',t.body||t.command||t.url,t.body?'area':'text')
+              const args=field('参数 · JSON 数组',JSON.stringify(t.args||[]))
+              const controls=row(btn('x','取消',refresh),btn('check','保存',()=>update('edit',{server:t.id,value:t.id,title:name.value,body:content.value,url:content.value,command:content.value,args:args.value})))
+              a.replaceChildren(name,content,...(t.command?[args]:[]),hint(t.body?'修改后停用，保留上一个版本。':'保存后需重新启用并授权，地址改变将清除原认证。'),controls)
+              protect(()=>name.isConnected&&(name.value!==(t.title||'')||content.value!==(t.body||t.command||t.url)||args.value!==JSON.stringify(t.args||[])))
+              name.focus()
+            })
+            actions.append(edit)
+            if(t.previous)actions.append(btn('undo-2','还原上一版',()=>update('rollback',{value:t.id})))
+            if(t.body)actions.append(btn('download','导出',()=>{
+              const link=el('a','')
+              link.href=URL.createObjectURL(new Blob([t.body],{type:'text/markdown'}))
+              link.download='SKILL.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+            }))
             if(t.on)actions.append(key==='skills'?btn('plus','引用技能',()=>insert(t.body)):btn('list','连接并查看工具',()=>remote('tools',t.url,{server:t.id})))
             const remove=button('trash-2','移除',()=>confirmAction(remove,'delete','移除',async()=>{
               if(!current()||remove.disabled)return

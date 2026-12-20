@@ -33,6 +33,7 @@ function alignInsets(scale){
   root.style.setProperty('--rail-end',(snap(9)-snap(5))+'px')
 }
 watchPixelRatio(alignInsets)
+const attachmentUI=createAttachments()
 const assistantUI=createAssistantPicker()
 function update(){
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
@@ -43,12 +44,17 @@ function update(){
     by('send').replaceChildren(icon(glyph))
   }
   by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
+  by('add').disabled=!ready||submitting
+  by('attachments').inert=submitting
+  by('attachment-count').disabled=submitting
+  input.readOnly=submitting
   by('assistant').disabled=submitting||(!ready&&!assistantUI.switching)
   by('model').disabled=!ready||busy||!!chat?.unlinked
-  by('effort').disabled=!ready||busy||!model
+  by('effort').disabled=!ready||busy||by('effort').hidden
   if(!ready||busy)endQuickPick()
   if(by('effort').disabled&&$('#effort-menu:popover-open'))by('effort-menu').hidePopover()
   if(by('model').disabled&&$('#model-menu:popover-open'))by('model-menu').hidePopover()
+  if($('#permission-menu:popover-open'))changeUI.updateMenu()
   by('queue').hidden=!busy&&!navigation.hasSaved()
   for(const button of modeButtons)button.disabled=!ready||submitting
 }
@@ -63,6 +69,17 @@ function dialog(title,rows,placeholder=''){
   const q=by('filter'),list=by('list')
   q.hidden=!placeholder;q.value='';q.placeholder=placeholder
   let timer,revision=0
+  q.onkeydown=dynamic?e=>{
+    if(!modal.classList.contains('chat-search')||e.isComposing||e.keyCode===229||!['ArrowDown','ArrowUp','Enter'].includes(e.key))return
+    const buttons=[...list.querySelectorAll('.row button')]
+    if(!buttons.length)return
+    e.preventDefault()
+    const index=Math.max(0,buttons.findIndex(b=>b.ariaCurrent==='true'))
+    if(e.key==='Enter')return buttons[index].click()
+    buttons[index].removeAttribute('aria-current')
+    const next=buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]
+    next.ariaCurrent='true';next.scrollIntoView({block:'nearest'})
+  }:null
   function render(){
     clearTimeout(timer)
     const token=++revision
@@ -90,7 +107,7 @@ function dialog(title,rows,placeholder=''){
       if(typeof item==='function'){item(list);continue}
       const [ico,label,desc,fn]=item
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageAccount,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageAccount,managePortable,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageAccount)b.querySelector('em').id='account-summary'
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
@@ -130,6 +147,7 @@ function sessionRow(c){
   const row=el('div','recent-row')
   row.dataset.chatId=c.id
   const b=button(null,c.title,()=>openChat(c.id))
+  if(personal.load(c)&&chat?.id!==c.id)b.dataset.draft='草稿'
   b.setAttribute('aria-haspopup','menu')
   row.oncontextmenu=e=>showSidebarMenu(e,row,{session:c})
   b.classList.toggle('selected',chat?.id===c.id)
@@ -275,8 +293,41 @@ function renderPinned(pinned,pinId){
   else if(list.children[index]!==target)list.insertBefore(target,list.children[index]||null)
   target.inert=target.hidden=false
 }
+let reviewSource
+by('open-folder').onclick=()=>by('new-project').click()
+by('workspace-name').onclick=()=>{
+  const d=insights.dialog('当前工作目录','directory-dialog')
+  const path=el('p','workspace-path',chat.folder)
+  d.append(path,button('copy','复制路径',()=>call('copy',path.textContent)))
+  if(chat.folder===info.root)d.append(button('folder-open','打开文件夹',()=>{d.close();by('new-project').click()}))
+  d.showModal()
+}
+by('workspace-code').onclick=async()=>{
+  if(!ready||busy||opening||chat.mode!==2||!reviewSource)return
+  const id=chat.id,b=by('workspace-code')
+  b.disabled=true
+  try{
+    const folder=await call('linkReviewFolder',reviewSource.folder)
+    if(folder&&chat.id===id)await openChat(null,2,folder)
+  }catch(e){fail(e)}finally{b.disabled=false}
+}
+function refreshProjectContext(){
+  by('open-folder').hidden=!info.mode||info.library.folders.some(f=>f!==info.root)
+  const row=by('workspace-row'),name=by('workspace-name'),open=by('workspace-code')
+  row.hidden=!chat?.mode
+  if(row.hidden)return
+  const title=chat.folder===info.root?'未关联项目':projectName(chat.folder)+(chat.unlinked?' · 待关联':'')
+  name.replaceChildren(icon('folder'),el('span','',title),icon('chevron-down'))
+  name.dataset.tip=chat.folder;name.ariaLabel=title+' · '+chat.folder
+  open.hidden=chat.mode!==2||!reviewSource||reviewSource.folder===chat.folder
+  if(!open.hidden){
+    open.replaceChildren(icon('folder-open'),el('span','','在编程中打开 '+reviewSource.name))
+    open.dataset.tip=reviewSource.folder
+  }
+}
 function recent(change){
   by('session-menu')?.hidePopover()
+  refreshProjectContext()
   syncHistoryFolds()
   by('unarchive').hidden=!info.library.chats.some(c=>c.id===chat?.id&&c.archivedAt)
   const chats=visibleChats()
@@ -304,6 +355,7 @@ function recent(change){
 }
 by('unarchive').onclick=()=>setArchived(chat.id,false)
 function showModel(direction=0){
+  if(files.length)attachments()
   insights.refresh()
   updatePlaceholder()
   motion.rollLabel(by('model'),model?.name||model?.id||'选择模型',direction)
@@ -311,10 +363,21 @@ function showModel(direction=0){
   showEffort()
 }
 function showEffort(){
-  const levels=model?.levels||[]
-  const labels=Object.fromEntries(Object.entries(effortLabels()).reverse().filter(([key])=>!model||levels.includes(key)))
-  const value=model?.thinkingLevel||'off'
+  const levels=uxRules.effortLevels(model)
   const trigger=by('effort')
+  if(wheelPick?.trigger===trigger)closeWheelPick()
+  if(hold?.trigger===trigger)endQuickPick()
+  if($('#effort-menu:popover-open'))by('effort-menu').hidePopover()
+  trigger.hidden=!levels.some(l=>l!=='off')
+  trigger.disabled=trigger.hidden||!ready||busy
+  if(trigger.hidden){
+    trigger.replaceChildren()
+    delete trigger.dataset.tip
+    by('effort-track').replaceChildren()
+    return
+  }
+  const labels=Object.fromEntries(Object.entries(effortLabels()).reverse().filter(([key])=>levels.includes(key)))
+  const value=levels.includes(model.thinkingLevel)?model.thinkingLevel:levels[0]
   trigger.replaceChildren(el('span','',labels[value]))
   trigger.dataset.tip='思考强度 · '+labels[value]
   const track=segments(labels,value,async (level,direction)=>{
@@ -363,12 +426,13 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   if(!assistantUI.switching)closeWheelPick()
   if(submitting||opening||insights.working)return note('请等待当前操作完成')
   if(confirmation.open&&!(keep&&!remember))return
+  personal.keep()
   navigation.leave()
   stopAnswerTimer()
   if(!id)modeSwitch.style.setProperty('--index',mode)
   ready=false;opening=true;note(features.enabled('runStatus')?'正在连接…':'');update()
   try{
-    const result=await call('open',{id,mode,folder,remember,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
+    const result=await call('open',{id,mode,folder,remember,navigate:!!slot?.navigate,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
     if(assistantUI.superseded())return
     const changedAssistant=chat?.mode===0&&result.chat.mode===0&&(chat.assistantId||'')!==(result.chat.assistantId||'')
     if(changedAssistant&&!assistantUI.switching){
@@ -379,14 +443,16 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
       !info.library.chats.some(c=>c.id===result.chat.id)
     const newProject=!id && chat?.mode===result.chat.mode && !info.library.folders.includes(result.chat.folder)
     note()
+    const retain=keep&&uxRules.sameContext(chat,result.chat)&&(chat.id===result.chat.id||!chat.title&&!result.chat.title)
+    if(chat?.mode===1&&result.chat.mode===2)reviewSource=chat.folder!==info.root&&!chat.unlinked?{folder:chat.folder,name:projectName(chat.folder)}:null
     ;({chat,models,model,info}=result)
     busy=!!result.running
     assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
-    if(!keep){
-      const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)?slot:null
+    if(!retain){
+      const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)&&slot.text!=null?slot:personal.load(chat)
       input.value=draft?.text??''
-      files=features.enabled('attachments')?draft?.files??[]:[]
+      files=features.enabled('attachments')?[...(draft?.files||[])]:[]
       attachments()
     }
     active(chat.title)
@@ -395,13 +461,15 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     syncMode()
     changeUI.sync()
     recent(newBranch?{createdId:chat.id}:newProject?{createdProject:chat.folder}:undefined)
-    showModel();render(result.messages)
+    showModel();render(result.messages,true,null,result.running)
     navigation.enter(result.running)
     if(changedAssistant)motion.reveal(by('history-list'),4,155)
     if(result.warning||info.migrationWarning)note(result.warning||info.migrationWarning)
     if(assistantUI.missing())note('此会话缺少助手配置，请点击左下角选择本地助手后继续')
     if(chat.title)motion.reveal(feed,9,205)
     ready=true;if(!assistantUI.switching)input.focus()
+    returnToComposer()
+    attachmentUI.resume(chat.id)
     if(result.checkThreshold)insights.refresh(true)
     if(result.compactError)insights.compactFailure(result.compactError)
   }catch(e){if(chat)syncMode();fail(e)}
@@ -449,6 +517,7 @@ function searchResults(query,list){
     b.append(title)
     row.append(b)
     list.append(row)
+    if(!shown.size)b.ariaCurrent='true'
     shown.set(c.id,title)
     return title
   }
@@ -483,24 +552,120 @@ function searchResults(query,list){
 }
 function projectSettings(){manageLibrary(chat.mode?'project':'chat')}
 function trashSettings(){manageLibrary('trash')}
+function managePortable(){
+  const resize=motion.measure(modal),panel=providerPanel('U 盘便携版',settings)
+  const location=el('small','provider-status','正在读取存储信息…')
+  const status=el('small','provider-status')
+  status.setAttribute('role','status')
+  call('portableStatus').then(({base,free,git,python,project,isolated})=>{
+    location.textContent=base+' · 剩余 '+(free/1024**3).toFixed(2)+' GiB'
+    location.after(el('small','','运行文件检查 · Git Bash '+(git?'齐全':'缺失')+' · '+(python||'Python 和 pip 齐全')+' · 已解锁'))
+    if(project&&!python){
+      const toggle=providerSwitch('当前项目使用独立 Python 依赖',isolated,async value=>{
+        toggle.disabled=true
+        try{await call('pythonScope',{id:chat.id,isolated:value});toggle.ariaChecked=String(value);status.textContent='已切换，原依赖保留。其他窗口请重新打开项目。'}
+        catch(e){status.textContent=providerError(e)}finally{toggle.disabled=false}
+      })
+      location.after(toggle,el('small','','独立环境首次使用需要重新安装依赖。切换时保留两套依赖，不会自动复制。'))
+    }
+  }).catch(e=>location.textContent=providerError(e))
+  const open=which=>async()=>{
+    try{status.textContent=await call('portableOpen',which)}catch(e){status.textContent=providerError(e)}
+  }
+  const change=button('key-round','修改便携密码',()=>{
+    const finish=motion.measure(modal)
+    change.remove()
+    const fields=['当前密码','新密码（4～6 位数字或至少 8 个字符）','确认新密码'].map(label=>{
+      const field=el('input','')
+      Object.assign(field,{type:'password',placeholder:label,ariaLabel:label,autocomplete:'off',maxLength:512})
+      return field
+    })
+    const save=button('check','保存新密码',async()=>{
+      const [oldPassword,password,again]=fields.map(f=>f.value)
+      if(password!==again){status.textContent='两次输入的新密码不一致';return}
+      save.disabled=true
+      try{
+        await call('portablePassword',{oldPassword,password})
+        fields.forEach(f=>{f.value='';f.remove()})
+        save.replaceWith(change)
+        status.textContent='密码已更新，下次启动请使用新密码。'
+      }catch(e){status.textContent=providerError(e)}
+      finally{save.disabled=false}
+    })
+    status.before(...fields,save)
+    fields[0].focus()
+    finish()
+  })
+  const exit=button('power','退出并安全弹出 U 盘',async()=>{
+    exit.disabled=true
+    status.textContent='正在保存并准备退出，请勿拔出 U 盘…'
+    try{await call('portableExit',{eject:true})}catch(e){exit.disabled=false;status.textContent=providerError(e)}
+  })
+  panel.append(location,button('folder-open','打开工作区',open('workspace')),button('database','打开数据目录',open('data')),
+    el('small','','便携密码保护密钥、敏感参数、检查点和恢复点。聊天和项目文件仍可直接读取。'),change,status,
+    el('small','','请先完成任务并保存文件。所有窗口退出后，等到提示“已安全弹出”再拔出 U 盘。'),exit)
+  resize()
+  motion.page(1)
+}
+async function storageReport(){
+  const d=insights.dialog('存储空间','directory-dialog'),list=el('section','panel-stack')
+  d.append(list);d.showModal()
+  list.textContent='正在统计…'
+  try{
+    const {rows,free}=await call('storageReport')
+    list.replaceChildren(el('strong','','磁盘可用 '+(free/1024**3).toFixed(2)+' GiB'))
+    for(const [label,size] of rows){
+      const line=el('div','storage-line')
+      line.append(el('span','',label),el('bdi','',(size/1024**2).toFixed(2)+' MiB'))
+      list.append(line)
+    }
+    const cache=rows.filter(([label])=>label.startsWith('pip 缓存')).reduce((sum,[,n])=>sum+n,0)
+    if(cache)list.append(button('trash-2','清理 pip 下载缓存',async()=>{
+      if(!await ask('clearPip','缓存目录合计 '+(cache/1024**2).toFixed(2)+' MiB'))return
+      try{await call('clearPip');d.close();storageReport()}catch(e){list.append(el('small','',providerError(e)))}
+    }))
+    list.append(el('small','','按文件大小统计，不含项目源码。可在各备份页管理恢复点，在回收站清理会话。'))
+    const pending=await call('orphanNotes')
+    if(pending.length)list.append(el('p','','未关联资料 · '+pending.length))
+    for(const item of pending){
+      const row=el('div','studio-row')
+      const change=async target=>{
+        if(!await ask(target==='remove'?'eraseNote':'reclaimNote',item.title))return
+        try{await call('reclaimNote',{id:item.id,target});row.remove()}catch(e){note(providerError(e))}
+      }
+      row.append(el('small','',item.title+' · '+item.length+' 字'),
+        button('folder-input','转到当前项目或助手',()=>change('current')),button('trash-2','删除',()=>change('remove')))
+      list.append(row)
+    }
+  }catch(e){list.textContent=providerError(e)}
+}
 function settings(){
+  delete modal.dataset.fromComposer
+  const group=label=>list=>list.append(el('h3','preference-group',label))
   dialog('设置',[
+    group('账户与模型'),
+    ...(info.portable?[['hard-drive','U 盘便携版','存储位置、修改密码和安全退出',managePortable]]:[]),
     ['user-round','本地账户',info.user,manageAccount],
     ['key-round','模型服务','GPT、Claude、Gemini · 接口地址、密钥与模型',manageProviders],
     ['chart-no-axes-combined','使用统计','用量趋势、请求与预估费用',insights.dashboard],
     ['scroll-text','系统提示词','分别管理聊天、查阅和编程模式的提示词',manageSystemPrompts],
-    ['puzzle','插件与功能','管理桌面功能开关',manageFeatures],
+    group('输入与显示'),
+    ['puzzle','功能与偏好','阅读、代码、动效与上下文',manageFeatures],
+    ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
     attachmentDrawer,
     remindersUI.render,
+    ['keyboard','快捷键与草稿','快捷键说明、重启后恢复草稿',personal.preferences],
+    group('会话与工具'),
     !chat.mode?['messages-square','会话管理','查看助手会话和归档',projectSettings]:['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
     ['blocks','工作工具','联网、技能、资料、模型、任务与同步',studio.open],
+    ['bookmark','我的收藏','跨会话搜索标签并跳转到原消息',personal.favorites],
+    group('数据与更新'),
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
-    ['settings-2','软件配置备份','导入或导出设置、提供商与 API 密钥',configBackup],
+    ['settings-2','软件配置备份','一键迁移、工作资料、提供商与 API 密钥',configBackup],
     ['archive','聊天记录备份','按模式、助手或会话导入导出聊天记录',chatBackup],
-    ['refresh-cw','刷新模型配置','登录后重新连接 Pi',()=>openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)],
-    ['moon',localStorage.theme==='dark'?'浅色外观':'深色外观','',()=>theme(localStorage.theme!=='dark')],
-    ['download','检查更新',updateSummary(),manageUpdates],
-    ['keyboard','快捷键','Ctrl N 新对话 · Ctrl K 搜索 · Ctrl B 侧栏 · '+by('send').ariaLabel,()=>input.focus()]
+    ['hard-drive','存储空间','查看会话、检查点、恢复点和缓存占用',storageReport],
+    ['folder-sync','同步偏好','选择共享目录并核对配置差异',()=>studio.open('sync')],
+    ['download','检查更新',updateSummary(),manageUpdates]
   ])
 }
 const nameSegments=new Intl.Segmenter(undefined,{granularity:'grapheme'})
@@ -591,7 +756,7 @@ function manageAccount(){
   by('back').onclick=()=>leave(settings)
   field.oninput=refresh
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)save.click()}
-  panel.append(line,label,status,el('small','','头像和名称仅在本机的 Pi Desktop 中显示，不会更改 Windows 账户。'),login,footer)
+  panel.append(line,label,status,el('small','',info.portable?'头像和名称保存在便携版中。':'头像和名称仅在本机的 Pi Desktop 中显示，不会更改 Windows 账户。'),...(info.portable?[]:[login]),footer)
   refresh();resize();motion.page(1);field.select()
 }
 function settingsDisclosure(control){
@@ -747,7 +912,7 @@ function manageFeatures(){
   modal.classList.add('managing')
   by('back').hidden=by('feature-footer').hidden=false
   by('filter').hidden=true
-  by('heading').textContent='插件与功能'
+  by('heading').textContent='功能与偏好'
   by('back').onclick=settings
   const list=by('list'), summary=by('feature-status')
   list.replaceChildren()
@@ -860,7 +1025,7 @@ function manageFeatures(){
     const label=id==='recent'&&!chat.mode?'侧栏置顶与最近会话':name
     const b=button(folding?null:ico,folding?'':label,()=>{
       const on=!features.enabled(id)
-      if(id==='attachments'&&!on&&(files.length||assistantUI.hasFiles()||[...modeSlots.values()].some(s=>s.files.length))){
+      if(id==='attachments'&&!on&&(files.length||personal.hasFiles()||assistantUI.hasFiles()||[...modeSlots.values()].some(s=>s.files.length))){
         summary.textContent='请先移除或发送各模式的待发附件，再关闭此功能'
         return
       }
@@ -1103,7 +1268,7 @@ for(const trigger of pickers.keys()){
   let suppressClick=false
   let delta=0,lastWheel=0
   trigger.onwheel=e=>{
-    if(trigger.disabled||hold||e.buttons||e.ctrlKey||e.metaKey||e.shiftKey||!e.deltaY||
+    if(trigger.hidden||trigger.disabled||hold||e.buttons||e.ctrlKey||e.metaKey||e.shiftKey||!e.deltaY||
       Math.abs(e.deltaX)>Math.abs(e.deltaY)||$('#model-menu:popover-open,#effort-menu:popover-open,#assistant-menu:popover-open'))return
     e.preventDefault()
     // Accumulate small trackpad deltas without carrying over a previous gesture.
@@ -1115,7 +1280,7 @@ for(const trigger of pickers.keys()){
     stepWheelPick(trigger,Math.sign(e.deltaY))
   }
   trigger.onpointerdown=e=>{
-    if(e.button!==0||!e.isPrimary||hold)return
+    if(trigger.hidden||trigger.disabled||e.button!==0||!e.isPrimary||hold)return
     suppressClick=false
     trigger.setPointerCapture(e.pointerId)
     hold={trigger,id:e.pointerId,y:e.clientY,timer:setTimeout(()=>{
@@ -1179,8 +1344,7 @@ function renderModels(){
   const query=modelFilter.value.trim().toLowerCase()
   const rows=document.createDocumentFragment()
   let group
-  for(const m of models){
-    if(![m.group,m.name,m.id].some(t=>t?.toLowerCase().includes(query)))continue
+  for(const m of uxRules.searchModels(models,query)){
     if(group!==m.group)rows.append(el('p','model-group',m.group))
     group=m.group
     const selected=m.provider===model?.provider&&m.id===model.id
@@ -1193,6 +1357,7 @@ function renderModels(){
     rows.append(row)
   }
   if(!rows.childElementCount)rows.append(el('p','model-empty',models.length?'没有匹配的模型':'暂无可用模型'))
+  if(!models.length)rows.append(button('plus','添加提供商',()=>{modelMenu.hidePopover();connectProvider(true)}))
   modelList.replaceChildren(rows)
   modelList.scrollTop=0
 }
@@ -1215,7 +1380,7 @@ modelMenu.onkeydown=e=>{
   const buttons=Array.from(modelList.querySelectorAll('button'))
   if(e.key==='Enter'&&e.target===modelFilter){
     e.preventDefault()
-    ;(modelList.querySelector('[aria-current]')||buttons[0])?.click()
+    ;(modelFilter.value.trim()?buttons[0]:modelList.querySelector('[aria-current]')||buttons[0])?.click()
   }
   if(!['ArrowDown','ArrowUp'].includes(e.key))return
   e.preventDefault()
@@ -1223,38 +1388,14 @@ modelMenu.onkeydown=e=>{
   const next=e.key==='ArrowDown'?index+1:index===-1?buttons.length-1:index-1
   ;(buttons[next]||modelFilter).focus()
 }
-function attachments(){
-  by('attachments').replaceChildren(...files.map((f,i)=>{
-    const b=button('x',f.name,()=>{files.splice(i,1);attachments()})
-    b.ariaLabel='移除附件 · '+f.name
-    return b
-  }))
-  update()
-}
+function attachments(){attachmentUI.cards()}
 const attachmentSize=items=>items.reduce((sum,f)=>sum+f.size,0)
 function exceedsLimit(bytes){
   if(bytes<=info.attachmentLimit.bytes)return false
   note('附件总大小不能超过 '+info.attachmentLimit.mb+' MB，请减少附件或在设置中调整限制')
   return true
 }
-function addFiles(items){
-  if(!features.enabled('attachments'))return note('附件已关闭，可在设置的「插件与功能」中开启')
-  for(const f of items){
-    if(exceedsLimit(attachmentSize(files)+f.size))return
-    if(!/^image\/(png|jpeg|gif|webp)$/.test(f.type)&&(!f.type.startsWith('text/')&&!/\.(txt|md|json|py|js|ts|jsx|tsx|rs|css|html|yaml|yml|xml|log|csv|java|go|cpp|c|toml)$/i.test(f.name))) {
-      note('仅支持文本、源代码和 PNG、JPEG、GIF、WebP 图片');continue
-    }
-    files.push(f);attachments()
-  }
-}
-by('add').onclick=async()=>{
-  if(!features.enabled('attachments'))return
-  const picked=await call('attachments',attachmentSize(files))
-  if(picked?.length)addFiles(picked.map(f=>new File([f.bytes],f.name,{type:f.type})))
-}
-document.ondragover=e=>e.preventDefault()
-document.ondrop=e=>{e.preventDefault();if(!modal.open)addFiles(e.dataTransfer.files)}
-input.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}}
+function addFiles(items){return attachmentUI.add(items)}
 // Keep Marked's escaped language token without allowing CSS classes in model output.
 class AnswerRenderer extends marked.Renderer{
   code(token){
@@ -1461,6 +1602,8 @@ function locateMessage(query,hit){
     const highlight=new Highlight()
     const regions=new Set()
     for(const range of ranges){
+      const file=range.startContainer.parentElement.closest('.sent-file')
+      if(file){file.open=true;file.getAnimations({subtree:true}).forEach(a=>a.finish())}
       const region=range.startContainer.parentElement.closest('.code-region')
       if(region)regions.add(region)
       highlight.add(range)
@@ -1476,7 +1619,12 @@ function locateMessage(query,hit){
       for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
     }
     CSS.highlights.set('search-hit',highlight)
-    const range=ranges[0],rect=range.getClientRects()[0]
+    const range=ranges[0],inside=range.startContainer.parentElement.closest('.sent-file pre')
+    if(inside){
+      const target=range.getBoundingClientRect(),box=inside.getBoundingClientRect()
+      inside.scrollTop+=target.top-box.top-inside.clientHeight/2
+    }
+    const rect=range.getClientRects()[0]
     if(!rect)return
     const viewport=feed.getBoundingClientRect()
     feed.scrollTop+=rect.top+rect.height/2-viewport.top-viewport.height/2
@@ -1487,13 +1635,13 @@ function locateMessage(query,hit){
   if(hit)note('当前会话中未找到这条消息')
   else bottom()
 }
-async function branchMessage(m,action,text){
+async function branchMessage(m,action,text,images,attachmentLayout){
   if(!ready||busy||opening||chat.unlinked)return
   if((action==='retry'||m.role==='user')&&!model)return note('请先选择模型')
   opening=true;ready=false;update()
   let result
   try{
-    result=await call('messageBranch',{id:chat.id,role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text})
+    result=await call('messageBranch',{id:chat.id,role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text,images,attachmentLayout})
   }catch(e){ready=true;fail(e);return}
   finally{opening=false;update()}
   await openChat(result.id,chat.mode,chat.folder,true)
@@ -1519,19 +1667,20 @@ function editMessage(n,bar,m,text){
   cancel.type='button';save.type='submit';save.classList.add('primary')
   footer.append(el('span','','将在新分支中'+(user?'发送':'保存')),cancel,save)
   form.append(field,footer)
-  form.onsubmit=e=>{
-    e.preventDefault()
-    if(field.value.trim()&&field.value!==text)branchMessage(m,'edit',field.value)
+  const send=user?sentAttachments.editor(m,text,form,field,save):()=>branchMessage(m,'edit',field.value)
+  form.onsubmit=e=>{e.preventDefault();if(!save.disabled)send()}
+  if(!user){
+    field.oninput=()=>{save.disabled=!field.value.trim()||field.value===text}
+    field.oninput()
   }
-  field.oninput=()=>{save.disabled=!field.value.trim()||field.value===text}
-  field.oninput()
   field.onkeydown=e=>{
     if(e.isComposing)return
     if(e.key==='Escape'){e.preventDefault();close()}
     if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();form.requestSubmit()}
   }
   n.before(form);n.hidden=bar.hidden=true
-  field.focus();motion.reveal(form,4,150)
+  field.focus();field.setSelectionRange(field.value.length,field.value.length)
+  field.scrollIntoView({block:'nearest'});motion.reveal(form,4,150)
 }
 function copyButton(label,readText){
   let reset
@@ -1593,7 +1742,7 @@ function stopAnswerTimer(durationMs){
   if(Number.isFinite(durationMs)&&durationMs>=0)answerTimer.row.lastChild.textContent=elapsedLabel(durationMs)
   answerTimer=null
 }
-function render(messages,follow=true,completed=null){
+function render(messages,follow=true,completed=null,running=null){
   CSS.highlights.delete('search-hit')
   // Finishing a turn rebuilds earlier answers. Keep each block's manual choices.
   const overrides=new Map()
@@ -1607,7 +1756,7 @@ function render(messages,follow=true,completed=null){
   }
   article.replaceChildren()
   navigation.prepare(messages)
-  insights.render(messages)
+  insights.render(messages,running)
   for(const m of messages){
     insights.beforeMessage(m)
     const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
@@ -1617,7 +1766,7 @@ function render(messages,follow=true,completed=null){
       continue
     }
     if(m.role==='user'){
-      const question=el('div','question',text+(parts.some(p=>p.type==='image')?'\n[图片]':''))
+      const question=sentAttachments.render(m,text)
       question.dataset.messageKey=messageIdentity.key(m)
       article.append(question,messageActions(question,m,text))
     }
@@ -1658,7 +1807,7 @@ function render(messages,follow=true,completed=null){
   by('directory').hidden=!messages.length
   if(follow)bottom()
 }
-async function finish(){
+async function finish(checkThreshold=true){
   const owner=chat.id
   stopAnswerTimer()
   try{
@@ -1673,15 +1822,17 @@ async function finish(){
     info=latest
     if(!alreadyFirst||info.library.chats[0]?.id!==chat.id)recent()
   }
-  finally{if(owner===chat.id&&!opening){busy=false;navigation.recover();memorySuggestions.scan();update();insights.refresh(true);syncHistory()}}
+  finally{if(owner===chat.id&&!opening){busy=false;navigation.recover();memorySuggestions.scan();update();insights.refresh(checkThreshold);syncHistory()}}
 }
 window.pi.listen(async e=>{
+  if(e.type==='attachment-settled')return attachmentUI.recover(e.id,e.failed)
   if(e.chatId&&e.chatId!==chat?.id)return
   navigation.event(e)
   insights.event(e)
   changeUI.event(e)
   if(e.type==='session-created'){
     if(e.chat.id!==chat?.id||info.library.chats.some(c=>c.id===e.chat.id))return
+    if(!chat.title){personal.clear(personal.key(chat));chat.title=e.chat.title;active(chat.title);personal.keep()}
     info.library.chats.unshift(e.chat)
     recent({createdId:e.chat.id})
     return
@@ -1697,6 +1848,7 @@ window.pi.listen(async e=>{
   }
   if(e.type==='backup-progress')return backupProgress(e.progress)
   if(e.type==='backup-imported'){
+    navigation.event({type:'tasks',...await call('taskState')})
     if(e.ui)applyBackupUI(e.ui)
     if(e.settings)remindersUI.sync(e.settings)
     const next=await call('info')
@@ -1716,6 +1868,13 @@ window.pi.listen(async e=>{
     catch(error){console.warn('提示音播放失败',error);await remindersUI.play({...e,tone:'soft'})}
     return
   }
+  if(e.type==='settings-synced'){
+    applyBackupUI(e.ui)
+    info.attachmentLimit=e.limit
+    by('attachment-summary')?.sync(true)
+    navigation.event({type:'limit',limit:e.concurrency})
+    return
+  }
   if(e.type==='attachment-limit'){
     if(info)info.attachmentLimit=e.limit
     by('attachment-summary')?.sync()
@@ -1731,8 +1890,10 @@ window.pi.listen(async e=>{
     }
     return
   }
+  if(e.type==='purged'){personal.purge(e.ids);return}
   if(e.type==='trash-changed'){refreshLibrary();return}
   if(e.type==='failure'){
+    attachmentUI.recover(chat.id,true)
     stopAnswerTimer()
     if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
     busy=ready=false;navigation.recover();update();fail(e.error);return
@@ -1744,8 +1905,11 @@ window.pi.listen(async e=>{
     showModel();status.textContent='正在切换到备用模型 · '+model.name;return
   }
   if(e.type==='answer-end')return stopAnswerTimer(e.durationMs)
-  if(e.type==='done')return finish()
-  if(e.type==='tool'&&features.enabled('runStatus'))status.textContent='使用工具 · '+e.name
+  if(e.type==='done'){
+    attachmentUI.recover(chat.id,!e.aborted&&(e.failed||e.budgetError))
+    if(e.budgetError)attachmentUI.warn(e.budgetError)
+    return finish(!e.failed&&!e.aborted&&!e.budgetError&&!e.skipThreshold)
+  }
   if(e.type==='text'){
     if(!e.delta)return
     status.classList.remove('thinking')
@@ -1768,48 +1932,69 @@ window.pi.listen(async e=>{
 async function submit(replay){
   if(busy)return call('abort')
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
+  const draftId=chat&&personal.key(chat)
   const raw=replay?.message??input.value.trim()
   if(!ready||(!raw&&!(replay?replay.images.length:files.length)))return
   const attachmentBytes=replay?.attachmentBytes??attachmentSize(files)
   if(exceedsLimit(attachmentBytes))return
-  if(!model)return models.length?by('model').click():settings()
+  if(!model){
+    if(models.length)return by('model').click()
+    note('尚未发送，草稿已保留。请先连接模型。')
+    return connectProvider()
+  }
   if(assistantUI.missing())return assistantUI.show()
+  if(!replay&&!attachmentUI.validate())return
   const assistant=assistantUI.current()?.name||assistantName(model)
   const selected=replay?[]:[...files],images=replay?.images??[]
   let message=raw||'请分析附件。'
   const title=(raw||selected[0]?.name||'图片').slice(0,42)
-  const owner=chat.id
+  const owner=chat.id,originalTitle=chat.title
+  let optimistic=[]
   submitting=true;busy=true;update();note()
   try{
+    if(selected.length){
+      const estimate=attachmentUI.estimate(raw),budget=await call('attachmentBudget',owner)
+      const floor=estimate.total+Math.max(insights.used||0,budget?.system||0)
+      if(budget&&floor+budget.reserve>budget.limit)throw Error('本轮约 '+estimate.total+' Token，含历史和输出预留超过可用窗口 '+budget.limit+'。请选取部分内容或转入知识库。')
+    }
+    const attachmentLayout=replay?replay.attachmentLayout:uxRules.layout(message,selected)
+    if(replay&&!raw&&attachmentLayout)attachmentLayout.question=message.length
     for(const f of selected){
-      if(f.type.startsWith('image/')){
-        const data=await new Promise((resolve,reject)=>{
-          const r=new FileReader()
-          r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)
-        })
-        images.push({type:'image',mimeType:f.type,data})
-      }else message+='\n\n附件 '+f.name+'\n'+await f.text()
+      if(f.image)images.push({type:'image',mimeType:f.image.slice(5,f.image.indexOf(';')),data:f.image.split(',')[1]})
+      else message+=f.payload
     }
     const first=!chat.title
     chat.title ||= title
     stream='';live=el('div','answer');fadeOutput=motion.streamFade()
     status=el('div','status thinking',(assistant?assistant+' ':'')+'正在思考…')
-    const question=el('div','question',[raw,...selected.map(f=>f.name),...(replay&&images.length?['[图片]']:[])].join('\n'))
+    const question=sentAttachments.render({content:images,attachmentLayout},message)
     const pendingBar=el('div','message-actions user-actions')
     pendingBar.append(copyMessage(message,'复制消息'))
     active(chat.title)
-    article.append(question,pendingBar,live,status)
+    optimistic=[question,pendingBar,live,status]
+    article.append(...optimistic)
     insights.start()
-    if(!replay){input.value='';files=[];attachments()}
+    if(!replay){attachmentUI.remember(owner,input.value,selected);input.value='';files=[];attachments()}
     bottom()
     motion.reveal(question,first?16:7,first?240:165)
-    const r=await call('prompt',{message,images,title,attachmentBytes,owner})
-    if(r?.disposition==='handled')await finish()
+    const r=await call('prompt',{message,images,title,attachmentBytes,attachmentLayout,owner})
+    if(!replay)personal.clear(draftId)
+    if(r?.disposition==='handled'){attachmentUI.recover(owner,false);await finish()}
   }catch(e){
     stopAnswerTimer()
-    if(!replay){input.value=raw;files=features.enabled('attachments')?selected:[];attachments()}
-    busy=false;update();fail(e);syncHistory()
-    if(status){status.classList.remove('thinking');status.textContent='发送失败'}
+    if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=raw;files=features.enabled('attachments')?selected:[];attachments()}}
+    busy=false;update();syncHistory()
+    const reason=providerError(e)
+    if(/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)){
+      for(const n of optimistic)n.remove()
+      chat.title=originalTitle;active(chat.title)
+      insights.draw()
+      if(selected.length)attachmentUI.warn(reason)
+      else note(reason)
+    }else{
+      fail(e)
+      if(status){status.classList.remove('thinking');status.textContent='发送失败'}
+    }
   }finally{submitting=false;update()}
 }
 by('send').onclick=()=>submit()
@@ -1832,7 +2017,7 @@ const inputSize=new ResizeObserver(([entry])=>{
   if(document.activeElement===input)revealInputEnd()
 })
 inputSize.observe(input,{box:'border-box'})
-input.oninput=()=>{update();revealInputEnd()}
+input.oninput=()=>{update();revealInputEnd();personal.keep()}
 input.addEventListener('keyup',e=>{if(e.key==='End')revealInputEnd()})
 input.onkeydown=e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(features.enabled('enter')||e.ctrlKey)){
@@ -1840,8 +2025,10 @@ input.onkeydown=e=>{
   }
 }
 document.onkeydown=e=>{
-  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open')||by('popconfirm')||by('session-menu'))return
+  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#attachment-menu:popover-open')||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
+  if(e.ctrlKey&&e.key.toLowerCase()==='f'&&ready){e.preventDefault();return navigation.directory()}
+  if(e.ctrlKey&&e.key===','){e.preventDefault();return settings()}
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
 }
@@ -1850,6 +2037,8 @@ async function init(){
   remindersUI.sync(await call('reminderSettings'))
   showUpdateStatus(await call('updateStatus'))
   info=await call('info')
+  await personal.init()
+  if(info.portable)document.title='Pi Desktop Portable'
   showAccount({name:info.user,avatar:info.avatar})
   const last=await call('startup')
   if(last?.id)return openChat(last.id,0,info.root,false,false)

@@ -10,12 +10,11 @@ function createPool(create,config){
   // Never let an automated job create an additional, unbudgeted model call.
   async function checkBackground(r,id){
     const prefs=library.insights
-    if(!prefs?.enabled||prefs.policy==='native')return
+    if(!prefs?.enabled)return
     if(prefs.policy==='ask'){askOnOpen.add(id);return}
     const stats=await r.actions.contextStats(id)
     const u=stats?.contextUsage
-    if(!running.has(r)||library.insights!==prefs||u?.tokens==null||!(u.contextWindow>0)||
-      u.tokens*100/u.contextWindow<prefs.threshold)return
+    if(!running.has(r)||library.insights!==prefs||!require('./context-window.js').due(u,prefs))return
     await r.actions.compress({id,focus:''})
   }
   // Pi can send the final event before acknowledging clear_queue and abort.
@@ -33,7 +32,7 @@ function createPool(create,config){
     const id=r.id()
     const check=async()=>{
       try{
-        if(!job&&event.type==='done'&&!event.failed&&!event.aborted)await checkBackground(r,id)
+        if(!job&&event.type==='done'&&!event.failed&&!event.aborted&&!event.skipThreshold)await checkBackground(r,id)
       }catch(e){compactErrors.set(id,e.message)}
       finally{
         if(stopping.has(r))await stopping.get(r).catch(()=>{})
@@ -76,7 +75,10 @@ function createPool(create,config){
         publish()
       }
       if(current===r)emit({...event,chatId})
-      else if(['done','failure','session-created'].includes(event.type))emit({type:'library-changed'})
+      else if(['done','failure','session-created'].includes(event.type)){
+        if(event.type!=='session-created')emit({type:'attachment-settled',id:chatId,failed:event.type==='failure'||(!event.aborted&&!!(event.failed||event.budgetError))})
+        emit({type:'library-changed'})
+      }
     })
     running.add(r)
     return r
@@ -106,7 +108,7 @@ function createPool(create,config){
     publish()
     return result
   }
-  async function runSingle({model,message,assistantId='',title,onStart}){
+  async function runSingle({model,message,assistantId='',title,onStart,onDispatch}){
     if(!running.size)throw Error('窗口已关闭')
     if(config.count()>=limit())throw Error('已达到并发上限')
     if(assistantId&&!library.assistants?.some(a=>!a.deleted&&a.id===assistantId))throw Error('助手不可用')
@@ -118,15 +120,15 @@ function createPool(create,config){
       await r.actions.model(model,false)
       if(!running.has(r))throw Error('任务已取消')
       onStart?.(r.id())
-      const response=await r.actions.prompt({message,title,images:[]},true)
+      const response=await r.actions.prompt({message,title,images:[]},true,onDispatch)
       if(response?.disposition==='handled')job.finish({failed:true,aborted:true})
       publish()
-      const {failed,aborted}=await completion
+      const {failed,aborted,budgetError}=await completion
       const rows=config.ledger.read(r.id())
       const totals=require('./totals.js')
       const tokens=totals.tokens(rows),costSummary=totals.aggregate(rows,'cost')
       const timed=rows.filter(t=>Number.isFinite(t.speed))
-      return {tokenSummary:tokens,costSummary,tokens:tokens.missing?null:tokens.value,speed:timed.at(-1)?.speed,id:r.id(),text:job.text,retries:job.retries||0,failed:!!failed,aborted,model,
+      return {error:budgetError,first:rows.find(t=>Number.isFinite(t.first))?.first,duration:rows.filter(t=>Number.isFinite(t.duration)).reduce((n,r)=>n+r.duration,0)||null,tokenSummary:tokens,costSummary,tokens:tokens.missing?null:tokens.value,speed:timed.at(-1)?.speed,id:r.id(),text:job.text,retries:job.retries||0,failed:!!failed,aborted,model,
         cost:rows.length&&rows.every(t=>t.cost!=null)?rows.reduce((n,t)=>n+t.cost,0):null}
     }finally{
       if(stopping.has(r))await stopping.get(r).catch(()=>{})
@@ -143,19 +145,27 @@ function createPool(create,config){
       if(id!==current.id()||!message.trim()||message.length>50000||models.length!==2)throw Error('请输入要对比的内容')
       if(config.count()+2>limit())throw Error('并发额度不足，需要两个空闲位置')
       const assistantId=current.describe().assistantId
-      return Promise.all(models.map(async model=>{
+      const compared=await Promise.all(models.map(async model=>{
         const args={message,model,title:'对比 · '+model.id+' · '+message,assistantId}
         const run=async args=>{
           try{return await runSingle(args)}
           catch(e){return {failed:true,text:'',error:e.message,model:args.model}}
         }
         const result=await run(args)
-        if(!fallback||!result.failed||result.aborted||result.text)return result
+        if(!fallback||!result.failed||result.aborted||result.text||/窗口|上下文|输出上限/.test(result.error))return result
         const next=await run({...args,model:fallback,title:'备用 · '+fallback.id})
         const {combine}=require('./totals.js')
         const summary=key=>combine([result,next].map(r=>r[key]??{value:null}))
         return {...next,retried:true,tokenSummary:summary('tokenSummary'),costSummary:summary('costSummary')}
       }))
+      if(compared.every(t=>t.id&&library.chats?.some(c=>c.id===t.id))){
+        const previous=library.comparisons
+        const entry={key:require('node:crypto').randomUUID(),at:Date.now(),ids:compared.map(t=>t.id),
+          models:compared.map(({model:{id,provider,name}})=>({id,provider,name}))}
+        library.comparisons=[entry,...(previous||[])].slice(0,50)
+        try{save()}catch{library.comparisons=previous;compared[0].historyError=true}
+      }
+      return compared
     },
     taskState:()=>({tasks:info(),unread:Object.fromEntries(unread),limit:limit()}),
     setConcurrency(value){
