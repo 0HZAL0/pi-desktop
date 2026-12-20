@@ -9,7 +9,10 @@ for(const arch of process.argv.slice(2).length?process.argv.slice(2):['x64','arm
   const dir=path.resolve('dist',process.env.PI_BUILD_DIR||'preview-build',arch)
   const file=path.join(dir,'Pi-Desktop-Setup-'+arch+'.exe')
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'pi-audit-'))
-  const wanted=['Pi Desktop.exe','resources/app/desktop/*','resources/app/package.json',
+  const pkg=require('../package.json')
+  const resources=pkg.build.files.filter(name=>!name.startsWith('!')&&!name.includes('*'))
+  const wanted=['Pi Desktop.exe','resources/app/desktop/*','resources/app/package.json','resources/icon.ico',
+    ...resources.map(name=>'resources/app/'+name),
     'resources/app/node_modules/node-win-'+arch+'/bin/node.exe',
     'resources/app/node_modules/@koromix/koffi-win32-'+arch+'/win32_'+arch+'/koffi.node',
     'resources/app/node_modules/@earendil-works/pi-tui/native/win32/prebuilds/win32-'+arch+'/win32-platform.node']
@@ -22,15 +25,19 @@ for(const arch of process.argv.slice(2).length?process.argv.slice(2):['x64','arm
     assert.ok(files.includes('node_modules/'+name+'/package.json'),name+' missing')
   assert.doesNotMatch(files,/\/desktop\/[^/\r\n]+\.test\.cjs|\/app\/(library\.json|providers\.json|usage\.sqlite)/)
   run('x',payload,'-o'+tmp,'-y',...wanted)
-  const version=JSON.parse(fs.readFileSync(path.join(tmp,'resources/app/package.json'))).version
-  assert.equal(version,require('../package.json').version)
+  const {version,main}=JSON.parse(fs.readFileSync(path.join(tmp,'resources/app/package.json')))
+  assert.equal(version,pkg.version)
+  assert.equal(main,pkg.main)
+  for(const name of resources)
+    assert.equal(digest(path.join(tmp,'resources/app',name)),digest(name),name)
+  assert.equal(digest(path.join(tmp,'resources/icon.ico')),digest(pkg.build.win.icon))
   for(const name of wanted.filter(n=>/\.(exe|node)$/.test(n))){
     const b=fs.readFileSync(path.join(tmp,name))
     assert.equal(b.readUInt16LE(b.readUInt32LE(60)+4),arch==='x64'?0x8664:0xaa64,name)
   }
   const code=fs.readdirSync('desktop',{withFileTypes:true}).filter(t=>t.isFile()&&!t.name.endsWith('.test.cjs'))
   for(const t of code)assert.equal(digest(path.join(tmp,'resources/app/desktop',t.name)),digest(path.join('desktop',t.name)),t.name)
-  const report={arch,version,payload:entry,files:code.length,sha256:digest(file),bytes:fs.statSync(file).size}
+  const report={arch,version,payload:entry,files:code.length,resources:resources.length,sha256:digest(file),bytes:fs.statSync(file).size}
   fs.writeFileSync(path.join(dir,'audit.json'),JSON.stringify(report,null,2))
   console.log(report)
   if(path.dirname(tmp)===os.tmpdir()&&path.basename(tmp).startsWith('pi-audit-'))fs.rmSync(tmp,{recursive:true,force:true})

@@ -1,6 +1,6 @@
 # Pi Desktop 2.0.1 · 开发与验收记录
 
-Windows x64 安装版、便携版和校验清单见 [GitHub Release](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1) 与[2.0.1 发布验收](windows-x64-2.0.1-qa.md)。旧版 [2.0.0 本地构建](windows-x64-qa.md) 仅供追溯。各节的构建状态和测试数均按当时的阶段记录。源码阶段详见[三项遗留问题复测](follow-up-qa.md)、[桌面试用问题验收](ux-qa.md)与[附件专项验收](attachments-qa.md)。此前的[项目复查与验收](audit-acceptance.md)、[复核清单](#开发预览版复核)与[验收报告](preview-validation.md)按当时构建保留。下表记录初次交付时各阶段的范围。
+Windows x64 与 ARM64 安装版、x64 便携版和校验清单见 [GitHub Release](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1)。验收记录分为 [x64 首批构建](windows-x64-2.0.1-qa.md) 和 [ARM64 补充构建](windows-arm64-2.0.1-qa.md)。旧版 [2.0.0 本地构建](windows-x64-qa.md) 仅供追溯。各节的构建状态和测试数均按当时的阶段记录。源码阶段详见[三项遗留问题复测](follow-up-qa.md)、[桌面试用问题验收](ux-qa.md)与[附件专项验收](attachments-qa.md)。此前的[项目复查与验收](audit-acceptance.md)、[复核清单](#开发预览版复核)与[验收报告](preview-validation.md)按当时构建保留。下表记录初次交付时各阶段的范围。
 
 下文的开发预览阶段仅在本地实施，使用临时用户目录、项目副本与本机模拟服务。原始试用资料、临时配置、截图和测试日志仅供本地复核。每个版本完成后保存双主题 PNG、离线图集、检查记录并继续下一阶段。遵循 docs/motion.md。提交前以 git status 和本文件核对进度。
 
@@ -192,6 +192,12 @@ node scripts/gallery.cjs
 
 ## 2026-12-20 · Pi Desktop 2.0.1 发布验收
 
-- [x] 更新应用版本、锁文件、下载链接、附件与便携说明。构建 Windows x64 NSIS 和便携 ZIP，生成 SHA-256 清单。ARM64 保留 v2.0.0 入口。
+- [x] 更新应用版本、锁文件、下载链接、附件与便携说明。首批构建 Windows x64 NSIS 和便携 ZIP，生成 SHA-256 清单。ARM64 随后在同一版本补充发布。
 - [x] 163 项单元、NSIS 解包后 25 组常规、14 组交互、3 组深色减少动效思考专项、三进程草稿验证通过。便携原始程序和 E → C → E 跨盘测试通过。旧版更新器已核对 2.0.1 安装包，使用模拟安装回调。详见[2.0.1 发布验收](windows-x64-2.0.1-qa.md)。
 - [ ] 两版未签名。仍待独立系统实际安装、升级和卸载，以及不同电脑、真实 U 盘弹出和真实模型服务验收。
+
+## 2026-12-21 · Pi Desktop 2.0.1 补充 ARM64 安装版
+
+- [x] 在同一 Release 增加 [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-arm64.exe)，[校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt) 覆盖三个下载文件。保留 v2.0.1 标签及两份 x64 资产。
+- [x] ARM64 暂存目录按打包清单复制资源，加入附件说明。核对 NSIS 解出的 20,340 个文件、应用版本与原生架构。163 项源码单元、x64 宿主上的 25 组共用桌面代码检查、模拟 ARM64 更新器验证通过。见 [ARM64 验收记录](windows-arm64-2.0.1-qa.md)。
+- [ ] 安装包未签名。仍待 ARM64 真机启动、原生模块加载、安装、覆盖升级及卸载验证。

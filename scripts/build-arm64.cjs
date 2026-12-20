@@ -22,7 +22,9 @@ function checkArm64(file){
 }
 
 function build(dir){
-  for(const file of ['desktop','build/icon.ico','pi.cmd','README.md','CHANGELOG.md','docs/motion.md','docs/screenshots/home-v2.0.0-light.png','docs/screenshots/home-v2.0.0-dark.png','LICENSE','package-lock.json'])
+  // Stage the same explicit resources as the x64 build, including new guides.
+  const resources=pkg.build.files.filter(file=>!file.startsWith('!')&&!file.includes('*'))
+  for(const file of ['desktop',pkg.build.win.icon,...resources,'package-lock.json'])
     fs.cpSync(path.join(root,file),path.join(dir,file),{recursive:true})
   pkg.build.directories={output}
   pkg.build.electronVersion=version

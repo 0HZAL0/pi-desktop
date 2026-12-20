@@ -4,16 +4,15 @@ Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-
 
 ## 下载 Pi Desktop v2.0.1
 
-| Windows x64 | 下载 |
+| Windows 版本 | 下载 |
 | --- | --- |
-| 安装版 | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-x64.exe) |
-| 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) |
+| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-x64.exe) |
+| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-arm64.exe) |
+| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) |
 
 [发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
-本次仅发布 Windows x64。ARM64 仍可下载 [v2.0.0 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/Pi-Desktop-Setup-arm64.exe)，请使用 [v2.0.0 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.0/SHA256SUMS.txt)。ARM64 客户端检查更新时可能提示当前版本缺少对应安装包。
-
-两份 x64 文件均未签名。升级前请分别备份配置和聊天记录。便携版请另行备份 Data 和 Workspace。
+ARM64 安装版已核对归档内容与原生模块架构，尚未在 ARM64 真机上运行。便携版仅提供 x64。三份下载均未签名，升级前请分别备份配置和聊天记录。便携版请另行备份 Data 和 Workspace。
 
 ## 界面预览
 
