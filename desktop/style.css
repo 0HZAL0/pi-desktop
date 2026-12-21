@@ -253,7 +253,7 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #effort span::before{content:"\200b";font-size:14px}
 #effort:disabled{opacity:.55}
 body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #effort{background:var(--hover)}
-#model-menu,#effort-menu,#quick-menu,#assistant-menu,#permission-menu,#attachment-menu{
+#model-menu,#effort-menu,#quick-menu,#assistant-menu,#permission-menu,#changes-menu,#attachment-menu,#workspace-menu{
   position:fixed;position-area:top span-left;inset:auto;
   place-self:end;margin:0 0 8px;width:332px;max-width:calc(100% - 12px);max-height:min(400px,100% - 56px);
   padding:var(--menu-pad);background:var(--popover-bg);color:var(--ink);border:1px solid var(--line);
@@ -338,23 +338,23 @@ article{--message-font-size:15px;padding:var(--s6) 0;font:17px/1.55 "Segoe UI","
 .answer :is(ol,ul){padding-left:var(--s6)}
 .answer blockquote{border-left:3px solid var(--line);padding-left:var(--s4);color:var(--soft)}
 .message-actions,.edit-actions{display:flex;align-items:center;gap:2px;color:var(--soft);font:13px "Segoe UI","Microsoft YaHei UI";user-select:none}
-.message-actions{margin-left:-7px}
+.message-actions{width:fit-content;margin-left:-7px}
 .question:has(+.user-actions){margin-bottom:0}
 /* Keep the gap inside the hit area so moving down to a button preserves hover. */
-.user-actions{width:fit-content;margin:0 0 var(--s1) auto;padding-top:var(--s1);opacity:0;pointer-events:none}
-.question:hover+.user-actions,.user-actions:is(:hover,:has(:focus-visible)){opacity:1;pointer-events:auto}
-.message-actions button{padding:7px}
+.user-actions{margin:0 0 var(--s1) auto;padding-top:var(--s1)}
+.message-actions button{padding:7px;opacity:0;pointer-events:none}
+/* A tool run can produce several answers without another user question. */
+article>:nth-last-child(1 of .user-actions,.answer[data-message-key]) .copy-message,
+.question:is(:hover,:has(:focus-visible))+.user-actions button,
+.answer-time:hover+.answer>.message-actions button,
+:is(.answer,.status):hover>.message-actions button,
+.message-actions:is(:hover,:has(:focus-visible)) button{opacity:1;pointer-events:auto}
 .message-actions svg{width:16px;height:16px}
 .message-actions button:hover{color:var(--ink)}
 /* Earlier turns share the gap with their controls. Hover only changes opacity. */
 .answer:has(~.question){margin-bottom:0}
 .answer:has(~.question)>:has(+.message-actions){margin-bottom:0}
-:is(.answer,.status):has(~.question)>.message-actions{
-  width:fit-content;opacity:0;pointer-events:none;
-}
 :is(.answer,.status):has(~.question)>.message-actions button{padding-block:6px}
-:is(.answer,.status):has(~.question):is(:hover,:has(:focus-visible))>.message-actions,
-.answer-time:hover+.answer:has(~.question)>.message-actions{opacity:1;pointer-events:auto}
 /* The timestamp is on the left, the user's actions on the right. */
 .user-actions:has(+.answer-time ~ .question){margin-bottom:-14px}
 .actions-locked .message-actions button:not(.copy-message){display:none}
@@ -557,6 +557,13 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
 #update-frequency button:disabled{opacity:.5}
 .provider-panel,.provider-fields{display:grid;gap:var(--field-gap);grid-template-columns:minmax(0,1fr)}
 .provider-panel{padding-inline:var(--row-pad)}
+#title-model-settings button{width:100%;gap:var(--s3)}
+#title-model-settings :is(button:focus-visible,button[aria-pressed=true]){background:var(--selected)}
+#title-model-settings button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#title-model-settings button[aria-pressed=true] svg:last-child{color:var(--accent)}
+#title-model-settings span{min-width:0;flex:1;overflow-wrap:anywhere}
+.title-model-hint{line-height:1.6;overflow-wrap:anywhere}
+.title-model-list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1)}
 .provider-panel>.provider-fields:has(>label[for]){gap:var(--s2)}
 .provider-panel>button:not([role=switch],#provider-new){margin-inline:calc(-1 * var(--row-pad));gap:var(--s3)}
 .fold-region{display:grid;grid-template-rows:1fr}

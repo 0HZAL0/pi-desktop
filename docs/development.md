@@ -1,6 +1,6 @@
-# Pi Desktop 2.0.1 · 开发与验收记录
+# Pi Desktop 2.0.2 · 开发与验收记录
 
-Windows x64 与 ARM64 安装版、x64 便携版和校验清单见 [GitHub Release](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1)。验收记录分为 [x64 首批构建](windows-x64-2.0.1-qa.md) 和 [ARM64 补充构建](windows-arm64-2.0.1-qa.md)。旧版 [2.0.0 本地构建](windows-x64-qa.md) 仅供追溯。各节的构建状态和测试数均按当时的阶段记录。源码阶段详见[三项遗留问题复测](follow-up-qa.md)、[桌面试用问题验收](ux-qa.md)与[附件专项验收](attachments-qa.md)。此前的[项目复查与验收](audit-acceptance.md)、[复核清单](#开发预览版复核)与[验收报告](preview-validation.md)按当时构建保留。下表记录初次交付时各阶段的范围。
+Windows x64 与 ARM64 安装版、x64 便携版和校验清单见 [GitHub Release](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.2)。当前版本详见 [2.0.2 Windows 构建与验收](windows-2.0.2-qa.md)。此前 2.0.1 的验收记录分为 [x64 首批构建](windows-x64-2.0.1-qa.md) 和 [ARM64 补充构建](windows-arm64-2.0.1-qa.md)。旧版 [2.0.0 本地构建](windows-x64-qa.md) 仅供追溯。各节的构建状态和测试数均按当时的阶段记录。源码阶段详见[三项遗留问题复测](follow-up-qa.md)、[桌面试用问题验收](ux-qa.md)与[附件专项验收](attachments-qa.md)。此前的[项目复查与验收](audit-acceptance.md)、[复核清单](#开发预览版复核)与[验收报告](preview-validation.md)按当时构建保留。下表记录初次交付时各阶段的范围。
 
 下文的开发预览阶段仅在本地实施，使用临时用户目录、项目副本与本机模拟服务。原始试用资料、临时配置、截图和测试日志仅供本地复核。每个版本完成后保存双主题 PNG、离线图集、检查记录并继续下一阶段。遵循 docs/motion.md。提交前以 git status 和本文件核对进度。
 
@@ -201,3 +201,38 @@ node scripts/gallery.cjs
 - [x] 在同一 Release 增加 [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-arm64.exe)，[校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt) 覆盖三个下载文件。保留 v2.0.1 标签及两份 x64 资产。
 - [x] ARM64 暂存目录按打包清单复制资源，加入附件说明。核对 NSIS 解出的 20,340 个文件、应用版本与原生架构。163 项源码单元、x64 宿主上的 25 组共用桌面代码检查、模拟 ARM64 更新器验证通过。见 [ARM64 验收记录](windows-arm64-2.0.1-qa.md)。
 - [ ] 安装包未签名。仍待 ARM64 真机启动、原生模块加载、安装、覆盖升级及卸载验证。
+
+## 2026-12-21 · 新会话工作区 · 本地源码
+
+- 查阅和编程的工作区行位于 `#center` 内、`#box` 前。草稿输入不改变显隐。首次提交时随 `active()` 收起，首条消息未建档就被拦截时恢复。若会话已保存，模型请求失败仍保留历史视图，附件可回到该会话重试。普通聊天和已有会话不占用工作区行的高度或键盘焦点。
+- 入口和气泡左缘对齐输入框外沿，气泡与入口、入口与输入框各间隔 8 CSS px。按钮左内边距 12 px，右内边距 9 px。独立的 × 与按钮相隔 3 px，热区 24 × 24 px。悬浮、键盘聚焦时浅底只覆盖当前按钮，显示 × 时项目名和箭头保持原位。
+- 使用原生 `popover="auto"` 和已有菜单动效。已关联时第一行是可选中的完整路径和复制图标，第二行是「切换工作区」。按内容定宽，最大 342 CSS px，长路径可换行。切换时在同一气泡中展示当前模式的项目，按勾选项定位。未关联时直接打开列表。用 `motion.measure()` 调整气泡尺寸，快速重开时由 `motion.cancel()` 停止上一页尺寸动画。减少动态效果时直接切换。
+- × 调用 `openChat(null, chat.mode, info.root, false, false)`。重新打开默认工作目录，切换 Pi 进程、项目权限和草稿键，不覆盖上次项目偏好。未关联状态可选择当前模式已信任的项目，新目录仍须经过创建和信任流程。默认目录沿用该模式的工具规则，退出项目并不禁用全部文件访问。
+- 本轮未打包或发布。详见[工作区验收记录](workspace-qa.md)和[本机图集](../dist/compact-qa/index.html)。
+
+## 2026-12-21 · 独立会话标题模型 · 本地源码
+
+- 「设置 → 模型服务 → 会话标题」使用当前启用的模型列表，支持名称、ID 和提供商搜索。默认关闭额外请求。选择结果写入当前配置的 `library.titleModel`，按提供商、模型 ID、协议和接口地址核对。不同模式共用设置。配置备份和偏好同步不传递开启状态。
+- 新建的普通对话、查阅和编程会话在首条消息建档时保留原始名称和当时的模型选择。首轮成功后，[标题任务](../desktop/titles.cjs)在后台获取已校验的提问正文，最多 2,000 个 Unicode 码点。纯附件、自动任务和后续追问不触发。标题任务仅接收提问正文和模型配置，不读取会话记录、项目文件或助手提示词。
+- [独立工作线程](../desktop/title-worker.mjs)使用 Pi 的 ModelRuntime，复用提供商协议、认证和模型请求头，单独限制输出，最多并行三个，其余排队。每个活动任务限时 30 秒，正常返回的请求按 `title` 类型计入用量。手动改名、关闭或更换标题模型、提供商配置变化、退出时取消相关任务。写入前复查原会话和原名，避免覆盖手动修改。回执到达时若侧栏正在编辑名称，延后刷新到菜单关闭。
+- 测试入口为 [titles.test.cjs](../desktop/titles.test.cjs) 和 [test-titles.cjs](../scripts/test-titles.cjs)。使用临时用户目录、本地模拟服务和 Electron 的 `--smoke` 开关。未连接真实账户或外部模型。
+- [169 项单元](../dist/titles-qa/unit.log)、[31 组常规桌面回归](../dist/titles-qa/regular.log)通过。补充侧栏改名保护和排队检查后，[浅色专项](../dist/titles-qa/titles.log)与[深色减少动效专项](../dist/titles-qa/titles-dark.log)均通过。核对不同模型的实际请求、使用统计、后续追问、页面重载、切换会话、正在编辑和已保存的手动名称、失败回退及关闭。示例见[选择模型](../dist/titles-qa/dark/selected.png)与[生成结果](../dist/titles-qa/dark/generated.png)。
+
+## 2026-12-21 · 斜杠菜单与工具调用统计 · 本地源码
+
+- [输入菜单](../desktop/studio.js)复用技能气泡、Lucide 和现有进退动效。以输入框左缘为锚点，保持 8 CSS px 间距，列表独立滚动。焦点留在输入框，列表标明当前选项。以单个 `/` 开头的短词触发筛选，正文中的斜杠、多段路径和无匹配的词保留常规输入行为。
+- [资源接口](../desktop/studio.cjs)按会话核对助手或模式，只返回已启用技能的标题与正文。一次菜单交互只读取一次，收起或切换会话后忽略迟到的结果。鼠标点击或 Tab 插入技能正文或补全命令。回车插入技能或调用已选的桌面命令，保留上下文压缩确认。技能插入会同步到原有草稿，命令复用界面入口，不作为聊天请求发送。
+- [工具记录](../desktop/insights.js)沿用每轮按调用 ID 合并的记录，仅对有结束结果且实际执行的工具计数。失败与成功并存时，摘要显示各自次数，失败次数使用主题危险色。等待授权、检查权限、运行中、未执行和已中断不算成功或失败。实时进度与历史重绘使用相同的统计逻辑。
+- [资源单元测试](../desktop/studio.test.cjs)验证助手、模式、停用状态、数据范围和过期请求。[桌面专项](../scripts/test-slash.cjs)使用临时配置和本机模拟服务，按两批发出三个读取请求，核对真实工具执行结果、折叠、重开和下一轮独立计数。未执行、已中断和重复事件使用构造的历史记录验证。
+- [170 项单元](../dist/slash-qa/unit.log)、[31 组常规桌面回归](../dist/slash-qa/regular.log)、[浅色 100%](../dist/slash-qa/slash.log)及[深色减少动效 150%](../dist/slash-qa/slash-dark.log)两轮专项各 7 组通过。覆盖 9 个命令入口、窄窗与长列表、中文输入法合成事件、关闭回车发送、生成时 Esc 收起菜单和无多余模型请求。见[本机离线图集](../dist/slash-qa/index.html)。未接入真实提供商，未打包或发布。
+
+## 2026-12-21 · 文件修改记录气泡 · 本地源码
+
+- 编程模式的「文件修改记录」和对话中的「最近修改」共用 `#changes-menu`。采用原生非模态气泡，在同一面板切换当前会话、项目历史搜索、行内与并排差异及文件预览。关闭时释放预览内容，切换会话后忽略过期查询。权限按钮和完全访问说明颜色规则见[动效与布局规范](motion.md)。
+- 单文件和整轮撤销、恢复沿用原有确认与冲突保护。确认前暂时收起气泡，取消或发生冲突后回到原页面。未修改权限、检查点存储与磁盘操作逻辑。
+- 在临时用户目录、临时项目和本机模拟服务下通过 [170 项单元测试](../dist/changes-bubble-qa/unit.log)、[14 组交互回归](../dist/changes-bubble-qa/ux.log)及[退出动效检查](../dist/changes-bubble-qa/exit.log)。[100% 常规动效](../dist/changes-bubble-qa/review.log)和[150% 减少动效](../dist/changes-bubble-qa/reduced.log)均覆盖双主题、760 × 550 窄窗、开合定位、焦点、项目检索、差异和冲突，详见 [76 张本机验收截图](../dist/changes-bubble-qa/index.html)。未重新打包或发布。
+
+## 2026-12-21 · Pi Desktop 2.0.2 Windows 发布
+
+- 本版包含上述本地源码阶段的工作区、标题模型、斜杠菜单、工具统计、最新消息复制按钮、编程权限警示色及文件修改记录气泡。打包资源和下载链接同步到 v2.0.2。早期记录的「未打包」描述适用于当时阶段。
+- Windows x64 安装版、ARM64 安装版和 x64 便携 ZIP 均已独立构建并解包核对。详见[发布验收](windows-2.0.2-qa.md)、[本机图集与日志](../dist/windows-2.0.2-20261221-2049/验收报告.html)和 [GitHub 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/SHA256SUMS.txt)。

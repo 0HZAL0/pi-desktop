@@ -1,5 +1,11 @@
 # Pi Desktop Portable · Windows x64 内置 Git Bash、Python 和 pip 版验收
 
+## v2.0.2 · Windows x64
+
+[下载便携 ZIP](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/Pi-Desktop-Portable-x64.zip) · [SHA-256 清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/SHA256SUMS.txt) · [发布验收](windows-2.0.2-qa.md)
+
+最终 ZIP 解出的原始程序通过设密、聊天、附件、重启解锁、思考选项、混合撤销、恢复及正常退出。另在临时副本中加载测试入口，完成 E → C → E 三次启动。核对资料与项目记忆、Git Bash、PowerShell 及离线 Python 依赖在迁移后可用。未实测跨电脑或物理弹出。
+
 ## v2.0.1 · Windows x64
 
 [下载便携 ZIP](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) · [SHA-256 清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt) · [2.0.1 发布验收](windows-x64-2.0.1-qa.md)

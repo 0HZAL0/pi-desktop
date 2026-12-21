@@ -1,3 +1,4 @@
+import {providerConfig} from './provider-runtime.mjs'
 // Receive credentials once over the private IPC pipe, outside CLI args and tool environments.
 import limits from './context-budget.cjs'
 import attachments from './attachment-record.cjs'
@@ -148,19 +149,7 @@ export default async function(pi){
     const value=type==='preview'?session?.getSystemPrompt():type==='summary-error'?summaryError:undefined
     if(process.connected)process.send({type:'prompt-response',id,value})
   })
-  for(const {provider,config,manualAnthropic} of providers){
-    if(manualAnthropic){
-      // Anthropic's SDK adds /v1 even when the gateway uses an unversioned path.
-      const {streamSimple}=await import('@earendil-works/pi-ai/api/anthropic-messages')
-      config.streamSimple=(model,context,options)=>streamSimple(model,context,{
-        ...options,fetch:(url,init)=>{
-          const endpoint=String(url).replace(/\/v1\/messages(?=\?|$)/,'/messages')
-          return (options.fetch??fetch)(endpoint,init)
-        }
-      })
-    }
-    pi.registerProvider(provider,config)
-  }
+  for(const item of providers)pi.registerProvider(item.provider,await providerConfig(item))
   // Pi requires a non-empty credential for registration. Remove the placeholder on the wire.
   function applyHeaders(headers,ctx){
     if(generation.headers)Object.assign(headers,generation.headers)

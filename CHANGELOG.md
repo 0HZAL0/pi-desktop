@@ -1,5 +1,16 @@
 # Pi Desktop 更新日志
 
+## [v2.0.2](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.2) · Windows x64 与 ARM64
+
+提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.2/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
+
+- 编程模式下，「文件修改记录」改为输入框上方的气泡，支持查看差异和搜索项目历史。开启「完全访问」后，输入框用警示色标识当前权限，权限气泡中的风险说明也使用同色。
+- 输入 `/` 可搜索当前启用的技能和桌面命令。支持方向键选择、Tab 或点击填充，选中命令后按回车才执行。
+- 同一轮工具调用有成功也有失败时，在工具记录标题显示失败与成功次数。折叠和重新打开会话后仍可查看。
+- 新增「设置 → 模型服务 → 会话标题」。可为新会话单独选择标题模型，首轮成功后后台生成标题。默认使用首条消息，手动改名优先。
+- 消息下方默认只显示最新一条的复制按钮。鼠标悬停或键盘聚焦时显示对应消息的完整操作，连续多条回复也按条显示。
+- 查阅和编程仅在新会话的输入框上方显示工作区。点击项目名可在两行气泡中复制路径或切换工作区。悬浮或键盘聚焦后可用 × 切到未关联状态。原项目的权限、历史、草稿和附件独立保留。
+
 ## [v2.0.1](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.1) · Windows x64 与 ARM64
 
 提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.1/SHA256SUMS.txt)。ARM64 安装版为同版本补充发布，未在 ARM64 真机运行。三份文件均未签名。升级前请备份，便携版仅替换 App 目录，保留 Data 和 Workspace。

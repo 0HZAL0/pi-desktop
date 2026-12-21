@@ -148,13 +148,86 @@ async function connectProvider(add=false){
   await manageProviders()
   if(add&&modal.open)by('provider-new')?.click()
 }
+function titleModelSettings(initial){
+  let preference=initial
+  const entry=button('heading','会话标题',open)
+  const detail=el('em','')
+  entry.lastChild.append(detail)
+  entry.id='title-model-settings'
+  function summary(){
+    const item=models.find(m=>m.provider===preference?.provider&&m.id===preference.id)
+    return !preference?'使用首条消息':item&&preference.available?
+      (item.name||item.id)+' · '+item.group:preference.id+' 不可用，暂用首条消息'
+  }
+  entry.sync=next=>{preference=next;detail.textContent=summary()}
+  entry.sync(initial)
+  function open(){
+    const resize=motion.measure(modal)
+    const panel=providerPanel('会话标题',manageProviders)
+    panel.id=entry.id
+    const hint=el('small','title-model-hint','选择模型后，聊天、查阅和编程的新会话会在首轮成功后额外请求一次，可能产生费用。仅发送首条提问的前 2,000 个字符，不附带附件、回答或工具记录。')
+    const search=el('input','')
+    search.type='search'
+    search.id='title-model-search'
+    search.placeholder=search.ariaLabel='搜索模型名称、ID 或提供商'
+    const list=el('div','title-model-list'),status=el('small','title-model-hint')
+    status.setAttribute('role','status')
+    const local=button('text','使用首条消息',()=>choose(null,local))
+    local.id='title-model-off'
+    local.lastChild.append(el('em','','不额外调用模型'))
+    function mark(b,selected){
+      b.ariaPressed=String(selected)
+      b.querySelector('svg:last-child')?.remove()
+      if(selected)b.append(icon('check'))
+    }
+    async function choose(item,b){
+      if(b.ariaPressed==='true'||panel.inert)return
+      panel.inert=true
+      try{
+        const next=await call('setTitleModel',item&&{id:item.id,provider:item.provider})
+        if(panel.isConnected)panel.sync(next)
+      }catch(e){status.textContent=providerError(e)}
+      finally{panel.inert=false;if(panel.isConnected)b.focus({preventScroll:true})}
+    }
+    panel.sync=next=>{
+      preference=next
+      status.textContent='当前 · '+summary()
+      mark(local,!preference)
+      for(const b of list.querySelectorAll('button[data-model]'))
+        mark(b,!!next?.available&&b.dataset.provider===next.provider&&b.dataset.model===next.id)
+    }
+    function draw(){
+      const rows=uxRules.searchModels(models,search.value).map(item=>{
+        const b=button('box',item.name||item.id,()=>choose(item,b))
+        b.dataset.model=item.id
+        b.dataset.provider=item.provider
+        b.lastChild.append(el('em','',item.group+' · '+item.id))
+        return b
+      })
+      list.replaceChildren(...rows)
+      if(!rows.length)list.append(el('small','',models.length?'没有匹配的模型':'请先返回模型服务添加或启用模型。'))
+      panel.sync(preference)
+    }
+    search.oninput=()=>{const finish=motion.measure(modal);draw();finish()}
+    search.onkeydown=e=>{
+      if(e.isComposing||e.keyCode===229)return
+      if(e.key==='ArrowDown')list.querySelector('button')?.focus()
+    }
+    panel.append(hint,local,search,status,list)
+    draw()
+    resize()
+    motion.page(1)
+    search.focus()
+  }
+  return entry
+}
 async function manageProviders(){
   const previous=by('list').firstChild
   let data
   try{data=await call('providers')}catch(e){fail(e);return}
   if(!modal.open||previous!==by('list').firstChild)return
   const resized=motion.measure(modal)
-  const returning=!!by('provider-name')
+  const returning=!!by('provider-name')||!!by('title-model-search')
   const refreshing=!!by('provider-new')
   const panel=providerPanel('模型服务',settings)
   const status=el('small','provider-status')
@@ -184,6 +257,7 @@ async function manageProviders(){
       return [open,toggle]
     },next=>save({order:next.map(p=>p.id)})),add,
     info.portable?el('small','','便携版仅使用自定义提供商，不读取本机 Pi 登录。'):providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),button('database','模型数据库',catalogPanel),
+    titleModelSettings(data.titleModel),
     button('sliders-horizontal','生成参数、备用模型与对比',()=>{modal.close();studio.open('models')}),
     button('refresh-cw','刷新模型配置',()=>{modal.close();openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)}),status)
   }catch(e){status.textContent=providerError(e)}

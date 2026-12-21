@@ -39,7 +39,7 @@ article>.run-detail,.tool-log{margin:10px 0;padding:2px 10px;border:1px solid va
 .tool-actions{justify-content:flex-end}
 .tool-actions button,.answer-metrics{font-size:12px}
 .tool-actions button:not(:where(.primary)),.answer-metrics{color:var(--soft)}
-.tool-error>summary,.usage-dialog .danger{color:var(--danger)}
+.tool-error>summary,.tool-failures,.usage-dialog .danger{color:var(--danger)}
 .hide-tool-log .tool-log,.hide-summary .public-summary{display:none}
 .answer-metrics{margin-block:4px;font-variant-numeric:tabular-nums}
 #notice button{display:inline-flex;color:var(--accent)}
@@ -78,7 +78,7 @@ dialog.usage-dialog[open]{display:flex}
 .usage-dialog>:not(.usage-report){flex:none}
 .usage-report{overflow:auto;min-height:0}
 /* Reserve the native gutter in the unused part of the dialog padding. */
-.insight-dialog>:is(.usage-report,.panel-stack,.change-list){
+.insight-dialog>:is(.usage-report,.panel-stack){
   scrollbar-gutter:stable;
   padding-right:var(--s2);
   margin-right:calc(-1 * (var(--s2) + var(--scrollbar)))
@@ -105,7 +105,7 @@ dialog.usage-dialog[open]{display:flex}
 
 
 #tools :is(#permission,#changes){flex:none;height:28px;align-self:end;padding:5px;color:var(--soft)}
-#permission[data-policy=full]{color:var(--danger)}
+#tools #permission[data-policy=full],#permission-menu button[value=full] em{color:rgb(207,80,10)}
 #permission svg,#changes svg,.change-dialog svg:not(:where(header svg,.code-toolbar svg)),#permission-menu svg,.change-summary svg{width:16px;height:16px}
 @container(max-width:610px){#permission span{display:none}}
 @container(max-width:470px){#tools #model{max-width:26%}}
@@ -133,16 +133,35 @@ body:has(#permission-menu:popover-open) #permission{background:var(--hover)}
 #permission-menu button span,.change-list>button span{flex:1;min-width:0;overflow-wrap:anywhere}
 #permission-menu em{margin-top:2px}
 #permission-menu small{margin:6px 8px 0;padding:8px 0 4px;border-top:1px solid var(--line)}
-.change-dialog>small{display:block;margin-top:14px}
-.change-list p{user-select:text;overflow-wrap:anywhere;font-size:13px}
+#changes{anchor-name:--changes-trigger}
+body:has(#changes-menu:popover-open) #changes{background:var(--hover)}
+#changes-menu{position-anchor:--changes-trigger;position-area:top span-right;place-self:end start;
+  width:404px;max-height:min(590px,100% - 16px);transform-origin:bottom left;font-size:13px}
+#changes-menu:popover-open{display:flex;flex-direction:column}
+#changes-menu:has(.diff-code){width:680px}
+#changes-menu>strong{padding:6px 8px;font-size:14px;font-weight:600}
+#changes-menu small{color:var(--soft);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+#changes-menu>small{margin:6px 8px 0;user-select:text}
+#changes-menu>small:last-child{border-top:1px solid var(--line);padding:8px 0 4px}
+#changes-menu :is(button,input):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#changes-menu input{margin:6px 0;width:100%;padding:8px 10px;border:1px solid var(--line);background:var(--field-bg);border-radius:var(--radius-control)}
+#changes-menu .panel-stack{margin:0;max-height:none;overflow:visible}
+#changes-menu .panel-stack button{width:100%;overflow-wrap:anywhere}
+#changes-menu .panel-stack span{min-width:0}
+.change-list>small{display:block;margin:4px 8px}
+.change-list>button small,.change-list .meter-line button{flex:none;white-space:nowrap}
+.change-list>button svg{color:var(--soft)}
+.change-list p{margin:8px;color:var(--soft);user-select:text;overflow-wrap:anywhere;font-size:13px}
 dialog.change-dialog{width:min(840px,94vw)}
-.change-list{max-height:55vh;overflow:auto}
-.change-list .meter-line{margin-top:12px;font-size:13px;border-top:1px solid var(--line)}
+.change-list{overflow:auto;overscroll-behavior:contain;--bar-track:4px}
+.change-list .meter-line{margin-top:4px;padding:5px 0 5px 8px;gap:4px;font-size:12px;border-top:1px solid var(--line)}
+.change-list .meter-line strong{overflow-wrap:anywhere}
 .change-error{color:var(--danger)!important}
 .change-error:empty{display:none}
 .change-list .tool-actions,.diff-controls{display:flex;align-items:center;justify-content:space-between}
-.diff-controls{margin-top:12px}
-.diff-controls .segments{width:210px}
+.diff-controls{gap:8px}
+.diff-controls>button{flex:none}
+.diff-controls .segments{width:min(210px,65%)}
 .diff-code.split{display:grid;grid-template-columns:1fr 1fr;gap:2px}
 .diff-code pre{min-width:0;margin:0 0 8px;max-height:32vh}
 .diff-code span{display:block;width:max-content;min-width:100%}
@@ -231,15 +250,23 @@ dialog.workbench{width:min(860px,94vw)}
 .workbench pre{padding:12px;border-radius:var(--radius-control)}
 
 
+#box{anchor-name:--composer}
 .skill-menu{
-  position:fixed;inset:auto;margin:0;padding:var(--menu-pad);border:1px solid var(--line);
+  position:fixed;inset:auto;position-anchor:--composer;position-area:top span-right;place-self:end start;
+  margin:0 0 8px;padding:var(--menu-pad);border:1px solid var(--line);
   border-radius:var(--radius-control);color:var(--ink);background:var(--popover-bg);
-  transform-origin:bottom left;box-shadow:0 5px 20px #0002;max-height:min(35vh,var(--available));max-width:min(360px,80vw);
-  overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;--bar-track:4px;
-  padding-right:calc(var(--menu-pad) - var(--bar-track))
+  transform-origin:bottom left;box-shadow:var(--menu-shadow);max-height:min(356px,100% - 16px);
+  width:min(328px,anchor-size(width,328px),100% - 12px);overflow:hidden
 }
-.skill-menu button{width:100%;padding:8px 12px;gap:8px;overflow-wrap:anywhere}
-.skill-menu button:focus-visible{outline-offset:-1px}
+.skill-menu:popover-open{display:flex;flex-direction:column}
+.slash-options{overflow:auto;overscroll-behavior:contain;--bar-track:4px}
+.skill-menu button{width:100%;padding:8px 10px;gap:9px;font-size:13px;background:transparent}
+.skill-menu button[aria-selected=true]{background:var(--hover)}
+.skill-menu svg{width:16px;height:16px;color:var(--soft)}
+.skill-menu button span:first-of-type{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.skill-menu button span:last-child,.skill-menu small{color:var(--soft);font-size:12px}
+.skill-menu button span:last-child{margin-left:auto;flex:none}
+.skill-menu small{padding:8px 8px 3px;border-top:1px solid var(--line);margin-top:4px}
 .usage-grid .meter-line strong,.usage-table button span{white-space:normal;overflow-wrap:anywhere}
 
 

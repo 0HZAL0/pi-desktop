@@ -140,9 +140,21 @@ const insights=(()=>{
   }
   function toolsBox(items,running){
     const denied=t=>t.denied||t.phase==='denied'||t.error&&/未授权执行|已拒绝或授权发生变化|已拒绝修改或命令/.test(t.output)
-    const failed=items.some(t=>t.error&&!denied(t)),active=items.some(t=>t.phase!=='end'&&!denied(t))
+    const completed=items.filter(t=>t.phase==='end'&&!denied(t))
+    const failed=completed.filter(t=>t.error).length,success=completed.length-failed
+    const skipped=items.filter(denied).length,active=items.length-completed.length-skipped
+    const mixed=failed>0&&success>0
     const waiting=items.some(t=>t.phase==='waiting'),checking=items.some(t=>t.phase==='checking')
-    const box=detail('工具调用 · '+items.length+(waiting?' · 等待授权':checking?' · 检查权限':failed?' · 执行失败':running&&active?' · 执行中':items.some(denied)?' · 未执行':''),'tool-log',failed||running||items.some(denied)||!on('foldTools'))
+    const phase=waiting?'等待授权':checking?'检查权限':running&&active?'执行中':''
+    const box=detail('工具调用 · '+items.length,'tool-log',!!failed||running||!!skipped||!on('foldTools'))
+    const summary=box.firstChild
+    if(mixed){
+      summary.append(' · ',el('span','tool-failures','失败 '+failed+' 次'),' · 成功 '+success+' 次')
+      if(skipped)summary.append(' · 未执行 '+skipped+' 次')
+      if(active&&!running)summary.append(' · 已中断 '+active+' 次')
+    }
+    const state=phase||(!mixed&&(failed?'执行失败':skipped?'未执行':''))
+    if(state)summary.append(' · '+state)
     for(const t of items){
       const outcome=denied(t)?'未执行':t.phase==='waiting'?'等待授权':t.phase==='checking'?'检查权限':t.error?'失败':t.phase==='end'?'完成':running?'运行中':'已中断'
       const row=detail((t.name||'工具')+'　'+outcome+(t.ms!=null?' · '+elapsedLabel(t.ms):''),t.error?'tool-error':'',t.error)
@@ -468,5 +480,5 @@ const insights=(()=>{
     }
     await reload()
   }
-  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},compactFailure,dialog,draw,sync,refresh,start,event,render,beforeMessage,metrics,dashboard,policyDrawer,priceEditor}
+  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,event,render,beforeMessage,metrics,dashboard,policyDrawer,priceEditor}
 })()

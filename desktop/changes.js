@@ -2,16 +2,16 @@ const changeUI=(()=>{
   const names={read:'只读',ask:'逐项确认',edit:'自动编辑',full:'完全访问'}
   const icons={read:'eye',ask:'shield-check',edit:'file-pen',full:'shield-alert'}
   const menu=document.getElementById('permission-menu')
-  let log=[],saving=false
+  const records=document.getElementById('changes-menu')
+  let saving=false,confirming=false
   function sync(){
     const b=by('permission'),mode=info.permission||'ask'
     by('bench').hidden=chat.mode!==2||chat.folder===info.root||!!chat.unlinked
     by('changes').hidden=b.hidden=chat.mode!==2
-    if(b.hidden){log=[];return}
+    if(b.hidden)return
     b.dataset.tip='项目权限 · '+names[mode]
     b.dataset.policy=mode
     b.replaceChildren(icon(icons[mode]),el('span','',names[mode]))
-    by('changes').onclick=()=>show()
   }
   async function choose(key){
     if(busy||!ready||saving||!menu.matches(':popover-open'))return
@@ -52,9 +52,11 @@ const changeUI=(()=>{
     menu.append(el('small',''))
     updateMenu()
   }
-  menu.onkeydown=e=>{
+  menu.onkeydown=records.onkeydown=e=>{
+    if(e.isComposing||e.target.closest('.segments'))return
+    if(e.target.matches('input')&&e.key!=='ArrowDown')return
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
-    const rows=[...menu.querySelectorAll('button:enabled')]
+    const rows=[...e.currentTarget.querySelectorAll('button:enabled,input')]
     if(!rows.length)return
     e.preventDefault()
     const next=rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)
@@ -92,10 +94,9 @@ const changeUI=(()=>{
     if(chat?.mode!==2||!owner||!chat.title)return
     const rows=await call('checkpoints')
     if(owner!==chat?.id)return
-    log=rows
     article.querySelector('.change-summary')?.remove()
-    if(!log.length)return
-    const f=log[0].files
+    if(!rows.length)return
+    const f=rows[0].files
     const b=button('file-diff','最近修改 · '+f.length+' 个文件',()=>show())
     b.className='change-summary'
     for(const state of ['新增','修改','删除']){
@@ -104,18 +105,36 @@ const changeUI=(()=>{
     }
     article.append(b)
   }
-  async function show(){
-    log=await call('checkpoints')
-    const d=insights.dialog('文件修改记录','change-dialog')
+  function show(){
+    records.showPopover({source:by('changes')})
+  }
+  records.onbeforetoggle=e=>{
+    if(e.newState!=='open')return
+    if(!ready||chat?.mode!==2)return e.preventDefault()
+    motion.cancel(records)
+    if(!confirming)loadRecords()
+  }
+  records.ontoggle=async e=>{
+    if(e.newState==='open'||confirming)return
+    await Promise.allSettled(records.getAnimations().map(a=>a.finished))
+    if(!confirming&&!records.matches(':popover-open'))records.replaceChildren()
+  }
+  async function loadRecords(){
+    const owner=chat,d=records
     const content=el('section','change-list')
     const error=el('small','change-error')
-    d.append(content,error,el('small','','检查点仅覆盖项目内普通 UTF-8 文件（单个 ≤ 2 MB）。命令仅对部分项目文件做快照，网络、进程及项目外的影响无法撤销。'))
-    d.showModal()
+    error.role='alert'
+    const current=()=>chat===owner&&d.contains(content)&&d.matches(':popover-open')
+    d.replaceChildren(el('strong','','文件修改记录'),content,error,el('small','','检查点仅覆盖项目内普通 UTF-8 文件（单个 ≤ 2 MB）。命令仅对部分项目文件做快照，网络、进程及项目外的影响无法撤销。'))
+    let log
+    try{log=await call('checkpoints')}catch(e){error.textContent=providerError(e);return}
+    if(!current())return
     const project=button('folder-clock','项目修改历史',async()=>{
       try{
         const rows=await call('projectChanges')
+        if(!current())return
         const filter=el('input','')
-        filter.placeholder='搜索会话、日期或文件'
+        filter.ariaLabel=filter.placeholder='搜索会话、日期或文件'
         const history=el('section','panel-stack')
         const draw=()=>{
           history.replaceChildren()
@@ -123,26 +142,45 @@ const changeUI=(()=>{
             const label=[new Date(t.time).toLocaleString(),t.title,...t.files].join(' · ')
             if(!label.toLowerCase().includes(filter.value.toLowerCase()))continue
             history.append(button('file-diff',label,async()=>{
-              d.close()
+              if(!current())return
+              d.hidePopover()
               if(chat.id!==t.chatId)await openChat(t.chatId)
-              if(chat.id===t.chatId)await show()
+              if(chat.id===t.chatId)show()
             }))
           }
           if(!history.childElementCount)history.append(el('small','','暂无匹配的修改'))
         }
         filter.oninput=draw;draw()
-        content.replaceChildren(button('arrow-left','当前会话',list),filter,history);filter.focus()
+        const finish=motion.measure(d)
+        error.textContent=''
+        content.replaceChildren(button('arrow-left','当前会话',()=>list()),filter,history)
+        finish();filter.focus()
       }catch(e){error.textContent=providerError(e)}
     })
     async function undo(item,index){
       const plan=uxRules.undo(index==null?item.files:[item.files[index]],item.undo)
-      if(!await ask(plan.kind,plan.detail,plan))return
+      const target=document.activeElement
+      // A modal confirmation closes auto popovers. Keep this exact view on cancel or conflict.
+      let accepted
+      confirming=true
+      try{
+        d.hidePopover()
+        accepted=await ask(plan.kind,plan.detail,plan)
+        if(!ready||chat!==owner||!d.contains(content))return
+        show()
+      }finally{confirming=false}
+      if(content.contains(target))target.focus({preventScroll:true})
+      if(!accepted)return
       try{
         log=await call('changeFile',{id:item.id,index,action:'undo'})
-        error.textContent='';list();summary()
+        if(current())list()
+        if(chat===owner)summary()
       }catch(e){error.textContent=providerError(e)}
     }
-    function list(){
+    function list(restore){
+      const finish=motion.measure(d)
+      let target=project
+      error.textContent=''
       content.replaceChildren(project)
       if(!log.length)content.append(el('p','','还没有文件修改记录。'))
       for(const item of log){
@@ -151,7 +189,7 @@ const changeUI=(()=>{
         if(item.unfinished){
           content.append(title,el('small','','上次操作未完成。核对会记录当前差异，可能包含外部修改，不会改动项目文件。'),
             button('scan-search','核对未完成的修改',async()=>{
-              try{log=await call('changeFile',{id:item.id,action:'review'});list()}catch(e){error.textContent=providerError(e)}
+              try{log=await call('changeFile',{id:item.id,action:'review'});if(current())list()}catch(e){error.textContent=providerError(e)}
             }))
           continue
         }
@@ -160,13 +198,17 @@ const changeUI=(()=>{
         content.append(title)
         if(item.command)content.append(el('small','',item.partial?'命令快照覆盖不完整，请另行核对项目文件。':'命令快照仅覆盖部分工作目录。'))
         for(const [index,f] of item.files.entries()){
-          const b=button('file-text',f.name,()=>view(item,index).catch(e=>error.textContent=providerError(e)))
+          const b=button('file-text',f.name,()=>view(item,index,b).catch(e=>error.textContent=providerError(e)))
+          if(f===restore)target=b
           b.append(el('small','',f.status),icon('chevron-right'));content.append(b)
         }
       }
+      finish()
+      target.focus()
     }
-    async function view(item,index){
+    async function view(item,index,source){
       const id=item.id,file=await call('changeFile',{id,index})
+      if(!current()||!source.isConnected)return
       const tools=el('div','diff-controls'),code=el('div','diff-code')
       function draw(v){
         code.className='diff-code '+v
@@ -187,10 +229,13 @@ const changeUI=(()=>{
           code.append(block)
         }
       }
-      tools.append(button('arrow-left','返回',list),segments({inline:'行内',split:'并排',file:'文件'},'inline',draw))
+      tools.append(button('arrow-left','返回',()=>list(item.files[index])),segments({inline:'行内',split:'并排',file:'文件'},'inline',draw))
       const actions=el('div','tool-actions')
       actions.append(button('folder-open','资源管理器',()=>call('changeFile',{id,index,action:'reveal'})),button('undo-2','恢复此文件',()=>undo(item,index)))
+      const finish=motion.measure(d)
+      error.textContent=''
       content.replaceChildren(tools,el('p','',file.name),code,actions);draw('inline')
+      finish();tools.firstChild.focus()
     }
     list()
   }

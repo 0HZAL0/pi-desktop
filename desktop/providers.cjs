@@ -232,8 +232,8 @@ function createProviders(dir,storage,fetch,catalog){
       else write([...all,item])
       return item.id
     },
-    runtime(){
-      return Promise.all(read().filter(p=>p.enabled&&p.models.length).map(async p=>{
+    runtime(only){
+      return Promise.all(read().filter(p=>p.enabled&&p.models.length&&(!only||only==='desktop-'+p.id)).map(async p=>{
         const {baseUrl,key}=await resolve(p,p)
         const anthropic=p.protocol==='claude'
         const sdkBase=anthropic?baseUrl.replace(/\/v1$/,''):baseUrl

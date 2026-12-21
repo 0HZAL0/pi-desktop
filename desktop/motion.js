@@ -239,5 +239,5 @@ const motion = (() => {
     if(enter)enter.finished.then(finish,finish)
     else finish()
   }
-  return {crossfade,swapPage,disposeDialog,sync,home,reveal,liftPicker,streamFade,page,measure,selection,afterClose,rollLabel,rollContent}
+  return {crossfade,swapPage,disposeDialog,sync,home,reveal,liftPicker,streamFade,page,measure,cancel,selection,afterClose,rollLabel,rollContent}
 })()

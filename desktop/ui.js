@@ -47,6 +47,9 @@ function update(){
   by('add').disabled=!ready||submitting
   by('attachments').inert=submitting
   by('attachment-count').disabled=submitting
+  by('workspace-row').inert=!ready||busy
+  if(!ready||busy)workspaceMenu.hidePopover()
+  if(!ready)by('changes-menu').hidePopover()
   input.readOnly=submitting
   by('assistant').disabled=submitting||(!ready&&!assistantUI.switching)
   by('model').disabled=!ready||busy||!!chat?.unlinked
@@ -295,15 +298,106 @@ function renderPinned(pinned,pinId){
 }
 let reviewSource
 by('open-folder').onclick=()=>by('new-project').click()
-by('workspace-name').onclick=()=>{
-  const d=insights.dialog('当前工作目录','directory-dialog')
-  const path=el('p','workspace-path',chat.folder)
-  d.append(path,button('copy','复制路径',()=>call('copy',path.textContent)))
-  if(chat.folder===info.root)d.append(button('folder-open','打开文件夹',()=>{d.close();by('new-project').click()}))
-  d.showModal()
+const workspaceMenu=by('workspace-menu')
+function canChooseWorkspace(){
+  return ready&&!busy&&!opening&&chat.mode&&!chat.title
+}
+function setupWorkspaceMenu(){
+  const menu=workspaceMenu,name=by('workspace-name'),copy=by('workspace-copy')
+  const details=by('workspace-details'),picker=by('workspace-picker'),projects=by('workspace-projects')
+  const path=menu.querySelector('.workspace-path')
+  let copyTimer,revision=0
+  function copied(done){
+    clearTimeout(copyTimer)
+    copy.classList.toggle('done',done)
+    copy.ariaLabel=done?'已复制路径':'复制路径'
+    copy.replaceChildren(icon(done?'check':'copy'))
+    if(done)copyTimer=setTimeout(()=>copied(false),1400)
+  }
+  function showProjects(){
+    const owner=chat
+    menu.ariaLabel='选择工作区'
+    details.hidden=true
+    picker.hidden=false
+    projects.replaceChildren()
+    for(const folder of info.library.folders){
+      if(folder===info.root||info.library.projectMeta[folder]?.unlinked)continue
+      const pick=button('folder',projectName(folder),()=>{
+        if(chat!==owner||!canChooseWorkspace())return
+        if(folder===owner.folder)return menu.hidePopover()
+        openChat(null,owner.mode,folder)
+      })
+      pick.lastChild.append(el('em','',folder))
+      pick.ariaPressed=String(folder===owner.folder)
+      if(folder===owner.folder)pick.append(icon('check'))
+      projects.append(pick)
+    }
+    return projects.querySelector('[aria-pressed=true]')||picker.querySelector('button')
+  }
+  menu.onbeforetoggle=e=>{
+    revision++
+    if(e.newState!=='open')return clearTimeout(copyTimer)
+    if(!canChooseWorkspace())return e.preventDefault()
+    // A quick reopen may interrupt the previous project list's resize.
+    motion.cancel(menu)
+    copied(false)
+    menu.scrollTop=0
+    menu.ariaLabel='当前工作目录'
+    path.textContent=chat.folder
+    details.hidden=false
+    picker.hidden=true
+    const target=chat.folder===info.root?showProjects():copy
+    menu.querySelector('[autofocus]')?.removeAttribute('autofocus')
+    target.autofocus=name.matches(':focus-visible')
+  }
+  by('workspace-switch').onclick=()=>{
+    const finish=motion.measure(menu)
+    const current=showProjects()
+    finish()
+    current.focus()
+  }
+  copy.onclick=async()=>{
+    const token=++revision
+    try{
+      await call('copy',path.textContent)
+      if(token===revision&&!details.hidden)copied(true)
+    }catch{
+      if(token!==revision||details.hidden)return
+      getSelection().selectAllChildren(path)
+      note('已选中路径，按 Ctrl+C 复制')
+    }
+  }
+  name.onkeydown=e=>{
+    if(!['ArrowDown','ArrowUp'].includes(e.key)||!canChooseWorkspace())return
+    e.preventDefault()
+    menu.showPopover({source:name})
+    const page=details.hidden?picker:details
+    const first=page.querySelector('[aria-pressed=true]')||page.querySelector('button')
+    first.focus()
+  }
+  menu.onkeydown=e=>{
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
+    e.preventDefault()
+    const rows=[...(details.hidden?picker:details).querySelectorAll('button')]
+    const next=rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)
+    rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(next+rows.length)%rows.length].focus()
+  }
+  document.addEventListener('focusin',e=>{
+    if(menu.matches(':popover-open')&&e.target!==name&&!menu.contains(e.target))menu.hidePopover()
+  })
+}
+setupWorkspaceMenu()
+by('workspace-browse').onclick=()=>{
+  workspaceMenu.hidePopover()
+  by('new-project').click()
+}
+by('workspace-leave').onclick=()=>{
+  if(!canChooseWorkspace()||chat.folder===info.root)return
+  // Switch the actual Pi process and draft key, leaving the saved project preference intact.
+  return openChat(null,chat.mode,info.root,false,false)
 }
 by('workspace-code').onclick=async()=>{
-  if(!ready||busy||opening||chat.mode!==2||!reviewSource)return
+  if(!canChooseWorkspace()||chat.mode!==2||!reviewSource)return
   const id=chat.id,b=by('workspace-code')
   b.disabled=true
   try{
@@ -314,11 +408,15 @@ by('workspace-code').onclick=async()=>{
 function refreshProjectContext(){
   by('open-folder').hidden=!info.mode||info.library.folders.some(f=>f!==info.root)
   const row=by('workspace-row'),name=by('workspace-name'),open=by('workspace-code')
-  row.hidden=!chat?.mode
-  if(row.hidden)return
+  row.hidden=!chat?.mode||!!chat.title
+  if(row.hidden){
+    workspaceMenu.hidePopover()
+    return
+  }
   const title=chat.folder===info.root?'未关联项目':projectName(chat.folder)+(chat.unlinked?' · 待关联':'')
   name.replaceChildren(icon('folder'),el('span','',title),icon('chevron-down'))
-  name.dataset.tip=chat.folder;name.ariaLabel=title+' · '+chat.folder
+  name.ariaDescription=chat.folder===info.root?'选择工作区':'查看当前工作目录'
+  by('workspace-leave').hidden=chat.folder===info.root||!!chat.unlinked
   open.hidden=chat.mode!==2||!reviewSource||reviewSource.folder===chat.folder
   if(!open.hidden){
     open.replaceChildren(icon('folder-open'),el('span','','在编程中打开 '+reviewSource.name))
@@ -403,6 +501,7 @@ function showEffort(){
 function active(title){
   document.body.classList.toggle('active',!!title)
   by('title').textContent=title||''
+  refreshProjectContext()
   updatePlaceholder()
 }
 function updatePlaceholder(){
@@ -426,6 +525,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   if(!assistantUI.switching)closeWheelPick()
   if(submitting||opening||insights.working)return note('请等待当前操作完成')
   if(confirmation.open&&!(keep&&!remember))return
+  slashMenu.close()
   personal.keep()
   navigation.leave()
   stopAnswerTimer()
@@ -445,6 +545,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     note()
     const retain=keep&&uxRules.sameContext(chat,result.chat)&&(chat.id===result.chat.id||!chat.title&&!result.chat.title)
     if(chat?.mode===1&&result.chat.mode===2)reviewSource=chat.folder!==info.root&&!chat.unlinked?{folder:chat.folder,name:projectName(chat.folder)}:null
+    if(result.chat.mode===2&&reviewSource?.folder===result.chat.folder)reviewSource=null
     ;({chat,models,model,info}=result)
     busy=!!result.running
     assistantUI.sync()
@@ -1881,8 +1982,14 @@ window.pi.listen(async e=>{
     return
   }
   if(e.type==='providers-changed'){providersChanged=true;syncHistory();return}
+  if(e.type==='title-model-changed')return by('title-model-settings')?.sync(await call('titlePreference'))
   if(e.type==='update-status'){showUpdateStatus(e.state);return}
   if(e.type==='library-changed'){
+    // Rebuilding the sidebar closes its menu and would discard a rename in progress.
+    if(e.generatedTitle&&by('session-menu')){
+      by('session-menu').addEventListener('beforetoggle',()=>queueMicrotask(()=>refreshLibrary()),{once:true})
+      return
+    }
     await refreshLibrary()
     if(e.reload&&(opening||e.reload===chat?.id)){
       pendingReload=e.reload
@@ -1933,7 +2040,8 @@ async function submit(replay){
   if(busy)return call('abort')
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
   const draftId=chat&&personal.key(chat)
-  const raw=replay?.message??input.value.trim()
+  const draft=input.value
+  const raw=replay?.message??draft.trim()
   if(!ready||(!raw&&!(replay?replay.images.length:files.length)))return
   const attachmentBytes=replay?.attachmentBytes??attachmentSize(files)
   if(exceedsLimit(attachmentBytes))return
@@ -1982,14 +2090,16 @@ async function submit(replay){
     if(r?.disposition==='handled'){attachmentUI.recover(owner,false);await finish()}
   }catch(e){
     stopAnswerTimer()
-    if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=raw;files=features.enabled('attachments')?selected:[];attachments()}}
+    if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];attachments()}}
     busy=false;update();syncHistory()
     const reason=providerError(e)
-    if(/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)){
+    const unsaved=!originalTitle&&!info.library.chats.some(c=>c.id===owner)
+    const budgetFailure=/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)
+    if(unsaved||budgetFailure){
       for(const n of optimistic)n.remove()
       chat.title=originalTitle;active(chat.title)
       insights.draw()
-      if(selected.length)attachmentUI.warn(reason)
+      if(selected.length&&budgetFailure)attachmentUI.warn(reason)
       else note(reason)
     }else{
       fail(e)
@@ -1997,7 +2107,7 @@ async function submit(replay){
     }
   }finally{submitting=false;update()}
 }
-by('send').onclick=()=>submit()
+by('send').onclick=()=>{if(busy||!slashMenu.guardSend())return submit()}
 function followAnswerLink(e){
   const a=e.target.closest('a')
   if(!a)return
@@ -2020,12 +2130,15 @@ inputSize.observe(input,{box:'border-box'})
 input.oninput=()=>{update();revealInputEnd();personal.keep()}
 input.addEventListener('keyup',e=>{if(e.key==='End')revealInputEnd()})
 input.onkeydown=e=>{
-  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(features.enabled('enter')||e.ctrlKey)){
-    e.preventDefault();if(!busy)submit();else navigation.queue()
+  if(e.isComposing||e.keyCode===229||slashMenu.key(e))return
+  if(e.key==='Enter'&&!e.shiftKey&&(features.enabled('enter')||e.ctrlKey)){
+    e.preventDefault()
+    if(e.repeat||slashMenu.guardSend())return
+    if(!busy)submit();else navigation.queue()
   }
 }
 document.onkeydown=e=>{
-  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#attachment-menu:popover-open')||by('popconfirm')||by('session-menu'))return
+  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#changes-menu:popover-open,#attachment-menu:popover-open,#workspace-menu:popover-open')||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
   if(e.ctrlKey&&e.key.toLowerCase()==='f'&&ready){e.preventDefault();return navigation.directory()}
   if(e.ctrlKey&&e.key===','){e.preventDefault();return settings()}

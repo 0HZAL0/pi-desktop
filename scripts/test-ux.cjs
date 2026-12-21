@@ -3,11 +3,13 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {setTimeout:delay}=require('node:timers/promises')
 if(!process.argv.includes('--smoke'))throw Error('仅允许临时目录与模拟服务')
 process.env.PI_UX_QA='1'
-process.env.PI_UX_HIDE_FIXTURE='1'
+const workspace=process.argv.includes('--workspace')
+if(workspace)delete process.env.PI_UX_HIDE_FIXTURE
+else process.env.PI_UX_HIDE_FIXTURE='1'
 const smoke=require('../desktop/smoke.cjs')
 const scale=process.argv.find(t=>t.startsWith('--force-device-scale-factor='))?.split('=')[1]||'1'
 const followUp=process.argv.includes('--follow-up')
-const dir=path.resolve('dist',followUp?'follow-up-qa':'ux-qa',scale)
+const dir=path.resolve(process.env.PI_UX_OUTPUT||'dist',workspace?'workspace-qa':followUp?'follow-up-qa':'ux-qa',scale)
 fs.mkdirSync(dir,{recursive:true})
 app.on('web-contents-created',(_,wc)=>wc.on('console-message',e=>{if(e.level==='error')console.log(e.message,e.sourceId,e.lineNumber)}))
 smoke.check=async win=>{
@@ -22,7 +24,7 @@ smoke.check=async win=>{
   }
   async function shot(name){
     await delay(280)
-    const errors=await js("Array.from(document.querySelectorAll('#tools,#box,#workspace-row:not([hidden]),dialog[open],#model-menu:popover-open,.message-editor')).filter(n=>n.scrollWidth>n.clientWidth+2||n.getBoundingClientRect().right>innerWidth+1||n.getBoundingClientRect().left<0).map(n=>n.id||n.className)")
+    const errors=await js("Array.from(document.querySelectorAll('#tools,#box,#workspace-row:not([hidden]),#workspace-menu:popover-open,dialog[open],#model-menu:popover-open,.message-editor')).filter(n=>n.scrollWidth>n.clientWidth+2||n.getBoundingClientRect().right>innerWidth+1||n.getBoundingClientRect().left<0).map(n=>n.id||n.className)")
     assert.deepEqual(errors,[],name+' overflow')
     const png=(await wc.capturePage()).toPNG()
     assert.ok(!nativeImage.createFromBuffer(png).isEmpty())
@@ -34,8 +36,8 @@ smoke.check=async win=>{
       await shot(theme+'-'+key)
     }
   }
-  const click=label=>js("[...document.querySelectorAll('dialog[open] button')].findLast(n=>n.innerText==="+str(label)+").click()")
-  const close=async()=>{await js("document.querySelectorAll('dialog[open]').forEach(n=>n.close())");await delay(220)}
+  const click=label=>js("[...document.querySelectorAll('dialog[open] button,#changes-menu:popover-open button')].findLast(n=>n.innerText==="+str(label)+").click()")
+  const close=async()=>{await js("by('changes-menu').hidePopover();document.querySelectorAll('dialog[open]').forEach(n=>n.close())");await delay(220)}
   async function picker(condition,code){
     for(let i=0;i<180;i++){
       const v=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
@@ -45,8 +47,8 @@ smoke.check=async win=>{
     throw Error('picker timeout '+condition)
   }
   const trust=approve=>picker("config?.kind==='project'&&confirmation.open","get('confirm-"+(approve?'enter':'cancel')+"').click()")
-  async function create(folder){
-    await js("by('new-project').click();by('project-source').click()")
+  async function create(folder,browse=false){
+    await js(browse?"by('workspace-name').click();by('workspace-browse').click();by('project-source').click()":"by('new-project').click();by('project-source').click()")
     await picker("box.open&&folderOnly&&!loading","void window.pick('accept',"+str(folder)+")")
     await wait("!by('project-create').disabled")
     await js("by('project-create').click()")
@@ -59,6 +61,10 @@ smoke.check=async win=>{
   }
   try{
     assert.match(path.basename(root),/^pi-test-/)
+    if(workspace){
+      await require('./ux-workspace.cjs')({js,wait,win,root,create,both,smoke,trust,delay})
+      return app.exit(0)
+    }
     const A=path.join(root,'sample'),B=path.join(root,'project-B'),file=path.join(A,'summary.txt')
     for(const f of [A,B])fs.mkdirSync(f)
     const csv=['店名,销量',...Array.from({length:75},(_,i)=>'门店'+(i+1)+','+(i+20))].join('\n')
@@ -217,7 +223,7 @@ smoke.check=async win=>{
     await wait("!by('workspace-code').disabled&&chat.folder===info.root")
     await js("by('workspace-code').click()");await trust(true)
     await wait("ready&&chat.folder==="+str(A))
-    assert.ok(await js("!input.value&&!files.length&&by('workspace-name').dataset.tip===chat.folder"))
+    assert.ok(await js("!input.value&&!files.length&&!by('workspace-row').hidden&&by('workspace-name').innerText.includes('sample')"))
     for(const dark of [false,true]){
       await js('theme('+dark+')')
       for(const [w,h] of [[1920,1080],[1440,900],[1240,820],[960,640],[760,550]]){

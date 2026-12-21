@@ -59,7 +59,11 @@ module.exports=async({js,act,wait,sleep,library})=>{
   await act("by('permission').click()")
   assert.equal(await js("getComputedStyle(by('permission-menu')).pointerEvents"),'none')
   await wait("!by('permission-menu').offsetWidth")
-  await check('文件修改记录',"by('changes').click()")
+  await act("by('changes').click()")
+  await wait("!!$('#changes-menu:popover-open .change-list button')&&!by('changes-menu').getAnimations().length")
+  await act("by('changes').click()")
+  assert.equal(await js("getComputedStyle(by('changes-menu')).pointerEvents"),'none')
+  await wait("!by('changes-menu').offsetWidth")
   await check('项目工作台',"by('bench').click()")
-  console.log('PASS 10 dynamic dialogs, permission popover, rapid queue and task reopening')
+  console.log('PASS dynamic dialogs, permission and change popovers, rapid queue and task reopening')
 }

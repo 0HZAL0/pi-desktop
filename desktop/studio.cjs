@@ -109,6 +109,7 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
         if(config()[name].some(t=>t.id!==skip&&same(t)))throw Error(name==='skills'?'相同技能已添加，请编辑或更新原技能':'服务已添加，请编辑已有配置')
       }
       if(op==='get')return expose(config())
+      if(op==='slashSkills')return config().skills.filter(t=>t.on).map(({title,body})=>({title,body}))
       if(op==='edit'&&key==='mcp'){
         const old=config().mcp.find(t=>t.id===server)
         if(!old)throw Error('服务已移除')

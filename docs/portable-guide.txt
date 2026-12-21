@@ -1,4 +1,4 @@
-Pi Desktop Portable 2.0.1 · Windows x64
+Pi Desktop Portable 2.0.2 · Windows x64
 
 首次使用
 请把整个 Pi-Desktop-Portable 文件夹解压到可写的 U 盘或移动硬盘。不要直接在压缩包中运行。

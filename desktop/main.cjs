@@ -136,6 +136,7 @@ const backups=require('./backups.cjs').createBackups({
   pick:(win,kind)=>pick(win,kind,{start:app.getPath('downloads')}),
   progress:(win,progress)=>win.webContents.send('pi-event',{type:'backup-progress',progress}),
   changed(kind,ui){
+    titles.cancel()
     for(const runtime of windows.values())runtime.reset()
     reminders.check()
     broadcast({type:'backup-imported',kind,ui,settings:reminderSettings()})
@@ -157,6 +158,16 @@ function changeChat(entry,changes){
     throw error
   }
 }
+const titles=require('./titles.cjs').createTitles({
+  library,save,locked:()=>backups.locked()||portable?.exiting,
+  record(entry,metrics){
+    try{ledger.record(entry,metrics,{},'title')}catch{broadcast({type:'meter-error'})}
+  },
+  rename(entry,title){
+    changeChat(entry,{title})
+    broadcast({type:'library-changed',generatedTitle:entry.id})
+  }
+})
 function copyHistory(entry,id,folder){
   // Pi filters --continue by cwd. Give a moved chat a snapshot in its new cwd.
   const {SessionManager,findMostRecentSession}=require('../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js')
@@ -329,7 +340,16 @@ function createRuntime(win,initialId,deliver){
     }
     if(owner!==writingId)return
     const changed=retry?.policy!==library.insights
+    const titleTask=retry?.titleTask
     settled(e.aborted?null:'done')
+    if(titleTask&&!failed&&!budgetError&&!e.aborted&&!cancelled){
+      void titles.run(titleTask,async target=>{
+        const local=target.provider.startsWith('desktop-')
+        const custom=local?(await providers.runtime(target.provider))[0]:null
+        if(local?!custom:!test&&(!library.showPi||portable))throw Error('标题模型不可用')
+        return {custom,headers:generationFor(target).headers,env:environment(titleTask.chat),test}
+      })
+    }
     send({type:'done',skipThreshold:changed,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted||cancelled})
     retry=null
   }
@@ -505,6 +525,8 @@ function createRuntime(win,initialId,deliver){
   }
   let available=[],activeModel
   const modelInfo=m=>m&&available.find(a=>matches(a,m))
+  const titlePreference=()=>library.titleModel?{provider:library.titleModel.provider,id:library.titleModel.id,
+    available:titles.matches(modelInfo(library.titleModel))}:null
   const modelKey=m=>({provider:m.provider,id:m.id})
   const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
@@ -584,6 +606,7 @@ function createRuntime(win,initialId,deliver){
         try{await safeStorage.change(oldPassword,password)}finally{portable.changing=false}
       },
       async portableExit(options){
+        titles.cancel()
         await require('./portable/eject.cjs').prepare({
           portable,save,session:require('electron').session.defaultSession,eject:options?.eject===true,
           busy:()=>backups.locked()||workflows.busy()||[...windows.values()].some(r=>r.busy())
@@ -953,7 +976,15 @@ function createRuntime(win,initialId,deliver){
       if(tone==='custom'&&library.reminderFile)return fs.readFileSync(toneFile)
       throw Error('请选择提示音文件')
     },
-    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records()}),
+    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records(),titleModel:titlePreference()}),
+    titlePreference,
+    setTitleModel(choice){
+      const target=choice===null?null:modelInfo(choice)
+      if(choice!==null&&!target)throw Error('请选择已启用的标题模型')
+      titles.configure(target)
+      broadcast({type:'title-model-changed'},win)
+      return titlePreference()
+    },
     catalogStatus:catalog.status,
     catalogRecords:catalog.records,
     catalogSettings:catalog.configure,
@@ -981,6 +1012,7 @@ function createRuntime(win,initialId,deliver){
           if(windows!==library.insights?.windows)setWindows(windows)
         }
       }
+      titles.cancel()
       broadcast({type:'providers-changed'})
     },
     updateStatus:updater.status,
@@ -1120,9 +1152,12 @@ function createRuntime(win,initialId,deliver){
         await promptControl('resources',automated?[]:resources.available())
         await promptControl('generation',generation)
         await promptControl('set',system)
-        await promptControl('attachment-record',require('./attachment-record.cjs').prepare(message,images||[],attachmentLayout))
+        const record=require('./attachment-record.cjs').prepare(message,images||[],attachmentLayout)
+        await promptControl('attachment-record',record)
         const created=!current.title
         if(created)current.title=title.slice(0,42)
+        if(created&&!automated&&library.titleModel)
+          retry.titleTask=titles.prepare(current,modelInfo(library.titleModel),message,record.map)
         current.selectedModel=modelKey(activeModel)
         delete current.paused
         if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
@@ -1238,6 +1273,7 @@ function createRuntime(win,initialId,deliver){
     rename({id,title}){
       if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的会话名称')
       changeChat(findChat(id),{title:title.trim()})
+      titles.cancel(id)
     },
     pin({id,pinned}){
       if(typeof pinned!=='boolean')throw Error('无效的置顶状态')
@@ -1343,7 +1379,7 @@ else {
     if(win?.isVisible())win.focus()
   })
   // A close can still be cancelled while the draft warning is on screen.
-  app.once('will-quit',()=>{reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
+  app.once('will-quit',()=>{titles.cancel();reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
   const startup=app.whenReady().then(async()=>{
     try{
       assistants.migrate(library,root,data,save,historyBackup.sessionFile)

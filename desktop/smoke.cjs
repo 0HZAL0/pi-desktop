@@ -27,6 +27,7 @@ exports.setup=async dir=>{
       }
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
       lastRequest=JSON.parse(body)
+      if(exports.onRequest?.(lastRequest,res))return
       if(process.env.PI_ATTACHMENT_QA&&body.includes('附件失败样例'))return res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'本地模拟请求失败'}}))
       if(process.env.PI_REVIEW_VERSION==='1.12'&&body.includes('模拟切换')&&lastRequest.model==='fixture')
         return res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'本地模拟 · 主模型不可用'}}))

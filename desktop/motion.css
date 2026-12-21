@@ -33,7 +33,7 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 }
 /* scrollIntoView measures the new heading before its 5px slide settles. */
 .motion .project-group.session-motion .project-toggle{scroll-margin-bottom:var(--s2)}
-.motion .message-actions{transition:opacity 140ms ease-out}
+.motion .message-actions button{transition:opacity 140ms ease-out,background-color 140ms}
 .motion .model-rematch{transition:background-color 140ms,scale 140ms var(--settle)}
 .motion .model-rematch svg{transition:rotate 235ms var(--settle)}
 .motion .fold-region>div>*{transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms}
@@ -63,17 +63,19 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 @starting-style{
   .motion #tooltip:popover-open{opacity:0}
 }
+.motion #workspace-choice button{transition:opacity 140ms,background-color 140ms,color 140ms}
+.motion #workspace-name svg:last-child{transition:rotate 205ms var(--settle)}
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
 .motion #input-area{height:var(--input-height,auto);overflow:clip;transition:height 235ms var(--settle)}
-.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#attachment-menu,#context-card,.skill-menu){
+.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#changes-menu,#workspace-menu,#attachment-menu,#context-card,.skill-menu){
   opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
   transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete,var(--bar-motion)
 }
-.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#attachment-menu,#context-card,.skill-menu):popover-open{
+.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#changes-menu,#workspace-menu,#attachment-menu,#context-card,.skill-menu):popover-open{
   opacity:1;transform:none;pointer-events:auto;
   transition:opacity 140ms ease-out,transform 195ms var(--settle),var(--bar-motion)
 }
-@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#attachment-menu,#context-card,.skill-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
+@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#changes-menu,#workspace-menu,#attachment-menu,#context-card,.skill-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
 /* Keep the track under the captured pointer throughout the fade. */
 .motion #quick-menu{opacity:0;transition:opacity 105ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
 .motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out}

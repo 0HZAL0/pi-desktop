@@ -3,6 +3,21 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {studio,mcp,endpoint}=require('./studio.cjs')
 const {exchange}=require('./sync.cjs')
 const {workflows}=require('./workflows.cjs')
+test('斜杠菜单只返回当前助手或模式启用的技能名称与正文',async()=>{
+  let c={id:'a',mode:0,assistantId:'writer'}
+  const library={resources:{'assistant:writer':{skills:[
+    {title:'校对',body:'检查错字',previous:'旧正文',on:true},
+    {title:'摘要',body:'未启用',on:false}
+  ],mcp:[{title:'服务'}]}}}
+  const api=studio({library,owner:()=>c,save(){},test:true})
+  const list=id=>api.resources({id,op:'slashSkills'})
+  assert.deepEqual(await list('a'),[{title:'校对',body:'检查错字'}])
+  c={id:'b',mode:0}
+  await assert.rejects(list('a'))
+  assert.deepEqual(await list('b'),[])
+  c.mode=1
+  assert.deepEqual(await list('b'),[])
+})
 test('resources and memory are scoped, disabled by default and stale actions rejected',async()=>{
   let c={id:'a',mode:0,assistantId:'a1'}
   const api=studio({library:{},save(){},owner:()=>c,test:true,root:'default'})
