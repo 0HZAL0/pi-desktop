@@ -1552,7 +1552,7 @@ modelMenu.onkeydown=e=>{
   ;(buttons[next]||modelFilter).focus()
 }
 function attachments(){attachmentUI.cards()}
-const attachmentSize=items=>items.reduce((sum,f)=>sum+f.size,0)
+const attachmentSize=items=>items.reduce((sum,f)=>sum+(f.pathOnly?0:f.size),0)
 function exceedsLimit(bytes){
   if(bytes<=info.attachmentLimit.bytes)return false
   note('附件总大小不能超过 '+info.attachmentLimit.mb+' MB，请减少附件或在设置中调整限制')
@@ -2290,7 +2290,7 @@ async function dispatchDraft(){
     const question=draft.trim()||(mode==='review'?'请审查全部变更。':'请分析附件。')
     const {message,attachmentLayout}=uxRules.compose(question,[...files,...extra],draft)
     const images=files.filter(f=>f.image).map(f=>({type:'image',mimeType:f.image.slice(5,f.image.indexOf(';')),data:f.image.split(',')[1]}))
-    return slashActions.side(mode,message,images,attachmentLayout.files.filter(f=>f.path),plan=>{
+    return slashActions.side(mode,message,images,attachmentLayout.files.filter(f=>f.path&&!f.pathOnly),plan=>{
       if(!same()||!ready||busy||submitting)return note('会话或草稿已变化，请重新确认计划')
       return submit(null,extra,'请按已确认的计划执行。\n任务：'+draft.trim()+'\n计划：\n'+plan)
     },()=>{

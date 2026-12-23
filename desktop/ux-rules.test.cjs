@@ -112,6 +112,27 @@ test('不可关闭思考时不提供关闭项，普通可切换模型保留关�
   assert.equal(canTurnOff({thinkingLevelMap:{off:'none'}}),true)
   assert.equal(canTurnOff({}),true)
 })
+test('纯路径引用保留光标位置和历史标记，混发时只有普通附件可按需读取',()=>{
+  const records=require('./attachment-record.cjs')
+  const link={name:'Pi Desktop.lnk',path:'D:\\桌面\\Pi Desktop.lnk',pathOnly:true,body:'',offset:2}
+  const doc={name:'说明.txt',path:'D:\\说明.txt',body:'说明正文',offset:3}
+  const turn=parts=>{
+    const {message,attachmentLayout}=compose('检查和。',parts)
+    const data=records.prepare(message,[],attachmentLayout)
+    const parent={type:'custom',id:'p',customType:records.type,data}
+    const entry={type:'message',id:'m',parentId:'p',message:{role:'user',content:message}}
+    assert.deepEqual(split(message,records.read(entry,parent)).items,parts)
+    return {message,data,entries:[parent,entry]}
+  }
+  assert.equal(records.hasPaths(turn([link]).data),false)
+  const {message,data,entries}=turn([link,doc])
+  assert.equal(message,'检查 @"D:\\桌面\\Pi Desktop.lnk" 和 @D:\\说明.txt 。')
+  assert.equal(records.hasPaths(data),true)
+  assert.throws(()=>records.lookup(entries,{path:link.path}),/仅提供了路径/)
+  assert.match(records.lookup(entries,{path:doc.path}).content[0].text,/说明正文/)
+  assert.throws(()=>turn([{...link,body:'不应保存'}]),/附件记录/)
+  assert.throws(()=>turn([{...link,path:'pi-attachment:/fake'}]),/附件记录/)
+})
 test('缩图说明只能绑定原消息，混发文件仍可读取，重试和历史校验保留快照',()=>{
   const records=require('./attachment-record.cjs')
   const file={name:'表.txt',path:'D:\\表.txt',body:'本次内容',offset:1}

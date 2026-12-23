@@ -42,7 +42,7 @@ function readerSpec(Type){
       limit:Type.Optional(Type.Integer({minimum:1,maximum:16384}))},{additionalProperties:false})}
 }
 function hasPaths(record){
-  return Array.isArray(record?.map?.files)&&record.map.files.some(f=>typeof f?.path==='string')
+  return Array.isArray(record?.map?.files)&&record.map.files.some(f=>typeof f?.path==='string'&&!f.pathOnly)
 }
 // Paths are lookup keys only. An imported record or a tool argument must
 // never turn into permission to open an arbitrary file on this machine.
@@ -51,6 +51,7 @@ function page(files,{path,offset=0,limit=8192}){
     !Number.isSafeInteger(limit)||limit<1||limit>16384)throw Error('附件路径或读取范围无效')
   const entry=files.find(f=>f.path===path)
   if(!entry)throw Error('找不到当前会话中已引用的附件，请使用文件引用的原始路径')
+  if(entry.pathOnly)throw Error('此文件仅提供了路径，没有可读取的附件内容')
   const {body}=entry
   if(offset>=body.length)throw Error('超出附件内容范围')
   let end=Math.min(offset+limit,body.length)
@@ -62,7 +63,7 @@ function page(files,{path,offset=0,limit=8192}){
 function lookup(branch,args){
   for(let i=branch.length-1;i>0;i--){
     const parent=branch[i-1]
-    if(!marker(parent)||!hasPaths(parent.data)||!parent.data.map.files.some(f=>f?.path===args.path))continue
+    if(!marker(parent)||!Array.isArray(parent.data?.map?.files)||!parent.data.map.files.some(f=>f?.path===args.path))continue
     const map=read(branch[i],parent)
     if(map)return page(map.files,args)
   }

@@ -16,7 +16,7 @@ function row(name,icon,click){
 }
 function update(error){
   message.textContent=error||(loading?'正在读取…':folderOnly?'打开目标目录后，选择此文件夹':selected.size?'已选 '+selected.size+' 个文件 · 可跨目录选择':'文本、源码和图片 · 合计不超过 '+config.limitMB+' MB')
-  if(!error&&!loading&&config.kind==='attachments'&&!selected.size)message.textContent='文档、源码、图片和媒体 · 合计不超过 '+config.limitMB+' MB'
+  if(!error&&!loading&&config.kind==='attachments'&&!selected.size)message.textContent='附件上限 '+config.limitMB+' MB · 不支持的格式仅发送路径'
   if(!error&&!loading&&config.kind==='sound')message.textContent=selected.size?'已选择一个音频文件':'MP3、WAV、OGG、FLAC · 不超过 10 MB'
   if(!error&&!loading&&config.kind==='avatar')message.textContent=selected.size?'已选择一张图片':'PNG、JPG、WebP、GIF · 不超过 '+config.limitMB+' MB'
   if(!error&&!loading&&backup)message.textContent=selected.size?[...selected][0].split('\\').pop():'请选择 .'+(config.kind==='assistant'?'json':config.kind)+' 文件'

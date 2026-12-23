@@ -81,6 +81,7 @@ const uxRules=(()=>{
       const entry=map.files[i++]
       if(t.path)Object.assign(entry,{path:t.path,body:t.body,offset:entry.offset??0})
       else extra.push(t)
+      if(t.pathOnly)entry.pathOnly=true
     }
     const projected=inline(question,map.files)
     if(projected!==question){
@@ -110,11 +111,13 @@ const uxRules=(()=>{
     const items=[]
     for(const t of map.files){
       if(!valid(t?.name)||!Number.isSafeInteger(t.length)||t.length<0)return full
+      if(t.pathOnly&&(!valid(t.path)||t.body!==''||t.path.startsWith('pi-attachment:/')))return full
       if(t.path!==undefined){
         if(typeof map.plain!=='string'||typeof t.body!=='string'||t.body.length!==t.length||
           !Number.isSafeInteger(t.offset)||t.offset<0||t.offset>question.length)return full
         try{mention(t.path)}catch{return full}
         const item={name:t.name,path:t.path,body:t.body,offset:t.offset}
+        if(t.pathOnly)item.pathOnly=true
         if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
         items.push(item)
         continue

@@ -26,8 +26,9 @@ const sentAttachments=(()=>{
     const d=el('details','sent-file'),head=el('summary','')
     const lines=(1+(t.body.match(/\n/g)?.length||0)).toLocaleString('zh-CN')
     attachmentUI.fileLabel(head,t)
-    head.dataset.tip=[t.path?'查看引用内容':'查看发送原文',t.path||t.name,t.size!=null&&attachmentUI.size(t.size),lines+' 行'].filter(Boolean).join(' · ')
-    d.append(head,el('pre','',t.body))
+    head.dataset.tip=t.pathOnly?'仅发送路径 · '+t.path:
+      [t.path?'查看引用内容':'查看发送原文',t.path||t.name,t.size!=null&&attachmentUI.size(t.size),lines+' 行'].filter(Boolean).join(' · ')
+    d.append(head,el('pre','',t.pathOnly?t.path:t.body))
     d.ontoggle=()=>{if(d.open&&!CSS.highlights.has('search-hit'))motion.reveal(d.lastChild,3,155)}
     return d
   }

@@ -87,7 +87,7 @@ function readable(data,format){
       // need their verified snapshot restored for human-readable exports.
       const layout=attachments.read(entry,byId.get(entry.parentId))
       for(const file of layout?.files??[]){
-        if(!file.path)continue
+        if(!file.path||file.pathOnly)continue
         const text='附件 '+file.name+'\n'+file.body
         chunks.push(html?'<pre>'+esc(text)+'</pre>':text)
       }

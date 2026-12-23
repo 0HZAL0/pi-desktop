@@ -2,12 +2,20 @@ function createAttachments(){
   const {kind,ext,skip}=attachmentTypes
   const menu=by('attachment-menu'),drop=by('attachment-drop'),tray=by('attachments')
   const pending=new WeakMap(),recent=[],sent=new Map(),terminal=new Map()
-  const pickedPaths=new WeakMap()
+  const pickedFiles=new WeakMap()
+  const localPath=file=>pickedFiles.get(file)?.path||window.pi.filePath(file)
   function referencePath(file){
-    const path=pickedPaths.get(file)||window.pi.filePath(file)
+    const path=localPath(file)
     // Clipboard text, excerpts and OCR have no filesystem path. Give each
     // selection its own address, never the path of the unselected original.
     return path||'pi-attachment:/'+crypto.randomUUID()+'/'+file.name.replace(/["\u0000-\u001f\u007f-\u009f]/gu,'_')
+  }
+  // Unsupported local files stay on disk. A synthetic File without a real
+  // path cannot be referenced because there is no snapshot to read either.
+  function fileInfo(file,name=file.name){
+    const size=pickedFiles.get(file)?.size??file.size
+    const path=!kind(name)&&localPath(file)
+    return path?{file,name,size,path,pathOnly:true,body:''}:{file,name,size}
   }
   const countButton=button('paperclip','',()=>manage())
   countButton.id='attachment-count';countButton.hidden=true
@@ -40,14 +48,15 @@ function createAttachments(){
   function problem(f){
     if(f.error)return f.error
     if(f.pending)return '解析中…'
+    if(f.pathOnly)return ''
     if(f.image)return vision()?'':'模型不支持图片，可识别文字'
     if(f.media)return '仅本机播放，模型不接收音视频'
     if(!f.chosen.size)return '请选择允许读取的内容'
     if(f.rows.some((r,i)=>f.chosen.has(i)&&!r[1].trim()))return '所选页无文字，请识别或取消选择'
     return ''
   }
-  const meta=f=>f.image?f.width+' × '+f.height:f.media?'本地预览':f.unit?f.chosen.size+'/'+f.rows.length+' '+f.unit:fmt(f.body.length)+' 字 · '+fmt(f.lines)+' 行'
-  const glyph=f=>f.error?'circle-alert':f.pending?'loader-circle':f.media?'play':({xlsx:'table-2',csv:'table-2',tsv:'table-2',pdf:'file-text',pptx:'presentation',docx:'file-text',epub:'book-open',zip:'file-archive',txt:'file-text',md:'file-text'})[ext(f.name)]||'file-code'
+  const meta=f=>f.pathOnly?'仅发送路径':f.image?f.width+' × '+f.height:f.media?'本地预览':f.unit?f.chosen.size+'/'+f.rows.length+' '+f.unit:fmt(f.body.length)+' 字 · '+fmt(f.lines)+' 行'
+  const glyph=f=>f.error?'circle-alert':f.pending?'loader-circle':f.pathOnly?'file':f.media?'play':({xlsx:'table-2',csv:'table-2',tsv:'table-2',pdf:'file-text',pptx:'presentation',docx:'file-text',epub:'book-open',zip:'file-archive',txt:'file-text',md:'file-text'})[ext(f.name)]||'file-code'
   function fileLabel(node,f){
     node.append(icon(glyph(f)),el('span','att-label',f.name))
   }
@@ -89,7 +98,7 @@ function createAttachments(){
       card.attachment=f
       const open=button(null,'',()=>f.image?imagePreview.preview(f.name,f.image):preview(f))
       open.className='att-open'
-      open.dataset.tip=[f.name,size(f.size),issue||'就绪 · '+meta(f),f.path&&'按需读取 · '+f.path].filter(Boolean).join(' · ')
+      open.dataset.tip=[f.name,size(f.size),issue||'就绪 · '+meta(f),f.pathOnly?f.path:f.path&&'按需读取 · '+f.path].filter(Boolean).join(' · ')
       open.ariaLabel='预览 '+open.dataset.tip
       card.append(open)
       if(pictureCard(f)){
@@ -161,31 +170,35 @@ function createAttachments(){
     }finally{bitmap.close()}
   }
   async function replacement(file){
-    const f={name:file.name,file,size:file.size,private:true,group:[]}
+    const f={...fileInfo(file),private:true,group:[]}
     await parse(f)
     if(f.error)throw Error(f.error)
     if(f.image)return {name:f.name,image:{type:'image',mimeType:f.image.slice(5,f.image.indexOf(';')),data:f.image.split(',')[1]}}
     if(problem(f))throw Error(problem(f)+'，请先在输入框处理后另行发送')
-    return {name:f.name,body:f.body,size:f.size,path:referencePath(file)}
+    return {name:f.name,body:f.body,size:f.size,path:f.path||referencePath(file),pathOnly:f.pathOnly}
   }
   function parse(f){
     f.pending=true;f.error=''
     const task=async()=>{
       try{
-        if(!kind(f.name))throw Error('暂不支持此格式，请转换为文档或文本')
-        if(!f.file.size)throw Error('文件为空')
-        if(f.file.size>info.attachmentLimit.bytes)throw Error('超过当前附件上限，请调整后重试')
-        const data=new Uint8Array(await f.file.arrayBuffer())
-        f.hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).join('.')
+        let data
+        if(f.pathOnly)f.hash='path:'+f.path
+        else{
+          if(!kind(f.name))throw Error('此格式仅支持发送路径，未获取到本地路径，请从磁盘选择文件')
+          if(!f.file.size)throw Error('文件为空')
+          if(f.file.size>info.attachmentLimit.bytes)throw Error('超过当前附件上限，请调整后重试')
+          data=new Uint8Array(await f.file.arrayBuffer())
+          f.hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).join('.')
+        }
         const peers=files.includes(f)?files:f.group
         if(peers.some(t=>t!==f&&t.hash===f.hash&&!t.error)){
           f.duplicate=true
-          if(files.includes(f)){remove(f);note(f.name+' · 已跳过重复内容')}
+          if(files.includes(f)){remove(f);note(f.name+(f.pathOnly?' · 已跳过重复路径':' · 已跳过重复内容'))}
           return
         }
         if(kind(f.name)==='image')await picture(f)
         else if(kind(f.name)==='media')f.media=true
-        else{
+        else if(!f.pathOnly){
           Object.assign(f,await call('attachmentParse',{name:f.sourceCode?'source.txt':f.name,bytes:data}))
           f.chosen=new Set()
           f.rows.forEach((r,i)=>{
@@ -221,11 +234,11 @@ function createAttachments(){
     for(const file of items){
       const name=options.paths?.get(file)||file.name
       if(files.length>=32){rejected.push(name+' · 每次最多 32 项');continue}
-      if(attachmentSize(files)+file.size>info.attachmentLimit.bytes){rejected.push(name+' · 超过 '+info.attachmentLimit.mb+' MB');continue}
-      const f={file,name,size:file.size,pending:true,scope:scope(),private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
+      const f={...fileInfo(file,name),pending:true,scope:scope(),private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
+      if(!f.pathOnly&&attachmentSize(files)+file.size>info.attachmentLimit.bytes){rejected.push(name+' · 超过 '+info.attachmentLimit.mb+' MB');continue}
       if(kind(name)!=='image'){
         f.offset=offset
-        f.path=referencePath(file)
+        f.path??=referencePath(file)
       }
       if(next&&files.includes(next)&&f.offset!=null)files.splice(files.indexOf(next),0,f)
       else files.push(f)
@@ -314,7 +327,7 @@ function createAttachments(){
         const x=button('x','',()=>{remove(f);draw()});x.ariaLabel='移除 '+f.name
         const open=button(glyph(f),f.name,()=>{d.close();preview(f)})
         open.className='att-grow'
-        body.append(row(open,el('small','',problem(f)||size(f.size)),x))
+        body.append(row(open,el('small','',problem(f)||(f.pathOnly?meta(f):size(f.size))),x))
       }
     }
     footer.append(button('settings-2','调整窗口',()=>{d.close();adjust()}),label('完成',()=>d.close()))
@@ -362,6 +375,8 @@ function createAttachments(){
       body.append(el('p','',issue))
       if(f.pending)pending.get(f)?.then(()=>{if(d.open){d.close();preview(f)}})
       else footer.append(label('重试',()=>{d.close();f.group=files;parse(f);cards()}))
+    }else if(f.pathOnly){
+      body.append(el('p','','此格式暂不支持解析，将仅发送以下文件路径。'),el('pre','',f.path))
     }else if(f.media){
       const video=/\.(mp4|webm|mov)$/i.test(f.name)
       const player=el(video?'video':'audio','')
@@ -570,7 +585,7 @@ function createAttachments(){
     })
     const filtered=()=>items.filter(f=>f.name.toLowerCase().includes(q.value.toLowerCase()))
     function count(){
-      const n=[...selected].reduce((sum,f)=>sum+f.file.size,0)
+      const n=[...selected].reduce((sum,f)=>sum+(kind(f.name)?f.file.size:0),0)
       total.textContent='已选 '+selected.size+' / '+items.length+' · '+size(n)
       confirm.disabled=!selected.size
     }
@@ -581,7 +596,7 @@ function createAttachments(){
         check.type='checkbox';check.checked=selected.has(t)
         const line=el('label','att-row')
         check.onchange=()=>{if(check.checked)selected.add(t);else selected.delete(t);count()}
-        line.append(check,el('span','att-grow',t.name),el('small','',size(t.file.size)))
+        line.append(check,el('span','att-grow',t.name),el('small','',kind(t.name)?size(t.file.size):'仅发送路径'))
         body.append(line)
       }
       if(!body.childElementCount)body.append(el('p','','没有可选文件'))
@@ -595,12 +610,12 @@ function createAttachments(){
   }
   function folder(items){
     const id=chat.id
-    const valid=items.filter(f=>!skip(f.name)&&kind(f.name))
+    const valid=items.filter(f=>!skip(f.name)&&(kind(f.name)||localPath(f.file)))
     if(valid.length>2000)return note('文件夹超过 2000 个可选项，请选择子目录')
     checklist('选择文件夹内容',valid,selected=>{
       if(chat.id!==id)throw Error('会话已切换')
       add(selected.map(t=>t.file),{paths:new Map(selected.map(t=>[t.file,t.name]))})
-    },'仅添加勾选项，普通文件的完整路径会发送给模型。已排除 '+(items.length-valid.length)+' 个隐藏、依赖或不支持的文件。')
+    },'仅添加勾选项，不支持解析的文件仅发送路径。已排除 '+(items.length-valid.length)+' 个隐藏、依赖或无可用路径的文件。')
   }
   function native(directory){
     const id=chat.id,field=el('input','')
@@ -726,8 +741,8 @@ function createAttachments(){
       const id=chat.id
       const picked=await call('attachments',attachmentSize(files))
       if(id===chat.id&&picked?.length)add(picked.map(f=>{
-        const file=new File([f.bytes],f.name,{type:f.type})
-        pickedPaths.set(file,f.path)
+        const file=new File(f.bytes?[f.bytes]:[],f.name,{type:f.type})
+        pickedFiles.set(file,{path:f.path,size:f.size})
         return file
       }))
     },'browse')
