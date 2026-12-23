@@ -1,5 +1,13 @@
 # Pi Desktop 更新日志
 
+## [v2.0.5](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.5) · Windows x64 与 ARM64
+
+提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
+
+- GitHub API 限流时，更新设置会显示本地重试时间，并通过 GitHub 正式发布页核对版本。备用检查只提示版本和下载入口，自动安装仍需通过安装包校验。
+- 5 分钟内重复检查会复用已有结果。限流期间暂停自动请求，重启后仍记住等待时间。开启自动检查时，到期后会再次请求 API。
+- 修复 Windows 源码版任务栏显示旧图标的问题。源码版使用独立的应用标识，首次启动后可从开始菜单固定「Pi Desktop 源码版」。
+
 ## [v2.0.4](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.4) · Windows x64 与 ARM64
 
 提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
