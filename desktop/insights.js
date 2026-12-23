@@ -1,8 +1,8 @@
 const insights=(()=>{
-  let stats,epoch=0,lastChat,working=false,runTools,runSummary,turn=[],prompted,history=[]
+  let stats,epoch=0,lastChat,working=false,runSummary,prompted,history=[]
   const fmt=(n,d=0)=>Number.isFinite(n)?n.toLocaleString('zh-CN',{maximumFractionDigits:d}):'未知'
   const money=n=>n==null?'未知':(info.insights.currency==='CNY'?'¥':'$')+fmt(n,n<0.001?9:6)
-  const {aggregate,tokens:tokenCount,format:showTotal}=usageTotals
+  const {aggregate,tokens:tokenCount,format:showTotal,lowerBound}=usageTotals
   const total=(rows,k,format=fmt)=>showTotal(aggregate(rows,k),format)
   const keys=tokenPricing.keys,labels=['输入','输出','缓存读取','缓存写入']
   const card=()=>by('context-card')
@@ -36,17 +36,30 @@ const insights=(()=>{
     const tone=p>=95?'var(--danger)':p>=80?'light-dark(#a44b06,#ffab57)':p>=60?'light-dark(#b65030,#de805e)':'var(--soft)'
     for(const node of [b,card()])node.style.setProperty('--tone',tone)
     const waiting=n===null?'等待更新':'未知'
-    b.dataset.tip='上下文 · '+(p===null?waiting:fmt(n)+' / '+fmt(max)+' · '+fmt(p,1)+'%')
-    b.ariaLabel=b.dataset.tip
+    b.dataset.tip=contextWindows.usageTip(n,max)
+    b.ariaLabel='上下文窗口 · '+(p===null?waiting:fmt(n)+' / '+fmt(max)+' · '+fmt(p,1)+'%')
     if(b.hidden&&card().matches(':popover-open'))card().hidePopover()
     const ledger=stats?.rows?.length&&stats.rows.filter(r=>r.kind==='assistant').length>=(stats.assistantMessages??0)?stats.rows:null
     const breakdown=el('div','meter-grid')
-    breakdown.append(...keys.map((k,i)=>line(labels[i],ledger?total(ledger,k):fmt(stats?.tokens?.[k]))))
+    breakdown.append(...keys.map((k,i)=>line(labels[i],fmt(ledger?aggregate(ledger,k).value:stats?.tokens?.[k]))))
+    const cumulative=ledger?lowerBound(tokenCount(ledger),fmt):fmt(stats?.tokens?.total)
+    const {percent,partial}=usageTotals.cacheHitRate(ledger||(stats?.tokens?[stats.tokens]:[]))
+    const summary=el('div','meter-grid meter-summary')
+    summary.append(line('缓存命中率',percent===null?'—':(partial?'≈ ':'')+fmt(percent,1)+'%'),
+      line('预估费用',stats?.costSummary?lowerBound(stats.costSummary,money):money(stats?.cost)))
     const rows=[line('上下文估计',p===null?waiting:fmt(p,1)+'%'),line('已用',fmt(n)),
       line('剩余',p==null?waiting:fmt(Math.max(0,max-n))),line('可用窗口',fmt(max)),
       line('模型上限',fmt(u?.modelLimit??model?.contextWindow)),el('hr',''),
-      line('会话累计',(ledger?showTotal(tokenCount(ledger),fmt):fmt(stats?.tokens?.total))+' Token'),
-      breakdown,line('预估费用',stats?.costSummary?showTotal(stats.costSummary,money):money(stats?.cost))]
+      line('会话累计',cumulative+' Token'),breakdown,summary]
+    // When SDK totals are used, only the cost comes from the local ledger.
+    const note=usageTotals.meterNote(stats?.rows||[],!!ledger)
+    if(note){
+      const hint=el('small','meter-note',note)
+      hint.prepend(icon('info'))
+      rows.push(hint)
+    }
+    if((info?.continuity||info?.insights?.continuity)&&Number.isFinite(stats?.reserve))
+      rows.splice(5,0,line('输出预留',fmt(stats.reserve)),line('预计还可输入',p==null?waiting:fmt(Math.max(0,max-n-stats.reserve))))
     attachmentUI.meter(rows,line,b,n,max)
     const compress=button('minimize-2','压缩上下文',()=>confirmCompact())
     compress.disabled=!!(busy||working||!ready||!chat?.title||!model||chat.unlinked)
@@ -101,6 +114,24 @@ const insights=(()=>{
     motion.disposeDialog(d)
     return d
   }
+  function confirmRunning(e){
+    const d=dialog('整理当前上下文','compact-dialog context-confirm')
+    d.dataset.operation=e.operationId
+    const footer=el('footer','')
+    let accepted=false
+    const yes=button('minimize-2',e.summary?'开始压缩':'整理工具结果',()=>{accepted=true;d.close()})
+    yes.className='primary'
+    footer.append(button(null,'暂不处理',()=>d.close()),yes)
+    const cost=e.summary?'最多增加一次摘要请求，可能产生费用。':'只整理可回读的工具结果，不额外调用模型。'
+    const consequence=e.hard?'拒绝后可能因空间不足停止。':'拒绝后将继续，空间不足时停止。'
+    d.append(el('p','','预计释放约 '+e.release+' Token。'+cost+consequence+'原始消息仍可查阅。'),footer)
+    // The close event can wait on a background renderer's next frame.
+    d.addEventListener('beforetoggle',event=>{
+      if(event.newState==='closed'&&!d.dataset.settled)
+        void call('contextDecision',{operationId:e.operationId,accepted})
+    })
+    d.showModal()
+  }
   function confirmCompact(threshold=false){
     if(busy||working||!chat?.title)return
     if(card().matches(':popover-open'))card().hidePopover()
@@ -116,7 +147,7 @@ const insights=(()=>{
     d.showModal()
   }
   function compactFailure(message){
-    note('压缩失败 · '+(/Nothing to compact|Already compacted/.test(message)?'可压缩的历史不足，请调大窗口或新建会话。':message))
+    note(errorDisclosure(chatError(message,{local:'PI_COMPACTION_FAILED'}),'压缩失败 · '))
     by('notice').append(button(null,'重试',()=>confirmCompact()))
   }
   async function compact(id,focus){
@@ -128,7 +159,7 @@ const insights=(()=>{
       if(chat.id!==id)return
       note();render(result.messages)
     }catch(e){
-      if(chat.id===id)compactFailure(providerError(e))
+      if(chat.id===id)compactFailure(e)
     }finally{
       working=false;ready=true;update();refresh()
     }
@@ -138,54 +169,24 @@ const insights=(()=>{
     d.open=open;d.append(el('summary','',title))
     return d
   }
-  function toolsBox(items,running){
-    const denied=t=>t.denied||t.phase==='denied'||t.error&&/未授权执行|已拒绝或授权发生变化|已拒绝修改或命令/.test(t.output)
-    const completed=items.filter(t=>t.phase==='end'&&!denied(t))
-    const failed=completed.filter(t=>t.error).length,success=completed.length-failed
-    const skipped=items.filter(denied).length,active=items.length-completed.length-skipped
-    const mixed=failed>0&&success>0
-    const waiting=items.some(t=>t.phase==='waiting'),checking=items.some(t=>t.phase==='checking')
-    const phase=waiting?'等待授权':checking?'检查权限':running&&active?'执行中':''
-    const box=detail('工具调用 · '+items.length,'tool-log',!!failed||running||!!skipped||!on('foldTools'))
-    const summary=box.firstChild
-    if(mixed){
-      summary.append(' · ',el('span','tool-failures','失败 '+failed+' 次'),' · 成功 '+success+' 次')
-      if(skipped)summary.append(' · 未执行 '+skipped+' 次')
-      if(active&&!running)summary.append(' · 已中断 '+active+' 次')
-    }
-    const state=phase||(!mixed&&(failed?'执行失败':skipped?'未执行':''))
-    if(state)summary.append(' · '+state)
-    for(const t of items){
-      const outcome=denied(t)?'未执行':t.phase==='waiting'?'等待授权':t.phase==='checking'?'检查权限':t.error?'失败':t.phase==='end'?'完成':running?'运行中':'已中断'
-      const row=detail((t.name||'工具')+'　'+outcome+(t.ms!=null?' · '+elapsedLabel(t.ms):''),t.error?'tool-error':'',t.error)
-      const raw=[t.path,t.command,t.output].filter(Boolean).join('\n')
-      const text=el('pre','',raw||'暂无文本输出')
-      const actions=el('div','tool-actions')
-      actions.append(button('wrap-text','换行',()=>text.classList.toggle('wrap')),button('copy','复制',()=>call('copy',raw)))
-      row.append(actions,text);box.append(row)
-    }
-    return box
+  const activity=toolActivity.create(detail,on)
+  function render(messages){
+    activity.reset();runSummary=null;history=messages
   }
-  function render(messages,running){
-    runTools=runSummary=null;history=messages
-    turn=[]
-    let map
-    for(const m of messages){
-      if(m.role==='user'||!map){map=new Map();turn.push(map)}
-      if(m.role==='assistant'&&Array.isArray(m.content))for(const a of m.content){
-        if(a.type==='toolCall')map.set(a.id,{id:a.id,name:a.name,path:a.arguments?.path,command:a.arguments?.command})
-      }
-      if(m.tool)map.set(m.tool.id,{...map.get(m.tool.id),...m.tool,path:map.get(m.tool.id)?.path,command:map.get(m.tool.id)?.command})
-    }
-    // Resumed tools are restored by navigation.enter with live approval states.
-    for(const tool of running?.tools||[])map?.delete(tool.id)
-  }
-  function beforeMessage(m){
-    if(m.role==='user'&&turn[0]?.seen)turn.shift()
-    if(turn[0])turn[0].seen=true
+  function beforeMessage(m,parent){
     if(m.role==='compaction'){
       const d=detail('上下文已压缩'+(m.tokensBefore?' · 压缩前 '+fmt(m.tokensBefore)+' Token':''),'compact-result')
-      d.append(el('p','',m.content));article.append(d)
+      d.firstChild.prepend(icon('minimize-2'))
+      d.append(el('p','',m.content))
+      if(m.restorable&&m.entryId){
+        const owner=chat.id
+        const restore=button('git-branch','从压缩前恢复到新分支',()=>{
+          if(owner===chat.id&&ready&&!busy&&!opening&&!working)void branchMessage(m,'restore-context')
+        })
+        restore.className='context-restore'
+        d.append(restore,el('small','','保留原会话。恢复至此处的原始消息，不发送请求，不回滚文件。'))
+      }
+      parent.append(d)
     }
     if(m.role!=='assistant')return
     const summary=Array.isArray(m.content)&&m.content.filter(p=>p.type==='summary_text').map(p=>p.text).join('\n')
@@ -193,10 +194,8 @@ const insights=(()=>{
       const ms=m.summaryDurationMs
       const d=detail('推理摘要'+(ms!=null?' · '+elapsedLabel(ms):''),'public-summary')
       d.dataset.summaryKey=messageIdentity.key(m)
-      d.append(el('p','',summary));article.append(d)
+      d.append(el('p','',summary));parent.append(d)
     }
-    const map=turn[0]
-    if(map?.size&&!map.added){article.append(toolsBox([...map.values()],false));map.added=true}
   }
   function metrics(){
     const indexed=messageIdentity.index(history,stats?.rows)
@@ -205,16 +204,26 @@ const insights=(()=>{
       const ms=indexed.get(d.dataset.summaryKey)?.summaryMs
       if(ms!=null)d.firstChild.textContent='推理摘要 · '+elapsedLabel(ms)
     }
-    for(const answer of article.querySelectorAll('.answer[data-message-key]')){
+    for(const answer of article.querySelectorAll('.final-answer[data-message-key]')){
       answer.querySelector('.answer-metrics')?.remove()
       const id=answer.dataset.messageKey
       const r=indexed.get(id)
       const u=r||usageTotals.counts(messages.get(id))
       const labels=[]
       if(on('tokens'))labels.push(showTotal(tokenCount([u]),fmt)+' Token')
-      if(on('speed'))labels.push(fmt(r?.speed,1)+' Token/s')
+      if(on('speed'))labels.push(r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s')
       if(on('cost'))labels.push(r?.cost==null?'费用未知':'约 '+money(r.cost))
-      if(labels.length)answer.append(el('div','answer-metrics',labels.join('　·　')))
+      if(labels.length){
+        const metrics=el('span','answer-metrics')
+        for(const text of labels){
+          const label=el('span','',text)
+          if(text.endsWith('Token/s'))label.prepend(icon('gauge'))
+          metrics.append(label)
+        }
+        const bar=answer.querySelector('.message-actions')
+        const duration=bar.querySelector('.turn-duration')
+        bar.insertBefore(metrics,duration)
+      }
     }
   }
   function sync(){
@@ -222,8 +231,9 @@ const insights=(()=>{
     document.body.classList.toggle('hide-summary',!on('publicSummary'))
     draw();metrics()
   }
-  function start(){
-    runTools=runSummary=null
+  function start(resume=false){
+    if(!resume)activity.reset()
+    runSummary=null
     if(!on('runStatus'))status.textContent=''
     draw()
   }
@@ -233,6 +243,12 @@ const insights=(()=>{
       for(const editor of document.querySelectorAll('.window-editor'))editor.resync(e.windowRequest)
       if(stats?.contextUsage)stats.contextUsage=contextWindows.usage(stats.contextUsage,contextWindows.resolve(e.prefs.windows,chat?.mode,model))
       draw();metrics();return
+    }
+    if(e.type==='context-confirm')return confirmRunning(e)
+    if(e.type==='context-closed'){
+      for(const d of document.querySelectorAll('dialog.context-confirm[open]'))
+        if(d.dataset.operation===e.operationId){d.dataset.settled='1';d.close()}
+      return
     }
     if(e.type==='budget-error'){note(e.error);return}
     if(e.type==='usage-reset')return refresh()
@@ -251,30 +267,18 @@ const insights=(()=>{
       }
       runSummary.lastChild.textContent=e.text
     }
-    if(e.type==='tool-progress'){
-      if(!runTools){runTools={items:new Map(),node:el('div','')};live.before(runTools.node)}
-      const t=e.tool,old=runTools.items.get(t.id)
-      runTools.items.set(t.id,{...t,command:t.command||old?.command,path:t.path||old?.path})
-      const prev=runTools.node.firstChild
-      const next=toolsBox([...runTools.items.values()],true)
-      if(prev)for(const [i,d] of [...prev.querySelectorAll('details')].entries()){
-        const row=next.querySelectorAll('details')[i]
-        if(row&&!row.classList.contains('tool-error'))row.open=d.open
-        if(row&&d.querySelector('.wrap'))row.querySelector('pre').classList.add('wrap')
-      }
-      runTools.node.replaceChildren(next)
-      if(on('runStatus')&&status?.isConnected){
-        const items=[...runTools.items.values()]
-        status.classList.remove('thinking')
-        status.textContent=items.some(x=>x.phase==='waiting')?'等待授权':t.phase==='checking'?'正在检查权限…':
-          t.phase==='denied'||t.denied?'未执行':t.phase==='end'?'等待响应…':'正在执行 '+t.name+'…'
-      }
-    }
-    if(e.type==='run-phase'&&on('runStatus')){
+    activity.event(e)
+    if(e.type==='run-phase'&&on('runStatus')&&status){
       status.classList.remove('thinking')
-      status.textContent=({compaction_start:'正在压缩上下文…',compaction_end:e.error||'等待响应…',
+      if(e.error&&['compaction_end','auto_retry_end'].includes(e.phase)){
+        const local=e.phase==='compaction_end'?'PI_COMPACTION_FAILED':'PI_REQUEST_FAILED'
+        status.replaceChildren(errorDisclosure(chatError(e.error,{local})))
+        return
+      }
+      status.textContent=({context_clean:'正在整理工具结果…',context_wait:'等待压缩确认…',
+        compaction_start:'正在压缩上下文…',compaction_end:(e.before?'正在继续任务 · 估算 '+fmt(e.before)+' → '+fmt(e.after)+' Token':'等待响应…'),
         auto_retry_start:'第 '+e.attempt+' / '+e.max+' 次重试 · 等待 '+fmt(e.delay/1000,1)+' 秒',
-        auto_retry_end:e.error||'等待响应…',summarization_retry_attempt_start:'正在重试摘要…'})[e.phase]||''
+        auto_retry_end:'等待响应…',summarization_retry_attempt_start:'正在重试摘要…'})[e.phase]||''
     }
   }
   async function savePrefs(values){
@@ -302,13 +306,52 @@ const insights=(()=>{
     }
     const label=el('label','meter-line','触发阈值（10–99%）')
     label.append(field)
+    const continuity=el('input','')
+    continuity.type='checkbox'
+    continuity.checked=!!p.continuity
+    continuity.onchange=async()=>{
+      continuity.disabled=true
+      try{
+        if(info.sourceTrial)info.insights=await call('setSourceTrial',continuity.checked)
+        else await savePrefs({continuity:continuity.checked})
+        syncPolicy()
+        void showHealth()
+      }
+      finally{continuity.checked=!!info.insights.continuity;continuity.disabled=false}
+    }
+    const option=el('label','meter-line')
+    option.append(el('span','',info.sourceTrial?'任务中自动续接（仅当前源码版）':'任务中自动续接（试用）'),continuity)
     const hint=el('small','')
     function syncPolicy(){
       const {policy,enabled}=info.insights
       label.hidden=policy==='native'
-      hint.textContent=!enabled?'已关闭自动压缩，仍可手动压缩。':policy==='native'?'完整窗口沿用 Pi 默认策略。缩小窗口后，每轮结束按可用窗口预留最多 16K（不超过 25%），压缩可能产生费用。':'每轮结束后检查当前上下文占用，压缩可能产生费用。'
+      hint.textContent=!enabled?'已关闭自动压缩，仍可手动压缩。':info.continuity||info.insights.continuity?'任务中按可用窗口检查，优先整理可回读的工具结果。生成摘要可能产生费用。':policy==='native'?'完整窗口沿用 Pi 默认策略。缩小窗口后，每轮结束按可用窗口预留最多 16K（不超过 25%），压缩可能产生费用。':'每轮结束后检查当前上下文占用，压缩可能产生费用。'
     }
-    panel.append(choice,label,hint);syncPolicy()
+    const health=el('small','context-health')
+    const reset=button('rotate-ccw','解除当前配置的暂停，保留统计',async()=>{
+      reset.disabled=true
+      try{await showHealth(true)}finally{reset.disabled=false}
+    })
+    reset.hidden=true
+    async function showHealth(clear=false){
+      try{
+        const r=await call('contextHealth',clear)
+        if(!r||!panel.isConnected)return
+        if(r.eligible&&info.insights.continuity==null)continuity.checked=true
+        const message=!info.insights.enabled?'自动压缩已关闭。':r.paused?'该配置已暂停自动压缩，请核对原始会话后再解除暂停。':
+          r.eligible?'该配置已通过默认启用验证。':r.enabled?'本机试用中。':'当前配置未默认启用。'
+        health.textContent=r.unavailable||!r.tracked?'暂时无法记录本机压缩统计。'+(r.paused?'已暂停自动压缩，可关闭试用或手动压缩。':''):
+          message+' 已确认写入 '+r.commits+' / '+r.attempts+' 次，失败 '+r.failed+' 次，停止 '+r.stopped+
+          ' 次，未确认 '+r.uncertain+' 次，活跃 '+r.activeDays+' 天。'+
+          (r.failed?'其中超时 '+r.timeouts+' 次，空间不足 '+r.unfit+' 次。':'')+
+          (r.meanMs!=null?'摘要平均用时 '+(r.meanMs/1000).toFixed(1)+' 秒。':'')+
+          (r.known?'有用量的 '+r.known+' 次请求共 '+fmt(r.tokens)+' Token。':'')+
+          '仅在本机统计，不记录对话内容。'
+        reset.hidden=!r.paused||r.unavailable
+      }catch{health.textContent='暂时无法读取本地状态，请稍后再试。'}
+    }
+    panel.append(choice,label,option,hint,health,reset);syncPolicy()
+    void showHealth()
   }
   function priceEditor(parent,id,m){
     tokenPricing.set(info.prices||{})
@@ -420,21 +463,21 @@ const insights=(()=>{
       clear.disabled=!records.length;download.disabled=!all.length
       report.replaceChildren()
       if(!rows.length){report.append(el('p','usage-empty','这段时间内还没有请求记录'));return}
+      const requests=usageTotals.modelRequests(rows)
       const mean=k=>{
-        const values=rows.filter(r=>r[k]!=null)
+        const values=requests.filter(r=>r[k]!=null)
         return values.length?aggregate(values,k).value/values.length:null
       }
       const count=list=>showTotal(tokenCount(list),fmt)
       const headline=el('div','usage-cards')
-      const requests=rows.filter(r=>r.kind==='assistant')
-      const results=['成功','失败','中止'].map(s=>requests.filter(r=>r.outcome===s).length)
+      const results=['成功','失败','中止','未提交'].map(s=>requests.filter(r=>r.outcome===s).length)
       const metric=(title,summary,format)=>{
-        const {value,missing}=summary
-        const card=line(title,value==null?'未知':(missing?'≥ ':'')+format(value))
+        const {missing}=summary
+        const card=line(title,lowerBound(summary,format))
         if(missing)card.append(el('small','','缺 '+fmt(missing)+' 条'))
         return card
       }
-      headline.append(metric('总 Token',tokenCount(rows),fmt),line('成功 / 失败 / 中止',results.join(' / ')),
+      headline.append(metric('总 Token',tokenCount(rows),fmt),line('成功 / 失败 / 中止 / 未提交',results.join(' / ')),
         metric('预估费用',aggregate(rows,'cost'),money))
       const bars=el('div','usage-bars')
       const dayKey=t=>new Date(t).toLocaleDateString('sv-SE')
@@ -463,7 +506,7 @@ const insights=(()=>{
       const grid=el('div','usage-grid')
       keys.forEach((k,i)=>grid.append(line(labels[i],total(rows,k))))
       grid.append(line('平均首字',fmt(mean('first'))+' ms'),line('平均生成速度',fmt(mean('speed'),1)+' T/s'),
-        line('请求总时长',total(rows,'duration',n=>elapsedLabel(n).replace(/^用时 /,''))),line('请求次数',fmt(requests.length)))
+        line('请求总时长',total(requests,'duration',n=>elapsedLabel(n).replace(/^用时 /,''))),line('模型请求次数',fmt(requests.length)))
       report.append(headline,bars)
       if(dots.some(([,n])=>n.value===0||n.value==null||n.missing))report.append(el('small','usage-legend','– 无请求　 0 零用量　 ? 未知　 斜纹为已知小计'))
       report.append(grid)
@@ -480,5 +523,5 @@ const insights=(()=>{
     }
     await reload()
   }
-  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,event,render,beforeMessage,metrics,dashboard,policyDrawer,priceEditor}
+  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,event,render,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
 })()

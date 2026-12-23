@@ -5,7 +5,7 @@ const {pin}=require('./parameters.cjs')
 // Only a validated layout distinguishes the user's own text from appended files.
 function question(message,layout){
   if(!Number.isSafeInteger(layout?.question)||layout.question<1||layout.question>message.length)return ''
-  const text=message.slice(0,layout.question).trim()
+  const text=(layout.plain??message.slice(0,layout.question)).trim()
   if(text==='请分析附件。'&&(layout.files.length||layout.images.length))return ''
   return Array.from(text.slice(0,4000)).slice(0,2000).join('')
 }
@@ -17,13 +17,20 @@ function clean(value){
     .replace(/^[\s"'“‘「『`*]+|[\s"'”’」』`*。]+$/gu,'').replace(/[\p{Cc}\p{Cf}]/gu,'').replace(/\s+/g,' ').trim()
   return /[\p{L}\p{N}]/u.test(title)&&title.length<=42?title:''
 }
-function request(data,env,signal){
+function request(data,env,signal,onUsage){
   return new Promise((resolve,reject)=>{
     signal.throwIfAborted()
     const worker=new Worker(path.join(__dirname,'title-worker.mjs'),{workerData:data,env})
     const stop=()=>{worker.terminate();resolve('')}
     signal.addEventListener('abort',stop,{once:true})
-    worker.once('message',value=>{resolve(value);worker.terminate()})
+    worker.on('message',value=>{
+      if(value?.type==='usage'){
+        try{onUsage?.(value.metrics)}catch(error){reject(error);worker.terminate()}
+        return
+      }
+      resolve(value)
+      worker.terminate()
+    })
     worker.once('error',reject)
     worker.once('exit',()=>{signal.removeEventListener('abort',stop);resolve('')})
   })
@@ -83,4 +90,4 @@ function createTitles({library,save,rename,locked,record,generate=request}){
   }
   return {configure,matches,prepare,run,cancel}
 }
-module.exports={createTitles,question,clean}
+module.exports={createTitles,question,clean,request}

@@ -254,6 +254,95 @@ test('备份与导入保留附件边界，排除附件不改变普通文字和�
   assert.equal(clean.chats[0].entries.at(-1).message.content,q)
   assert.equal(records.text(chats.transcript(src.data,chat)[2].message),text)
 })
+test('阅读格式只展开已校验的路径快照，排除附件时不显示路径或正文',async t=>{
+  const src=create(t),chat=add(src),rows=chats.transcript(src.data,chat)
+  const records=require('./attachment-record.cjs')
+  const {message,attachmentLayout}=require('./ux-rules.js').compose('核对',[
+    {name:'资料.txt',path:'C:\\资料.txt',body:'<私有快照>',offset:1},{name:'目标.md',body:'已有正文'}])
+  rows[1].data=records.prepare(message,[],attachmentLayout)
+  rows[2].message.content=message
+  fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(rows,src.root))
+  const full=await chats.snapshot(src,all,async()=>{})
+  const clean=await chats.snapshot(src,{...all,attachments:false},async()=>{})
+  const broken=structuredClone(full)
+  broken.chats[0].entries[1].data.hash='invalid'
+  for(const format of ['html','md','txt']){
+    const out=readable(full,format)
+    assert.equal(out.split('私有快照').length,2)
+    assert.equal(out.split('已有正文').length,2)
+    if(format==='html')assert.match(out,/&lt;私有快照&gt;/)
+    assert.doesNotMatch(readable(clean,format),/资料\.txt|私有快照/)
+    assert.doesNotMatch(readable(broken,format),/私有快照/)
+  }
+})
+test('导入与恢复点恢复有效会话目标，忽略非法或超长目标',async t=>{
+  const src=create(t),progress=async()=>{}
+  for(const goal of ['  保留要求  ','长'.repeat(4000),'长'.repeat(4001),{text:'无效'}])add(src).goal=goal
+  for(const restore of [false,true]){
+    const dest=create(t),payload=await chats.snapshot(src,{...all,recovery:restore},progress)
+    await chats.apply(dest,payload,'copy',progress,restore)
+    assert.deepEqual(dest.library.chats.map(c=>c.goal),['保留要求','长'.repeat(4000),undefined,undefined])
+  }
+})
+test('全量压缩可导入，排除附件的备份也不能复活 context_edit 移除的提问',async t=>{
+  const src=create(t),dest=create(t),chat=add(src)
+  const rows=chats.transcript(src.data,chat)
+  rows.push({type:'context_edit',id:'edit',parentId:rows.at(-1).id,targetId:rows[2].id,replacement:null},
+    {type:'compaction',id:'full',parentId:'edit',summary:'FULL',firstKeptEntryId:'full',tokensBefore:200})
+  fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(rows,src.root))
+  const progress=async()=>{}
+  const full=await chats.snapshot(src,all,progress)
+  await chats.apply(dest,full,'copy',progress)
+  assert.deepEqual(chats.offlineMessages(dest.data,dest.library.chats[0]).map(m=>m.summary),['FULL'])
+  const stripped=await chats.snapshot(src,{...all,attachments:false},progress)
+  const copy=create(t)
+  await chats.apply(copy,stripped,'copy',progress)
+  assert.doesNotMatch(JSON.stringify(chats.offlineMessages(copy.data,copy.library.chats[0])),/Hello|secret/)
+})
+test('排除附件后助手、工具、自定义消息的编辑仍然屏蔽原文',async t=>{
+  const src=create(t),chat=add(src),dest=create(t)
+  const rows=chats.transcript(src.data,chat)
+  const append=e=>rows.push({...e,parentId:rows.at(-1).id})
+  append({type:'message',id:'tool',message:{role:'toolResult',content:'TOOL_HIDDEN',toolName:'read',toolCallId:'c'}})
+  append({type:'custom_message',id:'custom',customType:'note',content:'CUSTOM_HIDDEN'})
+  for(const targetId of [rows[3].id,'tool','custom'])
+    append({type:'context_edit',id:'edit-'+targetId,targetId,replacement:null})
+  fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(rows,src.root))
+  const progress=async()=>{}
+  const clean=await chats.snapshot(src,{...all,attachments:false},progress)
+  await chats.apply(dest,clean,'copy',progress)
+  const messages=chats.offlineMessages(dest.data,dest.library.chats[0])
+  assert.deepEqual(messages.map(m=>m.role),['user'])
+  assert.doesNotMatch(JSON.stringify(messages),/HIDDEN|reply|secret/)
+})
+test('导入与本机恢复只恢复当前分支的有效暂停和历史中断，不伪造成功回复的续接点',async t=>{
+  const src=create(t),chat=add(src),resume=require('./continuation.cjs')
+  const rows=chats.transcript(src.data,chat),user=rows[2].id,done=rows[3].id
+  rows.push({type:'message',id:'side',parentId:done,message:{role:'user',content:'sibling',timestamp:3}},
+    {type:'message',id:'current',parentId:done,message:{role:'user',content:'new',timestamp:4}},
+    {type:'message',id:'tool',parentId:'current',message:{role:'toolResult',content:'ok',timestamp:5}})
+  rows[3].message.stopReason='stop'
+  const pause={end:1000,paused:true}
+  const prior={end:500,paused:false,reason:'断开'}
+  chat.interruptions={[user]:prior,side:pause,missing:pause,[done]:pause,current:{end:-2,paused:true},tool:pause}
+  chat.paused=true
+  const progress=async()=>{}
+  for(const restore of [false,true])for(const last of ['tool','current']){
+    const dest=create(t)
+    fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(last==='tool'?rows:rows.slice(0,-1),src.root))
+    const payload=await chats.snapshot(src,{...all,recovery:restore},progress)
+    if(last==='current')payload.chats[0].interruptions={...chat.interruptions,current:pause}
+    await chats.apply(dest,payload,'copy',progress,restore)
+    const c=dest.library.chats[0],messages=require('./usage.cjs').entriesFor(dest.data,c)
+    assert.equal(c.paused,true)
+    assert.deepEqual(c.interruptions,{[user]:prior,[last]:pause})
+    assert.equal(resume.prepare(c,messages,last,2000).details.end,1000)
+  }
+  const dest=create(t),data=await chats.snapshot(src,all,progress)
+  data.chats[0].entries=rows.slice(0,4)
+  await chats.apply(dest,data,'copy',progress)
+  assert.equal(dest.library.chats[0].paused,undefined)
+})
 test('invalid session IDs, cyclic branches and interrupted writes leave existing history intact',async t=>{
   const c=create(t),entry=add(c),progress=async()=>{}
   const payload=await chats.snapshot(c,all,progress)

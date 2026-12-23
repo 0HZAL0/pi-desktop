@@ -80,6 +80,33 @@ test('标题工作线程复用自定义服务地址和请求头，不发送占�
   assert.equal(chat.title,'标题结果')
 })
 
+test('附件读取后下一轮超出窗口，保留第一轮用量且不计入未发送的请求',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-side-usage-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  let sent=0
+  const file={path:'pi-attachment:/table.txt',body:'表'.repeat(8192)}
+  const server=http.createServer((req,res)=>{
+    sent++;req.resume()
+    const tool_calls=[{index:0,id:'read',type:'function',function:{name:'read_attachment',arguments:JSON.stringify({path:file.path})}}]
+    res.writeHead(200,{'content-type':'text/event-stream'})
+    for(const [delta,finish_reason] of [[{role:'assistant',tool_calls},null],[{},'tool_calls']])
+      res.write('data: '+JSON.stringify({id:'step',object:'chat.completion.chunk',model:'tiny',choices:[{index:0,delta,finish_reason}],
+        usage:finish_reason?{prompt_tokens:111,completion_tokens:22,total_tokens:133}:undefined})+'\n\n')
+    res.end('data: [DONE]\n\n')
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(()=>server.close())
+  const providers=createProviders(dir,{}),steps=[]
+  const id=await providers.save({protocol:'gpt',name:'local',url:'http://127.0.0.1:'+server.address().port,models:[{id:'tiny',supportedLevels:['off']}]})
+  const [custom]=await providers.runtime('desktop-'+id)
+  await assert.rejects(require('./side-request.cjs').run({
+    kind:'plan',message:'参考 @'+file.path,attachments:[file],history:[],budget:{limit:4096,reserve:512},
+    model:{...model,provider:custom.provider,baseUrl:custom.config.baseUrl},custom,env:{...process.env,PI_CODING_AGENT_DIR:dir},
+    signal:AbortSignal.timeout(15000),record:m=>steps.push(m.usage.totalTokens)
+  }),/窗口/)
+  assert.equal(sent,1)
+  assert.deepEqual(steps,[133])
+})
 test('多个新会话排队生成标题，等待期间取消的会话不会发起请求',async()=>{
   const library={chats:[]},calls=[],release=[]
   const service=createTitles({library,save(){},rename(c,title){c.title=title},locked:()=>false,

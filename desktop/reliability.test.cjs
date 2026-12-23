@@ -52,11 +52,14 @@ test('only terminal workflow history may expire',async()=>{
 test('reply metrics and reasoning durations stay with each event in one millisecond',()=>{
   const history=['a','b'].map(entryId=>({role:'assistant',timestamp:123,entryId}))
   const rows=[{entryId:'b',input:92,output:8,speed:8,cost:.9,summaryMs:900},{entryId:'a',input:25,output:5,speed:5,cost:.25,summaryMs:250}].map(r=>({...r,stamp:123,kind:'assistant',cacheWrite:0,cacheRead:0}))
-  const answers=history.map(m=>({dataset:{summaryKey:'assistant:123:'+m.entryId,messageKey:'assistant:123:'+m.entryId},firstChild:{},querySelector(){},append(s){this.label=s}}))
+  const answers=history.map(m=>({dataset:{summaryKey:'assistant:123:'+m.entryId,messageKey:'assistant:123:'+m.entryId},firstChild:{},
+    querySelector(selector){if(selector==='.message-actions')return this},
+    insertBefore(metrics){this.label=metrics.textContent}}))
   const source=fs.readFileSync(require.resolve('./insights.js'),'utf8')
   const helpers=fs.existsSync(__dirname+'/message-identity.js')?require('./message-identity.js'):{}
   vm.runInNewContext(source.replace('return {get working()', 'stats={rows};history=messages;metrics();return {get working()'),{
-    messageIdentity:helpers,rows,messages:history,article:{querySelectorAll:()=>answers},el:(a,b,s)=>s,elapsedLabel:n=>n+'ms',
+    toolActivity:require('./tool-activity.js'),messageIdentity:helpers,rows,messages:history,article:{querySelectorAll:()=>answers},elapsedLabel:n=>n+'ms',
+    icon:()=>({}),el:(a,b,textContent='')=>({textContent,prepend(){},append(node){this.textContent+=node.textContent}}),
     tokenPricing:require('./prices.js'),usageTotals:require('./totals.js'),features:{enabled:()=>true},info:{insights:{currency:'USD'}}
   })
   assert.match(answers[0].label,/30 Token.*5 Token\/s.*\$0.25/)
@@ -167,6 +170,7 @@ test('same-millisecond live entries reopen, bind once and inherit only their own
   assert.equal(db.read().length,4)
   db.attachLiveIds(chats[2],messages)
   assert.deepEqual(messages.map(m=>m.liveId),['a0','a1'])
+  assert.deepEqual(messages.map(m=>m.durationMs),[1100,2100])
   assert.deepEqual(db.read('fork',messages.slice(1)).map(r=>[r.entryId,r.speed]),[['two',2.5]])
   assert.deepEqual(db.read('b',messages).map(r=>r.liveId),['b0','b1'])
 })

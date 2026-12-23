@@ -1,4 +1,4 @@
-// Standard text rates per million tokens (USD unless specified). Match full IDs only.
+// Standard text rates per million tokens (USD unless specified). Exact IDs take precedence.
 // Each entry in official-prices.json carries its own pricing source.
 const tokenPricing=(()=>{
   const keys=['input','output','cacheRead','cacheWrite']
@@ -7,7 +7,22 @@ const tokenPricing=(()=>{
     if(source?.startsWith('https://openrouter.ai/'))return 'OpenRouter'
     return '厂商资料'
   }
-  const lookup=id=>typeof id==='string'?rates.get(id.toLowerCase()):undefined
+  // DeepSeek returns dated version IDs for its stable API names. Match only
+  // known families and a real MMDD, never arbitrary provider or model suffixes.
+  function deepSeekBase(id){
+    if(typeof id!=='string')return
+    const key=id.toLowerCase()
+    if(key==='deepseek-v4.1-flash')return 'deepseek-flash'
+    const match=/^(deepseek-flash|deepseek-v4-flash|deepseek-v4-pro|(?:deepseek-ai\/)?deepseek-v4\.1-flash)-(\d{2})(\d{2})$/.exec(key)
+    if(!match)return
+    const [,base,month,day]=match
+    if(!(day>0&&day<=[31,29,31,30,31,30,31,31,30,31,30,31][month-1]))return
+    return base==='deepseek-v4.1-flash'?'deepseek-flash':base
+  }
+  function lookup(id){
+    if(typeof id!=='string')return
+    return rates.get(id.toLowerCase())??rates.get(deepSeekBase(id))
+  }
   let rates
   const set=items=>{rates=new Map(Object.entries(items).map(([id,r])=>[id.toLowerCase(),r]))}
   set(typeof module!=='undefined'?require('./official-prices.json').items:{})
@@ -69,7 +84,7 @@ const tokenPricing=(()=>{
     }
     return cost/1e6
   }
-  return {set,automatic,clean,estimate,keys,sourceLabel,lookup}
+  return {set,automatic,clean,estimate,keys,sourceLabel,lookup,deepSeekBase}
 })()
 if(typeof module!=='undefined')module.exports=tokenPricing
 

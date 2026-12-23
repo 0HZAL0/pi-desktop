@@ -158,6 +158,50 @@ const motion = (() => {
       if(Object.keys(from).length)play(node,[from,to],235)
     }
   }
+  // Synchronous menus are populated and positioned by their opening handlers.
+  // Measure once before paint, after the native popover has entered the top layer.
+  const openings=new WeakMap()
+  document.addEventListener('beforetoggle',event=>{
+    const menu=event.target
+    if(!menu.matches('[popover="auto"]:not(.action-confirm)'))return
+    if(openings.has(menu))cancelAnimationFrame(openings.get(menu))
+    openings.delete(menu)
+    if(event.newState==='closed'){
+      // Reversing during expansion must not keep growing the fading menu.
+      const size=running.get(menu)
+      if(size){
+        size.pause()
+        menu.addEventListener('toggle',()=>afterClose(menu,()=>{
+          if(running.get(menu)===size)cancel(menu)
+        }),{once:true})
+      }
+      return
+    }
+    cancel(menu)
+    // Checkpoints have a real empty shell, measured when the request settles.
+    if(menu.id==='changes-menu'||!document.body.classList.contains('motion'))return
+    openings.set(menu,requestAnimationFrame(()=>{
+      openings.delete(menu)
+      if(!menu.matches(':popover-open')||running.has(menu)||!menu.firstElementChild)return
+      const height=menu.offsetHeight
+      const list=menu.querySelector(':scope > :is(#model-list,#assistant-list,.slash-options,.attachment-options)')
+      // Keep search / fixed actions visible. A menu without a heading
+      // starts with its first row, including the attachment menu's first action.
+      const row=list?.matches('.attachment-options,.slash-options')?list.firstElementChild:null
+      const meter=menu.id==='context-card'
+      const first=meter?menu.firstElementChild:menu.querySelector('button')||menu.firstElementChild
+      const base=list?height-list.offsetHeight+(row?.offsetHeight||0):
+        first.offsetHeight+height-menu.clientHeight+2*parseFloat(getComputedStyle(menu).paddingTop)
+      if(height-base<2)return
+      // The meter's inline editor can expand during the same frame as the card.
+      const from={height:base+'px'},to={height:meter?'auto':height+'px'}
+      if(menu.dataset.above==='true'){
+        from.top=menu.offsetTop+height-base+'px'
+        to.top=menu.offsetTop+'px'
+      }
+      play(menu,[from,to],235)
+    }))
+  },true)
   function selection(group){
     const active=group?.querySelector('[aria-pressed=true]')
     if(!active||!document.body.classList.contains('motion'))return ()=>{}

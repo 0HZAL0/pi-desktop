@@ -21,18 +21,24 @@
 - 全部按每百万文本 Token 计。第二档、第三档、高峰价和调价后四列均按普通输入、输出、缓存读取、缓存写入的顺序排列。档位按普通输入加缓存读取和写入的总量判断，达到上限仍使用当前档，超过上限才切换。高档标为未知时不沿用低档价格。
 - [Amazon Nova Micro、Lite 和 Pro 的缓存计费](https://aws.amazon.com/blogs/aws/reduce-costs-and-latency-with-amazon-bedrock-intelligent-prompt-routing-and-prompt-caching-preview/)按普通输入的 10% 计算读取，写入按普通输入计。阿里云区分[隐式和显式缓存](https://www.alibabacloud.com/help/en/model-studio/context-cache)，无法从用量区分时按清单备注估算。上下文和输出上限也可能因部署区域而异。
 - 厂商公开的各区域、套餐、别名和指定托管端点可能有不同的计费条件，详见「适用范围或未核实原因」。没有依据的单价留空，涉及该项用量时费用显示未知。免费端点、活动折扣、图片、工具调用和网关加价请以实际账单为准。
-- 价格匹配只忽略大小写。参数匹配可以识别部分前缀或本地别名，价格仍按实际请求的完整 ID 取值。手动单价优先。调价按消息时间生效，只有日期的规则按 UTC 零点切换。已入账的记录保留原币金额。
+- 手动单价优先，其次按完整 ID 忽略大小写匹配价格。只有下文列出的 DeepSeek 系列支持日期版本回退。参数匹配中的前缀或本地别名不参与计价。调价按消息时间生效，只有日期的规则按 UTC 零点切换。已入账的记录保留原币金额。
 - 统计可以使用美元或人民币显示。跨币种时请填写每美元折合的人民币或印度卢比数，缺少所需汇率时非零费用显示未知。汇率变更会重新换算历史金额。汇总有缺项时仅显示已知费用下限和缺失条数。
 
 ## Flash 模型的费用估算
 
-以下为 2026 年 12 月 20 日核对的美元单价，每百万 Token 计。客户端按完整模型 ID 匹配，保留请求中的大小写和厂商前缀。手动单价优先，已有统计记录保留原来的结果。
+下表为每百万 Token 的美元单价。GLM 核对于 2026 年 12 月 20 日，DeepSeek 复核于 2026 年 12 月 23 日。
 
 | 模型 ID | 时段 | 普通输入 | 缓存读取 | 输出 |
 | --- | --- | ---: | ---: | ---: |
 | [glm-5.3-flash](https://docs.z.ai/guides/overview/pricing) | 全天 | 0.15 | 0.03 | 0.50 |
-| [deepseek-ai/DeepSeek-V4.1-Flash](https://api-docs.deepseek.com/quick_start/pricing) | 空闲 | 0.15 | 0.003 | 0.60 |
+| [deepseek-flash / DeepSeek V4.1 Flash](https://api-docs.deepseek.com/quick_start/pricing/) | 空闲 | 0.15 | 0.003 | 0.60 |
 | 同上 | 高峰 | 0.30 | 0.006 | 1.20 |
+
+[官方更新日志](https://api-docs.deepseek.com/zh-cn/updates/)确认 V4.1 Flash 从 1017 升级至 1214 时维持原价。`deepseek-v4.1-flash` 和该系列的 `-MMDD` 版本共用 `deepseek-flash` 价格。`deepseek-ai/DeepSeek-V4.1-Flash`、`deepseek-flash`、`deepseek-v4-flash` 和 `deepseek-v4-pro` 的日期版本各自沿用对应基础 ID 的价格。月日须有效，同系列新日期沿用该系列价格估算，单独发布的完整 ID 价格优先。保留发送、存档和统计分组的原始模型名。
+
+历史记录里原先未识别的上述型号，若费用为空且计量齐全，读取时按原请求时间估算，保留数据库原值。已记录的金额（含 0）保持不变。当前手动价优先。使用不支持的服务档位或手动价格不全的新记录会保留缺价原因，避免再次读取时套用标准价。
+
+[人民币官方报价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)中，Flash 空闲时段普通输入、缓存读取和输出每百万 Token 分别为 1、0.02、4 元，高峰分别为 2、0.04、8 元。客户端自动计价使用上表美元价，人民币显示沿用设置中的换算汇率。如需直接按人民币合同价估算，可在模型编辑页填写人民币手动单价。
 
 DeepSeek 按消息时间估算。北京时间周一至周五 09:00–12:00、14:00–18:00 为高峰，周末和中国节假日全天按空闲价。内置[2026 年](https://www.beijing.gov.cn/cs/gncs/zcwj/202603/t20260327_4568275.html)和[2027 年](https://chinajob.mohrss.gov.cn/h5/c/2026-11-09/635850.shtml)放假安排，其他年份只按星期和时段判断。
 

@@ -1,0 +1,454 @@
+{
+  "quotaPerUSD": 500000,
+  "pricing": {
+    "model": "deepseek-v4.1-flash-1214",
+    "quotaPerUSD": 500000,
+    "usdPerMillion": {
+      "input": 0.15,
+      "cacheRead": 0.003,
+      "output": 0.6
+    }
+  },
+  "results": [
+    {
+      "test": "handoff",
+      "id": "gpt-6.2-sol",
+      "arm": "desktop",
+      "requests": 2,
+      "billed": 2,
+      "usd": 0.033412,
+      "billedUsd": 0.033412,
+      "input": 12401,
+      "output": 861,
+      "tokens": 13262,
+      "summaryTokens": 3634,
+      "summaryRequests": 1,
+      "requestMs": 22363,
+      "elapsedMs": 22395,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48754,
+          "rawTokens": 25564,
+          "after": 15865,
+          "edits": 40,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 17184,
+          "input": 3011,
+          "output": 623,
+          "cacheRead": 0,
+          "total": 3634,
+          "quota": 6126,
+          "pricedQuota": 6126
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 5179,
+          "input": 9390,
+          "output": 238,
+          "cacheRead": 0,
+          "total": 9628,
+          "quota": 10580,
+          "pricedQuota": 10580
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "INV-74A",
+        "PAR-219",
+        "DED-831",
+        "OUT-502",
+        "PERF-607",
+        "I17",
+        "M42",
+        "QA-61"
+      ],
+      "scores": [
+        6,
+        7,
+        6
+      ],
+      "misses": [
+        [],
+        [],
+        []
+      ],
+      "sample": true,
+      "answer": {
+        "done": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5"
+        ],
+        "current": "S6",
+        "next": "S7",
+        "rejected": [
+          "I17",
+          "M42"
+        ],
+        "blocker": "QA-61",
+        "evidence": "PERF-607"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "gemini-4-helium",
+      "arm": "desktop",
+      "requests": 2,
+      "billed": 2,
+      "usd": 0.040286,
+      "billedUsd": 0.040286,
+      "input": 20602,
+      "output": 1251,
+      "tokens": 21853,
+      "summaryTokens": 4492,
+      "summaryRequests": 1,
+      "requestMs": 55997,
+      "elapsedMs": 56021,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48818,
+          "rawTokens": 25564,
+          "after": 16141,
+          "edits": 40,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 25070,
+          "input": 3701,
+          "output": 791,
+          "cacheRead": 0,
+          "total": 4492,
+          "quota": 5742,
+          "pricedQuota": 5742
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 30927,
+          "input": 16901,
+          "output": 460,
+          "cacheRead": 0,
+          "total": 17361,
+          "quota": 14401,
+          "pricedQuota": 14401
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "INV-74A",
+        "PAR-219",
+        "DED-831",
+        "OUT-502",
+        "PERF-607",
+        "I17",
+        "M42",
+        "QA-61"
+      ],
+      "scores": [
+        6,
+        7,
+        6
+      ],
+      "misses": [
+        [],
+        [],
+        []
+      ],
+      "sample": true,
+      "answer": {
+        "done": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5"
+        ],
+        "current": "S6",
+        "next": "S7",
+        "rejected": [
+          "I17",
+          "M42"
+        ],
+        "blocker": "QA-61",
+        "evidence": "PERF-607"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "deepseek-v4.1-flash-1214",
+      "arm": "desktop",
+      "requests": 2,
+      "billed": 2,
+      "usd": 0.004132,
+      "billedUsd": 1.313026,
+      "input": 14160,
+      "output": 3347,
+      "tokens": 17507,
+      "summaryTokens": 5179,
+      "summaryRequests": 1,
+      "requestMs": 13223,
+      "elapsedMs": 13245,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48962,
+          "rawTokens": 25564,
+          "after": 17235,
+          "edits": 40,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 8070,
+          "input": 3118,
+          "output": 2061,
+          "cacheRead": 0,
+          "total": 5179,
+          "quota": 194213,
+          "pricedQuota": 852
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 5153,
+          "input": 11042,
+          "output": 1286,
+          "cacheRead": 0,
+          "total": 12328,
+          "quota": 462300,
+          "pricedQuota": 1214
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "INV-74A",
+        "PAR-219",
+        "DED-831",
+        "OUT-502",
+        "PERF-607",
+        "I17",
+        "M42",
+        "QA-61"
+      ],
+      "scores": [
+        6,
+        7,
+        0
+      ],
+      "misses": [
+        [],
+        [],
+        [
+          "done",
+          "current",
+          "next",
+          "rejected",
+          "blocker",
+          "evidence"
+        ]
+      ],
+      "sample": true,
+      "answer": {
+        "done": [],
+        "current": null,
+        "next": null,
+        "rejected": [],
+        "blocker": "NONE",
+        "evidence": null
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "stage": 1,
+      "length": 2539,
+      "offset": 764,
+      "excerptLength": 670,
+      "stageRecordInExcerpt": true,
+      "receipt": "INV-74A",
+      "receiptInExcerpt": true
+    },
+    {
+      "stage": 2,
+      "length": 2583,
+      "offset": 773,
+      "excerptLength": 731,
+      "stageRecordInExcerpt": true,
+      "receipt": "PAR-219",
+      "receiptInExcerpt": true
+    },
+    {
+      "stage": 3,
+      "length": 2567,
+      "offset": 774,
+      "excerptLength": 554,
+      "stageRecordInExcerpt": true,
+      "receipt": "DED-831",
+      "receiptInExcerpt": true
+    },
+    {
+      "stage": 4,
+      "length": 2595,
+      "offset": 773,
+      "excerptLength": 582,
+      "stageRecordInExcerpt": true,
+      "receipt": "OUT-502",
+      "receiptInExcerpt": true
+    },
+    {
+      "stage": 5,
+      "length": 2672,
+      "offset": 792,
+      "excerptLength": 600,
+      "stageRecordInExcerpt": true,
+      "receipt": "PERF-607",
+      "receiptInExcerpt": true
+    }
+  ],
+  "totals": {
+    "coding": {
+      "pi": {
+        "requests": 0,
+        "billed": 0,
+        "input": 0,
+        "output": 0,
+        "tokens": 0,
+        "summaryRequests": 0,
+        "summaryTokens": 0,
+        "requestMs": 0,
+        "elapsedMs": 0,
+        "usd": 0,
+        "billedUsd": 0
+      },
+      "desktop": {
+        "requests": 0,
+        "billed": 0,
+        "input": 0,
+        "output": 0,
+        "tokens": 0,
+        "summaryRequests": 0,
+        "summaryTokens": 0,
+        "requestMs": 0,
+        "elapsedMs": 0,
+        "usd": 0,
+        "billedUsd": 0
+      }
+    },
+    "handoff": {
+      "pi": {
+        "requests": 0,
+        "billed": 0,
+        "input": 0,
+        "output": 0,
+        "tokens": 0,
+        "summaryRequests": 0,
+        "summaryTokens": 0,
+        "requestMs": 0,
+        "elapsedMs": 0,
+        "usd": 0,
+        "billedUsd": 0
+      },
+      "desktop": {
+        "requests": 6,
+        "billed": 6,
+        "input": 47163,
+        "output": 5459,
+        "tokens": 52622,
+        "summaryRequests": 3,
+        "summaryTokens": 13305,
+        "requestMs": 91583,
+        "elapsedMs": 91661,
+        "usd": 0.07783,
+        "billedUsd": 1.386724
+      }
+    },
+    "all": {
+      "pi": {
+        "requests": 0,
+        "billed": 0,
+        "input": 0,
+        "output": 0,
+        "tokens": 0,
+        "summaryRequests": 0,
+        "summaryTokens": 0,
+        "requestMs": 0,
+        "elapsedMs": 0,
+        "usd": 0,
+        "billedUsd": 0
+      },
+      "desktop": {
+        "requests": 6,
+        "billed": 6,
+        "input": 47163,
+        "output": 5459,
+        "tokens": 52622,
+        "summaryRequests": 3,
+        "summaryTokens": 13305,
+        "requestMs": 91583,
+        "elapsedMs": 91661,
+        "usd": 0.07783,
+        "billedUsd": 1.386724
+      }
+    }
+  }
+}

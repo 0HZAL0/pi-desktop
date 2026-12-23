@@ -1,7 +1,7 @@
 function showSidebarMenu(event,row,{session,folder}){
   event.preventDefault()
   by('session-menu')?.hidePopover()
-  const menu=el('div','')
+  const menu=el('div','session-menu')
   menu.id='session-menu'
   menu.popover='auto'
   const project=!!folder
@@ -16,13 +16,16 @@ function showSidebarMenu(event,row,{session,folder}){
     if(e.newState!=='closed')return
     controller.abort()
     row.classList.remove('menu-open')
+    menu.inert=true
     menu.removeAttribute('id')
-    queueMicrotask(()=>menu.remove())
+    queueMicrotask(()=>motion.afterClose(menu,()=>menu.remove()))
   }
   function position(){
     const {offsetWidth:w,offsetHeight:h}=menu
+    const above=y+2+h>innerHeight-8
+    menu.dataset.above=String(above)
     menu.style.left=Math.max(8,Math.min(x+2,innerWidth-w-8))+'px'
-    menu.style.top=Math.max(8,y+2+h<=innerHeight-8?y+2:y-h-2)+'px'
+    menu.style.top=Math.max(8,above?y-h-2:y+2)+'px'
   }
   function item(symbol,label,run,stay=false){
     const b=button(symbol,label,async()=>{

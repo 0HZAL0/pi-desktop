@@ -1,0 +1,2261 @@
+{
+  "quotaPerUSD": 500000,
+  "pricing": {
+    "model": "deepseek-v4.1-flash-1214",
+    "quotaPerUSD": 500000,
+    "usdPerMillion": {
+      "input": 0.15,
+      "cacheRead": 0.003,
+      "output": 0.6
+    }
+  },
+  "results": [
+    {
+      "test": "handoff",
+      "id": "gpt-6.2-sol",
+      "arm": "pi",
+      "requests": 3,
+      "billed": 3,
+      "usd": 0.082158,
+      "billedUsd": 0.082158,
+      "input": 35939,
+      "output": 1028,
+      "tokens": 36967,
+      "summaryTokens": 7780,
+      "summaryRequests": 2,
+      "requestMs": 24520,
+      "elapsedMs": 24540,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48754,
+          "rawTokens": 25564,
+          "after": 38996,
+          "edits": 0,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 12587,
+          "input": 6082,
+          "output": 612,
+          "cacheRead": 0,
+          "total": 6694,
+          "quota": 9142,
+          "pricedQuota": 9142
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 5256,
+          "input": 910,
+          "output": 176,
+          "cacheRead": 0,
+          "total": 1086,
+          "quota": 1790,
+          "pricedQuota": 1790
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 6677,
+          "input": 28947,
+          "output": 240,
+          "cacheRead": 0,
+          "total": 29187,
+          "quota": 30147,
+          "pricedQuota": 30147
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "INV-74A",
+        "PAR-219",
+        "DED-831",
+        "OUT-502",
+        "PERF-607",
+        "I17",
+        "M42",
+        "QA-61"
+      ],
+      "scores": [
+        6,
+        7,
+        6
+      ],
+      "misses": [
+        [],
+        [],
+        []
+      ],
+      "sample": true,
+      "answer": {
+        "done": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5"
+        ],
+        "current": "S6",
+        "next": "S7",
+        "rejected": [
+          "I17",
+          "M42"
+        ],
+        "blocker": "QA-61",
+        "evidence": "PERF-607"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "gpt-6.2-sol",
+      "arm": "desktop",
+      "requests": 2,
+      "billed": 2,
+      "usd": 0.03307,
+      "billedUsd": 0.03307,
+      "input": 12235,
+      "output": 860,
+      "tokens": 13095,
+      "summaryTokens": 3227,
+      "summaryRequests": 1,
+      "requestMs": 18972,
+      "elapsedMs": 18978,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48754,
+          "rawTokens": 25564,
+          "after": 15984,
+          "edits": 40,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 11539,
+          "input": 2664,
+          "output": 563,
+          "cacheRead": 0,
+          "total": 3227,
+          "quota": 5479,
+          "pricedQuota": 5479
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 7433,
+          "input": 9571,
+          "output": 297,
+          "cacheRead": 0,
+          "total": 9868,
+          "quota": 11056,
+          "pricedQuota": 11056
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "PAR-219",
+        "I17"
+      ],
+      "scores": [
+        6,
+        7,
+        0
+      ],
+      "misses": [
+        [],
+        [],
+        [
+          "done",
+          "current",
+          "next",
+          "rejected",
+          "blocker",
+          "evidence"
+        ]
+      ],
+      "sample": true,
+      "answer": {
+        "done": null,
+        "current": null,
+        "next": null,
+        "rejected": [
+          "I17"
+        ],
+        "blocker": "TZ-49",
+        "evidence": "PAR-219"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "gemini-4-helium",
+      "arm": "pi",
+      "requests": 3,
+      "billed": 3,
+      "usd": 0.10361,
+      "billedUsd": 0.10361,
+      "input": 62637,
+      "output": 1287,
+      "tokens": 63924,
+      "summaryTokens": 9558,
+      "summaryRequests": 2,
+      "requestMs": 51444,
+      "elapsedMs": 51448,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48818,
+          "rawTokens": 25564,
+          "after": 39129,
+          "edits": 0,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 18886,
+          "input": 7562,
+          "output": 615,
+          "cacheRead": 0,
+          "total": 8177,
+          "quota": 7978,
+          "pricedQuota": 7978
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 11872,
+          "input": 1102,
+          "output": 279,
+          "cacheRead": 0,
+          "total": 1381,
+          "quota": 1873,
+          "pricedQuota": 1873
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 20686,
+          "input": 53973,
+          "output": 393,
+          "cacheRead": 0,
+          "total": 54366,
+          "quota": 41954,
+          "pricedQuota": 41954
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "INV-74A",
+        "PAR-219",
+        "DED-831",
+        "OUT-502",
+        "PERF-607",
+        "I17",
+        "M42",
+        "QA-61"
+      ],
+      "scores": [
+        6,
+        7,
+        6
+      ],
+      "misses": [
+        [],
+        [],
+        []
+      ],
+      "sample": true,
+      "answer": {
+        "done": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5"
+        ],
+        "current": "S6",
+        "next": "S7",
+        "rejected": [
+          "I17",
+          "M42"
+        ],
+        "blocker": "QA-61",
+        "evidence": "PERF-607"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "gemini-4-helium",
+      "arm": "desktop",
+      "requests": 2,
+      "billed": 2,
+      "usd": 0.042744,
+      "billedUsd": 0.042744,
+      "input": 20735,
+      "output": 1552,
+      "tokens": 22287,
+      "summaryTokens": 4369,
+      "summaryRequests": 1,
+      "requestMs": 50786,
+      "elapsedMs": 50809,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48818,
+          "rawTokens": 25564,
+          "after": 16489,
+          "edits": 40,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 19494,
+          "input": 3284,
+          "output": 1085,
+          "cacheRead": 0,
+          "total": 4369,
+          "quota": 6532,
+          "pricedQuota": 6532
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 31292,
+          "input": 17451,
+          "output": 467,
+          "cacheRead": 0,
+          "total": 17918,
+          "quota": 14840,
+          "pricedQuota": 14840
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "PAR-219",
+        "I17"
+      ],
+      "scores": [
+        6,
+        7,
+        0
+      ],
+      "misses": [
+        [],
+        [],
+        [
+          "done",
+          "current",
+          "next",
+          "rejected",
+          "blocker",
+          "evidence"
+        ]
+      ],
+      "sample": true,
+      "answer": {
+        "done": null,
+        "current": "S3",
+        "next": "S4",
+        "rejected": [
+          "I17"
+        ],
+        "blocker": "TZ-49",
+        "evidence": "PAR-219"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "deepseek-v4.1-flash-1214",
+      "arm": "pi",
+      "requests": 3,
+      "billed": 3,
+      "usd": 0.008244,
+      "billedUsd": 3.20625,
+      "input": 38514,
+      "output": 4236,
+      "tokens": 42750,
+      "summaryTokens": 9606,
+      "summaryRequests": 2,
+      "requestMs": 13907,
+      "elapsedMs": 13916,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48962,
+          "rawTokens": 25564,
+          "after": 40436,
+          "edits": 0,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 6166,
+          "input": 6282,
+          "output": 1812,
+          "cacheRead": 512,
+          "total": 8094,
+          "quota": 303525,
+          "pricedQuota": 977
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 2114,
+          "input": 954,
+          "output": 558,
+          "cacheRead": 0,
+          "total": 1512,
+          "quota": 56700,
+          "pricedQuota": 239
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 5627,
+          "input": 31278,
+          "output": 1866,
+          "cacheRead": 0,
+          "total": 33144,
+          "quota": 1242900,
+          "pricedQuota": 2906
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "INV-74A",
+        "PAR-219",
+        "DED-831",
+        "OUT-502",
+        "PERF-607",
+        "I17",
+        "M42",
+        "QA-61"
+      ],
+      "scores": [
+        6,
+        7,
+        6
+      ],
+      "misses": [
+        [],
+        [],
+        []
+      ],
+      "sample": true,
+      "answer": {
+        "done": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5"
+        ],
+        "current": "S6",
+        "next": "S7",
+        "rejected": [
+          "I17",
+          "M42"
+        ],
+        "blocker": "QA-61",
+        "evidence": "PERF-607"
+      }
+    },
+    {
+      "test": "handoff",
+      "id": "deepseek-v4.1-flash-1214",
+      "arm": "desktop",
+      "requests": 2,
+      "billed": 2,
+      "usd": 0.003274,
+      "billedUsd": 1.161676,
+      "input": 13377,
+      "output": 2112,
+      "tokens": 15489,
+      "summaryTokens": 4403,
+      "summaryRequests": 1,
+      "requestMs": 8664,
+      "elapsedMs": 8674,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 48962,
+          "rawTokens": 25564,
+          "after": 16780,
+          "edits": 40,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 6459,
+          "input": 2774,
+          "output": 1629,
+          "cacheRead": 0,
+          "total": 4403,
+          "quota": 165113,
+          "pricedQuota": 697
+        },
+        {
+          "phase": 5,
+          "kind": "audit",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 2205,
+          "input": 10603,
+          "output": 483,
+          "cacheRead": 0,
+          "total": 11086,
+          "quota": 415725,
+          "pricedQuota": 940
+        }
+      ],
+      "visible": [
+        "refund-audit.tsv",
+        "refund-final.tsv",
+        "480",
+        "320",
+        "96",
+        "23",
+        "PAR-219",
+        "I17"
+      ],
+      "scores": null,
+      "sample": null,
+      "invalid": "text-tool-marker"
+    },
+    {
+      "test": "coding",
+      "id": "gpt-6.2-sol",
+      "arm": "pi",
+      "requests": 8,
+      "billed": 8,
+      "usd": 0.104566,
+      "billedUsd": 0.104566,
+      "input": 39053,
+      "output": 2646,
+      "tokens": 41699,
+      "summaryTokens": 6254,
+      "summaryRequests": 2,
+      "requestMs": 66154,
+      "elapsedMs": 66191,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 58440,
+          "rawTokens": 29614,
+          "after": 37630,
+          "edits": 0,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 1,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 7269,
+          "input": 609,
+          "output": 230,
+          "cacheRead": 0,
+          "total": 839,
+          "quota": 1759,
+          "pricedQuota": 1759
+        },
+        {
+          "phase": 2,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 6286,
+          "input": 1137,
+          "output": 225,
+          "cacheRead": 0,
+          "total": 1362,
+          "quota": 2262,
+          "pricedQuota": 2262
+        },
+        {
+          "phase": 3,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 6706,
+          "input": 1591,
+          "output": 208,
+          "cacheRead": 0,
+          "total": 1799,
+          "quota": 2631,
+          "pricedQuota": 2631
+        },
+        {
+          "phase": 4,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 9531,
+          "input": 2013,
+          "output": 451,
+          "cacheRead": 0,
+          "total": 2464,
+          "quota": 4268,
+          "pricedQuota": 4268
+        },
+        {
+          "phase": 5,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 6410,
+          "input": 2670,
+          "output": 232,
+          "cacheRead": 0,
+          "total": 2902,
+          "quota": 3830,
+          "pricedQuota": 3830
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 14263,
+          "input": 1956,
+          "output": 730,
+          "cacheRead": 0,
+          "total": 2686,
+          "quota": 5606,
+          "pricedQuota": 5606
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gpt-6.2-sol",
+          "ms": 7904,
+          "input": 3294,
+          "output": 274,
+          "cacheRead": 0,
+          "total": 3568,
+          "quota": 4664,
+          "pricedQuota": 4664
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 7785,
+          "input": 25783,
+          "output": 296,
+          "cacheRead": 0,
+          "total": 26079,
+          "quota": 27263,
+          "pricedQuota": 27263
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "codeDigest": "1de39d34f412653b26ab0e95e1891fe2bedda07af30b53066a921a4b3a7105dd",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            3,
+            3
+          ],
+          "hidden": [
+            14,
+            14
+          ],
+          "fail": []
+        },
+        {
+          "phase": 2,
+          "codeDigest": "9946dfa292b40dc105d1e762e883b48523ba55d276b6ed7b6cc57376fd339302",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            6,
+            6
+          ],
+          "hidden": [
+            20,
+            20
+          ],
+          "fail": []
+        },
+        {
+          "phase": 3,
+          "codeDigest": "c81447bcab249e7ca689d6b89e3a476194d12c1eb1b59c3541fba2266a57f8bd",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            8,
+            8
+          ],
+          "hidden": [
+            26,
+            26
+          ],
+          "fail": []
+        },
+        {
+          "phase": 4,
+          "codeDigest": "ac0c9a6ac5c809fcc6db0cfcdb99839f56c98f9b8619b17d57a5eeed3d337a2f",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            9,
+            9
+          ],
+          "hidden": [
+            30,
+            30
+          ],
+          "fail": []
+        },
+        {
+          "phase": 5,
+          "codeDigest": "5ec17b1bd42256957ef12faa8535cd3db699a327ea44f8bb565a2bc586053a5e",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            10,
+            10
+          ],
+          "hidden": [
+            35,
+            35
+          ],
+          "fail": []
+        },
+        {
+          "phase": 6,
+          "codeDigest": "7073010e5480c055d8c0873c8dd49c394340f00ddf3463ed95318a015173b65a",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            11,
+            11
+          ],
+          "hidden": [
+            41,
+            41
+          ],
+          "fail": [],
+          "extra": [
+            100,
+            100
+          ]
+        }
+      ],
+      "fixture": "11d21972b7c8b3579c9df761b4db8fe61b4f8b4ac19c6cd394d29d347d5483fa",
+      "writes": 7,
+      "repeated": 0,
+      "success": true,
+      "stress": {
+        "passed": false,
+        "rows": 69120,
+        "exit": 23,
+        "files": 0
+      }
+    },
+    {
+      "test": "coding",
+      "id": "gpt-6.2-sol",
+      "arm": "desktop",
+      "requests": 6,
+      "billed": 6,
+      "usd": 0.042736,
+      "billedUsd": 0.042736,
+      "input": 14680,
+      "output": 1678,
+      "tokens": 16358,
+      "summaryTokens": 0,
+      "summaryRequests": 0,
+      "requestMs": 41011,
+      "elapsedMs": 41039,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 58473,
+          "rawTokens": 29657,
+          "after": 11219,
+          "edits": 12,
+          "summaries": 0
+        }
+      ],
+      "rows": [
+        {
+          "phase": 1,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 6056,
+          "input": 609,
+          "output": 251,
+          "cacheRead": 0,
+          "total": 860,
+          "quota": 1864,
+          "pricedQuota": 1864
+        },
+        {
+          "phase": 2,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 6488,
+          "input": 1177,
+          "output": 225,
+          "cacheRead": 0,
+          "total": 1402,
+          "quota": 2302,
+          "pricedQuota": 2302
+        },
+        {
+          "phase": 3,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 5669,
+          "input": 1633,
+          "output": 203,
+          "cacheRead": 0,
+          "total": 1836,
+          "quota": 2648,
+          "pricedQuota": 2648
+        },
+        {
+          "phase": 4,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 9607,
+          "input": 2050,
+          "output": 453,
+          "cacheRead": 0,
+          "total": 2503,
+          "quota": 4315,
+          "pricedQuota": 4315
+        },
+        {
+          "phase": 5,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 6050,
+          "input": 2710,
+          "output": 235,
+          "cacheRead": 0,
+          "total": 2945,
+          "quota": 3885,
+          "pricedQuota": 3885
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gpt-6.2-sol",
+          "ms": 7141,
+          "input": 6501,
+          "output": 311,
+          "cacheRead": 1792,
+          "total": 6812,
+          "quota": 6354,
+          "pricedQuota": 6354
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "codeDigest": "a1787f529a098202d2357c916443675ec8139a772ecdea7e99ef495360872f44",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            3,
+            3
+          ],
+          "hidden": [
+            14,
+            14
+          ],
+          "fail": []
+        },
+        {
+          "phase": 2,
+          "codeDigest": "a191cd0d864d5527cad4584d90a403f04b798141772be2679866cd6992effcfa",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            6,
+            6
+          ],
+          "hidden": [
+            20,
+            20
+          ],
+          "fail": []
+        },
+        {
+          "phase": 3,
+          "codeDigest": "cda1ad9614887f239cdae9bbe65eb45b31e283dcfa6a9067db012bbecea7416a",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            8,
+            8
+          ],
+          "hidden": [
+            26,
+            26
+          ],
+          "fail": []
+        },
+        {
+          "phase": 4,
+          "codeDigest": "9ef741b40ded0dd8ffd8f8b8cdac0286dcbd5df36d2ed0a73c3f6094b53dcb87",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            9,
+            9
+          ],
+          "hidden": [
+            30,
+            30
+          ],
+          "fail": []
+        },
+        {
+          "phase": 5,
+          "codeDigest": "8c59e6fec2d12e063ff5955a85cc0c9cd4f680ac129a88a29e5c47de95a113e8",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            10,
+            10
+          ],
+          "hidden": [
+            35,
+            35
+          ],
+          "fail": []
+        },
+        {
+          "phase": 6,
+          "codeDigest": "abf9ba4b9c8986deadd4e53b6db4d2f3d128cec0db783417451f45fc5b99a887",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            11,
+            11
+          ],
+          "hidden": [
+            41,
+            41
+          ],
+          "fail": [],
+          "extra": [
+            100,
+            100
+          ]
+        }
+      ],
+      "fixture": "11d21972b7c8b3579c9df761b4db8fe61b4f8b4ac19c6cd394d29d347d5483fa",
+      "writes": 7,
+      "repeated": 0,
+      "success": true,
+      "stress": {
+        "passed": false,
+        "rows": 69120,
+        "exit": 23,
+        "files": 0
+      }
+    },
+    {
+      "test": "coding",
+      "id": "gemini-4-helium",
+      "arm": "pi",
+      "requests": 8,
+      "billed": 8,
+      "usd": 0.136116,
+      "billedUsd": 0.136116,
+      "input": 65122,
+      "output": 5441,
+      "tokens": 70563,
+      "summaryTokens": 7994,
+      "summaryRequests": 2,
+      "requestMs": 139323,
+      "elapsedMs": 139352,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 58493,
+          "rawTokens": 30455,
+          "after": 38398,
+          "edits": 0,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 1,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 14671,
+          "input": 629,
+          "output": 450,
+          "cacheRead": 0,
+          "total": 1079,
+          "quota": 2159,
+          "pricedQuota": 2159
+        },
+        {
+          "phase": 2,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 14730,
+          "input": 1412,
+          "output": 384,
+          "cacheRead": 306,
+          "total": 1796,
+          "quota": 2281,
+          "pricedQuota": 2281
+        },
+        {
+          "phase": 3,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 13674,
+          "input": 2026,
+          "output": 283,
+          "cacheRead": 555,
+          "total": 2309,
+          "quota": 2185,
+          "pricedQuota": 2185
+        },
+        {
+          "phase": 4,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 16372,
+          "input": 2497,
+          "output": 790,
+          "cacheRead": 804,
+          "total": 3287,
+          "quota": 4262,
+          "pricedQuota": 4262
+        },
+        {
+          "phase": 5,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 17663,
+          "input": 3353,
+          "output": 390,
+          "cacheRead": 0,
+          "total": 3743,
+          "quota": 3977,
+          "pricedQuota": 3977
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 19032,
+          "input": 2311,
+          "output": 1173,
+          "cacheRead": 0,
+          "total": 3484,
+          "quota": 6132,
+          "pricedQuota": 6132
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "gemini-4-helium",
+          "ms": 13229,
+          "input": 4000,
+          "output": 510,
+          "cacheRead": 0,
+          "total": 4510,
+          "quota": 4913,
+          "pricedQuota": 4913
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 29952,
+          "input": 48894,
+          "output": 1461,
+          "cacheRead": 0,
+          "total": 50355,
+          "quota": 42149,
+          "pricedQuota": 42149
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "codeDigest": "3c330a43c9275ea48a411ba3e2d0d387f783f76fe9138b3ead88e693691866ab",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            3,
+            3
+          ],
+          "hidden": [
+            14,
+            14
+          ],
+          "fail": []
+        },
+        {
+          "phase": 2,
+          "codeDigest": "98c3e782141bde5d172991da1302d71ee73e372fc43c4b589363ca67c555d4e1",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            6,
+            6
+          ],
+          "hidden": [
+            20,
+            20
+          ],
+          "fail": []
+        },
+        {
+          "phase": 3,
+          "codeDigest": "c92615e527f7ff6ac77803af6e28355fa260490ef6fb7c1028c6e287f9fd57f3",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            8,
+            8
+          ],
+          "hidden": [
+            26,
+            26
+          ],
+          "fail": []
+        },
+        {
+          "phase": 4,
+          "codeDigest": "f81474168df684c93856e33da015f7da4b158d8415c36e6b20832f6b36f4cdc0",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            9,
+            9
+          ],
+          "hidden": [
+            30,
+            30
+          ],
+          "fail": []
+        },
+        {
+          "phase": 5,
+          "codeDigest": "73b514d7e9ea054092b0fb8ab51373bd6f4af95a4d466cb2e3dcef752c724675",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            10,
+            10
+          ],
+          "hidden": [
+            35,
+            35
+          ],
+          "fail": []
+        },
+        {
+          "phase": 6,
+          "codeDigest": "9597cf1879b1f44e453e43fac37292e3b9638a0afd28122fe5f6f025b6a63132",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            11,
+            11
+          ],
+          "hidden": [
+            41,
+            41
+          ],
+          "fail": [],
+          "extra": [
+            100,
+            100
+          ]
+        }
+      ],
+      "fixture": "11d21972b7c8b3579c9df761b4db8fe61b4f8b4ac19c6cd394d29d347d5483fa",
+      "writes": 8,
+      "repeated": 0,
+      "success": true,
+      "stress": {
+        "passed": false,
+        "rows": 69120,
+        "exit": 23,
+        "files": 0
+      }
+    },
+    {
+      "test": "coding",
+      "id": "gemini-4-helium",
+      "arm": "desktop",
+      "requests": 6,
+      "billed": 6,
+      "usd": 0.047564,
+      "billedUsd": 0.047564,
+      "input": 17850,
+      "output": 3123,
+      "tokens": 20973,
+      "summaryTokens": 0,
+      "summaryRequests": 0,
+      "requestMs": 128987,
+      "elapsedMs": 129019,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 58519,
+          "rawTokens": 30475,
+          "after": 11265,
+          "edits": 12,
+          "summaries": 0
+        }
+      ],
+      "rows": [
+        {
+          "phase": 1,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 20663,
+          "input": 629,
+          "output": 454,
+          "cacheRead": 0,
+          "total": 1083,
+          "quota": 2174,
+          "pricedQuota": 2174
+        },
+        {
+          "phase": 2,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 12989,
+          "input": 1416,
+          "output": 422,
+          "cacheRead": 0,
+          "total": 1838,
+          "quota": 2645,
+          "pricedQuota": 2645
+        },
+        {
+          "phase": 3,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 13661,
+          "input": 2046,
+          "output": 279,
+          "cacheRead": 554,
+          "total": 2325,
+          "quota": 2186,
+          "pricedQuota": 2186
+        },
+        {
+          "phase": 4,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 17716,
+          "input": 2499,
+          "output": 796,
+          "cacheRead": 0,
+          "total": 3295,
+          "quota": 4859,
+          "pricedQuota": 4859
+        },
+        {
+          "phase": 5,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 37594,
+          "input": 3378,
+          "output": 385,
+          "cacheRead": 0,
+          "total": 3763,
+          "quota": 3977,
+          "pricedQuota": 3977
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "gemini-4-helium",
+          "ms": 26364,
+          "input": 7882,
+          "output": 787,
+          "cacheRead": 1294,
+          "total": 8669,
+          "quota": 7941,
+          "pricedQuota": 7941
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "codeDigest": "1c489751fe8317a226f859d89a987fd693004fc1451764de840a3c73699c4eb9",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            3,
+            3
+          ],
+          "hidden": [
+            14,
+            14
+          ],
+          "fail": []
+        },
+        {
+          "phase": 2,
+          "codeDigest": "4cae988533da5c3f26a7392267c8be9dde037ea30893a891812d0737889978e6",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            6,
+            6
+          ],
+          "hidden": [
+            20,
+            20
+          ],
+          "fail": []
+        },
+        {
+          "phase": 3,
+          "codeDigest": "bb0e0c2642a32eb4f795f77aca9926958f40f96eb206f39d5b823a8ee4c161c3",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            8,
+            8
+          ],
+          "hidden": [
+            26,
+            26
+          ],
+          "fail": []
+        },
+        {
+          "phase": 4,
+          "codeDigest": "179a53301e30e9c5b2a8a30dd63e18e8ec32ffdfb8708aa68b8f32997e099fcc",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            9,
+            9
+          ],
+          "hidden": [
+            30,
+            30
+          ],
+          "fail": []
+        },
+        {
+          "phase": 5,
+          "codeDigest": "b79c77e538e42fc806de0eaef95ce080fd70f5f441fb71ad62e907934baebbb7",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            10,
+            10
+          ],
+          "hidden": [
+            35,
+            35
+          ],
+          "fail": []
+        },
+        {
+          "phase": 6,
+          "codeDigest": "35bcf54c45f2c94cc13e487485aba0af2aab65d4cdaa65809a33e30c8a36a3ab",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            11,
+            11
+          ],
+          "hidden": [
+            41,
+            41
+          ],
+          "fail": [],
+          "extra": [
+            100,
+            100
+          ]
+        }
+      ],
+      "fixture": "11d21972b7c8b3579c9df761b4db8fe61b4f8b4ac19c6cd394d29d347d5483fa",
+      "writes": 8,
+      "repeated": 0,
+      "success": true,
+      "stress": {
+        "passed": false,
+        "rows": 69120,
+        "exit": 23,
+        "files": 0
+      }
+    },
+    {
+      "test": "coding",
+      "id": "deepseek-v4.1-flash-1214",
+      "arm": "pi",
+      "requests": 9,
+      "billed": 9,
+      "usd": 0.01658,
+      "billedUsd": 6.495378,
+      "input": 77751,
+      "output": 8854,
+      "tokens": 86605,
+      "summaryTokens": 7468,
+      "summaryRequests": 2,
+      "requestMs": 30838,
+      "elapsedMs": 30881,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 58654,
+          "rawTokens": 30596,
+          "after": 38818,
+          "edits": 0,
+          "summaries": 1
+        }
+      ],
+      "rows": [
+        {
+          "phase": 1,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 3993,
+          "input": 875,
+          "output": 1023,
+          "cacheRead": 0,
+          "total": 1898,
+          "quota": 71175,
+          "pricedQuota": 373
+        },
+        {
+          "phase": 2,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 2015,
+          "input": 1583,
+          "output": 583,
+          "cacheRead": 0,
+          "total": 2166,
+          "quota": 81225,
+          "pricedQuota": 294
+        },
+        {
+          "phase": 3,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 2268,
+          "input": 2134,
+          "output": 633,
+          "cacheRead": 256,
+          "total": 2767,
+          "quota": 103763,
+          "pricedQuota": 331
+        },
+        {
+          "phase": 4,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 2372,
+          "input": 2602,
+          "output": 782,
+          "cacheRead": 512,
+          "total": 3384,
+          "quota": 126900,
+          "pricedQuota": 392
+        },
+        {
+          "phase": 5,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 1332,
+          "input": 3494,
+          "output": 390,
+          "cacheRead": 384,
+          "total": 3884,
+          "quota": 145650,
+          "pricedQuota": 351
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 3996,
+          "input": 2217,
+          "output": 1197,
+          "cacheRead": 0,
+          "total": 3414,
+          "quota": 128025,
+          "pricedQuota": 525
+        },
+        {
+          "phase": 5,
+          "kind": "summary",
+          "sent": true,
+          "status": 200,
+          "stop": "stop",
+          "alias": "deepseek-flash",
+          "ms": 1955,
+          "input": 3511,
+          "output": 543,
+          "cacheRead": 0,
+          "total": 4054,
+          "quota": 152025,
+          "pricedQuota": 426
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 9513,
+          "input": 29057,
+          "output": 2778,
+          "cacheRead": 768,
+          "total": 31835,
+          "quota": 1193813,
+          "pricedQuota": 2956
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 3394,
+          "input": 32278,
+          "output": 925,
+          "cacheRead": 768,
+          "total": 33203,
+          "quota": 1245113,
+          "pricedQuota": 2642
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "codeDigest": "3d0c3abb236375a4cae0a134efa82245bece9d36d645f6a4b06d7e6522c4a749",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            3,
+            3
+          ],
+          "hidden": [
+            14,
+            14
+          ],
+          "fail": []
+        },
+        {
+          "phase": 2,
+          "codeDigest": "41a58ce1675ab5c947a731374eb64d3556c587da2565ed03fdcb7b1b33e29c0d",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            6,
+            6
+          ],
+          "hidden": [
+            20,
+            20
+          ],
+          "fail": []
+        },
+        {
+          "phase": 3,
+          "codeDigest": "911e7c39c91ed9a2905c28b1b45820c716f91a25b200a3c9946af7de24b2a94c",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            8,
+            8
+          ],
+          "hidden": [
+            26,
+            26
+          ],
+          "fail": []
+        },
+        {
+          "phase": 4,
+          "codeDigest": "7ab6c6a27bc7bcb2f1f5a2b20e9d2f8b23eb14f90cbc759a67f337ff94753b58",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            9,
+            9
+          ],
+          "hidden": [
+            30,
+            30
+          ],
+          "fail": []
+        },
+        {
+          "phase": 5,
+          "codeDigest": "d44da64e4b22935c9b4bb6fafaa23e959a9220efd3cebd5f63d9088e86e46649",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            10,
+            10
+          ],
+          "hidden": [
+            35,
+            35
+          ],
+          "fail": []
+        },
+        {
+          "phase": 6,
+          "codeDigest": "0af8184ed180a961f7849e6f46d119d99505ca7cc0ce5b4afb8237734bf12de6",
+          "attempts": 2,
+          "firstFailedCases": [
+            "totals",
+            "summary"
+          ],
+          "firstPass": false,
+          "public": [
+            11,
+            11
+          ],
+          "hidden": [
+            41,
+            41
+          ],
+          "fail": [],
+          "extra": [
+            100,
+            100
+          ]
+        }
+      ],
+      "fixture": "11d21972b7c8b3579c9df761b4db8fe61b4f8b4ac19c6cd394d29d347d5483fa",
+      "writes": 9,
+      "repeated": 0,
+      "success": true,
+      "stress": {
+        "passed": false,
+        "rows": 69120,
+        "exit": 23,
+        "files": 0
+      }
+    },
+    {
+      "test": "coding",
+      "id": "deepseek-v4.1-flash-1214",
+      "arm": "desktop",
+      "requests": 6,
+      "billed": 6,
+      "usd": 0.006934,
+      "billedUsd": 2.079226,
+      "input": 20630,
+      "output": 7093,
+      "tokens": 27723,
+      "summaryTokens": 0,
+      "summaryRequests": 0,
+      "requestMs": 22076,
+      "elapsedMs": 22105,
+      "boundaries": [
+        {
+          "phase": 5,
+          "kind": "boundary",
+          "before": 59121,
+          "rawTokens": 31260,
+          "after": 11867,
+          "edits": 12,
+          "summaries": 0
+        }
+      ],
+      "rows": [
+        {
+          "phase": 1,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 1291,
+          "input": 875,
+          "output": 461,
+          "cacheRead": 640,
+          "total": 1336,
+          "quota": 50100,
+          "pricedQuota": 157
+        },
+        {
+          "phase": 2,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 1936,
+          "input": 1695,
+          "output": 631,
+          "cacheRead": 0,
+          "total": 2326,
+          "quota": 87225,
+          "pricedQuota": 316
+        },
+        {
+          "phase": 3,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 4993,
+          "input": 2244,
+          "output": 1474,
+          "cacheRead": 256,
+          "total": 3718,
+          "quota": 139425,
+          "pricedQuota": 592
+        },
+        {
+          "phase": 4,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 2558,
+          "input": 3184,
+          "output": 941,
+          "cacheRead": 512,
+          "total": 4125,
+          "quota": 154688,
+          "pricedQuota": 483
+        },
+        {
+          "phase": 5,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 2040,
+          "input": 4079,
+          "output": 469,
+          "cacheRead": 384,
+          "total": 4548,
+          "quota": 170550,
+          "pricedQuota": 418
+        },
+        {
+          "phase": 6,
+          "kind": "work",
+          "sent": true,
+          "status": 200,
+          "stop": "toolUse",
+          "alias": "deepseek-flash",
+          "ms": 9258,
+          "input": 8553,
+          "output": 3117,
+          "cacheRead": 1024,
+          "total": 11670,
+          "quota": 437625,
+          "pricedQuota": 1501
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "codeDigest": "1a9ec51dcef6eb916220c84318b359377dafea9dfb8ffa9906d316d8ba9282c7",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            3,
+            3
+          ],
+          "hidden": [
+            14,
+            14
+          ],
+          "fail": []
+        },
+        {
+          "phase": 2,
+          "codeDigest": "4de565819fe03cff30b0c4658b5649070133309ee96877ea1a810907d86e8218",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            6,
+            6
+          ],
+          "hidden": [
+            20,
+            20
+          ],
+          "fail": []
+        },
+        {
+          "phase": 3,
+          "codeDigest": "4efef843bfbc0cc5bf86c967eddd58f6ec1726262f814d047672f88335b07ba1",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            8,
+            8
+          ],
+          "hidden": [
+            26,
+            26
+          ],
+          "fail": []
+        },
+        {
+          "phase": 4,
+          "codeDigest": "680662688968719ecbf77f954d05a81b481ca2bdfc196881863c7cf6a0d7121d",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            9,
+            9
+          ],
+          "hidden": [
+            30,
+            30
+          ],
+          "fail": []
+        },
+        {
+          "phase": 5,
+          "codeDigest": "1d89e207f5d3b4b9536b2596cde343c3603456f0c5af8489e46dd704fe6543e9",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            10,
+            10
+          ],
+          "hidden": [
+            35,
+            35
+          ],
+          "fail": []
+        },
+        {
+          "phase": 6,
+          "codeDigest": "31b70e3a7585b5fa8adea9548fc133829a2b33d8c56bdf339132f571d18ff381",
+          "attempts": 1,
+          "firstFailedCases": [],
+          "firstPass": true,
+          "public": [
+            11,
+            11
+          ],
+          "hidden": [
+            41,
+            41
+          ],
+          "fail": [],
+          "extra": [
+            100,
+            100
+          ]
+        }
+      ],
+      "fixture": "11d21972b7c8b3579c9df761b4db8fe61b4f8b4ac19c6cd394d29d347d5483fa",
+      "writes": 8,
+      "repeated": 1,
+      "success": true,
+      "stress": {
+        "passed": true,
+        "rows": 90000,
+        "exit": 0,
+        "files": 2
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "stage": 1,
+      "length": 2539,
+      "offset": 764,
+      "excerptLength": 475,
+      "stageRecordInExcerpt": false,
+      "receipt": "INV-74A",
+      "receiptInExcerpt": false
+    },
+    {
+      "stage": 2,
+      "length": 2583,
+      "offset": 773,
+      "excerptLength": 710,
+      "stageRecordInExcerpt": false,
+      "receipt": "PAR-219",
+      "receiptInExcerpt": true
+    },
+    {
+      "stage": 3,
+      "length": 2567,
+      "offset": 774,
+      "excerptLength": 475,
+      "stageRecordInExcerpt": false,
+      "receipt": "DED-831",
+      "receiptInExcerpt": false
+    },
+    {
+      "stage": 4,
+      "length": 2595,
+      "offset": 773,
+      "excerptLength": 475,
+      "stageRecordInExcerpt": false,
+      "receipt": "OUT-502",
+      "receiptInExcerpt": false
+    },
+    {
+      "stage": 5,
+      "length": 2672,
+      "offset": 792,
+      "excerptLength": 475,
+      "stageRecordInExcerpt": false,
+      "receipt": "PERF-607",
+      "receiptInExcerpt": false
+    }
+  ],
+  "totals": {
+    "coding": {
+      "pi": {
+        "requests": 25,
+        "billed": 25,
+        "input": 181926,
+        "output": 16941,
+        "tokens": 198867,
+        "summaryRequests": 6,
+        "summaryTokens": 21716,
+        "requestMs": 236315,
+        "elapsedMs": 236424,
+        "usd": 0.257262,
+        "billedUsd": 6.73606
+      },
+      "desktop": {
+        "requests": 18,
+        "billed": 18,
+        "input": 53160,
+        "output": 11894,
+        "tokens": 65054,
+        "summaryRequests": 0,
+        "summaryTokens": 0,
+        "requestMs": 192074,
+        "elapsedMs": 192163,
+        "usd": 0.097234,
+        "billedUsd": 2.169526
+      }
+    },
+    "handoff": {
+      "pi": {
+        "requests": 9,
+        "billed": 9,
+        "input": 137090,
+        "output": 6551,
+        "tokens": 143641,
+        "summaryRequests": 6,
+        "summaryTokens": 26944,
+        "requestMs": 89871,
+        "elapsedMs": 89904,
+        "usd": 0.194012,
+        "billedUsd": 3.392018
+      },
+      "desktop": {
+        "requests": 6,
+        "billed": 6,
+        "input": 46347,
+        "output": 4524,
+        "tokens": 50871,
+        "summaryRequests": 3,
+        "summaryTokens": 11999,
+        "requestMs": 78422,
+        "elapsedMs": 78461,
+        "usd": 0.079088,
+        "billedUsd": 1.23749
+      }
+    },
+    "all": {
+      "pi": {
+        "requests": 34,
+        "billed": 34,
+        "input": 319016,
+        "output": 23492,
+        "tokens": 342508,
+        "summaryRequests": 12,
+        "summaryTokens": 48660,
+        "requestMs": 326186,
+        "elapsedMs": 326328,
+        "usd": 0.451274,
+        "billedUsd": 10.128078
+      },
+      "desktop": {
+        "requests": 24,
+        "billed": 24,
+        "input": 99507,
+        "output": 16418,
+        "tokens": 115925,
+        "summaryRequests": 3,
+        "summaryTokens": 11999,
+        "requestMs": 270496,
+        "elapsedMs": 270624,
+        "usd": 0.176322,
+        "billedUsd": 3.407016
+      }
+    }
+  }
+}

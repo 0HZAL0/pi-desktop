@@ -1,5 +1,14 @@
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http')
 const {app,WebContentsView}=require('electron')
+// The Windows test launcher can close its log pipes while Electron is still
+// running. Limit this to smoke diagnostics, never RPC, file or child streams.
+if(process.argv.includes('--smoke')){
+  for(const stream of [process.stdout,process.stderr]){
+    stream.on('error',error=>{
+      if(error.code!=='EPIPE')throw error
+    })
+  }
+}
 const startDark=process.argv.includes('--smoke-dark')
 let firstFrame,lastRequest
 exports.lastRequest=()=>lastRequest
@@ -500,10 +509,14 @@ exports.check=async win=>{
         win.webContents.sendInputEvent({type:'mouseMove',...point})
       }
       await hover()
+      // Retry missed pointer moves only. Moving away during the 140 ms fade
+      // restarts a correctly opened tooltip and adds a spurious exit/entry.
+      const opened=`$('#tooltip:popover-open')?.textContent===modes[${i}][0]`
+      await wait(opened,async()=>{if(!await js(opened))await hover()})
       await wait(`(()=>{
         const b=modeButtons[${i}],tip=$('#tooltip:popover-open')
         return b.querySelector('svg') && !b.textContent && tip?.textContent===modes[${i}][0] && getComputedStyle(tip).opacity==='1'
-      })()`,hover)
+      })()`)
       if(i===1&&process.env.PI_LAYOUT_DIR){
         const preview=await win.webContents.capturePage({x:0,y:0,width:252,height:108})
         fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'mode-hover.png'),preview.toPNG())
@@ -959,7 +972,7 @@ exports.check=async win=>{
     })()`
     if(!await js(composerStable))throw Error('Composer moved on first send')
     await wait("!busy && article.innerText.includes('Hello Pi')")
-    await wait("!answerTimer && call('history').then(rows=>$('.answer')?.previousElementSibling?.textContent===elapsedLabel(rows.at(-1).durationMs))")
+    await wait("call('history').then(rows=>$('.turn-duration')?.textContent===elapsedLabel(rows.at(-1).timestamp+rows.at(-1).durationMs-rows.find(m=>m.role==='user').timestamp))")
     await wait("!by('box').getAnimations().length && by('box').getBoundingClientRect().bottom<=innerHeight")
     if(!await js(composerStable))throw Error('Composer moved after first reply')
     await checkSessionEntries('recent')
@@ -1109,14 +1122,14 @@ exports.check=async win=>{
     await wait("ready && model.thinkingLevel==='max'")
     await js("by('recent').querySelector('button').click()")
     await wait("ready && article.innerText.includes('Hello Pi') && model.id==='alternate'")
-    await wait("!!$('.answer-time + .answer')")
+    await wait("!!$('.final-answer .finished-time') && !!$('.sent-time')")
     await wait("input.placeholder==='回复 Second Local…'")
     await watchSessionEntries()
     if(!await js("input.value='slow';submit();status.textContent==='Second Local 正在思考…'"))throw Error('Wrong assistant name')
-    await wait("busy && stream.includes('Hello') && answerTimer?.row===live.previousElementSibling")
+    await wait("busy && stream.includes('Hello') && !live.querySelector('.message-actions,.turn-duration')")
     if(!await js("modeButtons.every(b=>!b.disabled)"))throw Error('Mode controls disabled while streaming')
     await js("by('send').click()")
-    await wait('!busy && !answerTimer')
+    await wait('!busy && !article.querySelector(".tool-running")')
     await checkSessionEntries('')
     await checkDrag('#mode button',false,await js("modeButtons[0].offsetWidth"))
     await wait("ready && chat.mode===1 && modeButtons[1].ariaChecked==='true'")
@@ -1181,6 +1194,10 @@ exports.check=async win=>{
     await libraryButton('删除会话')
     const popAction=async(label,accept=true)=>{
       await wait(`!confirmation.open && $('#popconfirm:popover-open .pop-actions button:last-child')?.textContent==='${label}'`)
+      if(!await js("document.activeElement===$('#popconfirm .pop-actions button')"))throw Error('Popconfirm initial focus')
+      // The entrance now moves and scales the box. Check its final anchor gap
+      // after the transform settles, while still checking focus on first show.
+      await wait("!!$('#popconfirm:popover-open')&&!by('popconfirm').getAnimations().length")
       if(!await js(`(()=>{
         const r=by('popconfirm').getBoundingClientRect()
         const anchor=$('[aria-haspopup][aria-expanded=true]').getBoundingClientRect()
@@ -1188,9 +1205,9 @@ exports.check=async win=>{
         const left=Math.max(8,Math.min(anchor.left+(anchor.width-r.width)/2,innerWidth-r.width-8))
         return Math.abs(gap-8)<1 && Math.abs(r.left-left)<1 &&
           r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
-          document.activeElement===$('.pop-actions button')
+          document.activeElement===$('#popconfirm .pop-actions button')
       })()`))throw Error('Popconfirm position or focus')
-      await js(`$('.pop-actions button:${accept?'last':'first'}-child').click()`)
+      await js(`$('#popconfirm .pop-actions button:${accept?'last':'first'}-child').click()`)
       await wait("!by('popconfirm')")
     }
     await wait("modal.open && by('pop-title').textContent==='test'")
@@ -1237,6 +1254,8 @@ exports.check=async win=>{
     await wait("by('attachment-limit-range').ariaValueNow==='32' && by('value-attachment').textContent==='32 MB' && info.attachmentLimit.mb===100")
     await js("by('reset-attachment-limit').click()")
     await wait("by('attachment-limit-range').ariaValueNow==='5' && by('attachment-limit').value==='5' && info.attachmentLimit.mb===5")
+    // The blur below needs a focused renderer after settings and model windows close.
+    win.focus();win.webContents.focus()
     await js("by('attachment-limit').focus();by('attachment-limit').value='1.5';by('attachment-limit').dispatchEvent(new Event('input'))")
     await wait("$('#options-attachment .provider-status').textContent.includes('整数')")
     await js("by('attachment-limit').value=2;by('attachment-limit').blur()")

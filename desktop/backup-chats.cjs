@@ -1,5 +1,7 @@
 const fs=require('node:fs'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
+const recovery=require('./context-recovery.cjs')
+const continuation=require('./continuation.cjs')
 const session=()=>require('../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js')
 const uuid=id=>typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)
 const modes=[0,1,2]
@@ -53,7 +55,7 @@ function omitAttachments(entry,parent){
   const map=records.read(entry,parent)
   // A legacy marker is indistinguishable from prose. Only redact verified spans.
   if(map?.files.length){
-    const question=records.text(msg).slice(0,map.question)
+    const question=map.plain??records.text(msg).slice(0,map.question)
     if(typeof msg.content==='string')msg.content=question
     else msg.content=[{type:'text',text:question},...msg.content.filter(p=>p.type!=='text')]
   }
@@ -81,9 +83,13 @@ async function snapshot({library,root,data},opts,progress){
   const records=[]
   for(const [i,c] of items.entries()){
     await progress(i,items.length)
-    const entries=transcript(data,c)
+    let entries=transcript(data,c)
     if(!opts.attachments){
       const byId=new Map(entries.map(e=>[e.id,e]))
+      const records=require('./attachment-record.cjs')
+      if(entries.some(e=>records.marker(e)&&(e.data?.map?.files?.length||e.data?.map?.images?.length)||
+        Array.isArray(e.message?.content)&&e.message.content.some(p=>p.type==='image')))
+        entries=recovery.withoutDerived(entries)
       for(const e of entries)omitAttachments(e,byId.get(e.parentId))
       for(const e of entries)if(require('./attachment-record.cjs').marker(e))delete e.data
     }
@@ -119,6 +125,7 @@ function verify(payload){
     if(!uuid(c.id)||ids.has(c.id)||!keys.has(projectKey(c.mode,c.folder))||typeof c.title!=='string'||!Array.isArray(c.entries))
       throw Error('会话标识、项目或标题无效')
     ids.set(c.id,c)
+    recovery.validate(c.entries)
     const seen=new Set()
     for(const [i,e] of c.entries.entries()){
       if(!i){if(e.type!=='session')throw Error('无效的会话头');continue}
@@ -196,6 +203,8 @@ async function apply(ctx,payload,policy,progress,restore=false){
       if(!id)continue
       const {folder}=folders.get(projectKey(c.mode,c.folder))
       const record={id,mode:c.mode,folder,title:c.title+(id===c.id?'':' · 副本'),pinnedAt:Number(c.pinnedAt)||null,archivedAt:Number(c.archivedAt)||null}
+      Object.assign(record,continuation.restore(c,c.entries))
+      if(typeof c.goal==='string'&&c.goal.length<=4000)record.goal=c.goal.trim()
       if(typeof c.selectedModel?.id==='string'&&typeof c.selectedModel.provider==='string')record.selectedModel={id:c.selectedModel.id,provider:c.selectedModel.provider}
       if(!c.mode&&uuid(c.assistantId)){
         record.assistantId=c.assistantId

@@ -109,7 +109,16 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
         if(config()[name].some(t=>t.id!==skip&&same(t)))throw Error(name==='skills'?'相同技能已添加，请编辑或更新原技能':'服务已添加，请编辑已有配置')
       }
       if(op==='get')return expose(config())
-      if(op==='slashSkills')return config().skills.filter(t=>t.on).map(({title,body})=>({title,body}))
+      if(op==='slashCatalog'||op==='slashSkills'){
+        const selected=op==='slashSkills'&&Array.isArray(value)?new Set(value):null
+        return config().skills.filter(t=>t.on&&(!selected||selected.has(t.id))).map(({id,title,body})=>{
+          if(op==='slashSkills')return {id,title,body}
+          const summary=body.match(/^description:[ \t]*(.+)$/im)?.[1]?.replace(/^['"]|['"]$/g,'')
+          const description=summary&&!/^[>|][-+]?$/.test(summary)?summary:
+            body.replace(/^---\r?\n[\s\S]*?\r?\n---\s*/,'').split(/\r?\n/).find(line=>line.trim()&&!line.startsWith('#'))
+          return {id,title,description:description?.trim().slice(0,100)||'使用技能'}
+        })
+      }
       if(op==='edit'&&key==='mcp'){
         const old=config().mcp.find(t=>t.id===server)
         if(!old)throw Error('服务已移除')

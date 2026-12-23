@@ -44,6 +44,7 @@ const navigation=(()=>{
     }
   }
   function event(e){
+    if(e.type==='interruption-error')note('中断记录保存失败，请检查本地存储')
     if(e.type==='queue-error')note('队列副本写入失败，请检查本地存储')
     if(e.type==='limit'){state.limit=e.limit;taskView?.()}
     if(e.type==='tasks'){
@@ -83,17 +84,17 @@ const navigation=(()=>{
         if(!t.automated)row.append(button('pause','暂停',()=>call('pauseTask',t.id)))
         row.append(stop);rows.append(row)
       }
-    }
-    for(const t of info.library.chats.filter(c=>c.paused)){
-      const b=button('play','继续（新请求） · '+t.title,async()=>{
-        d.close();await openChat(t.id)
-        if(chat.id===t.id){input.value='请从上次中断的位置继续，先核对已完成的内容，不重复执行。';update();input.focus()}
-      })
-      d.append(b)
+      for(const t of info.library.chats.filter(c=>(state.paused?.includes(c.id)??c.paused)&&!state.tasks.some(r=>r.id===c.id))){
+        rows.append(button('play','继续 · '+t.title,async()=>{
+          d.close()
+          if(chat.id!==t.id)await openChat(t.id)
+          if(chat.id===t.id)await continueTask()
+        }))
+      }
     }
     taskView=drawTasks
     d.addEventListener('close',()=>{if(!d.open&&taskView===drawTasks)taskView=null})
-    d.append(rows,el('p','','同时运行的会话上限'),counts,el('p','','暂停会结束请求。继续时可编辑提示词，重新发送将产生新请求。关闭窗口会停止其中的任务。'))
+    d.append(rows,el('p','','同时运行的会话上限'),counts,el('p','','暂停会结束请求。继续会沿用任务上下文，产生新的模型用量。关闭窗口会停止其中的任务。'))
     d.append(button('workflow','管理工作流与定时任务',()=>{d.close();studio.open('tasks')}))
     taskView();d.showModal()
   }
@@ -173,11 +174,11 @@ const navigation=(()=>{
     event({type:'queue',queue:running?.queue||{steering:[],followUp:[]}})
     if(running){
       stream=running.liveText||''
-      live=el('div','answer');fadeOutput=motion.streamFade()
+      live=el('div','answer progress-answer');fadeOutput=motion.streamFade()
       if(running.liveId)live.dataset.liveId=running.liveId
       status=el('div','status',features.enabled('runStatus')?'正在生成…':'')
-      article.append(live,status);insights.start()
-      if(stream){markdown(live,stream);startAnswerTimer(Date.now())}
+      article.append(live,status);insights.start(true)
+      if(stream)markdown(live,stream)
       for(const tool of running.tools)insights.event({type:'tool-progress',tool})
       for(const e of running.approvals)changeUI.event(e)
     }
@@ -186,6 +187,8 @@ const navigation=(()=>{
     else bottom()
   }
   function locate(n){
+    const process=n?.closest('.turn-process')
+    if(process)process.open=true
     n?.scrollIntoView({block:'center',behavior:document.body.classList.contains('motion')?'smooth':'instant'})
     if(n)motion.reveal(n,3,205)
   }

@@ -1,9 +1,14 @@
 const $=s=>document.querySelector(s), by=id=>document.getElementById(id)
-const call=window.pi.call, input=by('input'), modal=$('dialog'), feed=by('feed'), article=$('article')
-const modes=[['聊天','message-circle','仅对话，不使用工具'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
+const call=window.pi.call, modal=$('dialog'), feed=by('feed'), article=$('article')
+const plainInput=by('input'),refInput=by('file-refs')
+let input=plainInput
+function onComposer(type,handler){
+  for(const field of [plainInput,refInput])field.addEventListener(type,handler)
+}
+const modes=[['聊天','message-circle','对话，可按需读取已引用的附件'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
 let info,chat,models=[],model,ready=false,busy=false,files=[],live,fadeOutput,status,stream='',opening=false
-let hold,submitting=false
+let hold,submitting=false,pausedPoint,continuing=false
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
   return lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
@@ -16,7 +21,11 @@ function button(name,text,fn){
   b.onclick=fn
   return b
 }
-function note(t=''){by('notice').textContent=t}
+function note(t=''){
+  const notice=by('notice')
+  if(t instanceof Node)notice.replaceChildren(t)
+  else notice.textContent=t
+}
 function fail(e){note(e.message||e)}
 window.onunhandledrejection=e=>fail(e.reason)
 lucide.createIcons()
@@ -37,15 +46,20 @@ const attachmentUI=createAttachments()
 const assistantUI=createAssistantPicker()
 function update(){
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
-  by('send').disabled=!busy&&(!ready||chat?.unlinked||(!input.value.trim()&&!files.length))
-  const glyph=busy?'square':'arrow-up'
+  article.classList.toggle('generating',busy)
+  const resume=pausedPoint&&!busy&&!input.value&&!files.length&&!slashMenu.tags.length
+  for(const b of document.querySelectorAll('.continue-task'))
+    b.disabled=busy||submitting||continuing||!!chat?.unlinked||(!ready&&!b.hasAttribute('data-reconnect'))
+  by('send').disabled=!busy&&(!ready||submitting||continuing||chat?.unlinked||(!resume&&!input.value.trim()&&!files.length&&!slashMenu.optional))
+  const stopping=busy&&slashMenu.mode()!=='btw'
+  const glyph=stopping?'square':resume?'play':'arrow-up'
   if(by('send').dataset.glyph!==glyph){
     by('send').dataset.glyph=glyph
     by('send').replaceChildren(icon(glyph))
   }
-  by('send').ariaLabel=busy?'停止生成 Esc':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
+  by('send').ariaLabel=stopping?'停止生成 Esc':resume?'继续上次任务':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('add').disabled=!ready||submitting
-  by('attachments').inert=submitting
+  by('attachments').inert=by('slash-tags').inert=submitting
   by('attachment-count').disabled=submitting
   by('workspace-row').inert=!ready||busy
   if(!ready||busy)workspaceMenu.hidePopover()
@@ -338,8 +352,6 @@ function setupWorkspaceMenu(){
     revision++
     if(e.newState!=='open')return clearTimeout(copyTimer)
     if(!canChooseWorkspace())return e.preventDefault()
-    // A quick reopen may interrupt the previous project list's resize.
-    motion.cancel(menu)
     copied(false)
     menu.scrollTop=0
     menu.ariaLabel='当前工作目录'
@@ -506,10 +518,46 @@ function active(title){
 }
 function updatePlaceholder(){
   const name=assistantUI.current()?.name||assistantName(model)
-  input.placeholder=chat.title?(name?'回复 '+name+'…':'回复…'):
-    assistantUI.current()?'发消息给'+name+'…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode]
+  input.placeholder=slashMenu.placeholder||(chat.title?(name?'回复 '+name+'…':'回复…'):
+    assistantUI.current()?'发消息给'+name+'…':['今天想聊些什么？','想了解这个项目的哪些内容？','描述你想实现的功能…'][chat.mode])
 }
 let pendingReload,providersChanged=false
+// Keep the preparation timer independent of attachment, model and migration notices.
+const sessionStatus=(()=>{
+  const host=by('session-status')
+  let timer
+  function show(text,retry){
+    const row=el('div','session-motion'),line=el('div','session-line')
+    line.append(el('span','session-reason',text))
+    if(retry)line.append(button('rotate-ccw','重试',()=>{
+      if(!row.inert&&!opening&&!submitting)retry()
+    }))
+    row.append(line)
+    host.replaceChildren(row)
+  }
+  function clear(){
+    clearTimeout(timer)
+    timer=null
+    const row=host.firstChild
+    if(!row||row.hidden)return
+    row.inert=row.hidden=true
+    motion.afterClose(row,()=>row.remove())
+  }
+  function start(){
+    // Startup and its first open share a single one-second threshold.
+    if(timer!=null)return
+    clear()
+    timer=setTimeout(()=>{
+      if(features.enabled('runStatus')&&!assistantUI.superseded())show('正在准备会话…')
+    },1000)
+  }
+  function failed(error,retry){
+    clear()
+    const reason=String(error?.message||error).replace(/^Error invoking remote method '[^']+':\s*/,'').replace(/^Error:\s*/,'')
+    show('会话准备失败 · '+reason,retry)
+  }
+  return {start,clear,failed,get preparing(){return timer!=null}}
+})()
 function syncHistory(){
   if(busy||opening)return
   if(providersChanged){
@@ -528,11 +576,11 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   slashMenu.close()
   personal.keep()
   navigation.leave()
-  stopAnswerTimer()
   if(!id)modeSwitch.style.setProperty('--index',mode)
-  ready=false;opening=true;note(features.enabled('runStatus')?'正在连接…':'');update()
+  ready=false;opening=true;note();sessionStatus.start();update()
   try{
     const result=await call('open',{id,mode,folder,remember,navigate:!!slot?.navigate,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
+    sessionStatus.clear()
     if(assistantUI.superseded())return
     const changedAssistant=chat?.mode===0&&result.chat.mode===0&&(chat.assistantId||'')!==(result.chat.assistantId||'')
     if(changedAssistant&&!assistantUI.switching){
@@ -553,6 +601,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     if(!retain){
       const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)&&slot.text!=null?slot:personal.load(chat)
       input.value=draft?.text??''
+      slashMenu.restore(draft?.tags)
       files=features.enabled('attachments')?[...(draft?.files||[])]:[]
       attachments()
     }
@@ -573,7 +622,11 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     attachmentUI.resume(chat.id)
     if(result.checkThreshold)insights.refresh(true)
     if(result.compactError)insights.compactFailure(result.compactError)
-  }catch(e){if(chat)syncMode();fail(e)}
+  }catch(e){
+    if(chat)syncMode()
+    if(assistantUI.superseded())sessionStatus.clear()
+    else sessionStatus.failed(e,()=>openChat(id,mode,folder,keep,remember,slot))
+  }
   finally{opening=false;update();syncHistory()}
 }
 function searchChats(){
@@ -1166,7 +1219,7 @@ async function switchMode(index,keyboard=false){
   if(!ready||submitting||opening||confirmation.open)return
   if(chat.mode!==index){
     const folder=chat.folder
-    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files,assistantId:chat.assistantId})
+    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files,tags:slashMenu.tags,assistantId:chat.assistantId})
     const slot=modeSlots.get(index)
     await openChat(null,index,null,false,true,slot)
     if(ready&&chat.mode===index)modeSlots.delete(index)
@@ -1243,14 +1296,21 @@ function startQuickPick(h){
     h.track.classList.remove('measuring')
   }
   quickMenu.style.left=(rail?button.left:Math.max(6,Math.min(innerWidth-width-6,button.left+(button.width-width)/2)))+'px'
-  h.step=h.track.firstChild.getBoundingClientRect().height
+  // Pointer coordinates use layout pixels even during the track's entrance.
+  h.step=parseFloat(getComputedStyle(h.track.firstChild).height)
   h.origin=button.top+button.height/2-h.start*h.step
-  h.inset=(h.track.getBoundingClientRect().height-options.length*h.step)/2+parseFloat(getComputedStyle(quickMenu).borderTopWidth)
+  h.inset=parseFloat(getComputedStyle(h.track).paddingTop)+parseFloat(getComputedStyle(quickMenu).borderTopWidth)
   const center=button.top+button.height/2
   const half=h.step/2+h.inset
   // The sidebar divider and account row are outside the assistant's usable area.
   const below=rail?0:Math.max(0,Math.floor((innerHeight-center-half-6)/h.step))*h.step
   h.rows=Math.min(options.length,picker.maxRows??options.length)
+  // Reveal around the trigger while keeping the captured pointer's grid intact.
+  function revealSlot(top){
+    const above=Math.max(0,center-half-top)
+    quickMenu.style.setProperty('--clip-top',above+'px')
+    quickMenu.style.setProperty('--clip-bottom',Math.max(0,(h.rows-1)*h.step-above)+'px')
+  }
   if(h.wheel){
     const style=quickMenu.style
     style.top=style.height=''
@@ -1266,6 +1326,7 @@ function startQuickPick(h){
     // Set the initial offset before enabling transitions for subsequent steps.
     quickMenu.getBoundingClientRect()
     quickMenu.classList.add('wheel')
+    revealSlot(quickMenu.offsetTop)
     return
   }
   // Keep the grid anchored to the trigger and reserve whole rows at both edges.
@@ -1273,6 +1334,7 @@ function startQuickPick(h){
   h.firstCenter=center-Math.floor((center-half-6)/h.step)*h.step
   h.lastCenter=center+below
   previewQuickPick(center)
+  revealSlot(parseFloat(quickMenu.style.top))
 }
 function closeWheelPick(){
   if(!wheelPick)return
@@ -1673,7 +1735,7 @@ function messageRanges(message,pattern){
     if(node.nodeType===Node.TEXT_NODE){
       nodes.push({node,start:text.length})
       text+=node.data
-    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'){
+    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'&&!node.classList.contains('message-actions')){
       for(const child of node.childNodes)collect(child)
       if(node.matches('br,p,li,pre,td,th,h1,h2,h3,h4,h5,h6'))text+=' '
     }
@@ -1695,11 +1757,13 @@ function messageRanges(message,pattern){
 function locateMessage(query,hit){
   CSS.highlights.delete('search-hit')
   const pattern=new RegExp(query.split(/\s+/).map(RegExp.escape).join('\\s+'),'giu')
-  const messages=Array.from(article.children).filter(n=>n.matches('.question,.answer')).reverse()
+  const messages=Array.from(article.querySelectorAll('.question,.answer')).reverse()
   for(const message of messages){
     if(hit&&message.dataset.messageKey!==hit.key)continue
     const ranges=messageRanges(message,pattern)
     if(!ranges.length)continue
+    const process=message.closest('.turn-process')
+    if(process)process.open=true
     const highlight=new Highlight()
     const regions=new Set()
     for(const range of ranges){
@@ -1794,6 +1858,38 @@ function copyButton(label,readText){
   copy.ariaLabel=label
   return copy
 }
+let errorSequence=0
+function errorDisclosure(issue,prefix='',open=false){
+  const box=el('div','request-error'),head=el('div','error-heading')
+  const toggle=button(null,'',()=>expand(toggle.ariaExpanded!=='true',true))
+  toggle.className='error-toggle'
+  const label=el('span','',prefix+issue.message+' · ')
+  label.append(el('span','error-code',issue.codes))
+  toggle.append(label,icon('chevron-right'))
+  const raw=el('div','error-original')
+  raw.id='error-original-'+(++errorSequence)
+  raw.ariaLabel='原始报错信息'
+  toggle.setAttribute('aria-controls',raw.id)
+  head.append(toggle)
+  box.append(head,raw)
+  function expand(show,interactive=false){
+    toggle.ariaExpanded=String(show)
+    raw.hidden=!show
+    if(show&&!raw.firstChild){
+      // Never interpret provider output as Markdown or HTML.
+      const pre=el('pre','',issue.raw||'未收到原始报错信息')
+      const copy=copyButton('复制错误信息',()=>prefix+issue.text+(issue.raw?'\n\n'+issue.raw:''))
+      copy.className='copy-error'
+      raw.append(pre,copy)
+    }
+    if(show&&interactive){
+      raw.scrollIntoView({block:'nearest'})
+      motion.reveal(raw,3,155)
+    }
+  }
+  expand(open)
+  return box
+}
 function copyMessage(text,label){
   const copy=copyButton(label,()=>text)
   copy.className='copy-message'
@@ -1823,29 +1919,51 @@ function elapsedLabel(ms){
   const seconds=Math.round(ms/1000)
   return '用时 '+Math.floor(seconds/60)+' 分 '+seconds%60+' 秒'
 }
-function answerTime(ms){
-  const row=el('div','answer-time')
-  row.append(icon('clock'),el('span','',elapsedLabel(ms)))
-  return row
+function timeNode(cls,stamp,prefix=''){
+  const node=el('time',cls,prefix+chatTurns.clock(stamp))
+  node.dateTime=new Date(stamp).toISOString()
+  return node
 }
-let answerTimer
-function startAnswerTimer(startedAt){
-  const start=Number.isFinite(startedAt)?startedAt:Date.now()
-  const elapsed=()=>Math.max(0,Date.now()-start)
-  const row=answerTime(elapsed())
-  live.before(row)
-  const tick=setInterval(()=>{row.lastChild.textContent=elapsedLabel(elapsed())},100)
-  answerTimer={tick,row}
+function setSentTime(bar,stamp){
+  if(!chatTurns.clock(stamp))return
+  bar.querySelector('time')?.remove()
+  bar.prepend(timeNode('sent-time',stamp))
 }
-function stopAnswerTimer(durationMs){
-  if(!answerTimer)return
-  clearInterval(answerTimer.tick)
-  if(Number.isFinite(durationMs)&&durationMs>=0)answerTimer.row.lastChild.textContent=elapsedLabel(durationMs)
-  answerTimer=null
+function finalActions(n,m,text,time){
+  const bar=messageActions(n,m,text)
+  if(time?.elapsed!=null){
+    const duration=el('span','turn-duration',elapsedLabel(time.elapsed))
+    duration.prepend(icon('clock'));bar.append(duration)
+  }
+  if(time?.end!=null)bar.append(timeNode('finished-time',time.end,'完成于 '))
+  return bar
+}
+function foldProcess(work,turn,previous){
+  if(!work.childElementCount)return
+  const id=messageIdentity.key(turn.final.m)
+  const process=el('details','turn-process')
+  process.dataset.turnKey=id
+  const label=turn.time?.elapsed==null?'用时未知':elapsedLabel(turn.time.elapsed)
+  const summary=el('summary','answer-time')
+  summary.append(icon('clock'),el('span','',label))
+  process.append(summary,work)
+  const saved=previous.get(id)
+  if(saved){
+    process.open=saved.open
+    process.querySelectorAll('details').forEach((d,i)=>{if(saved.rows[i]!=null)d.open=saved.rows[i]})
+  }
+  article.append(process)
 }
 function render(messages,follow=true,completed=null,running=null){
   CSS.highlights.delete('search-hit')
   // Finishing a turn rebuilds earlier answers. Keep each block's manual choices.
+  const previous=new Map()
+  const expandedErrors=new Set()
+  if(completed)for(const row of article.querySelectorAll('[data-error-key]:has(.error-toggle[aria-expanded=true])'))
+    expandedErrors.add(row.dataset.errorKey)
+  if(completed)for(const d of article.querySelectorAll('.turn-process')){
+    previous.set(d.dataset.turnKey,{open:d.open,rows:Array.from(d.querySelectorAll('details'),r=>r.open)})
+  }
   const overrides=new Map()
   if(completed)for(const answer of article.querySelectorAll('.answer[data-message-key],.answer[data-live-id]')){
     if(answer.querySelector('.code-toolbar [data-override]')){
@@ -1856,51 +1974,76 @@ function render(messages,follow=true,completed=null,running=null){
     }
   }
   article.replaceChildren()
+  pausedPoint=messages.findLast(m=>m.resumePoint?.latest&&m.resumePoint.paused)?.resumePoint
   navigation.prepare(messages)
-  insights.render(messages,running)
-  for(const m of messages){
-    insights.beforeMessage(m)
-    const parts=Array.isArray(m.content)?m.content:[{type:'text',text:m.content}]
-    const text=parts.filter(p=>p.type==='text').map(p=>p.text).join('\n')
-    if(m.role==='user'&&Object.hasOwn(chat.fallbacks||{},text)){
-      article.append(el('div','status','备用模型 · '+chat.fallbacks[text]))
-      continue
-    }
-    if(m.role==='user'){
-      const question=sentAttachments.render(m,text)
-      question.dataset.messageKey=messageIdentity.key(m)
-      article.append(question,messageActions(question,m,text))
-    }
-    if(m.role!=='assistant')continue
-    if(text){
-      if(Number.isFinite(m.durationMs)&&m.durationMs>=0)article.append(answerTime(m.durationMs))
-      // Keep the last delta fading while the completed reply gains its actions.
-      const reuse=completed&&m===messages.at(-1)&&text===stream
-      const n=reuse?completed:el('div','answer')
-      n.dataset.messageKey=messageIdentity.key(m)
-      if(!reuse)markdown(n,text)
-      const choices=overrides.get(n.dataset.messageKey)||overrides.get(m.liveId)
-      if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{
-        const {wrap,fold}=choices[i]||{}
-        if(wrap!=null){
-          const b=bar.querySelector('.code-wrap')
-          b.dataset.override=''
-          setCodeWrap(b,wrap==='true')
+  insights.render(messages)
+  for(const turn of chatTurns.plan(messages,running,chat.fallbacks||{})){
+    insights.activity.reset()
+    const work=document.createDocumentFragment()
+    let parent=turn.final?work:article
+    for(const step of turn.steps){
+      const {m,text,fallback,tools}=step
+      const interrupted=m.role==='interruption'||m.role==='assistant'&&(m.errorMessage||['aborted','error'].includes(m.stopReason))
+      if(fallback||m.role==='compaction'||m.role==='assistant'&&text.trim())insights.activity.boundary()
+      if(fallback){
+        parent.append(el('div','status','备用模型 · '+chat.fallbacks[text]))
+        continue
+      }
+      if(m.role==='user'){
+        const question=sentAttachments.render(m,text)
+        question.dataset.messageKey=messageIdentity.key(m)
+        const bar=messageActions(question,m,text)
+        setSentTime(bar,m.timestamp)
+        article.append(question,bar)
+        continue
+      }
+      insights.beforeMessage(m,parent)
+      const final=step===turn.final
+      if(final){
+        foldProcess(work,turn,previous)
+        parent=article
+      }
+      if(m.role==='assistant'&&text){
+        // Keep the last delta fading while the completed reply gains its actions.
+        const reuse=completed&&m===messages.at(-1)&&text===stream
+        const n=reuse?completed:el('div','answer')
+        n.dataset.messageKey=messageIdentity.key(m)
+        if(!reuse)markdown(n,text)
+        const choices=overrides.get(n.dataset.messageKey)||overrides.get(m.liveId)
+        if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{
+          const {wrap,fold}=choices[i]||{}
+          if(wrap!=null){
+            const b=bar.querySelector('.code-wrap')
+            b.dataset.override=''
+            setCodeWrap(b,wrap==='true')
+          }
+          if(fold!=null){
+            bar.querySelector('.code-fold').dataset.override=fold
+            syncCodeFold(bar.nextElementSibling.querySelector('.code-body'))
+          }
+        })
+        n.className='answer '+(final?'final-answer':'progress-answer')
+        if(final){
+          if(turn.complete)n.classList.add('complete-answer')
+          n.append(finalActions(n,m,text,turn.time))
         }
-        if(fold!=null){
-          bar.querySelector('.code-fold').dataset.override=fold
-          syncCodeFold(bar.nextElementSibling.querySelector('.code-body'))
-        }
-      })
-      n.append(messageActions(n,m,text));article.append(n)
-    }
-    if(m.errorMessage){
-      const cancelled=m.stopReason==='aborted'&&/^Request was aborted[.!]?$/i.test(m.errorMessage)
-      const error=el('div','status',cancelled?(chat.paused&&m===messages.at(-1)?'已暂停':'已停止生成'):m.errorMessage)
-      if(!text)error.append(messageActions(null,m,''))
-      article.append(error)
-      if(/401|403|api key|authentication|unauthorized/i.test(m.errorMessage))
-        article.append(button('key-round','认证失败，打开登录与模型设置',settings))
+        parent.append(n)
+      }
+      for(const tool of tools.values())insights.activity.register(tool,node=>parent.append(node),turn.active&&turn.last===step&&!interrupted)
+      if(interrupted){
+        insights.activity.boundary()
+        const issue=chatError(m,{paused:m.resumePoint?.paused})
+        const key=messageIdentity.key(m)
+        const error=errorDisclosure(issue,'',expandedErrors.has(key))
+        error.classList.add('status')
+        error.dataset.errorKey=key
+        const actions=el('div','error-actions')
+        if(m.resumePoint&&!m.resumePoint.paused)actions.append(continueButton(()=>continueTask(m.resumePoint)))
+        if(!text&&step===turn.last&&!turn.active&&m.role==='assistant')actions.append(messageActions(null,m,''))
+        if(actions.childElementCount)error.append(actions)
+        parent.append(error)
+        if(issue.auth)parent.append(button('key-round','打开登录与模型设置',settings))
+      }
     }
   }
   insights.metrics()
@@ -1910,7 +2053,6 @@ function render(messages,follow=true,completed=null,running=null){
 }
 async function finish(checkThreshold=true){
   const owner=chat.id
-  stopAnswerTimer()
   try{
     const messages=await call('history')
     if(owner!==chat.id||opening)return
@@ -2001,9 +2143,25 @@ window.pi.listen(async e=>{
   if(e.type==='trash-changed'){refreshLibrary();return}
   if(e.type==='failure'){
     attachmentUI.recover(chat.id,true)
-    stopAnswerTimer()
-    if(busy&&status){status.classList.remove('thinking');status.textContent='连接中断'}
-    busy=ready=false;navigation.recover();update();fail(e.error);return
+    const issue=chatError(e.error,{local:'PI_ENGINE_EXIT'})
+    const inline=busy&&status?.isConnected
+    if(inline){
+      const error=errorDisclosure(issue)
+      if(e.resumeId){
+        const owner=chat.id
+        const reconnect=continueButton(async()=>{
+          if(chat.id!==owner||busy||opening||submitting)return
+          await openChat(owner,chat.mode,chat.folder,true)
+          if(ready&&chat.id===owner)await continueTask({id:e.resumeId,latest:true})
+        })
+        reconnect.dataset.reconnect=''
+        error.append(reconnect)
+      }
+      status.classList.remove('thinking');status.replaceChildren(error)
+    }
+    busy=ready=false;navigation.recover();update()
+    if(!inline&&!sessionStatus.preparing)note(errorDisclosure(issue))
+    return
   }
   if(!busy)return
   if(e.type==='fallback'){
@@ -2011,39 +2169,147 @@ window.pi.listen(async e=>{
     if(chat.id!==e.chatId)return
     showModel();status.textContent='正在切换到备用模型 · '+model.name;return
   }
-  if(e.type==='answer-end')return stopAnswerTimer(e.durationMs)
+  if(e.type==='turn-start'){
+    if(e.queued){
+      const question=sentAttachments.render({content:[]},e.queued)
+      const bar=el('div','message-actions user-actions')
+      bar.append(copyMessage(e.queued,'复制消息'))
+      status.before(question,bar)
+      insights.start()
+    }
+    const bar=[...article.querySelectorAll('.user-actions')].at(-1)
+    if(bar)setSentTime(bar,e.timestamp)
+    return
+  }
+  if(e.type==='answer-start'){
+    if(live.dataset.liveId&&live.dataset.liveId!==e.liveId){
+      live=el('div','answer progress-answer')
+      status.before(live)
+    }
+    stream='';fadeOutput=motion.streamFade()
+    live.dataset.liveId=e.liveId
+    return
+  }
+  if(e.type==='answer-end'&&e.calls?.length&&!stream)live.remove()
   if(e.type==='done'){
     attachmentUI.recover(chat.id,!e.aborted&&(e.failed||e.budgetError))
-    if(e.budgetError)attachmentUI.warn(e.budgetError)
-    return finish(!e.failed&&!e.aborted&&!e.budgetError&&!e.skipThreshold)
+    const owner=chat.id
+    await finish(!e.failed&&!e.aborted&&!e.budgetError&&!e.skipThreshold)
+    if(e.budgetError&&chat.id===owner&&!busy)attachmentUI.warn(e.budgetError)
+    return
   }
   if(e.type==='text'){
     if(!e.delta)return
     status.classList.remove('thinking')
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     status.textContent=features.enabled('runStatus')?'正在生成…':''
-    if(!answerTimer){
-      // A tool can separate multiple assistant messages in the same turn.
-      if(stream){
-        stream='';live=el('div','answer');fadeOutput=motion.streamFade()
-        status.before(live)
-      }
-      startAnswerTimer(e.startedAt)
-    }
     if(e.liveId)live.dataset.liveId=e.liveId
     stream+=e.delta;markdown(live,stream)
     fadeOutput(live)
     if(follow)bottom()
   }
 })
-async function submit(replay){
+function continueButton(run){
+  const b=button('play','继续',()=>Promise.resolve().then(run).catch(fail))
+  b.className='continue-task'
+  b.disabled=busy||submitting||continuing||!ready
+  return b
+}
+function startStream(assistant){
+  stream='';live=el('div','answer progress-answer');fadeOutput=motion.streamFade()
+  status=el('div','status thinking',(assistant?assistant+' ':'')+'正在思考…')
+}
+async function continueTask(point=pausedPoint){
+  if(!point||!ready||busy||submitting||continuing||opening||chat.unlinked)return
+  if(!model)return note('请先选择已启用的模型')
+  if(assistantUI.missing())return assistantUI.show()
+  const source=chat
+  continuing=true;update()
+  try{
+    if(!point.latest){
+      if(!await ask('continueBranch',source.title)||chat!==source||busy||opening)return
+      const branch=await call('messageBranch',{id:source.id,entryId:point.id,action:'continue'})
+      if(chat!==source||busy||opening)return
+      await openChat(branch.id,source.mode,source.folder)
+      if(!ready||chat.id!==branch.id)return
+    }
+    const owner=chat.id
+    startStream(assistantUI.current()?.name||assistantName(model))
+    try{
+      busy=submitting=true;update();note()
+      article.append(live,status)
+      insights.start();bottom()
+      await call('prompt',{owner,resumeId:point.id})
+    }catch(e){
+      live.remove();status.remove()
+      busy=false
+      const error=errorDisclosure(chatError(e,{local:'PI_SEND_FAILED'}))
+      error.append(continueButton(()=>continueTask({...point,latest:true})))
+      note(error)
+    }finally{submitting=false}
+  }catch(e){fail(e)}
+  finally{continuing=false;update()}
+}
+async function dispatchDraft(){
+  const mode=slashMenu.mode(),tags=slashMenu.tags,owner=chat,draft=input.value
+  if(!ready||submitting||!owner||slashMenu.guardSend())return
+  if(mode==='goal'){
+    if(!draft.trim())return note('请描述目标和完成条件')
+    return slashMenu.setGoal(draft.trim())
+  }
+  if(busy&&mode!=='btw'){
+    if(tags.length||owner.goal)return note('请等当前任务结束后发送带标签的消息，或使用旁问')
+    return navigation.queue()
+  }
+  if(!mode&&!tags.length&&!owner.goal)return submit()
+  if(!draft.trim()&&!slashMenu.optional&&!files.length)return input.focus()
+  if(!model)return by('model').click()
+  if(!attachmentUI.validate()||exceedsLimit(attachmentSize(files)))return
+  if(mode&&!slashActions.available(mode))return note('当前会话不可使用该指令')
+  const selected=[...files],extra=[]
+  const same=()=>owner===chat&&draft===input.value&&selected.length===files.length&&selected.every((f,i)=>f===files[i])&&
+    tags.length===slashMenu.tags.length&&tags.every((t,i)=>t===slashMenu.tags[i])
+  const add=(name,body)=>{
+    const payload='\n\n附件 '+name+'\n'+body
+    extra.push({name,body,payload,size:new TextEncoder().encode(payload).length})
+  }
+  if(owner.goal)add('会话目标.md',owner.goal)
+  const skills=tags.filter(t=>t.skill)
+  if(skills.length){
+    const enabled=await call('resources',{op:'slashSkills',id:owner.id,value:skills.map(t=>t.skill)})
+    if(!same()||submitting)return
+    for(const t of skills){
+      const skill=enabled.find(v=>v.id===t.skill)
+      if(!skill)return note('技能已停用或移除，请检查标签 · '+t.name)
+      add('技能 · '+skill.title+'.md','请在本次任务中应用以下技能。\n'+skill.body)
+    }
+  }
+  if(extra.length+files.length>32)return note('技能、目标和附件合计最多 32 项')
+  if(exceedsLimit(attachmentSize([...files,...extra])))return
+  if(['btw','plan','review'].includes(mode)){
+    const question=draft.trim()||(mode==='review'?'请审查全部变更。':'请分析附件。')
+    const {message,attachmentLayout}=uxRules.compose(question,[...files,...extra],draft)
+    const images=files.filter(f=>f.image).map(f=>({type:'image',mimeType:f.image.slice(5,f.image.indexOf(';')),data:f.image.split(',')[1]}))
+    return slashActions.side(mode,message,images,attachmentLayout.files.filter(f=>f.path),plan=>{
+      if(!same()||!ready||busy||submitting)return note('会话或草稿已变化，请重新确认计划')
+      return submit(null,extra,'请按已确认的计划执行。\n任务：'+draft.trim()+'\n计划：\n'+plan)
+    },()=>{
+      if(!same())return
+      input.value='';files=[];slashMenu.restore();attachments();personal.keep()
+    })
+  }
+  if(!busy&&!submitting)return submit(null,extra,mode==='init'?
+    '请检查当前项目及已有开发规范，生成或补充项目根目录的 AGENTS.md，保留已有约定。\n'+draft.trim():null)
+}
+async function submit(replay,extra=[],instruction){
   if(busy)return call('abort')
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
   const draftId=chat&&personal.key(chat)
   const draft=input.value
-  const raw=replay?.message??draft.trim()
+  const originalTags=slashMenu.tags
+  const raw=replay?.message??instruction??draft.trim()
   if(!ready||(!raw&&!(replay?replay.images.length:files.length)))return
-  const attachmentBytes=replay?.attachmentBytes??attachmentSize(files)
+  const attachmentBytes=replay?.attachmentBytes??attachmentSize([...files,...extra])
   if(exceedsLimit(attachmentBytes))return
   if(!model){
     if(models.length)return by('model').click()
@@ -2055,59 +2321,72 @@ async function submit(replay){
   const assistant=assistantUI.current()?.name||assistantName(model)
   const selected=replay?[]:[...files],images=replay?.images??[]
   let message=raw||'请分析附件。'
-  const title=(raw||selected[0]?.name||'图片').slice(0,42)
+  const title=((replay?.attachmentLayout?.plain??raw)||selected[0]?.name||replay?.attachmentLayout?.files?.[0]?.name||'图片').slice(0,42)
   const owner=chat.id,originalTitle=chat.title
-  let optimistic=[]
+  let optimistic=[],request
   submitting=true;busy=true;update();note()
   try{
-    if(selected.length){
-      const estimate=attachmentUI.estimate(raw),budget=await call('attachmentBudget',owner)
-      const floor=estimate.total+Math.max(insights.used||0,budget?.system||0)
-      if(budget&&floor+budget.reserve>budget.limit)throw Error('本轮约 '+estimate.total+' Token，含历史和输出预留超过可用窗口 '+budget.limit+'。请选取部分内容或转入知识库。')
+    if(selected.length||extra.length)await call('attachmentBudget',{id:owner,total:attachmentUI.estimate(raw).total+Math.ceil(attachmentSize(extra)*.4)})
+    const composed=replay||uxRules.compose(message,[...selected,...extra],draft)
+    const attachmentLayout=composed.attachmentLayout
+    if(!replay)message=composed.message
+    if(!raw&&attachmentLayout){
+      if(replay)attachmentLayout.question=message.length
+      attachmentLayout.implicitPrompt=true
     }
-    const attachmentLayout=replay?replay.attachmentLayout:uxRules.layout(message,selected)
-    if(replay&&!raw&&attachmentLayout)attachmentLayout.question=message.length
-    for(const f of selected){
+    for(const f of [...selected,...extra]){
       if(f.image)images.push({type:'image',mimeType:f.image.slice(5,f.image.indexOf(';')),data:f.image.split(',')[1]})
-      else message+=f.payload
     }
     const first=!chat.title
     chat.title ||= title
-    stream='';live=el('div','answer');fadeOutput=motion.streamFade()
-    status=el('div','status thinking',(assistant?assistant+' ':'')+'正在思考…')
+    startStream(assistant)
     const question=sentAttachments.render({content:images,attachmentLayout},message)
     const pendingBar=el('div','message-actions user-actions')
     pendingBar.append(copyMessage(message,'复制消息'))
+    setSentTime(pendingBar,Date.now())
     active(chat.title)
     optimistic=[question,pendingBar,live,status]
     article.append(...optimistic)
     insights.start()
-    if(!replay){attachmentUI.remember(owner,input.value,selected);input.value='';files=[];attachments()}
+    if(!replay){attachmentUI.remember(owner,input.value,selected,originalTags);input.value='';files=[];slashMenu.restore();attachments()}
     bottom()
     motion.reveal(question,first?16:7,first?240:165)
-    const r=await call('prompt',{message,images,title,attachmentBytes,attachmentLayout,owner})
+    request={message,images,title,attachmentBytes,attachmentLayout,owner}
+    const r=await call('prompt',request)
     if(!replay)personal.clear(draftId)
     if(r?.disposition==='handled'){attachmentUI.recover(owner,false);await finish()}
   }catch(e){
-    stopAnswerTimer()
-    if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];attachments()}}
+    if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];slashMenu.restore(originalTags);attachments()}}
     busy=false;update();syncHistory()
     const reason=providerError(e)
     const unsaved=!originalTitle&&!info.library.chats.some(c=>c.id===owner)
     const budgetFailure=/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)
+    const error=errorDisclosure(chatError(e,{local:budgetFailure?'PI_CONTEXT_LIMIT':'PI_SEND_FAILED'}))
+    if(request&&ready)error.append(continueButton(()=>{
+      if(chat.id!==owner||!ready||submitting||busy||opening)return
+      for(const n of optimistic)n.remove()
+      return submit(request)
+    }))
     if(unsaved||budgetFailure){
       for(const n of optimistic)n.remove()
       chat.title=originalTitle;active(chat.title)
       insights.draw()
-      if(selected.length&&budgetFailure)attachmentUI.warn(reason)
-      else note(reason)
-    }else{
-      fail(e)
-      if(status){status.classList.remove('thinking');status.textContent='发送失败'}
-    }
+      if(selected.length&&budgetFailure)attachmentUI.warn(error)
+      else note(error)
+    }else if(optimistic.length&&status?.isConnected){
+      status.classList.remove('thinking')
+      status.replaceChildren(error)
+    }else note(error)
   }finally{submitting=false;update()}
 }
-by('send').onclick=()=>{if(busy||!slashMenu.guardSend())return submit()}
+by('send').onclick=e=>{
+  if(by('send').dataset.glyph==='play')return continueTask()
+  if(busy&&slashMenu.mode()!=='btw'){
+    if(e.detail<2&&!continuing)return submit()
+    return
+  }
+  dispatchDraft().catch(fail)
+}
 function followAnswerLink(e){
   const a=e.target.closest('a')
   if(!a)return
@@ -2122,22 +2401,26 @@ function revealInputEnd(){
   if(input.selectionStart===input.value.length&&input.scrollHeight>input.clientHeight)
     input.scrollTop=input.scrollHeight
 }
-const inputSize=new ResizeObserver(([entry])=>{
+const inputSize=new ResizeObserver(entries=>{
+  const entry=entries.find(e=>e.target===input)
+  if(!entry)return
   by('input-area').style.setProperty('--input-height',entry.borderBoxSize[0].blockSize+'px')
   if(document.activeElement===input)revealInputEnd()
 })
 inputSize.observe(input,{box:'border-box'})
-input.oninput=()=>{update();revealInputEnd();personal.keep()}
-input.addEventListener('keyup',e=>{if(e.key==='End')revealInputEnd()})
-input.onkeydown=e=>{
-  if(e.isComposing||e.keyCode===229||slashMenu.key(e))return
+inputSize.observe(refInput,{box:'border-box'})
+plainInput.oninput=refInput.oninput=()=>{update();revealInputEnd();personal.keep()}
+onComposer('keyup',e=>{if(e.key==='End')revealInputEnd()})
+onComposer('keydown',e=>{
+  if(e.defaultPrevented||e.target!==input)return
+  if(slashMenu.key(e))return
   if(e.key==='Enter'&&!e.shiftKey&&(features.enabled('enter')||e.ctrlKey)){
     e.preventDefault()
-    if(e.repeat||slashMenu.guardSend())return
-    if(!busy)submit();else navigation.queue()
+    if(!e.repeat)dispatchDraft().catch(fail)
   }
-}
+})
 document.onkeydown=e=>{
+  if(e.isComposing||e.keyCode===229||slashMenu.composing)return
   if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#changes-menu:popover-open,#attachment-menu:popover-open,#workspace-menu:popover-open')||by('popconfirm')||by('session-menu'))return
   if(e.key==='Escape'&&busy)call('abort')
   if(e.ctrlKey&&e.key.toLowerCase()==='f'&&ready){e.preventDefault();return navigation.directory()}
@@ -2146,20 +2429,28 @@ document.onkeydown=e=>{
   if(e.ctrlKey&&target){e.preventDefault();by(target).click()}
 }
 async function init(){
-  navigation.init()
-  remindersUI.sync(await call('reminderSettings'))
-  showUpdateStatus(await call('updateStatus'))
-  info=await call('info')
-  await personal.init()
-  if(info.portable)document.title='Pi Desktop Portable'
-  showAccount({name:info.user,avatar:info.avatar})
-  const last=await call('startup')
+  sessionStatus.start()
+  let last
+  try{
+    remindersUI.sync(await call('reminderSettings'))
+    showUpdateStatus(await call('updateStatus'))
+    info=await call('info')
+    await personal.init()
+    if(info.portable)document.title='Pi Desktop Portable'
+    showAccount({name:info.user,avatar:info.avatar})
+    last=await call('startup')
+  }catch(e){return sessionStatus.failed(e,init)}
   if(last?.id)return openChat(last.id,0,info.root,false,false)
   if(last?.unavailable){
     await openChat(null,0,info.root,false,false)
-    note('上次的工作目录不可用，已暂时切换至聊天模式')
+    if(ready)note('上次的工作目录不可用，已暂时切换至聊天模式')
     return
   }
   await openChat(null,last?.mode,last?.folder)
 }
-init()
+// The first session also needs the menus registered by scripts after ui.js.
+// On slow storage IPC can finish before those files have even been read.
+document.addEventListener('DOMContentLoaded',()=>{
+  navigation.init()
+  init()
+},{once:true})

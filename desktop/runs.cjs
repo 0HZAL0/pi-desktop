@@ -4,7 +4,7 @@ function createPool(create,config){
   const running=new Set(),unread=new Map()
   const limit=()=>library.concurrency||3
   const info=()=>[...running].filter(r=>r.busy()).map(r=>({...r.describe(),automated:jobs.has(r)}))
-  const publish=()=>emit({type:'tasks',tasks:info(),unread:Object.fromEntries(unread),limit:limit()})
+  const publish=()=>emit({type:'tasks',tasks:info(),paused:(library.chats||[]).filter(c=>c.paused).map(c=>c.id),unread:Object.fromEntries(unread),limit:limit()})
   const jobs=new Map(),checks=new Map(),askOnOpen=new Set(),compactErrors=new Map()
   // Reuse the owning Pi process for a threshold check before releasing it.
   // Never let an automated job create an additional, unbudgeted model call.
@@ -19,7 +19,7 @@ function createPool(create,config){
   }
   // Pi can send the final event before acknowledging clear_queue and abort.
   // Keep its transport alive until the recovery journal has consumed both replies.
-  const stopping=new Map()
+  const stopping=new Map(),pausing=new WeakSet()
   function interrupt(r){
     if(!r)return
     if(!stopping.has(r)){
@@ -52,6 +52,12 @@ function createPool(create,config){
     const r=create(id,event=>{
       const chatId=r.id()
       const job=jobs.get(r)
+      if(event.type==='context-deferred'){
+        if(event.hard)compactErrors.set(chatId,'等待确认时已切至后台，窗口不足时请手动压缩。')
+        else askOnOpen.add(chatId)
+        return
+      }
+      if(r!==current&&event.type==='done'&&event.budgetError)compactErrors.set(chatId,event.budgetError)
       if(job){
         // Pi may start another stream after a transport error. Keep the
         // partial answer until a replacement actually arrives, and retain
@@ -68,6 +74,10 @@ function createPool(create,config){
       }
       if(['done','failure','approval','session-created','approval-closed'].includes(event.type)){
         if(event.type==='done'||event.type==='failure'){
+          if(pausing.delete(r)&&event.aborted&&event.paused!==false){
+            const c=library.chats.find(t=>t.id===chatId)
+            if(c&&!c.paused){c.paused=true;save()}
+          }
           if(event.type==='done'&&event.aborted)unread.delete(chatId)
           else if(r!==current||event.failed||event.type==='failure')unread.set(chatId,event.failed||event.type==='failure'?'failed':'unread')
           if(r!==current)finishBackground(r,event,job)
@@ -90,6 +100,7 @@ function createPool(create,config){
     if(checks.has(target))await checks.get(target)
     const existing=target&&[...running].find(r=>r.id()===target&&r.busy())
     if(existing){
+      if(previous!==existing)previous.onBackground?.()
       current=existing
       if(previous!==current&&!previous.busy())release(previous)
       unread.delete(target)
@@ -98,6 +109,7 @@ function createPool(create,config){
     }
     if(previous.busy()){
       if(!previous.id()||previous.compacting())throw Error('请等待当前操作完成')
+      previous.onBackground?.()
       current=spawn()
     }
     const result=await current.actions.open(arg)
@@ -175,9 +187,8 @@ function createPool(create,config){
     async pauseTask(id){
       const r=[...running].find(r=>r.id()===id&&r.busy()&&!jobs.has(r))
       if(!r)throw Error('请在任务页暂停工作流')
-      const c=library.chats.find(t=>t.id===id)
-      if(c){c.paused=true;save()}
-      await interrupt(r)
+      pausing.add(r)
+      try{await interrupt(r)}catch(e){pausing.delete(r);throw e}
       emit({type:'library-changed'})
     },
     stopTask(id){return interrupt([...running].find(r=>r.id()===id&&r.busy()))},
@@ -185,7 +196,8 @@ function createPool(create,config){
     async prompt(arg){
       if(config.count()>=limit())throw Error('已达到并发上限，请等待其他会话完成或调整并发数')
       const owner=current
-      if(arg.owner!==owner.id())throw Error('会话已切换，未发送')
+      if(stopping.has(owner))await stopping.get(owner)
+      if(current!==owner||arg.owner!==owner.id())throw Error('会话已切换，未发送')
       unread.delete(owner.id())
       try{return await owner.actions.prompt(arg)}finally{publish()}
     }

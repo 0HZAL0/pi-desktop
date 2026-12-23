@@ -1,5 +1,6 @@
 const crypto=require('node:crypto')
 const assistantName=require('./assistant-name.js')
+const attachments=require('./attachment-record.cjs')
 const {promisify}=require('node:util')
 const {gzip,gunzip}=require('node:zlib')
 const compress=promisify(gzip),expand=promisify(gunzip),scrypt=promisify(crypto.scrypt)
@@ -65,7 +66,9 @@ function readable(data,format){
   for(const chat of data.chats){
     const title=chat.title.replace(/[\r\n]+/g,' ')
     chunks.push(html?'<h1>'+esc(title)+'</h1>':(md?'# ':'')+title)
-    for(const {message:m} of chat.entries){
+    const byId=new Map(chat.entries.map(e=>[e.id,e]))
+    for(const entry of chat.entries){
+      const m=entry.message
       if(!m)continue
       const role=m.role==='assistant'?(assistantName({name:m.modelName,id:m.model})||'助手'):
         ({user:'用户',toolResult:'工具结果'})[m.role]||m.role
@@ -79,6 +82,14 @@ function readable(data,format){
         }
         const text=String(p.text??p.thinking??JSON.stringify(p))
         chunks.push(html?(m.role==='assistant'&&p.type==='text'?render(text):'<pre>'+esc(text)+'</pre>'):text)
+      }
+      // Legacy attachments already appear in the message. Only path references
+      // need their verified snapshot restored for human-readable exports.
+      const layout=attachments.read(entry,byId.get(entry.parentId))
+      for(const file of layout?.files??[]){
+        if(!file.path)continue
+        const text='附件 '+file.name+'\n'+file.body
+        chunks.push(html?'<pre>'+esc(text)+'</pre>':text)
       }
       if(m.errorMessage)chunks.push(html?esc(m.errorMessage):m.errorMessage)
     }

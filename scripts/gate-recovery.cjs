@@ -2,10 +2,10 @@
 // Its storage lives in a new scratch folder. No OS reboot or live account involved.
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict')
 const {fork}=require('node:child_process')
-const source='../dist/preflight-build/x64/win-unpacked/resources/app/desktop/'
+const source=path.resolve(process.env.PI_GATE_APP||'dist/preflight-build/x64/win-unpacked/resources/app','desktop')+path.sep
 const {journal}=require(source+'queue.cjs'),{workflows}=require(source+'workflows.cjs')
 const {openUsage}=require(source+'usage.cjs')
-const root=path.resolve('dist/release-gate')
+const root=path.resolve(process.env.PI_GATE_OUTPUT||'dist/release-gate')
 const old={steering:['C'],followUp:['A','B','B']},next={steering:['C2'],followUp:['A2','B','B']}
 const turns=['one','two'].map((entryId,i)=>({entryId,timestamp:123456789,role:'assistant',model:'fixture',provider:'fixture',usage:{input:20+i,output:2,cacheWrite:0,cacheRead:0}}))
 async function execute(dir,stage,phase){
@@ -19,6 +19,9 @@ async function execute(dir,stage,phase){
   const db=openUsage(dir,library,dir,{list:()=>[]})
   const calls=[]
   const pool=()=>({runSingle:async args=>{
+    args.onStart('step'+(calls.length+1))
+    if(phase==='write'&&stage==='preparing'&&calls.length===1)return block()
+    args.onDispatch()
     calls.push(args.message.split('\n')[0])
     if(phase==='write'&&stage==='inflight'&&calls.length===2)return block()
     if(phase==='write'&&stage==='paused')await jobs.action({op:'pause',key:library.workflows[0].id})
@@ -56,8 +59,8 @@ async function execute(dir,stage,phase){
   await jobs.tick(new Date(2026,11,18,8,0))
   assert.equal(calls.length,0)
   assert.equal(library.executions[0].steps.length,1)
-  if(stage==='paused'){
-    assert.equal(library.executions[0].status,'已暂停')
+  if(stage==='paused'||stage==='preparing'){
+    assert.equal(library.executions[0].status,stage==='paused'?'已暂停':'待恢复')
     await jobs.action({op:'resume',key})
     assert.deepEqual(calls,['second'])
     assert.equal(library.executions[0].steps.length,2)
@@ -71,7 +74,7 @@ async function execute(dir,stage,phase){
 async function run(){
   if(process.send)return execute(...process.argv.slice(-3))
   fs.mkdirSync(root,{recursive:true})
-  for(const stage of ['queue','paused','inflight']){
+  for(const stage of ['queue','paused','preparing','inflight']){
     const dir=fs.mkdtempSync(path.join(root,'interruption-'))
     for(const phase of ['write','read'])await new Promise((resolve,reject)=>{
       const child=fork(__filename,[dir,stage,phase],{windowsHide:true})

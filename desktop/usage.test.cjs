@@ -2,6 +2,47 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {openUsage,csv,prefs,history,tool,publicSummary}=require('./usage.cjs')
 const {estimate,automatic,clean}=require('./prices.js')
+test('工具图片仅展示已完成的内嵌位图，实时和历史一致，文字复制不含图片数据',()=>{
+  const content=[{type:'text',text:'Read image file [image/png]'},
+    {type:'image',mimeType:'image/png',data:'YWJj',extra:'private'},
+    {type:'image',mimeType:'image/webp',data:'ZGVm'},
+    {type:'image',mimeType:'image/svg+xml',data:'YWJj'},
+    {type:'image',mimeType:'image/jpeg',data:'https://example.org/image.jpg'},
+    {type:'image',mimeType:'image/png'}]
+  const result={role:'toolResult',toolName:'read',toolCallId:'pic',content}
+  const live=tool({type:'tool_execution_end',toolName:'read',toolCallId:'pic',result})
+  assert.deepEqual(live.images,['data:image/png;base64,YWJj','data:image/webp;base64,ZGVm',null,null,null])
+  assert.equal(live.output,content[0].text)
+  assert.deepEqual(history([result])[0].tool,live)
+  assert.equal(tool({type:'tool_execution_update',partialResult:result}).images,undefined)
+  assert.equal(tool({type:'tool_execution_end',result:{content:[content[0]]}}).images,undefined)
+  assert.equal(content[1].extra,'private')
+})
+test('实时调用与历史详情使用同一份脱敏参数，保留读取范围、嵌套编辑和搜索条件',()=>{
+  const args={path:'notes.txt',offset:2,limit:1,pattern:'TODO',edits:[{oldText:'abc',newText:'def'}],
+    token:{nested:'private-value'},argument:'{"apiKey":"sensitive-value"}',command:'curl https://example.org/?key=bad-key'}
+  const live=tool({type:'tool_execution_start',args})
+  const [m]=history([{role:'assistant',content:[{type:'toolCall',arguments:args}]}])
+  const saved=m.content[0].arguments
+  assert.equal(saved.params,live.params)
+  assert.equal(saved.target,'TODO')
+  assert.doesNotMatch(JSON.stringify([saved,live]),/private-value|sensitive-value|bad-key/)
+  const parsed=JSON.parse(saved.params)
+  assert.deepEqual(parsed.edits,args.edits)
+  assert.equal(parsed.offset,2)
+  assert.equal(parsed.limit,1)
+  assert.equal(args.token.nested,'private-value')
+  const long=tool({type:'tool_execution_start',args:{content:'a'.repeat(12000)}})
+  assert.match(long.params,/已截断$/)
+  assert.ok(long.params.length<6050)
+})
+test('模型请求含标题、旁问、计划、审查和未提交摘要，排除工具计量',()=>{
+  const {modelRequests}=require('./totals.js')
+  const rows=['assistant','btw','plan','review','title','compaction','branch_summary','toolResult'].map((kind,i)=>
+    ({kind,outcome:['成功','失败','中止','成功','成功','未提交','成功','成功'][i]}))
+  assert.deepEqual(modelRequests(rows),rows.slice(0,-1))
+  assert.equal(modelRequests(rows).filter(r=>r.outcome==='未提交').length,1)
+})
 test('usage: only explicitly marked public summaries, masked and bounded tool output',()=>{
   assert.equal(publicSummary({type:'thinking',thinking:'hidden'}),'')
   assert.equal(publicSummary({type:'thinking',thinkingSignature:'{"type":"reasoning","summary":[{"type":"summary_text","text":"OK"}]}'}),'OK')
@@ -37,6 +78,59 @@ test('Flash prices distinguish cached input, peak boundaries, weekends and holid
   assert.deepEqual(automatic('glm-5.3-flashx').base,[0.37,1.25,0.075,null])
   assert.equal(automatic('glm-5.3-flashx-test'),null)
   assert.equal(estimate({input:1,output:1,cacheRead:0,cacheWrite:1},automatic(id)),null)
+})
+test('DeepSeek 日期版使用同系列峰谷价格，精确规则优先，拒绝非法日期和未知系列',()=>{
+  const prices=require('./prices.js'),items=require('./official-prices.json').items
+  const off={timestamp:Date.parse('2026-12-21T04:00Z')},peak={timestamp:Date.parse('2026-12-21T01:00Z')}
+  for(const id of ['deepseek-v4.1-flash','deepseek-v4.1-flash-1017','DeepSeek-V4.1-Flash-1214',
+    'deepseek-ai/DeepSeek-V4.1-Flash-1214','deepseek-v4.1-flash-0229','deepseek-flash-0101','deepseek-v4-flash-1231']){
+    assert.deepEqual(automatic(id,{},off).base,[.15,.60,.003,null])
+    assert.deepEqual(automatic(id,{},peak).peak,[.30,1.20,.006,null])
+    assert.equal(automatic(id,{},peak).input,.30)
+  }
+  assert.equal(automatic('deepseek-v4-pro-0813',{},peak).input,1.32)
+  for(const suffix of ['','101','0000','1301','1131','0230','20261214','1214-extra','1214-1215'])
+    assert.equal(automatic('deepseek-v4.1-flash-'+suffix),null)
+  for(const id of ['deepseek-v4.2-flash-1214','proxy/deepseek-v4.1-flash-1214','deepseek-v4.1-pro-1214','gpt-5.4-1214'])
+    assert.equal(automatic(id),null)
+  const version='deepseek-v4.1-flash-1214'
+  try{
+    prices.set({...items,[version]:{base:[2,3,4,null]}})
+    assert.equal(automatic(version,{},off).input,2)
+  }finally{prices.set(items)}
+})
+test('旧版 DeepSeek 缺价记录按原时间估算，不改写原始数据或覆盖手动价、未知档位和已知金额',t=>{
+  const {DatabaseSync}=require('node:sqlite'),{meterNote}=require('./totals.js')
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-dated-price-'))
+  const library={chats:[],trash:[],projectsByMode:{},insights:{currency:'USD'}}
+  const model='deepseek-v4.1-flash-1214',item={id:model}
+  const db=openUsage(dir,library,dir,{list:()=>[{id:'qa',models:[item]}]})
+  const raw=new DatabaseSync(path.join(dir,'usage.sqlite'))
+  t.after(()=>{raw.close();db.close();fs.rmSync(dir,{recursive:true,force:true})})
+  const usage={input:1000,output:100,cacheRead:300,cacheWrite:0}
+  const seed=(n,hour,extra={})=>raw.prepare('INSERT INTO requests VALUES (?,?,?,?)').run('legacy'+n,'qa',
+    Date.parse('2026-12-21T'+hour+':00Z'),JSON.stringify({provider:'desktop-qa',kind:'assistant',model,
+      ...usage,currency:'USD',cost:null,...extra}))
+  seed(1,'01');seed(2,'04',{kind:'compaction'});seed(3,'05',{cost:.25});seed(4,'06',{cost:0})
+  assert.deepEqual(db.read().map(r=>r.cost),[.0004218,.0002109,.25,0])
+  assert.equal(meterNote(db.read()),'')
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM requests WHERE json_extract(metrics,'$.cost') IS NULL").get().n,2)
+  library.insights={currency:'CNY',rate:7}
+  assert.equal(db.read()[0].cost,.0004218*7)
+  library.insights={currency:'USD'}
+  const add=extra=>db.record({id:'qa',folder:dir},{provider:'desktop-qa',model,usage,timestamp:Date.parse('2026-12-21T07:00Z'),...extra})
+  add({serviceTier:'fast'})
+  item.price={currency:'USD',input:1,output:3,cacheRead:.1}
+  add({})
+  item.price={currency:'USD',input:1}
+  add({})
+  delete item.price
+  seed(5,'08',{cacheWrite:2});seed(6,'09',{input:null})
+  assert.deepEqual(db.read().map(r=>r.cost),[.0004218,.0002109,.25,0,null,.00133,null,null,null])
+  add({model:'unknown-id'})
+  const unknown=db.read().find(r=>r.model==='unknown-id')
+  assert.equal(meterNote([unknown]),'当前模型未配置价格')
+  assert.equal(meterNote([unknown,db.read()[0]]),'1 条记录的费用未知')
 })
 test('Flash ledger uses the original message time, persists cost and honors manual prices',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-price-test-'))
@@ -82,6 +176,36 @@ test('usage: database contains no bodies, deduplicates forks, persists clear wat
   assert.equal(db.read().length,1)
 })
 
+test('缓存命中率按输入 Token 加权，包含写入，排除输出和缺项请求',()=>{
+  const {cacheHitRate}=require('./totals.js')
+  const hit={input:0,cacheRead:90,cacheWrite:0,output:1200}
+  const miss={input:6,cacheRead:0,cacheWrite:4,output:null}
+  assert.deepEqual(cacheHitRate([hit,miss]),{percent:90,partial:false})
+  assert.deepEqual(cacheHitRate([hit]),{percent:100,partial:false})
+  assert.deepEqual(cacheHitRate([miss]),{percent:0,partial:false})
+  assert.deepEqual(cacheHitRate([{...hit,cacheRead:0}]),{percent:null,partial:false})
+  assert.deepEqual(cacheHitRate([]),{percent:null,partial:false})
+  assert.deepEqual(cacheHitRate([{input:10}]),{percent:null,partial:true})
+  assert.deepEqual(cacheHitRate([hit,miss,{...hit,cacheWrite:null}]),{percent:90,partial:true})
+})
+test('上下文气泡按记录合并缺失说明，保留已知下限和其他页面的完整格式',()=>{
+  const {counts,format,lowerBound,meterNote,tokens}=require('./totals.js')
+  const complete={input:93024,output:27931,cacheRead:1618560,cacheWrite:0,cost:.0764759}
+  const aborted={kind:'assistant',outcome:'中止',cost:null,...counts({stopReason:'aborted',
+    usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0}})}
+  const rows=[complete,aborted]
+  assert.equal(lowerBound(tokens(rows)),'≥ 1739515')
+  assert.equal(format(tokens(rows)),'≥ 1739515（缺 1 条）')
+  assert.equal(lowerBound(tokens([aborted])),'未知')
+  assert.equal(meterNote(rows),'1 次请求已中止，部分用量未知')
+  assert.equal(meterNote([complete,{...complete,cost:0,outcome:'中止'}]),'')
+  assert.equal(meterNote([{...complete,cost:null}]),'1 条记录的费用未知')
+  assert.equal(meterNote([{...complete,cacheRead:null}]),'1 条记录的用量不完整')
+  assert.equal(meterNote([...rows,{...complete,cost:null}]),'2 条记录的用量或费用不完整')
+  assert.equal(meterNote([{...aborted,outcome:'失败'}]),'1 条记录的用量或费用不完整')
+  assert.equal(meterNote(rows,false),'1 条记录的费用未知')
+  assert.equal(meterNote([]),'')
+})
 test('metering distinguishes a reported zero, missing fields and Pi initial zero counters',()=>{
   const {counts,format,tokens}=require('./totals.js')
   const zero={input:0,output:0,cacheRead:0,cacheWrite:0}

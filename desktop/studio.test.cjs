@@ -6,12 +6,14 @@ const {workflows}=require('./workflows.cjs')
 test('斜杠菜单只返回当前助手或模式启用的技能名称与正文',async()=>{
   let c={id:'a',mode:0,assistantId:'writer'}
   const library={resources:{'assistant:writer':{skills:[
-    {title:'校对',body:'检查错字',previous:'旧正文',on:true},
+    {id:'proof',title:'校对',body:'检查错字',previous:'旧正文',on:true},
     {title:'摘要',body:'未启用',on:false}
   ],mcp:[{title:'服务'}]}}}
   const api=studio({library,owner:()=>c,save(){},test:true})
   const list=id=>api.resources({id,op:'slashSkills'})
-  assert.deepEqual(await list('a'),[{title:'校对',body:'检查错字'}])
+  assert.deepEqual(await list('a'),[{id:'proof',title:'校对',body:'检查错字'}])
+  assert.deepEqual(await api.resources({id:'a',op:'slashCatalog'}),[{id:'proof',title:'校对',description:'检查错字'}])
+  assert.deepEqual(await api.resources({id:'a',op:'slashSkills',value:['removed']}),[])
   c={id:'b',mode:0}
   await assert.rejects(list('a'))
   assert.deepEqual(await list('b'),[])

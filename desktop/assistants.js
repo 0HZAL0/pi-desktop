@@ -18,7 +18,7 @@ function createAssistantPicker(){
   const options=()=>[{id:'',name:'默认助手'},...info.assistants.filter(a=>!a.deleted)]
   function remember(){
     if(chat?.mode!==0)return
-    slots.set(key(),{id:chat.title?chat.id:null,folder:info.root,text:input.value,files})
+    slots.set(key(),{id:chat.title?chat.id:null,folder:info.root,text:input.value,files,tags:slashMenu.tags})
   }
   function restore(c){
     const slot=slots.get(c.assistantId||'')

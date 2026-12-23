@@ -3,10 +3,13 @@ const path=require('node:path'),fs=require('node:fs')
 const {aggregate,tokens,counts:usageCounts}=require('./totals.js')
 const {randomUUID,createHash}=require('node:crypto')
 const pricing=require('./prices.js')
+const continuation=require('./continuation.cjs')
 const {transcript,sessionFile}=require('./backup-chats.cjs')
 const number=n=>Number.isFinite(n)&&n>=0?n:null
+const manualPrice=(items,provider,model)=>items.find(p=>'desktop-'+p.id===provider)?.models.find(p=>p.id===model)?.price
 const prefs=v=>({
   windows:require('./context-window.js').clean(v?.windows),
+  ...(typeof v?.continuity==='boolean'?{continuity:v.continuity}:{}),
   enabled:v?.enabled!==false,policy:['native','custom','ask'].includes(v?.policy)?v.policy:'native',
   threshold:Number.isInteger(v?.threshold)&&v.threshold>=10&&v.threshold<=99?v.threshold:80,
   currency:v?.currency==='CNY'?'CNY':'USD',rate:number(v?.rate)>0&&v.rate<=10000?v.rate:null,
@@ -21,10 +24,52 @@ function sanitize(text){
     .replace(/(https?:\/\/[^\s?]+)\?[^\s]+/gi,'$1?…')
     .replace(/^(.{6000})[\s\S]+$/s,'$1\n… 已截断')
 }
+// Never use the edited provider view as the transcript. Match each persisted
+// tool occurrence, retaining any live, not-yet-flushed messages from the RPC.
+function restoreToolOutput(raw,messages){
+  const key=m=>JSON.stringify([m.toolCallId,m.toolName,m.timestamp])
+  const originals=new Map()
+  for(const m of raw)if(m.role==='toolResult'){
+    const id=key(m)
+    originals.set(id,originals.has(id)?null:m)
+  }
+  if(!originals.size)return messages
+  return messages.map(m=>m.role==='toolResult'?originals.get(key(m))??m:m)
+}
+// Resource arguments may contain serialized JSON, edit arrays can be nested.
+// Only send a bounded, redacted presentation to the renderer.
+const {redact,sensitive}=require('./chat-errors.js')
+function toolArgs(args){
+  const safe=value=>sanitize(redact(String(value??'')))
+  let params=''
+  if(args&&typeof args==='object'){
+    try{
+      params=JSON.stringify(args,(key,value)=>sensitive.test(key)?'[已隐藏]':
+        typeof value==='string'?safe(value):value,2)
+      if(params.length>6000)params=params.slice(0,6000)+'\n… 已截断'
+    }catch{params='参数不可用'}
+  }
+  return {command:safe(args?.command),path:safe(args?.path),params,
+    target:safe(args?.pattern||args?.operation||args?.ref)}
+}
 function tool(e){
   const result=e.result??e.partialResult
+  // Preview the returned snapshot only. Never resolve a tool argument as a file or URL.
+  const images=[]
+  let remaining=16*1024*1024
+  if(e.type==='tool_execution_end')for(const p of result?.content??[]){
+    if(p.type!=='image')continue
+    if(!/^image\/(png|jpeg|webp|gif)$/.test(p.mimeType)||typeof p.data!=='string'||
+      p.data.length>remaining||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data)){
+      images.push(null)
+      continue
+    }
+    remaining-=p.data.length
+    images.push('data:'+p.mimeType+';base64,'+p.data)
+  }
   return {id:e.toolCallId,name:e.toolName,phase:e.type.split('_').at(-1),error:!!e.isError,
-    path:sanitize(e.args?.path),command:sanitize(e.args?.command),
+    ...toolArgs(e.args),
+    ...(images.length?{images}:{}),
     output:sanitize(result?.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n')),
     ms:number(e.durationMs)}
 }
@@ -49,7 +94,7 @@ function history(messages){
     if(!Array.isArray(m.content))return m
     const content=m.content.flatMap(p=>{
       if(p.type==='text')return [{type:'text',text:p.text}]
-      if(p.type==='toolCall')return [{type:p.type,id:p.id,name:p.name,arguments:{path:sanitize(p.arguments?.path),command:sanitize(p.arguments?.command)}}]
+      if(p.type==='toolCall')return [{type:p.type,id:p.id,name:p.name,arguments:toolArgs(p.arguments)}]
       const text=publicSummary(p)
       return text?[{type:'summary_text',text}]:[]
     })
@@ -68,7 +113,10 @@ function entriesFor(data,c){
       if(layout)m.attachmentLayout=layout
       branch.push(m)
     }
-    if(e.type==='compaction')branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore})
+    if(e.type==='custom_message'&&e.customType===continuation.type)
+      branch.push({role:'custom',customType:e.customType,details:e.details,entryId:e.id,timestamp:Date.parse(e.timestamp)})
+    if(e.type==='compaction')branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore,
+      ...(e.details?.desktop?.version===1?{entryId:e.id,restorable:true}:{})})
     e=map.get(e.parentId)
   }
   return branch.reverse()
@@ -95,6 +143,11 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
   const cut=db.prepare('SELECT at FROM reset').get()?.at??0
   let since=cut
   const files=new Map()
+  const byKey=db.prepare('SELECT metrics FROM requests WHERE key=?')
+  const reconcile=db.prepare('UPDATE requests SET metrics=? WHERE key=?')
+  function summary(c,{operationId,provider,model,usage,timestamp=Date.now()}){
+    record(c,{provider,model,usage,timestamp},{operationId,provisional:true},'compaction')
+  }
   function record(c,m,timing={},kind='assistant',items){
     const t=number(m.timestamp)??Date.parse(m.timestamp)
     if(!Number.isFinite(t)||t<=since)return
@@ -106,15 +159,17 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     const event=eventId&&hash([rootId,kind,t,eventId])
     if(event&&known.get(event))return
     if(!ephemeral.has(m))ephemeral.set(m,randomUUID())
-    const fingerprint=event||hash([rootId,legacy,timing.liveId??m.responseId??m.toolCallId??ephemeral.get(m)])
-    if(event){
+    const operation=kind==='compaction'&&typeof timing.operationId==='string'&&/^[a-f0-9-]{36}$/.test(timing.operationId)
+      ?hash(['summary',timing.operationId,provider,model,1]):null
+    const fingerprint=operation||event||hash([rootId,legacy,timing.liveId??m.responseId??m.toolCallId??ephemeral.get(m)])
+    if(event&&!operation){
       const previous=pending.all(t).find(row=>{
         if(row.chat!==c.id&&row.chat!==rootId)return false
         return row.key===legacy||JSON.parse(row.metrics).legacy===legacy
       })
       if(previous){bind.run(event,previous.key);return}
     }
-    const manual=(items??providers.list()).find(p=>'desktop-'+p.id===provider)?.models.find(p=>p.id===model)?.price
+    const manual=manualPrice(items??providers.list(),provider,model)
     const price=manual??pricing.automatic(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL,timestamp:t})
     const cost=price?pricing.estimate(counts,price):null
     const duration=number(m.durationMs)??number(timing.duration)
@@ -124,6 +179,19 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       mode:c.mode??0,assistant:c.assistantId||'',kind,
       project:c.folder===root?'':createHash('sha256').update(identity(c.folder)).digest('hex'),
       outcome:m.stopReason==='aborted'?'中止':m.stopReason==='error'||m.errorMessage||m.isError?'失败':'成功'}
+    if(cost==null)metrics.costReason=!manual&&!pricing.lookup(model)?'unpriced':'incomplete'
+    if(operation){
+      metrics.operationId=timing.operationId
+      metrics.attempt=1
+      if(timing.provisional)metrics.outcome='未提交'
+      const existing=byKey.get(operation)
+      if(existing){
+        const old=JSON.parse(existing.metrics)
+        if(old.outcome!=='未提交'||timing.provisional&&old.input!=null)return
+        if(metrics.input==null&&old.input!=null)Object.assign(metrics,old,{outcome:'成功'})
+        reconcile.run(JSON.stringify(metrics),operation)
+      }
+    }
     add.run(fingerprint,c.id,t,JSON.stringify(metrics))
     if(event)bind.run(event,fingerprint)
     return metrics
@@ -136,7 +204,12 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     for(const e of transcript(data,c)){
       if(e.message?.role==='assistant'||e.message?.role==='toolResult'&&e.message.usage)
         record(c,e.message,{eventId:e.id},e.message.role,items)
-      else if(e.usage)record(c,{...e,timestamp:Date.parse(e.timestamp)}, {eventId:e.id},e.type,items)
+      else if(e.usage||e.type==='compaction'&&e.details?.desktop?.operationId){
+        const info=e.type==='compaction'&&e.details?.desktop
+        const source=info?.version===1&&typeof info.model==='string'&&typeof info.provider==='string'
+          ?{model:info.model,provider:info.provider}:{}
+        record(c,{...e,...source,timestamp:Date.parse(e.timestamp)}, {eventId:e.id,operationId:info?.version===1?info.operationId:undefined},e.type,items)
+      }
     }
     files.set(c.id,key)
   }
@@ -152,13 +225,17 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     }catch(e){db.exec('ROLLBACK');throw e}
     return skipped
   }
-  const findLive=db.prepare('SELECT json_extract(metrics,\'$.liveId\') AS liveId FROM requests WHERE key=(SELECT request FROM identities WHERE event=?)')
+  const findLive=db.prepare('SELECT json_extract(metrics,\'$.liveId\') AS liveId, json_extract(metrics,\'$.duration\') AS duration FROM requests WHERE key=(SELECT request FROM identities WHERE event=?)')
   function attachLiveIds(c,messages){
     const rootId=origin(c)
     for(const m of messages)if(m.role==='assistant'&&m.entryId){
       const event=hash([rootId,m.role,number(m.timestamp)??Date.parse(m.timestamp),m.entryId])
-      const id=findLive.get(event)?.liveId
-      if(id)m.liveId=id
+      const row=findLive.get(event)
+      if(row?.liveId){
+        m.liveId=row.liveId
+        // Some providers omit SDK timing. Only use a measured, event-bound duration.
+        if(m.durationMs==null&&number(row.duration)!=null)m.durationMs=row.duration
+      }
     }
   }
   function read(chat,messages=[]){
@@ -182,6 +259,17 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       db.prepare(select+' ORDER BY r.stamp,r.rowid').all()
     return rows.map(row=>{
       const {legacy,...m}=JSON.parse(row.metrics)
+      // Old rows did not record why the cost was unknown. Only recover the
+      // newly supported DeepSeek aliases, without rewriting the original bill.
+      if(m.cost==null&&!m.costReason){
+        const manual=manualPrice(items,m.provider,m.model)
+        if(pricing.deepSeekBase(m.model)){
+          const price=manual??pricing.automatic(m.model,m,{timestamp:row.stamp})
+          m.cost=pricing.estimate(m,price)
+          if(m.cost!=null)m.currency=price.currency||'USD'
+        }
+        if(!manual&&!pricing.lookup(m.model))m.costReason='unpriced'
+      }
       m.sourceCurrency=m.currency
       if(m.cost!=null&&m.cost!==0&&m.currency!==settings.currency){
         const perDollar={USD:1,CNY:settings.rate,INR:settings.inrRate}
@@ -200,7 +288,7 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     db.exec('BEGIN; DELETE FROM identities; DELETE FROM requests; DELETE FROM reset; INSERT INTO reset VALUES('+now+'); COMMIT; PRAGMA wal_checkpoint(TRUNCATE)')
     since=now
   }
-  return {read,record,attachLiveIds,importHistory,ingest,clear,close:()=>db.close()}
+  return {read,record,summary,attachLiveIds,importHistory,ingest,clear,close:()=>db.close()}
 }
 function csv(rows){
   const fields={stamp:'时间',provider:'提供商',model:'模型',mode:'模式',assistant:'助手',project:'项目',chatId:'会话 ID',kind:'类型',outcome:'状态',
@@ -209,5 +297,5 @@ function csv(rows){
   const quote=v=>'"'+String(v??'未知').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'
   return '\ufeff'+[Object.values(fields),...rows.map(m=>Object.keys(fields).map(k=>k==='stamp'?new Date(m.stamp).toISOString():m[k]))].map(r=>r.map(quote).join(',')).join('\r\n')
 }
-module.exports={aggregate,tokens,prefs,sanitize,tool,publicSummary,history,openUsage,csv,entriesFor}
+module.exports={aggregate,tokens,prefs,sanitize,tool,toolArgs,publicSummary,history,restoreToolOutput,openUsage,csv,entriesFor}
 

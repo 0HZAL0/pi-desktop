@@ -1,0 +1,73 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const api=require('./continuation.cjs')
+const {plan}=require('./chat-turns.js')
+const user={role:'user',content:'检查文件',entryId:'u1',timestamp:1000}
+const abort={role:'assistant',entryId:'a1',timestamp:1100,content:[],stopReason:'aborted'}
+const success={role:'assistant',entryId:'a3',timestamp:10000,content:'已完成',durationMs:100,stopReason:'stop'}
+test('备用预检只移除已单独计费的触发消息，续接保留原始输入、工具和中断正文',()=>{
+  const budget=require('./context-budget.cjs')
+  const trigger={role:'custom',...api.prepare({},[user,abort],'a1',4000)}
+  const first={...user,content:'X'.repeat(20000)}
+  const failed={...abort,stopReason:'error'}
+  const tool={role:'toolResult',content:'read result'}
+  const partial={...abort,content:[{type:'text',text:'visible'},{type:'toolCall',id:'bad'}]}
+  assert.deepEqual(api.fallbackHistory([user,success,first,failed]),[user,success])
+  const history=api.fallbackHistory([first,tool,partial,trigger,failed],'a1')
+  assert.deepEqual(history.slice(0,2),[first,tool])
+  assert.deepEqual(history[2].content,[{type:'text',text:'visible'}])
+  assert.equal(history.length,3)
+  assert.throws(()=>budget.checkTurn({limit:8192,reserve:2048},budget.estimatePayload(history),trigger.content),/窗口/)
+  assert.equal(api.fallbackHistory([user,failed],'a1'),null)
+  assert.equal(api.fallbackHistory([trigger,failed],'a2'),null)
+  const picture={...user,content:[{type:'image',mimeType:'image/png',data:'raw'}]}
+  assert.equal(api.fallbackHistory([picture,trigger,failed],'a1',false),null)
+  assert.deepEqual(api.fallbackHistory([picture,trigger,failed],'a1',true),[picture])
+})
+test('暂停只绑定已接收的任务，自动中止与过期断点不显示主动暂停',()=>{
+  const chat={}
+  assert.equal(api.record(chat,[abort],true),undefined)
+  assert.equal(api.record(chat,[user,success],true),undefined)
+  assert.equal(api.decorate(chat,[user,{...abort}]).at(-1).resumePoint.paused,false)
+  api.record(chat,[user,abort],true)
+  assert.equal(chat.paused,true)
+  const trigger=api.prepare(chat,[user,abort],'a1',4000)
+  assert.equal(trigger.display,false)
+  assert.equal(trigger.customType,api.type)
+  assert.throws(()=>api.prepare(chat,[user,abort,success],'a1',5000),/位置/)
+  assert.throws(()=>api.prepare(chat,[user,abort],'u1',5000),/位置/)
+})
+test('工具记录末尾和只持久化了提问时也能续接，后续任务不继承旧暂停',()=>{
+  for(const rows of [[user],[user,{role:'toolResult',entryId:'t1'}]]){
+    const chat={}
+    const id=api.record(chat,rows,true)
+    const issue=api.decorate(chat,rows).at(-1)
+    assert.equal(issue.role,'interruption')
+    assert.equal(issue.resumePoint.id,id)
+    assert.equal(api.prepare(chat,rows,id,9000).details.anchor,id)
+    delete chat.paused
+    const next=api.decorate(chat,[...rows,{...user,entryId:'u2'},success])
+    assert.equal(next.find(m=>m.role==='interruption').resumePoint.latest,false)
+    assert.equal(next.at(-1).resumePoint,undefined)
+  }
+})
+test('连续中断与失败不创建新轮次，计时只扣除非重叠等待区间',()=>{
+  const marker=(end,resumed)=>({role:'custom',customType:api.type,details:{end,resumed}})
+  const rows=[user,{...abort},marker(1500,5000),{...abort,entryId:'a2',stopReason:'error'},
+    marker(6000,9000),marker(5500,9500),success]
+  const turns=plan(api.decorate({},rows))
+  assert.equal(turns.length,1)
+  assert.deepEqual(turns[0].time,{end:10100,elapsed:2600})
+  assert.equal(turns[0].steps.length,4)
+})
+test('发送时只保留最近的内部指令和可见片段，不回放推理或残缺调用',()=>{
+  const marker={role:'custom',customType:api.type,content:'续接'}
+  const partial={...abort,errorMessage:'Request aborted',content:[{type:'thinking',thinking:'私有'},
+    {type:'text',text:'可见',textSignature:'签名'},{type:'toolCall',id:'不完整'}]}
+  const out=api.project([user,partial,marker,abort,marker])
+  assert.deepEqual(out[1].content,[{type:'text',text:'可见'}])
+  assert.equal(out[1].errorMessage,undefined)
+  assert.equal(partial.stopReason,'aborted')
+  assert.equal(out.filter(m=>m.customType).length,1)
+  assert.ok(!api.project([user,partial,marker,success,user]).some(m=>m.customType))
+})

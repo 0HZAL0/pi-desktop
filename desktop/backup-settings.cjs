@@ -22,7 +22,10 @@ function settings(ctx,ui){
   const {library:l,root,updater,catalog,toneFile}=ctx
   const {autoCheck,autoUpdate,intervalDays}=updater.status()
   const {auto,aliases}=catalog.status()
-  const state={ui:uiValues(ui),concurrency:l.concurrency??3,insights:l.insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
+  // Trial consent is local to this installation.
+  const insights=l.insights&&{...l.insights}
+  if(insights)delete insights.continuity
+  const state={ui:uiValues(ui),concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
     updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},
@@ -92,7 +95,7 @@ async function prepare(ctx,payload,opts){
       efforts[JSON.stringify([mode,provider(p),id])]={level:v.level}
     }
     if(s.insights){
-      const incoming=require('./usage.cjs').prefs(s.insights)
+      const incoming=require('./usage.cjs').prefs({...s.insights,continuity:l.insights?.continuity})
       const {clean}=require('./context-window.js')
       const windows=clean(incoming.windows,provider)
       if(overwrite||!l.insights)next.insights={...incoming,windows}

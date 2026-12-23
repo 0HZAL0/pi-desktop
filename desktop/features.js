@@ -10,7 +10,7 @@ const features = (() => {
     {id:'syntax', icon:'braces', name:'代码语法高亮', detail:'按代码块标注的语言为关键字、字符串和注释等着色。', defaultOn:true},
     {id:'lineNumbers', icon:'list-ordered', name:'显示行号', detail:'在代码块左侧显示行号，复制时只保留代码。', defaultOn:true},
     {id:'codeWrap', icon:'wrap-text', name:'代码块默认自动换行', detail:'长行按窗口宽度折行，也可以在每个代码块上单独切换。', defaultOn:false},
-    ...[['contextRing','上下文圆环'],['runStatus','运行状态'],['publicSummary','公开推理摘要'],['toolLog','工具时间线'],['foldTools','完成后折叠工具记录'],['tokens','回复 Token'],['speed','生成速度'],['cost','预估费用']].map(([id,name],i)=>({id,name,section:i<5?'运行与上下文':'回复用量',defaultOn:i<5})),
+    ...[['contextRing','上下文圆环'],['runStatus','运行状态'],['publicSummary','公开推理摘要'],['toolLog','工具时间线'],['foldTools','完成后折叠工具记录'],['tokens','回复 Token'],['speed','生成速度'],['cost','预估费用']].map(([id,name],i)=>({id,name,section:i<5?'运行与上下文':'回复用量',defaultOn:i<5||id==='speed'})),
     {id:'codeFold', icon:'chevrons-down-up', name:'代码块自动折叠', detail:'按原始行数计算，自动换行不计入。', defaultOn:false}
   ]
   const defaultFoldLines=50

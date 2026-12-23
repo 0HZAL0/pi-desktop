@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict')
-const {sameContext,searchModels,undo,split,join,loss,layout,effortLevels,canTurnOff}=require('./ux-rules.js')
+const {sameContext,searchModels,undo,split,join,loss,layout,compose,orderedParts,effortLevels,canTurnOff}=require('./ux-rules.js')
 const branch=require('./message-branch.cjs')
 test('项目、模式和助手都参与草稿归属判定',()=>{
   const a={mode:1,folder:'A'}
@@ -41,6 +41,50 @@ test('历史附件组装保持原文和空行，不改变旧消息',()=>{
   assert.equal(question,'问题')
   assert.equal(join('新问题',items),'新问题\n\n附件 a.js\nlet x=1')
 })
+test('正文中引用按 UTF-16 记位，去除首尾空白后保留位置，异常位置回退到开头',()=>{
+  const draft='  🍎和橙子  ',q=draft.trim()
+  const items=[0,4,5,9].map((offset,i)=>({name:i+'.txt',body:'文件内容',offset}))
+  const map=layout(q,items,draft),text=join(q,items)
+  assert.deepEqual(split(text,map).items.map(t=>t.offset),[0,2,3,5])
+  assert.deepEqual(split('正文'+text,layout('正文'+q,items,draft)).items.map(t=>t.offset),[0,4,5,7])
+  map.files[0].offset=-1;map.files[1].offset=3000
+  assert.deepEqual(split(text,map).items.map(t=>t.offset),[undefined,undefined,3,5])
+})
+test('混合附件只在本地保存顺序和文件大小，旧记录和无效顺序不丢附件',()=>{
+  const file={name:'例子.txt',body:'原文',size:128}
+  const images=[{name:'A.png',image:{}},{name:'B.png',image:{}}]
+  const parts=[images[0],file,images[1]],map=layout('问题',parts)
+  const text=join('问题',[file]),{items}=split(text,map)
+  assert.equal(text,'问题\n\n附件 例子.txt\n原文')
+  assert.deepEqual(orderedParts(items,images,map.order),parts)
+  for(const order of [undefined,1,'','ifiX','fff','iif!','ffi','i7i'])
+    assert.deepEqual(orderedParts(items,images,order),[file,...images])
+})
+test('模型只收到光标位置的文件路径，快照保留到当前分支并支持按需分页',()=>{
+  const records=require('./attachment-record.cjs')
+  const files=[
+    {name:'A.txt',path:'C:\\项目 a\\A.txt',body:'甲🍎乙',size:12,offset:2},
+    {name:'B.txt',path:'D:\\B.txt',body:'本地内容',offset:3}
+  ]
+  const extra={name:'会话目标.md',body:'继续任务'}
+  const {message,attachmentLayout:map}=compose('比较和。',[...files,extra])
+  assert.equal(message,'比较 @"C:\\项目 a\\A.txt" 和 @D:\\B.txt 。\n\n附件 会话目标.md\n继续任务')
+  assert.deepEqual(split(message,map),{question:'比较和。',items:[...files,extra]})
+  const parent={type:'custom',id:'a',customType:records.type,data:records.prepare(message,[],map)}
+  const entry={type:'message',parentId:'a',id:'b',message:{role:'user',content:message}}
+  const read=args=>records.lookup([parent,entry],args)
+  const first=read({path:files[0].path,limit:2})
+  assert.equal(first.details.nextOffset,1)
+  assert.ok(first.content[0].text.endsWith('\n甲'))
+  assert.ok(read({path:files[0].path,offset:1}).content[0].text.endsWith('\n🍎乙'))
+  assert.throws(()=>read({path:'C:\\未选择.txt'}))
+  assert.throws(()=>read({path:files[0].path,offset:-1}))
+  assert.throws(()=>read({path:files[0].path,limit:17000}))
+  assert.throws(()=>records.prepare(message.replace('B.txt','C.txt'),[],map))
+  assert.equal(require('./titles.cjs').question(message,map),'比较和。')
+  map.files[0].body='已篡改!'
+  assert.throws(()=>read({path:files[0].path}))
+})
 test('正文、代码块和附件中的同名段落都按本地边界还原',()=>{
   const raw='原问题\n\n附件 这只是正文\n下一行\n~~~\n\n附件 demo.txt\n示例\n~~~'
   const files=[{name:'一.txt',body:raw},{name:'二.csv',body:'🍎\n\n附件 图.png\n1,2\n'}]
@@ -67,6 +111,27 @@ test('不可关闭思考时不提供关闭项，普通可切换模型保留关�
   assert.equal(canTurnOff({supportedLevels:['off','high']}),true)
   assert.equal(canTurnOff({thinkingLevelMap:{off:'none'}}),true)
   assert.equal(canTurnOff({}),true)
+})
+test('缩图说明只能绑定原消息，混发文件仍可读取，重试和历史校验保留快照',()=>{
+  const records=require('./attachment-record.cjs')
+  const file={name:'表.txt',path:'D:\\表.txt',body:'本次内容',offset:1}
+  const extra={name:'目标.md',body:'摘要'}
+  const image={type:'image',mimeType:'image/png',data:'YQ=='}
+  const {message,attachmentLayout:map}=compose('请阅读',[file,{name:'大图.png',image},extra])
+  const pending=records.prepare(message,[image],map)
+  const note='\n\n[Image: original 3000x1500, displayed at 2000x1000. Multiply coordinates by 1.50 to map to original image.]'
+  const user=(text,images=[image])=>({role:'user',timestamp:1,content:[{type:'text',text},...images]})
+  const normalized=user(message+note)
+  const data=records.bind(normalized,pending)
+  assert.notEqual(data.hash,pending.hash)
+  const parent={type:'custom',id:'p',customType:records.type,data}
+  const entry={type:'message',parentId:'p',id:'m',message:normalized}
+  assert.deepEqual(split(message+note,records.read(entry,parent)),{question:'请阅读',items:[file,extra]})
+  assert.match(records.lookup([parent,entry],{path:file.path}).content[0].text,/本次内容/)
+  assert.deepEqual(branch([{},parent,entry],{role:'user',timestamp:1,action:'retry'}).replay.attachmentLayout,map)
+  assert.equal(records.read({...entry,message:user(message)},parent),undefined)
+  for(const m of [user(message+note+'x'),user('x'+message+note),user(message+note,[]),user(message+'\n\n其他内容')])
+    assert.equal(records.hasPaths(records.bind(m,pending)),false)
 })
 test('附件记录绑定直接父条目和消息内容，重试保留记录，分支不残留孤立标记',()=>{
   const records=require('./attachment-record.cjs')

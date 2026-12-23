@@ -6,7 +6,8 @@ const personal=(()=>{
   function keep(){
     if(!chat||opening||submitting)return
     const id=key(chat)
-    if(input.value||files.length)drafts.set(id,{text:input.value,files:[...files]})
+    const tags=slashMenu.tags
+    if(input.value||files.length||tags.length)drafts.set(id,{text:input.value,files:[...files],tags})
     else drafts.delete(id)
     try{
       if(store()&&input.value)localStorage.setItem('draft.'+id,input.value)

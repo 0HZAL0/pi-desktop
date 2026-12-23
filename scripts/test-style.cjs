@@ -72,16 +72,21 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
   await act("insights.dashboard()")
   await wait("!!$('.usage-table')")
   await act("window.groupTest=$('.usage-scope select');groupTest.focus()")
-  await wc.executeJavaScript("groupTest.showPicker()",true)
+  const firstHeight=await wc.executeJavaScript("groupTest.showPicker();parseFloat(getComputedStyle(groupTest,'::picker(select)').height)",true)
   await wait("groupTest.matches(':open')")
-  await sleep(230)
+  await sleep(285)
+  const fullHeight=await js("parseFloat(getComputedStyle(groupTest,'::picker(select)').height)")
+  assert.ok(reduced?firstHeight===fullHeight:firstHeight===36&&fullHeight>firstHeight,JSON.stringify({firstHeight,fullHeight}))
   const picker=await js(`(()=>{
     const s=getComputedStyle(groupTest,'::picker(select)')
-    return [getComputedStyle(groupTest).appearance,s.borderRadius,getComputedStyle(groupTest.options[0]).borderRadius,s.transitionDuration]
+    return [getComputedStyle(groupTest).appearance,s.borderRadius,getComputedStyle(groupTest.options[0]).borderRadius,s.transitionDuration,s.transitionProperty]
   })()`)
   console.log('picker',picker)
   assert.deepEqual(picker.slice(0,3),['base-select','8px','6px'])
-  if(!reduced)assert.match(picker[3],/^0.14s, 0.195s/)
+  if(!reduced){
+    assert.equal(picker[3],'0.14s, 0.195s, 0.235s')
+    assert.equal(picker[4],'opacity, transform, height')
+  }else assert.equal(picker[3],'0s')
   await key('Down');await key('Escape')
   assert.ok(await js("document.activeElement===groupTest&&groupTest.selectedIndex===0&&groupTest.closest('dialog').open"))
   await wc.executeJavaScript("groupTest.showPicker()",true)

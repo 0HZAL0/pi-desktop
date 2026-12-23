@@ -3,6 +3,10 @@ body:not(.motion) *,body:not(.motion) *::before,body:not(.motion) *::after,
 body:not(.motion) dialog::backdrop{transition:none!important;animation:none!important}
 .motion{
   --settle:cubic-bezier(.2,.78,.2,1);
+  --menu-from:translateY(8px) scale(.975);
+  --menu-to:translateY(6px) scale(.985);
+  --menu-enter:opacity 140ms ease-out,transform 195ms var(--settle);
+  --menu-exit:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete;
   --bar-motion:--bar-width 205ms var(--settle),--bar-alpha 140ms ease-out
 }
 .motion :where(.bar-host){transition:var(--bar-motion)}
@@ -33,7 +37,7 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 }
 /* scrollIntoView measures the new heading before its 5px slide settles. */
 .motion .project-group.session-motion .project-toggle{scroll-margin-bottom:var(--s2)}
-.motion .message-actions button{transition:opacity 140ms ease-out,background-color 140ms}
+.motion .message-actions>*{transition:opacity 140ms ease-out,background-color 140ms}
 .motion .model-rematch{transition:background-color 140ms,scale 140ms var(--settle)}
 .motion .model-rematch svg{transition:rotate 235ms var(--settle)}
 .motion .fold-region>div>*{transition:opacity 155ms ease-out 40ms,translate 205ms var(--settle) 25ms}
@@ -47,41 +51,58 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
   transition:height 235ms var(--settle),margin 235ms var(--settle),opacity 155ms ease-out 40ms,
     display 235ms allow-discrete,var(--bar-motion)
 }
-.motion #attachments{overflow:auto}
 .motion :is(.project-sessions[hidden],#attachments:empty,#project-error:empty,#update-progress[hidden]){
   height:0;opacity:0;transition-delay:0ms;transition-duration:235ms,235ms,105ms,235ms
 }
 @starting-style{
   .motion .project-group.expanding .project-sessions,.motion #update-progress:not([hidden]){height:0;opacity:0;margin-top:0}
 }
-/* Keep the popover in the top layer until its exit fade finishes. */
-.motion #tooltip{
-  opacity:0;
-  transition:opacity 100ms ease-in,display 100ms allow-discrete,overlay 100ms allow-discrete
-}
-.motion #tooltip:popover-open{opacity:1;transition:opacity 140ms ease-out}
-@starting-style{
-  .motion #tooltip:popover-open{opacity:0}
-}
 .motion #workspace-choice button{transition:opacity 140ms,background-color 140ms,color 140ms}
 .motion #workspace-name svg:last-child{transition:rotate 205ms var(--settle)}
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
 .motion #input-area{height:var(--input-height,auto);overflow:clip;transition:height 235ms var(--settle)}
-.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#changes-menu,#workspace-menu,#attachment-menu,#context-card,.skill-menu){
-  opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
-  transition:opacity 105ms,transform 110ms,display 110ms allow-discrete,overlay 110ms allow-discrete,var(--bar-motion)
+/* Let open popovers retain their own hit testing, including passive tips. */
+.motion :is([popover]:not(#quick-menu),#cite-selection){
+  opacity:0;transform:var(--menu-to);transition:var(--menu-exit),var(--bar-motion)
 }
-.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#changes-menu,#workspace-menu,#attachment-menu,#context-card,.skill-menu):popover-open{
-  opacity:1;transform:none;pointer-events:auto;
-  transition:opacity 140ms ease-out,transform 195ms var(--settle),var(--bar-motion)
+.motion :is([popover]:not(:popover-open),#cite-selection[hidden]){pointer-events:none}
+.motion :is([popover]:not(#quick-menu):popover-open,#cite-selection:not([hidden])){
+  opacity:1;transform:none;transition:var(--menu-enter),var(--bar-motion)
 }
-@starting-style{.motion :is(#model-menu,#effort-menu,#assistant-menu,#permission-menu,#changes-menu,#workspace-menu,#attachment-menu,#context-card,.skill-menu):popover-open{opacity:0;transform:translateY(8px) scale(.975)}}
+.motion .form-select::picker(select){
+  /* Chromium retains the picker between openings. Reset its height only
+     after the fade, so the next opening starts at a single row. */
+  opacity:0;transform:var(--menu-to);height:var(--control);interpolate-size:allow-keywords;
+  transition:var(--menu-exit),height 0s linear 110ms;pointer-events:none
+}
+.motion .form-select:open::picker(select){
+  opacity:1;transform:none;height:auto;transition:var(--menu-enter),height 235ms var(--settle);pointer-events:auto
+}
+@starting-style{
+  .motion :is([popover]:not(#quick-menu):popover-open,#cite-selection:not([hidden])){opacity:0;transform:var(--menu-from)}
+  .motion .form-select:open::picker(select){opacity:0;transform:var(--menu-from);height:var(--control)}
+}
 /* Keep the track under the captured pointer throughout the fade. */
 .motion #quick-menu{opacity:0;transition:opacity 105ms,display 110ms allow-discrete,overlay 110ms allow-discrete}
-.motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out}
+.motion #quick-menu:popover-open{opacity:1;transition:opacity 140ms ease-out;animation:quick-expand 235ms var(--settle)}
+@keyframes quick-expand{
+  from{clip-path:inset(var(--clip-top) 0 var(--clip-bottom) round var(--radius-control))}
+  to{clip-path:inset(-32px round var(--radius-control))}
+}
 .motion #quick-menu.wheel:popover-open{transition:opacity 140ms ease-out,--wheel-offset 235ms var(--settle)}
 .motion #quick-menu.wheel .segments>span{transition:color 140ms}
-@starting-style{.motion #quick-menu:popover-open{opacity:0}}
+/* Wheel scrolling already owns transform. Scale around the selected row. */
+.motion #quick-menu .segments{
+  transform-origin:center calc(var(--slider-pad) + (var(--index) + .5) * var(--rail-step,32px));
+  translate:0 6px;scale:.985;transition:translate 110ms,scale 110ms
+}
+.motion #quick-menu:popover-open .segments{
+  translate:none;scale:none;transition:translate 195ms var(--settle),scale 195ms var(--settle)
+}
+@starting-style{
+  .motion #quick-menu:popover-open{opacity:0}
+  .motion #quick-menu:popover-open .segments{translate:0 8px;scale:.975}
+}
 .motion #send,.motion #add{
   transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle)}
 .motion #send:not(:disabled):active,.motion #add:active{

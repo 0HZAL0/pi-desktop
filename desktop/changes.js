@@ -13,15 +13,16 @@ const changeUI=(()=>{
     b.dataset.policy=mode
     b.replaceChildren(icon(icons[mode]),el('span','',names[mode]))
   }
-  async function choose(key){
-    if(busy||!ready||saving||!menu.matches(':popover-open'))return
+  async function choose(key,fromSlash=false){
+    if(busy||!ready||saving||chat.mode!==2||chat.unlinked)return
     const owner=chat
+    if(!fromSlash&&!menu.matches(':popover-open'))return
     menu.hidePopover()
     if(key===info.permission)return
     if(key==='full'){
       const granted=await ask('fullAccess',owner.folder)
       if(chat!==owner||busy||!ready)return
-      if(!granted)return menu.showPopover({source:by('permission')})
+      if(!granted)return fromSlash?undefined:menu.showPopover({source:by('permission')})
     }
     saving=true
     try{
@@ -111,7 +112,6 @@ const changeUI=(()=>{
   records.onbeforetoggle=e=>{
     if(e.newState!=='open')return
     if(!ready||chat?.mode!==2)return e.preventDefault()
-    motion.cancel(records)
     if(!confirming)loadRecords()
   }
   records.ontoggle=async e=>{
@@ -122,12 +122,20 @@ const changeUI=(()=>{
   async function loadRecords(){
     const owner=chat,d=records
     const content=el('section','change-list')
+    content.ariaBusy='true'
     const error=el('small','change-error')
     error.role='alert'
     const current=()=>chat===owner&&d.contains(content)&&d.matches(':popover-open')
     d.replaceChildren(el('strong','','文件修改记录'),content,error,el('small','','检查点仅覆盖项目内普通 UTF-8 文件（单个 ≤ 2 MB）。命令仅对部分项目文件做快照，网络、进程及项目外的影响无法撤销。'))
     let log
-    try{log=await call('checkpoints')}catch(e){error.textContent=providerError(e);return}
+    try{log=await call('checkpoints')}catch(e){
+      if(!current())return
+      const finish=motion.measure(d)
+      content.ariaBusy='false'
+      error.textContent=providerError(e)
+      finish()
+      return
+    }
     if(!current())return
     const project=button('folder-clock','项目修改历史',async()=>{
       try{
@@ -181,28 +189,31 @@ const changeUI=(()=>{
       const finish=motion.measure(d)
       let target=project
       error.textContent=''
-      content.replaceChildren(project)
-      if(!log.length)content.append(el('p','','还没有文件修改记录。'))
+      const rows=document.createDocumentFragment()
+      rows.append(project)
+      if(!log.length)rows.append(el('p','','还没有文件修改记录。'))
       for(const item of log){
         const title=el('div','meter-line')
         title.append(el('strong','',(item.undo?'恢复记录':'修改记录')+' · '+new Date(item.time).toLocaleString('zh-CN')))
         if(item.unfinished){
-          content.append(title,el('small','','上次操作未完成。核对会记录当前差异，可能包含外部修改，不会改动项目文件。'),
+          rows.append(title,el('small','','上次操作未完成。核对会记录当前差异，可能包含外部修改，不会改动项目文件。'),
             button('scan-search','核对未完成的修改',async()=>{
               try{log=await call('changeFile',{id:item.id,action:'review'});if(current())list()}catch(e){error.textContent=providerError(e)}
             }))
           continue
         }
-        if(item.reviewed)content.append(el('small','','中断后重新核对，可能包含外部修改，请逐个查看差异。'))
+        if(item.reviewed)rows.append(el('small','','中断后重新核对，可能包含外部修改，请逐个查看差异。'))
         if(item.files.length&&!item.reviewed)title.append(button('undo-2',item.undo?'恢复整轮':'撤销整轮',()=>undo(item)))
-        content.append(title)
-        if(item.command)content.append(el('small','',item.partial?'命令快照覆盖不完整，请另行核对项目文件。':'命令快照仅覆盖部分工作目录。'))
+        rows.append(title)
+        if(item.command)rows.append(el('small','',item.partial?'命令快照覆盖不完整，请另行核对项目文件。':'命令快照仅覆盖部分工作目录。'))
         for(const [index,f] of item.files.entries()){
           const b=button('file-text',f.name,()=>view(item,index,b).catch(e=>error.textContent=providerError(e)))
           if(f===restore)target=b
-          b.append(el('small','',f.status),icon('chevron-right'));content.append(b)
+          b.append(el('small','',f.status),icon('chevron-right'));rows.append(b)
         }
       }
+      content.replaceChildren(rows)
+      content.ariaBusy='false'
       finish()
       target.focus()
     }
@@ -239,5 +250,5 @@ const changeUI=(()=>{
     }
     list()
   }
-  return {event,sync,summary,show,updateMenu}
+  return {event,sync,summary,show,updateMenu,names,icons,choose}
 })()

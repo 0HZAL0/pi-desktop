@@ -33,9 +33,69 @@ const uxRules=(()=>{
     return levels.filter(l=>l==='off'?canTurnOff(model):
       ['low','medium','high','xhigh','max'].includes(l)&&model.thinkingLevelMap?.[l]!==null)
   }
-  function layout(question,parts){
-    return {v:1,question:question.length,files:parts.filter(t=>!t.image).map(t=>({name:t.name,length:t.body.length})),
-      images:parts.filter(t=>t.image).map(t=>t.name)}
+  function layout(question,parts,draft=question){
+    const trimmed=draft.trim()
+    const shift=trimmed?Math.max(0,question.indexOf(trimmed))-draft.indexOf(trimmed):0
+    const files=parts.filter(t=>!t.image).map(t=>{
+      const entry={name:t.name,length:t.body.length}
+      if(Number.isSafeInteger(t.size)&&t.size>=0)entry.size=t.size
+      if(Number.isSafeInteger(t.offset))entry.offset=Math.max(0,Math.min(question.length,t.offset+shift))
+      return entry
+    })
+    const images=parts.filter(t=>t.image).map(t=>t.name)
+    const map={v:1,question:question.length,files,images}
+    // File text and image blocks travel separately. Only local history needs their visual order.
+    if(files.length&&images.length)map.order=parts.map(t=>t.image?'i':'f').join('')
+    return map
+  }
+  function orderedParts(items,pictures,order){
+    if(typeof order!=='string'||order.length!==items.length+pictures.length||
+      !/^[fi]+$/.test(order)||order.split('i').length!==pictures.length+1)return [...items,...pictures]
+    let file=0,image=0
+    return Array.from(order,c=>c==='i'?pictures[image++]:items[file++])
+  }
+  function mention(path){
+    if(typeof path!=='string'||!path||path.length>32768||/["\u0000-\u001f\u007f-\u009f]/u.test(path))
+      throw Error('文件路径包含不支持的字符')
+    return /\s/u.test(path)?'@"'+path+'"':'@'+path
+  }
+  function inline(question,files){
+    let pos=0,text=''
+    for(const f of files.filter(t=>t.path).sort((a,b)=>a.offset-b.offset)){
+      const at=f.offset??0
+      text+=question.slice(pos,at)
+      if(text&&!/\s$/u.test(text))text+=' '
+      text+=mention(f.path)
+      if(at<question.length&&!/\s/u.test(question[at]))text+=' '
+      pos=at
+    }
+    return text+question.slice(pos)
+  }
+  // Only the path-bearing question goes into the user message. Selected text
+  // lives in the verified local custom entry, outside provider history.
+  function compose(question,parts,draft=question){
+    const map=layout(question,parts,draft),extra=[]
+    let i=0
+    for(const t of parts){
+      if(t.image)continue
+      const entry=map.files[i++]
+      if(t.path)Object.assign(entry,{path:t.path,body:t.body,offset:entry.offset??0})
+      else extra.push(t)
+    }
+    const projected=inline(question,map.files)
+    if(projected!==question){
+      map.plain=question
+      map.question=projected.length
+    }
+    return {message:join(projected,extra),attachmentLayout:map}
+  }
+  // The SDK appends conversion/resize notes after all user and attachment text.
+  function imageHints(s,count){
+    if(!count||!s.startsWith('\n\n')||s.length>count*512)return false
+    const lines=s.slice(2).split('\n')
+    return lines.length<=2*count&&lines.every(line=>
+      /^\[Image: original \d+x\d+, displayed at \d+x\d+\. Multiply coordinates by \d+\.\d{2} to map to original image\.\]$/.test(line)||
+      /^\[Image converted from image\/[\w.+-]+ to image\/[\w.+-]+\.\]$/.test(line))
   }
   // Offsets are UTF-16 code units. Never infer a boundary from user-authored text.
   function split(text,map){
@@ -45,17 +105,33 @@ const uxRules=(()=>{
     const valid=name=>typeof name==='string'&&name.length>0&&name.length<=32768
     if(!map.images.every(valid))return full
     let pos=map.question
+    const question=map.plain??text.slice(0,pos)
+    if(typeof question!=='string'||question.length>pos)return full
     const items=[]
     for(const t of map.files){
       if(!valid(t?.name)||!Number.isSafeInteger(t.length)||t.length<0)return full
+      if(t.path!==undefined){
+        if(typeof map.plain!=='string'||typeof t.body!=='string'||t.body.length!==t.length||
+          !Number.isSafeInteger(t.offset)||t.offset<0||t.offset>question.length)return full
+        try{mention(t.path)}catch{return full}
+        const item={name:t.name,path:t.path,body:t.body,offset:t.offset}
+        if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
+        items.push(item)
+        continue
+      }
       const header='\n\n附件 '+t.name+'\n'
       if(!text.startsWith(header,pos))return full
       pos+=header.length
       if(t.length>text.length-pos)return full
-      items.push({name:t.name,body:text.slice(pos,pos+t.length)})
+      const item={name:t.name,body:text.slice(pos,pos+t.length)}
+      if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
+      if(Number.isSafeInteger(t.offset)&&t.offset>=0&&t.offset<=map.question)item.offset=t.offset
+      items.push(item)
       pos+=t.length
     }
-    return pos===text.length?{question:text.slice(0,map.question),items}:full
+    if(pos!==text.length&&!imageHints(text.slice(pos),map.images.length))return full
+    if(inline(question,items)!==text.slice(0,map.question))return full
+    return {question,items}
   }
   function join(question,items){
     return question+items.map(t=>'\n\n附件 '+t.name+'\n'+t.body).join('')
@@ -69,6 +145,6 @@ const uxRules=(()=>{
     }
     return [text&&text+' 份未保存的文字草稿',attachments&&attachments+' 个待发附件'].filter(Boolean).join('、')
   }
-  return {searchModels,undo,split,join,layout,canTurnOff,effortLevels,sameContext,loss}
+  return {searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
 })()
 if(typeof module!=='undefined')module.exports=uxRules

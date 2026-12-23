@@ -8,6 +8,30 @@ function messageBranch(entries,{role,timestamp,entryId,action,text,images:edited
     path.push(e)
   }
   path.reverse()
+  if(action==='continue'){
+    const index=path.findIndex(e=>e.id===entryId)
+    if(index<0)throw Error('找不到中断位置，请重新打开会话')
+    return {entries:[header,...path.slice(0,index+1)]}
+  }
+  if(action==='restore-context'){
+    const recovery=require('./context-recovery.cjs'),state=require('./context-state.cjs'),tools=require('./context-tools.cjs')
+    const stop=path.findIndex(e=>e.id===entryId&&e.timestamp===timestamp&&
+      e.type==='compaction'&&e.details?.desktop?.version===1)
+    if(stop<0||role!=='compaction')throw Error('当前分支找不到该检查点')
+    const source=[header,...path.slice(0,stop+1)]
+    recovery.validate(source)
+    // Never undo unrelated SDK edits or import removed content into a branch.
+    const isExcerpt=tools.excerptCheck(source)
+    for(const e of source){
+      if(e.type==='context_edit'&&!isExcerpt(e)||
+        e.type==='compaction'&&e.details?.desktop?.version!==1||
+        e.type==='custom'&&e.customType===state.type&&e.data?.version!==1)
+        throw Error('存在其他类型的历史编辑或摘要，请从原消息创建分支')
+    }
+    const restored=recovery.withoutDerived(source)
+    recovery.validate(restored)
+    return {entries:restored}
+  }
   const hits=path.filter(e=>e.type==='message'&&e.message.role===role&&e.message.timestamp===timestamp&&(!entryId||e.id===entryId))
   if(hits.length!==1||!['assistant','user'].includes(role))throw Error('无法定位消息，请重新打开会话')
   const target=hits[0],index=path.indexOf(target)

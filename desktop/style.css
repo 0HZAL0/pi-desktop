@@ -104,6 +104,12 @@ aside>header{height:calc(var(--new-chat-top) + (var(--corner-size) - var(--nav-r
   background:var(--tooltip-bg);color:var(--ink);
   box-shadow:inset 0 0 0 1px #ffffff20,0 3px 10px #0005
 }
+#tooltip.context-tip{
+  padding:5px 16px;border:1px solid var(--line);border-radius:14px;
+  background:var(--dialog-bg);color:var(--ink);box-shadow:var(--menu-shadow);
+  min-width:178px;font-size:13px;line-height:20px;font-weight:500;font-variant-numeric:tabular-nums;text-align:center
+}
+#tooltip.context-tip::first-line{color:var(--soft)}
 #mode button:enabled:hover{color:var(--ink)}
 #mode button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 :is(#mode,.segments,.library-options).dragging button{cursor:grabbing}
@@ -150,28 +156,26 @@ button:hover kbd{opacity:1}
 #history-list .project-new:hover,#history-list .history-heading button:hover{color:var(--ink)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 .recent-row.menu-open>button:first-child{background:var(--hover)}
-#session-menu{
+.session-menu{
   position:fixed;inset:auto;margin:0;width:208px;padding:var(--rail-pad);max-height:calc(100vh - 16px);
   background:var(--popover-bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-control);
   box-shadow:0 8px 28px #0002,0 2px 6px #0001;font-size:14px;overflow-y:auto
 }
-#session-menu button{width:100%;padding:8px 10px;gap:11px;min-height:36px}
-#session-menu button:focus-visible{background:var(--hover);outline:none}
-#session-menu button:disabled{color:var(--soft);background:transparent;opacity:.55}
-#session-menu button[aria-expanded=true]{opacity:0;pointer-events:none}
-#session-menu svg{width:16px;height:16px}
-#session-menu span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#session-menu span+svg{margin-left:auto;color:var(--soft)}
-#session-menu hr{border:none;border-top:1px solid var(--line);margin:4px 6px}
-#session-menu .danger{color:var(--danger)}
-#session-menu .danger:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 10%,transparent)}
-#session-menu:has(form,em){width:282px}
-#session-menu em{display:block;font:12px/1.6 "Segoe UI",sans-serif;color:var(--soft);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
-#session-menu form{display:flex;align-items:center;gap:4px}
-#session-menu form button{width:auto;color:var(--accent)}
-#session-menu input{min-width:0;flex:1;padding:8px;border-radius:var(--radius-inner);outline:1px solid var(--accent);outline-offset:-1px}
-.motion #session-menu:popover-open{transition:opacity 120ms ease-out,translate 140ms var(--settle)}
-@starting-style{.motion #session-menu:popover-open{opacity:0;translate:0 -3px}}
+.session-menu button{width:100%;padding:8px 10px;gap:11px;min-height:36px}
+.session-menu button:focus-visible{background:var(--hover);outline:none}
+.session-menu button:disabled{color:var(--soft);background:transparent;opacity:.55}
+.session-menu button[aria-expanded=true]{opacity:0;pointer-events:none}
+.session-menu svg{width:16px;height:16px}
+.session-menu span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-menu span+svg{margin-left:auto;color:var(--soft)}
+.session-menu hr{border:none;border-top:1px solid var(--line);margin:4px 6px}
+.session-menu .danger{color:var(--danger)}
+.session-menu .danger:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 10%,transparent)}
+.session-menu:has(form,em){width:282px}
+.session-menu em{display:block;font:12px/1.6 "Segoe UI",sans-serif;color:var(--soft);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+.session-menu form{display:flex;align-items:center;gap:4px}
+.session-menu form button{width:auto;color:var(--accent)}
+.session-menu input{min-width:0;flex:1;padding:8px;border-radius:var(--radius-inner);outline:1px solid var(--accent);outline-offset:-1px}
 button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 .action-confirm{
   position:fixed;inset:auto;margin:0;width:min(280px,100vw - 16px);padding:16px;
@@ -183,23 +187,19 @@ button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 :is(#pop-title,.pop-title){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pop-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .pop-actions button{padding:5px 15px;border:1px solid var(--line);font-size:13px}
-.motion .action-confirm{transition:opacity 105ms ease-out,display 110ms allow-discrete,overlay 110ms allow-discrete}
-.motion .action-confirm:not(:popover-open){opacity:0;pointer-events:none}
-.motion .action-confirm:popover-open{transition:opacity 130ms ease-out}
-@starting-style{.motion .action-confirm:popover-open{opacity:0}}
 .action-confirm.compact{
   box-sizing:content-box;width:104px;padding:var(--slider-pad);overflow:hidden;white-space:nowrap;
   box-shadow:0 3px 12px #0002,0 1px 3px #0001
 }
-.action-confirm.compact:is(:popover-open,[inert]),.compact-actions{display:flex;gap:4px}
-.action-confirm.project-removal:is(:popover-open,[inert]){display:block;width:min(256px,100vw - 32px)}
+.action-confirm.compact,.compact-actions{gap:4px}
+.action-confirm.compact:popover-open,.compact-actions{display:flex}
+.action-confirm.project-removal{width:min(256px,100vw - 32px)}
+.action-confirm.project-removal:popover-open{display:block}
 .project-scope{padding:6px 9px 8px;font-size:13px;line-height:1.55;white-space:normal;color:var(--soft)}
 .project-scope strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .project-scope div:last-child{margin-top:4px}
 .action-confirm.compact button{flex:0 0 50px;height:28px;justify-content:center;padding:0;font-size:13px}
 .action-confirm.compact button:not(.primary):focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
-.motion .action-confirm.compact:popover-open{transition:clip-path 180ms var(--settle),opacity 90ms ease-out;clip-path:inset(-28px round var(--radius-control))}
-@starting-style{.motion .action-confirm.compact:popover-open{clip-path:inset(0 calc(100% - 20px) 0 0 round var(--radius-control))}}
 #unarchive{flex:none;gap:6px;background:var(--side);color:var(--soft);font-size:12px;padding:6px 10px}
 #unarchive:hover{color:var(--ink);background:var(--hover)}
 #profile,#assistant{
@@ -231,16 +231,15 @@ main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2)
 #box{border-radius:var(--radius-panel);background:var(--composer-bg);border:1px solid var(--line);box-shadow:var(--composer-shadow);padding:var(--s2)}
 #box:focus-within{box-shadow:var(--composer-focus-shadow);border-color:color-mix(in srgb,var(--line),var(--ink) 10%)}
 textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:16px;line-height:24px;width:100%;min-height:56px;max-height:26vh;padding:var(--s1) var(--s2)}
-#input{
+#input,#file-refs{
   --limit:26vh;padding:var(--s1);min-height:calc(1lh + 2 * var(--s1));
   max-height:calc(round(down,var(--limit) - 2 * var(--s1),1lh) + 2 * var(--s1));
   clip-path:inset(var(--s1) 0)
 }
-@media(max-height:650px){#input{--limit:20vh}}
+@media(max-height:650px){#input,#file-refs{--limit:20vh}}
 #input::placeholder{white-space:nowrap;text-overflow:ellipsis}
 textarea::placeholder{color:var(--soft);opacity:.84}
-#tools,#attachments{display:flex;align-items:center;gap:var(--s1)}
-#tools{margin-top:var(--s1)}
+#tools{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1)}
 #tools button{height:var(--control);font-size:13px;gap:6px}
 #add,#send{width:var(--control);justify-content:center;flex:none}
 #tools #add{align-self:flex-end;width:28px;height:28px;padding:0}
@@ -308,10 +307,14 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #tools svg:last-child:not(:first-child){width:14px}
 #send{background:var(--accent);color:white}
 #send:disabled{opacity:.48}
+#send[data-glyph=play] svg{fill:currentColor;width:18px;height:18px}
+#session-status>div{font-size:12px;color:var(--soft);text-align:center}
+#session-status .session-line{display:flex;align-items:center;justify-content:center;gap:var(--s2);padding-top:var(--s2);line-height:18px}
+#session-status .session-reason{overflow:auto;max-height:54px;overflow-wrap:anywhere;user-select:text}
+#session-status button{flex:none;color:var(--accent);padding:4px 8px;gap:5px}
+#session-status button svg{width:14px;height:14px}
+#session-status button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #notice:not(:empty){text-align:center;margin-top:var(--s3);color:var(--soft);font-size:12px;overflow-wrap:anywhere;max-height:var(--s12);overflow:auto}
-#attachments{flex-wrap:wrap;gap:var(--s2);max-height:88px;overflow:auto;margin-inline:var(--s1)}
-#attachments:not(:empty){margin-bottom:var(--s1)}
-#attachments button{min-width:0;max-width:100%;height:var(--control);background:var(--attachment-bg)}
 .active #feed{
   --bar-track:12px;display:block!important;overflow:auto;scrollbar-gutter:stable both-edges;isolation:isolate;
   /* Scroll behind the top corners without covering the last message or focused controls. */
@@ -319,12 +322,17 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
   scroll-padding-bottom:var(--radius-panel)
 }
 .active #box{position:relative}
-article{--message-font-size:15px;padding:var(--s6) 0;font:17px/1.55 "Segoe UI","Microsoft YaHei UI";overflow-wrap:anywhere}
+article{--message-font-size:15px;--work-gap:10px;padding:var(--s6) 0;font:17px/1.55 "Segoe UI","Microsoft YaHei UI";overflow-wrap:anywhere}
 .question,.answer>:is(p,ol,ul,blockquote,table,div:not([class])){font-size:var(--message-font-size);line-height:1.5}
-.question{background:var(--message-bg);padding:10px var(--s4);border-radius:var(--radius-panel);margin:0 0 var(--s3) auto;width:fit-content;max-width:86%;white-space:pre-wrap}
-.answer-time{display:flex;width:fit-content;align-items:center;gap:5px;margin-bottom:var(--s1);color:var(--soft);font:12px/20px "Segoe UI","Microsoft YaHei UI";font-variant-numeric:tabular-nums;user-select:none}
-.answer-time svg{width:13px;height:13px}
+.question{margin:0 0 var(--s3) auto;width:fit-content;max-width:86%}
+.question:not(.with-attachments),.question-text{background:var(--message-bg);padding:10px var(--s4);border-radius:var(--radius-panel);white-space:pre-wrap;overflow-wrap:anywhere}
+.turn-process{display:flow-root;margin:0 0 var(--work-gap)}
+.turn-process[open]{margin-bottom:0}
+.answer-time{display:flex;width:fit-content;align-items:center;gap:5px;cursor:pointer;color:var(--soft);font:13px/22px "Segoe UI","Microsoft YaHei UI";font-variant-numeric:tabular-nums;user-select:none}
+.turn-process[open]>.answer-time{margin-bottom:var(--work-gap)}
+.answer-time svg{width:14px;height:14px}
 .answer{margin:0 0 var(--s3)}
+.progress-answer{margin-bottom:var(--work-gap)}
 .answer:empty,.status:empty{display:none}
 .answer>:is(h1,h2,h3,h4,h5,h6){line-height:1.35;margin:var(--s4) 0 var(--s2)}
 .answer>h1{font-size:27px}
@@ -341,22 +349,26 @@ article{--message-font-size:15px;padding:var(--s6) 0;font:17px/1.55 "Segoe UI","
 .message-actions{width:fit-content;margin-left:-7px}
 .question:has(+.user-actions){margin-bottom:0}
 /* Keep the gap inside the hit area so moving down to a button preserves hover. */
-.user-actions{margin:0 0 var(--s1) auto;padding-top:var(--s1)}
-.message-actions button{padding:7px;opacity:0;pointer-events:none}
-/* A tool run can produce several answers without another user question. */
-article>:nth-last-child(1 of .user-actions,.answer[data-message-key]) .copy-message,
-.question:is(:hover,:has(:focus-visible))+.user-actions button,
-.answer-time:hover+.answer>.message-actions button,
-:is(.answer,.status):hover>.message-actions button,
-.message-actions:is(:hover,:has(:focus-visible)) button{opacity:1;pointer-events:auto}
+.user-actions{margin:0 0 var(--s3) auto;padding-top:var(--s1)}
+.message-actions>*{opacity:0;pointer-events:none}
+.message-actions button{padding:7px}
+.user-actions button{padding-block:3px}
+.message-actions time,.turn-duration{font-size:12px;line-height:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sent-time{margin-right:6px}
+.final-answer>.message-actions{flex-wrap:wrap;max-width:calc(100% + 7px);row-gap:var(--s1);padding-top:6px}
+.turn-duration,.finished-time,.message-actions .answer-metrics{margin-left:10px}
+.turn-duration,.answer-metrics>span{display:inline-flex;align-items:center;gap:var(--s1);white-space:nowrap}
+.message-actions span svg{width:14px;height:14px}
+/* If later questions ended without a complete reply, keep the last success and its metrics. */
+article:not(.generating)>:nth-last-child(1 of .complete-answer):has(~.user-actions)>.message-actions>*,
+article>:nth-last-child(1 of .user-actions,.complete-answer).complete-answer>.message-actions>button,
+.question:is(:hover,:has(:focus-visible))+.user-actions>*,
+:is(.final-answer,.status):hover>.message-actions>*,
+.message-actions:is(:hover,:has(:focus-visible))>*{opacity:1;pointer-events:auto}
 .message-actions svg{width:16px;height:16px}
 .message-actions button:hover{color:var(--ink)}
-/* Earlier turns share the gap with their controls. Hover only changes opacity. */
-.answer:has(~.question){margin-bottom:0}
-.answer:has(~.question)>:has(+.message-actions){margin-bottom:0}
-:is(.answer,.status):has(~.question)>.message-actions button{padding-block:6px}
-/* The timestamp is on the left, the user's actions on the right. */
-.user-actions:has(+.answer-time ~ .question){margin-bottom:-14px}
+article .progress-answer>:last-child,.final-answer>:has(+.message-actions){margin-bottom:0}
+article .progress-answer:empty{display:none}
 .actions-locked .message-actions button:not(.copy-message){display:none}
 .message-editor{margin-bottom:var(--s4);padding:var(--s3);background:var(--card);border:1px solid var(--line);border-radius:var(--radius-panel);font:15px "Segoe UI","Microsoft YaHei UI"}
 .message-editor:focus-within{border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
@@ -429,6 +441,44 @@ table{border-collapse:collapse;display:block;overflow:auto}
 td,th{padding:var(--s2);border:1px solid var(--line)}
 a{color:var(--accent)}
 .status{font:13px/2 "Segoe UI";color:var(--soft);margin-bottom:var(--s2)}
+.request-error{min-width:0;overflow-wrap:anywhere}
+.error-actions{display:flex;align-items:center;gap:var(--s3);margin-top:6px}
+.error-actions .message-actions button{padding-block:6px}
+.continue-task{height:28px;padding:0 var(--s2);gap:var(--s1);color:var(--soft);font-size:13px}
+.continue-task svg{width:14px;height:14px}
+.request-error>.continue-task{display:flex;margin-top:6px}
+.continue-task:hover:not(:disabled){color:var(--ink);background:var(--hover)}
+.continue-task:disabled{opacity:.5;cursor:default}
+.request-error:hover .error-actions .message-actions>*{opacity:1;pointer-events:auto}
+.error-heading{display:flex;align-items:center;gap:var(--s1);max-width:100%}
+.error-heading button{padding:0;gap:var(--s1);border-radius:var(--radius-inner)}
+.error-heading .error-toggle{min-width:0;line-height:22px}
+.error-toggle>span{min-width:0}
+.error-toggle:hover{background:none;color:var(--ink)}
+.error-heading svg{width:15px;height:15px}
+.error-heading button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.error-toggle[aria-expanded=true] svg{rotate:90deg}
+.motion .error-toggle svg{transition:rotate 205ms var(--settle)}
+.error-code{font:12px/1.5 Consolas,monospace}
+.error-original{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s2);
+  margin-top:var(--s1);padding-inline:var(--s3) var(--s2);border-radius:var(--radius-inner);
+  background:var(--code-bg);text-align:left;color:var(--ink)
+}
+.error-original pre{
+  margin:0;padding:var(--s3) 0;background:none;max-height:min(240px,30vh);
+  white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 Consolas,monospace
+}
+.copy-error{padding:6px;color:var(--soft);border-radius:var(--radius-inner)}
+.copy-error svg{width:16px;height:16px}
+.copy-error:hover,.copy-error:focus-visible{color:var(--ink)}
+.copy-error:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+#notice .error-original pre{max-height:18vh}
+#notice .request-error{display:inline-block;vertical-align:middle;max-width:100%}
+#notice .error-heading button{color:var(--soft)}
+#notice .error-heading button:hover{color:var(--ink)}
+#notice:has(.error-toggle[aria-expanded=true]){max-height:32vh}
+#notice .request-error:has(.error-toggle[aria-expanded=true]){display:block}
 
 /* Dialogs */
 dialog[aria-labelledby="heading"],.provider-dialog{
@@ -685,7 +735,6 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
   #tools button:not(#send,#add){padding-inline:6px}
 }
 @media(max-height:650px){
-  #attachments{max-height:var(--control)}
   textarea{max-height:20vh}
   #notice:not(:empty){max-height:var(--s8);margin-top:var(--s2)}
 }

@@ -73,6 +73,23 @@ const contextWindows=(()=>{
     return u.tokens*100>=p.threshold*u.contextWindow
   }
   const short=n=>n>=1048576&&n%1048576===0?n/1048576+'M':n>=1024&&n%1024===0?n/1024+'K':String(n)
-  return {min,key,rule,clean,update,resolve,usage,due,short,preference,same,convert,ticks}
+  // The summary uses decimal thousands. Keep exact counts in the detailed card.
+  function usageTip(tokens,limit){
+    const count=n=>n<1000?String(n):+(n/1000).toFixed(1)+'k'
+    const lines=['上下文窗口']
+    if(!Number.isFinite(tokens)||!(limit>0)){
+      lines.push(tokens===null?'等待更新':'用量未知')
+      if(limit>0)lines.push('共 '+count(limit)+' 标记')
+    }else{
+      const percent=tokens/limit*100,rounded=Math.round(percent)
+      let used=rounded+'%',left=Math.max(0,100-rounded)+'%'
+      if(tokens>limit)used=percent<100.05?'>100%':+percent.toFixed(1)+'%'
+      else if(tokens>0&&rounded===0){used='<1%';left='>99%'}
+      else if(tokens<limit&&rounded===100){used='>99%';left='<1%'}
+      lines.push(used+' 已用（剩余 '+left+'）','已用 '+count(tokens)+' 标记，共 '+count(limit))
+    }
+    return lines.join('\n')
+  }
+  return {min,key,rule,clean,update,resolve,usage,usageTip,due,short,preference,same,convert,ticks}
 })()
 if(typeof module!=='undefined')module.exports=contextWindows

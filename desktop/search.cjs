@@ -35,6 +35,8 @@ if(isMainThread){
 }else{
   const {findMostRecentSession,loadEntriesFromFile}=require('../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js')
   const {marked}=require('marked')
+  const attachments=require('./attachment-record.cjs')
+  const {join,split}=require('./ux-rules.js')
   const cache=new Map()
   let cachedChars=0
   function plainText(tokens,separator=''){
@@ -65,7 +67,9 @@ if(isMainThread){
       const text=typeof m.content==='string'?m.content:
         m.content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
       if(!text)continue
-      const body=m.role==='assistant'?plainText(marked.lexer(text),' '):text
+      const layout=m.role==='user'&&attachments.read(e,byId.get(e.parentId))
+      const body=layout?.plain!=null?join(layout.plain,split(text,layout).items):
+        m.role==='assistant'?plainText(marked.lexer(text),' '):text
       const value=body.replace(/\s+/g,' ').trim()
       texts.push({text:value,key:messageKey({...m,entryId:e.id})})
       chars+=value.length

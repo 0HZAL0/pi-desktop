@@ -42,7 +42,7 @@ async function manageSystemPrompts(){
     caption.textContent=item.native?'原生提示词预览':'提示词内容'
     hint.textContent=!item.enabled?'已关闭。保留设置，但不会向模型发送系统提示词。':
       item.native?'关闭原生提示词后可自定义内容。编程模式仍可读写文件和执行命令。':
-      ['仅发送这里填写的系统提示词，聊天模式不使用工具。','查阅模式仅可读取和搜索文件，修改提示词不会改变权限。','自定义内容将替换原生提示词，文件和命令权限保持不变。'][index]
+      ['仅发送这里填写的系统提示词，模型可按需读取已引用的附件。','查阅模式仅可读取和搜索文件，修改提示词不会改变权限。','自定义内容将替换原生提示词，文件和命令权限保持不变。'][index]
     if(index===0)hint.textContent+=' 仅适用于默认助手，自建助手单独设置。'
     reset.dataset.tip='仅恢复'+modes[index][0]+'模式的默认设置'
     status.textContent=''

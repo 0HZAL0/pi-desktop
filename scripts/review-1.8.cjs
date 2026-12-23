@@ -27,9 +27,15 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
   const warning='rgb(207, 80, 10)'
   const color=selector=>js(`getComputedStyle($('${selector}')).color`)
   assert.notEqual(await color('#permission'),warning)
-  assert.equal(await color('#permission-menu [value=full] em'),warning)
-  for(const key of ['read','ask','edit'])
-    assert.notEqual(await color('#permission-menu [value='+key+'] em'),warning)
+  const checkWarning=async()=>{
+    for(const key of ['read','ask','edit','full']){
+      for(const part of ['svg:first-child','span','em']){
+        const selector='#permission-menu [value='+key+'] '+part
+        assert.equal(await color(selector)===warning,key==='full',selector)
+      }
+    }
+  }
+  await checkWarning()
   await snap('完全访问确认',"$('#permission-menu button[value=full]').click()")
   assert.ok(await js("confirmation.open&&!$('#permission-menu:popover-open')&&by('confirm-path').textContent===chat.folder"))
   await act("by('confirm-cancel').click()")
@@ -40,7 +46,9 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
   await act("by('confirm-enter').click()")
   await wait("info.permission==='full'")
   await snap('完全访问警示色',"by('permission').click()")
-  for(const selector of ['#permission span','#permission svg','#permission-menu [value=full] em'])
+  await checkWarning()
+  assert.notEqual(await color('#permission-menu [value=full] svg:last-child'),warning)
+  for(const selector of ['#permission span','#permission svg'])
     assert.equal(await color(selector),warning)
   await act("$('#permission-menu [value=ask]').click()")
   await wait("info.permission==='ask'")

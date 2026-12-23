@@ -19,13 +19,17 @@
   }
   function show(){
     if(!owner?.isConnected||!owner.getClientRects().length||owner.closest('.dragging')||!label(owner))return hide()
+    const context=owner.id==='context-ring'
+    if(context&&owner.popoverTargetElement?.matches(':popover-open'))return hide()
     const rect=owner.getBoundingClientRect()
+    tip.classList.toggle('context-tip',context)
     tip.textContent=label(owner)
     if(!tip.matches(':popover-open')){
       document.body.append(tip)
       tip.showPopover()
     }
-    const {width,height}=tip.getBoundingClientRect()
+    // Place the final box, independent of the entrance scale.
+    const width=tip.offsetWidth,height=tip.offsetHeight
     const edge=8, gap=9
     const left=rect.left+(rect.width-width)/2
     const below=rect.bottom+gap

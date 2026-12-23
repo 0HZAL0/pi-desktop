@@ -4,7 +4,9 @@ const safeStorage=portable?portable.storage:require('electron').safeStorage
 const alerts=require('./reminders.cjs')
 const contextWindows=require('./context-window.js')
 const limits=require('./context-budget.cjs')
+const budgetEvents=require('node:diagnostics_channel').channel('pi.context.budget')
 const prompts=require('./system-prompts.cjs')
+const continuation=require('./continuation.cjs')
 const assistants=require('./assistants.cjs')
 let migrationWarning=''
 const {createUpdater,releases}=require('./updater.cjs')
@@ -28,6 +30,12 @@ if(!portable&&process.platform==='win32'){
 }
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
 const data=app.getPath('userData'), index=path.join(data,'library.json')
+const sourceTrial=require('./context-rollout.cjs').sourceTrial({directory:appDir,packaged:app.isPackaged,portable:!!portable,
+  test,testDir:test&&process.env.PI_TEST_SOURCE_TRIAL==='1'?data:null})
+const contextTrial=require('./context-rollout.cjs').monitor(sourceTrial?.healthFile??path.join(data,'context-health.json'))
+function effectivePrefs(p){
+  return counters.prefs(sourceTrial?{...p,continuity:sourceTrial.enabled}:p)
+}
 // Keep the installed application immutable and work in a user-owned directory.
 const root=portable?.root||(app.isPackaged&&!test?path.join(data,'workspace'):appDir)
 if(root!==appDir)fs.mkdirSync(root,{recursive:true})
@@ -181,7 +189,29 @@ function createRuntime(win,initialId,deliver){
   let liveText='',failed=false,queue={steering:[],followUp:[]},editingQueue=false
   const journal=require('./queue.cjs').journal(library,save,id=>id===writingId&&!cancelled)
   const external=new Map()
+  let confirmation
+  function decideContext(accepted=false){
+    if(!confirmation)return
+    const {p,operationId,runId,resolve}=confirmation
+    confirmation=null
+    if(process.env.PI_CONTEXT_OBSERVE==='1'&&test)budgetEvents.publish({phase:'context-decision',accepted,active:proc===p&&p.connected})
+    if(resolve)resolve(accepted)
+    else if(proc===p&&p.connected)p.send({type:'context-decision',operationId,runId,accepted},()=>{})
+    send({type:'context-closed',operationId})
+  }
+  function askContext(p,{operationId,runId,summary,hard,release},resolve){
+    decideContext()
+    confirmation={p,operationId,runId,resolve,hard}
+    if(!writingId||cancelled||retry?.runId!==runId||retry?.automated)return decideContext()
+    if(!windows.get(win)?.foreground(writingId)){
+      send({type:'context-deferred',hard})
+      return decideContext()
+    }
+    send({type:'run-phase',phase:'context_wait'})
+    send({type:'context-confirm',operationId,summary,hard,release})
+  }
   function cancelExternal(){
+    decideContext()
     for(const done of external.values())done(false)
     external.clear()
   }
@@ -214,13 +244,14 @@ function createRuntime(win,initialId,deliver){
     const chats=library.chats.filter(inMode)
     const profiles=(library.assistants||[]).map(({id,name,avatar,deleted})=>({id,name,avatar,deleted}))
     const {folders,projectMeta}=projects()
-    return {portable:!!portable,prices:catalog.rates(),projectIdentity:current?.folder&&portable?portable.identity(current.folder):current?.folder,permission:mode()===2?edits.policy(current):'read',insights:counters.prefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
+    return {sourceTrial:!!sourceTrial,continuity:!sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1',portable:!!portable,prices:catalog.rates(),projectIdentity:current?.folder&&portable?portable.identity(current.folder):current?.folder,permission:mode()===2?edits.policy(current):'read',insights:effectivePrefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
   }
   function settled(outcome){
     if(!writingId)return
+    if(retry?.runId)contextTrial.settle(retry.runId,()=>historyBackup.transcript(data,current),cancelled)
     cancelExternal()
     edits.end()
     if(outcome&&!cancelled&&reply?.stopReason!=='aborted'){
@@ -255,7 +286,8 @@ function createRuntime(win,initialId,deliver){
       })
     }).finally(()=>clearTimeout(timer))
   }
-  function stop(){
+  function stop(reason='Pi 已断开'){
+    sideJob?.abort()
     edits.cancel()
     settled()
     const p=proc
@@ -264,7 +296,7 @@ function createRuntime(win,initialId,deliver){
     // worker also waits for any remaining processes before it requests removal.
     if(portable?.exiting)p?.stdin.end()
     else p?.kill()
-    for(const job of pending.values()) job.reject(Error('Pi 已断开'))
+    for(const job of pending.values()) job.reject(Error(reason))
     pending.clear()
   }
   function rpc(type,args={}){
@@ -289,7 +321,8 @@ function createRuntime(win,initialId,deliver){
         else if(t.phase==='start'&&['write','edit','bash','desktop_resource'].includes(t.name)&&!prev)t.phase='checking'
       }
       if(prev?.phase==='denied')t.denied=true
-      event.tool={...t,command:t.command||prev?.command,path:t.path||prev?.path}
+      event.tool={...t,command:t.command||prev?.command,path:t.path||prev?.path,
+        params:t.params||prev?.params,target:t.target||prev?.target,startedAt:prev?.startedAt??Date.now()}
       tools.set(t.id,event.tool)
     }
     if(['text','summary','summary-end','answer-end'].includes(event.type))event.liveId=liveId
@@ -301,20 +334,42 @@ function createRuntime(win,initialId,deliver){
   function setWindows(windows,windowRequest){
     const previous=library.insights
     if(JSON.stringify(contextWindows.clean(previous?.windows))===JSON.stringify(windows))
-      return windowRequest?{unchanged:true}:counters.prefs(previous)
+      return windowRequest?{unchanged:true}:effectivePrefs(previous)
     library.insights={...counters.prefs(previous),windows}
     try{save()}catch(e){library.insights=previous;throw e}
-    broadcast({type:'insights',prefs:library.insights,windowRequest})
-    return library.insights
+    const prefs=effectivePrefs(library.insights)
+    broadcast({type:'insights',prefs,windowRequest})
+    return prefs
+  }
+  function rememberInterruption(reason){
+    if(!writingId||retry?.automated||!retry?.accepted)return
+    try{
+      const id=continuation.record(current,counters.entriesFor(data,current),!!cancelled,reason)
+      if(id)save()
+      return id
+    }catch{send({type:'interruption-error'})}
   }
   async function completeTurn(e){
     const owner=writingId
     if(!owner)return
-    if(retry?.target&&(!retry.images?.length||retry.target.input?.includes("image"))&&!retry.blocked&&!retry.used&&!e.aborted&&!cancelled&&!liveText&&
+    // stdout can race IPC. Drain earlier diagnostics and budget rejections
+    // before settling a tracked operation, including successful work turns.
+    if(retry&&!cancelled&&(retry.contextKey||!budgetError&&(e.aborted||['aborted','error'].includes(reply?.stopReason)))){
+      const run=retry
+      const reason=await promptControl('last-budget-error',run.runId).catch(()=>null)
+      if(owner!==writingId||retry!==run)return
+      if(reason)budgetError=reason
+    }
+    if(retry?.target&&(!retry.images?.length||retry.target.input?.includes("image"))&&!retry.blocked&&!retry.fallbackAttempted&&!budgetError&&!e.aborted&&!cancelled&&!liveText&&
       reply?.stopReason==='error'&&!reply.content?.some(p=>p.type==='toolCall'||p.type==='text'&&p.text)){
       const state=retry,target=state.target
-      state.used=true
+      state.fallbackAttempted=true
       try{
+        // The failed turn is already in Pi. Measure the projected branch once, before
+        // changing the selection or persisting a retry marker for an unusable model.
+        const backup=generationFor(target,state.policy??{})
+        await preflight(backup,state,{fallback:true})
+        if(owner!==writingId||cancelled)throw Error('已取消')
         await selectModel(target)
         if(owner!==writingId||cancelled)throw Error('已取消')
         await activateModel(target)
@@ -322,9 +377,7 @@ function createRuntime(win,initialId,deliver){
         const marker='[Pi Desktop · 备用重试 '+randomUUID()+']'
         current.fallbacks={...current.fallbacks,[marker]:target.name}
         save()
-        await promptControl('compaction-policy',nativeCompact())
-        const backup=generationFor(target)
-        backup.budget.floor=limits.checkTurn(backup.budget,state.used,state.message,state.images,state.system)
+        await promptControl('compaction-policy',allowNative(backup.budget))
         await promptControl('generation',backup)
         if(owner!==writingId||cancelled)throw Error('已取消')
         send({type:'fallback',model:activeModel,fallbacks:current.fallbacks})
@@ -341,7 +394,9 @@ function createRuntime(win,initialId,deliver){
     if(owner!==writingId)return
     const changed=retry?.policy!==library.insights
     const titleTask=retry?.titleTask
-    settled(e.aborted?null:'done')
+    if(cancelled||e.aborted||budgetError||reply?.errorMessage||['error','aborted'].includes(reply?.stopReason))
+      rememberInterruption(budgetError)
+    settled(budgetError?'error':e.aborted?null:'done')
     if(titleTask&&!failed&&!budgetError&&!e.aborted&&!cancelled){
       void titles.run(titleTask,async target=>{
         const local=target.provider.startsWith('desktop-')
@@ -350,23 +405,117 @@ function createRuntime(win,initialId,deliver){
         return {custom,headers:generationFor(target).headers,env:environment(titleTask.chat),test}
       })
     }
-    send({type:'done',skipThreshold:changed,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted||cancelled})
+    send({type:'done',paused:!!current.paused,skipThreshold:changed||!!retry?.managed||!!retry?.paused,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted&&!budgetError||cancelled})
     retry=null
   }
   const params=require('./parameters.cjs')
-  const generationFor=m=>{
+  const generationFor=(m,policy=library.insights)=>{
     const generation=params.decode(library.generation?.[contextWindows.key(m)]||{},m,safeStorage)
-    return {...generation,budget:limits.budget(library.insights,mode(),m,generation)}
+    const {enabled,threshold,policy:strategy}=counters.prefs(policy)
+    const base={...limits.budget(policy,mode(),m,generation),mode:mode()}
+    const decision=contextTrial.decide(m,base,sourceTrial?.enabled??policy?.continuity,!sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1')
+    const continuity=decision.enabled
+    const budget={...base,enabled:enabled&&!decision.paused,threshold,policy:strategy,paused:decision.paused,
+      continuity,trialNative:continuity&&!!sourceTrial,clean:continuity||!app.isPackaged&&process.env.PI_CONTEXT_CLEAN==='1',
+      allowBash:mode()===2&&edits.policy(current)!=='read'&&(!portable||portable.hasBash()&&!portable.pythonError),
+      observe:!app.isPackaged&&process.env.PI_CONTEXT_OBSERVE==='1'}
+    return {...generation,budget}
   }
-  let liveId
+  const allowNative=b=>!b.automated&&b.enabled&&b.policy==='native'&&!b.reduced&&!b.trialNative
+  async function preflight(generation,state,{fallback=false,extra}={}){
+    const {system,automated=false}=state
+    const b=generation.budget
+    const managed=require('./context-policy.cjs').managed({...b,automated})
+    const previewPolicy=managed&&b.policy==='ask'?{...b,policy:'custom'}:b
+    const pendingUser=!fallback&&!state.resume
+    const statsFor=async()=>{
+      const stats=await promptControl('context-stats',{modelKey:b.modelKey,fallback,continuity:b.continuity,
+        resumeAnchor:state.resume?.details.anchor,
+        acceptsImages:!!(fallback?state.target:activeModel).input?.includes('image'),
+        preview:managed||fallback?{nativePrompt:system===null,mode:b.mode}:undefined})
+      if(stats?.unsupportedImage)throw Error('当前任务需要原始图片，请切换到支持图片的模型后继续')
+      return stats
+    }
+    let stats=await statsFor()
+    if(!stats||!Number.isSafeInteger(stats.tokens)||stats.tokens<0)
+      throw Error('无法估算上下文，请重新打开会话后再试')
+    Object.assign(b,{automated,runId:state.runId,chatId:current.id,sessionId:stats.sessionId,leafId:stats.leafId})
+    state.managed=managed
+    state.paused=b.paused
+    state.contextKey=!automated&&b.continuity?require('./context-rollout.cjs').fingerprint(fallback?state.target:activeModel,b):null
+    const pendingCost=extra??(limits.estimate(state.message)+(state.images?.length??0)*2048+16)
+    function assess(){
+      const systemCost=limits.estimate(system||'')
+      if(stats.overhead==null)return limits.assessInput(b,stats.tokens,pendingCost,systemCost)
+      const overhead=stats.overhead+(generation.params?limits.estimatePayload(generation.params):0)
+      return limits.assessInput(b,Math.max(stats.tokens,(stats.projected??0)+overhead+systemCost),pendingCost,systemCost+overhead)
+    }
+    let result=assess()
+    if(b.observe)budgetEvents.publish({phase:fallback?'fallback':'preflight',...result})
+    if(result.status==='history'&&!fallback&&require('./context-tools.cjs').enabled(previewPolicy)){
+      // Only a fully measured reversible projection can relieve this rejection.
+      // Attachment previews have no runId and never arm a later dispatch.
+      const preview=await promptControl('context-preview',{...b,pendingUser,policy:previewPolicy.policy,fixed:pendingCost+limits.estimate(system||''),nativePrompt:system===null,
+        paramsCost:generation.params?limits.estimatePayload(generation.params):0})
+      if(preview?.revision===stats.revision&&Number.isSafeInteger(preview.input)&&preview.input>=result.fixed&&
+        preview.input<result.input&&preview.input+b.reserve<=b.limit){
+        if(b.policy==='ask'&&extra==null){
+          const ok=await new Promise(resolve=>askContext(proc,{operationId:randomUUID(),runId:b.runId,
+            summary:false,hard:true,release:result.input-preview.input},resolve))
+          if(!ok)throw Error('可用窗口不足，未同意整理工具结果，已保留原历史')
+          b.approvedCleanup=true
+        }
+        b.recover=true
+        result={...result,input:preview.input}
+      }
+    }
+    if(state.managed&&!fallback&&!b.recover&&result.status==='history'){
+      // A draft preview never starts a request. The actual send owns the writer.
+      if(extra!=null)return
+      if(cancelled)throw Error('本轮已停止')
+      await promptControl('set',system)
+      await promptControl('resources',resources.available())
+      await promptControl('generation',{...generation,budget:{...b,preflight:true,
+        pendingUser,pendingCost,release:result.expectedRelease}})
+      if(cancelled)throw Error('本轮已停止')
+      try{await compactIdle()}
+      catch(error){throw Error('发送前无法恢复可用窗口。'+error.message)}
+      stats=await statsFor()
+      if(stats?.sessionId!==b.sessionId||!Number.isSafeInteger(stats.tokens)||stats.leafId===b.leafId)
+        throw Error('无法估算上下文，请重新打开会话后再试')
+      b.leafId=stats.leafId
+      result=assess()
+    }
+    state.historyTokens=stats.tokens
+    const floor=limits.requireFit(b,result)
+    generation.budget={...limits.bindFloor(b,floor,stats.revision),fixed:result.fixed}
+  }
+  async function compactIdle(focus){
+    let result
+    try{result=await rpc('compact',{customInstructions:String(focus||'').trim().slice(0,3000)||undefined})}
+    catch(e){
+      if(/Compaction cancelled/i.test(e.message)){
+        const reason=await promptControl('summary-error')
+        if(reason)throw Error(reason)
+      }
+      if(/Nothing to compact|Already compacted/i.test(e.message))throw Error('当前上下文没有安全的压缩切点，请调大可用窗口或继续积累历史')
+      throw e
+    }
+    if(!result?.summary)throw Error('暂时没有足够的历史可供压缩')
+  }
+  let liveId,streaming=false,turnSeen=false
   let compressing=false,started=0,firstByte=null,requestStart=0
   function nativeCompact(){
     const prefs=counters.prefs(library.insights)
-    return prefs.enabled&&prefs.policy==='native'&&!windowFor().reduced
+    return !sourceTrial?.enabled&&prefs.enabled&&prefs.policy==='native'&&!windowFor().reduced
   }
   function identified(c,messages){
     const raw=c.title?counters.entriesFor(data,c):[]
-    if(raw.some(m=>m.role==='compaction'))messages=raw
+    // The SDK can omit failed attempts from its projection. Keep the original
+    // branch when reconstructing a settled interruption and its waiting time.
+    const interrupted=c.paused||c.interruptions||raw.some(m=>m.customType===continuation.type)
+    if(raw.some(m=>m.role==='compaction')||!writingId&&raw.length&&interrupted)messages=raw
+    else messages=counters.restoreToolOutput(raw,messages)
     // A live RPC snapshot may contain messages Pi has not flushed yet.
     const visible=ms=>ms.filter(m=>m.role==='user'||m.role==='assistant')
     const saved=visible(raw),live=visible(messages)
@@ -377,7 +526,7 @@ function createRuntime(win,initialId,deliver){
       }
     }
     if(c.title&&!writingId)try{ledger.ingest(c);ledger.attachLiveIds(c,messages)}catch{send({type:'meter-error'})}
-    return counters.history(messages)
+    return counters.history(continuation.decorate(c,messages))
   }
   async function history(){
     const c=current
@@ -388,20 +537,37 @@ function createRuntime(win,initialId,deliver){
     if(retry&&(e.type==='tool_execution_start'||e.type==='queue_update'&&(e.followUp?.length||e.steering?.length)||
       e.type==='message_update'&&['text_delta','toolcall_start','thinking_delta','reasoning_summary_delta'].includes(e.assistantMessageEvent?.type)))retry.blocked=true
     if(e.type==='queue_update'&&writingId&&!cancelled){
+      if(retry?.managed&&proc?.connected)proc.send({type:'context-queue',runId:retry.runId},()=>{})
       if(journal.busy(writingId))return
       queue={steering:e.steering||[],followUp:e.followUp||[]}
       try{journal.update(writingId,queue)}catch{send({type:'queue-error'})}
       send({type:'queue',queue})
     }
+    if(e.type==='message_start'&&writingId&&retry&&(e.message?.role==='user'||e.message?.customType===continuation.type)){
+      retry.accepted=true
+      if(current.paused){
+        delete current.paused
+        try{save()}catch{send({type:'interruption-error'})}
+      }
+      if(e.message.customType===continuation.type)turnSeen=true
+    }
     if(e.type==='message_start'&&e.message?.role==='user'&&writingId){
       liveText=''
-      send({type:'turn-start'})
+      const m=e.message
+      const text=Array.isArray(m.content)?m.content.filter(p=>p.type==='text').map(p=>p.text).join('\n'):m.content
+      if(!Object.hasOwn(current.fallbacks||{},text)){
+        if(turnSeen)tools.clear()
+        send({type:'turn-start',timestamp:m.timestamp,queued:turnSeen?text:undefined})
+        turnSeen=true
+      }
     }
     if(e.type==='tool_execution_end')try{edits.finish(e.toolCallId)}catch{send({type:'checkpoint-error'})}
     if(e.type==='message_start'&&e.message?.role==='assistant'){
       summaryStart=summaryMs=null;publicText=''
       liveText=''
       liveId=randomUUID()
+      streaming=true
+      send({type:'answer-start',liveId})
       requestStart=Date.now()
       firstByte=null
     }
@@ -435,6 +601,8 @@ function createRuntime(win,initialId,deliver){
     stop()
     portable?.check(chat.folder)
     const dir=path.join(data,'sessions',chat.id)
+    const saved=fs.existsSync(dir)&&historyBackup.sessionFile(data,chat)
+    if(saved)require('./context-recovery.cjs').parse(fs.readFileSync(saved,'utf8'))
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
     if(chat.mode!==2)args.push('--no-context-files','--system-prompt','','--append-system-prompt','')
@@ -444,6 +612,9 @@ function createRuntime(win,initialId,deliver){
     else if(chat.mode===1)args.push('--tools','read,grep,find,ls,desktop_resource')
     else if(portable&&(!portable.hasBash()||portable.pythonError))args.push('--tools','read,grep,find,ls,edit,write,desktop_resource')
     else args.push('--tools','read,grep,find,ls,bash,edit,write,desktop_resource')
+    // Allow registration only in project modes. Activation is per generation.
+    if(chat.mode===1||chat.mode===2)args[args.length-1]+=','+require('./context-tools.cjs').name
+    args[args.length-1]+=','+require('./attachment-record.cjs').reader
     if(test)args.push('--provider','fixture','--model','fixture')
     args.push('-e',path.join(__dirname,'provider-extension.mjs'))
     const bin=path.join(appDir,'node_modules','node-win-'+process.arch,'bin')
@@ -454,7 +625,21 @@ function createRuntime(win,initialId,deliver){
     })
     p.once('message',msg=>{if(msg==='providers'&&proc===p&&p.connected)p.send(custom)})
     p.on('message',msg=>{
-      if(proc===p&&msg?.type==='budget-error'&&writingId){
+      if(proc===p&&msg?.type==='context-observation'&&!app.isPackaged&&process.env.PI_CONTEXT_OBSERVE==='1')
+        budgetEvents.publish(msg.data)
+      if(proc===p&&msg?.type==='context-usage'&&current){
+        contextTrial.usage(msg.runId,msg.data?.operationId,msg.data?.usage?.totalTokens)
+        try{ledger.summary(current,msg.data)}catch{send({type:'meter-error'})}
+      }
+      if(proc===p&&msg?.type==='context-confirm')return askContext(p,msg)
+      if(proc===p&&msg?.type==='context-phase'&&writingId&&retry?.runId===msg.runId){
+        if(retry?.contextKey&&msg.operationId){
+          if(msg.phase==='compaction_start')contextTrial.begin(retry.contextKey,msg.runId,msg.operationId)
+          if(msg.phase==='compaction_end')contextTrial.end(msg.runId,msg.operationId,!!msg.error,msg.interrupted,msg.category)
+        }
+        send({type:'run-phase',phase:msg.phase,error:msg.error,before:msg.before,after:msg.after})
+      }
+      if(proc===p&&msg?.type==='budget-error'&&writingId&&msg.runId===retry?.runId){
         if(retry)retry.blocked=true
         budgetError=msg.error
         send({type:'budget-error',error:msg.error})
@@ -491,9 +676,11 @@ function createRuntime(win,initialId,deliver){
     p.stderr.setEncoding('utf8').on('data',s=>err=(err+s).slice(-900))
     function died(e){
       if(proc!==p)return
+      const reason=counters.sanitize(e?.message||err.trim()||'Pi 进程已退出')
+      const resumeId=rememberInterruption(reason)
       settled('error')
-      stop()
-      send({type:'failure',error:e?.message||err||'Pi 进程已退出'})
+      stop(reason)
+      send({type:'failure',error:reason,resumeId})
     }
     p.on('error',died).on('close',()=>died())
     p.stdin.on('error',died)
@@ -513,10 +700,20 @@ function createRuntime(win,initialId,deliver){
           if(job)e.success?job.resolve(e.data):job.reject(Error(e.error))
         }else if(e.type==='message_update'&&e.assistantMessageEvent?.type==='text_delta'){
           if(summaryStart&&summaryMs==null){summaryMs=Date.now()-summaryStart;send({type:'summary-end',ms:summaryMs})}
-          send({type:'text',delta:e.assistantMessageEvent.delta,startedAt:e.message?.timestamp})
+          send({type:'text',delta:e.assistantMessageEvent.delta})
         }else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
           reply=e.message
-          send({type:'answer-end',durationMs:reply.durationMs})
+          streaming=false
+          const calls=Array.isArray(reply.content)?reply.content.filter(p=>p.type==='toolCall'):[]
+          // Providers can reuse an ID in the next assistant message.
+          for(const a of calls)tools.delete(a.id)
+          send({type:'answer-end',interrupted:['aborted','error'].includes(reply.stopReason),
+            calls:calls.map(a=>({id:a.id,name:a.name,...counters.toolArgs(a.arguments)}))})
+        }
+        else if(e.type==='extension_error'&&e.event==='send_message'&&retry?.resume&&!retry.accepted&&writingId){
+          settled('error')
+          retry=null
+          send({type:'done',failed:true,budgetError:counters.sanitize(e.error||'未能开始续接')})
         }
         else if(e.type==='agent_settled')void completeTurn(e)
         else if(e.type==='extension_ui_request')p.stdin.write(JSON.stringify({type:'extension_ui_response',id:e.id,cancelled:true})+'\n')
@@ -567,9 +764,33 @@ function createRuntime(win,initialId,deliver){
   const {internal:resources,...resourceActions}=require('./studio.cjs').studio({library,save,owner:()=>current,test,root,storage:safeStorage,
       documents:kind=>pick(win,kind,{start:app.getPath('documents'),attachmentLimit:()=>({mb:16,bytes:16777216})}),
       pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
-  let syncPlan
+  let syncPlan,sideJob
   const actions={
     ...resourceActions,
+    cancelSide(id){if(current?.id===id)sideJob?.abort()},
+    async sideRequest({id,kind,message,images,attachments}){
+      const owner=current,target=activeModel
+      if(!owner||owner.id!==id||!target||stale||unlinked(owner.folder))throw Error('请重新打开会话并选择模型')
+      if(sideJob)throw Error('请等待当前独立请求结束')
+      const job=sideJob=new AbortController()
+      try{
+        const {budget,headers}=generationFor(target)
+        const local=target.provider.startsWith('desktop-')
+        const custom=local?(await providers.runtime(target.provider))[0]:null
+        if(local&&!custom)throw Error('模型不可用')
+        job.signal.throwIfAborted()
+        if(current!==owner||activeModel!==target)throw Error('会话或模型已变化')
+        const history=owner.title?historyBackup.offlineMessages(data,owner):[]
+        return await require('./side-request.cjs').run({kind,message,images,attachments,model:target,history,
+          budget,headers,custom,env:environment(owner),test,signal:job.signal,
+          record:metrics=>{try{ledger.record(owner,metrics,{},kind)}catch{send({type:'meter-error'})}}})
+      }finally{sideJob=null}
+    },
+    setGoal({id,text}){
+      if(current?.id!==id||typeof text!=='string'||text.length>4000)throw Error('请检查当前会话，目标最多 4000 字')
+      changeChat(current,{goal:text.trim()})
+      return current.goal
+    },
     comparisons:({key}={})=>{
       const list=(library.comparisons||[]).filter(t=>t.ids.every(id=>library.chats.some(c=>c.id===id)))
       if(!key)return list.map(t=>({key:t.key,at:t.at,title:library.chats.find(c=>c.id===t.ids[0]).title}))
@@ -645,11 +866,11 @@ function createRuntime(win,initialId,deliver){
     attachmentPaste(id){if(current?.id===id)win.webContents.paste()},
     attachmentParse:file=>require('./attachment-parser.cjs').isolated(file,attachmentLimit().bytes),
     attachmentOcr:data=>require('./attachment-ocr.cjs')(data),
-    attachmentBudget(id){
+    async attachmentBudget({id,total}){
       if(id!==current?.id||!activeModel)return null
-      const {reserve,limit}=generationFor(activeModel).budget
+      if(!Number.isSafeInteger(total)||total<0)throw Error('无法估算上下文，请检查附件')
       const system=assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode()))
-      return {reserve,limit,system:limits.estimate(system||'')}
+      await preflight(generationFor(activeModel),{system},{extra:total})
     },
     async attachmentProject(args){
       if(!current||args.id!==current.id||!mode()||unlinked(current.folder))throw Error('请先打开关联项目')
@@ -830,7 +1051,9 @@ function createRuntime(win,initialId,deliver){
       if(!writingId&&current.title)ledger.ingest(current)
       const rows=ledger.read(id,current.title?counters.entriesFor(data,current):[])
       const tokens=stats.assistantMessages&&stats.tokens?.total===0?null:stats.tokens
-      return {contextUsage:contextWindows.usage(stats.contextUsage,windowFor()),assistantMessages:stats.assistantMessages,tokens,rows,
+      let reserve
+      try{if(activeModel)reserve=generationFor(activeModel).budget.reserve}catch{}
+      return {reserve,contextUsage:contextWindows.usage(stats.contextUsage,windowFor()),assistantMessages:stats.assistantMessages,tokens,rows,
         costSummary:counters.aggregate(rows,'cost'),cost:rows.length&&rows.every(r=>r.cost!=null)?rows.reduce((n,r)=>n+r.cost,0):null}
     },
     setWindow({scope,mode:idx,model,value,expected,windowRequest}){
@@ -840,31 +1063,48 @@ function createRuntime(win,initialId,deliver){
         throw Error('此范围已在其他窗口修改，请确认要保留的值')
       return setWindows(contextWindows.update(library.insights?.windows,scope,idx,model,value),windowRequest)
     },
+    contextHealth(reset){
+      if(!activeModel)return null
+      const b=generationFor(activeModel).budget
+      const decision=contextTrial.decide(activeModel,b,sourceTrial?.enabled??library.insights?.continuity,
+        !sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1')
+      if(reset===true){
+        if([...windows.values()].some(r=>r.busy()))throw Error('请等待正在运行的会话结束')
+        contextTrial.reset(decision.key)
+        return actions.contextHealth()
+      }
+      return {...decision.stats,eligible:decision.eligible,enabled:decision.enabled,paused:decision.paused,
+        tracked:!!decision.key}
+    },
+    setSourceTrial(enabled){
+      if(!sourceTrial)throw Error('当前版本未开启源码试用')
+      sourceTrial.set(enabled)
+      const prefs=effectivePrefs(library.insights)
+      broadcast({type:'insights',prefs})
+      return prefs
+    },
     async setInsights(value){
       const prev=library.insights
       // Active turns retain the budget and policy acknowledged at dispatch.
-      library.insights=counters.prefs({...value,windows:prev?.windows})
+      library.insights=counters.prefs({...value,windows:prev?.windows,...(sourceTrial?{continuity:prev?.continuity}:{})})
       try{
         save()
       }catch(e){library.insights=prev;throw e}
-      broadcast({type:'insights',prefs:library.insights})
-      return library.insights
+      const prefs=effectivePrefs(library.insights)
+      broadcast({type:'insights',prefs})
+      return prefs
+    },
+    contextDecision({operationId,accepted}){
+      if(confirmation&&confirmation.operationId===operationId&&confirmation.runId===retry?.runId)
+        decideContext(accepted===true&&!cancelled)
     },
     async compress({id,focus}){
       if(current?.id!==id||!current?.title||!activeModel||stale||compressing||[...windows.values()].some(r=>r.writing(id)))throw Error('会话不可压缩或正在运行')
       compressing=true
       try{
+        await promptControl('set',assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode())))
         await promptControl('generation',generationFor(activeModel))
-        let result
-        try{result=await rpc('compact',{customInstructions:String(focus||'').trim().slice(0,3000)||undefined})}
-        catch(e){
-          if(/Compaction cancelled/i.test(e.message)){
-            const reason=await promptControl('summary-error')
-            if(reason)throw Error(reason)
-          }
-          throw e
-        }
-        if(!result?.summary)throw Error('暂时没有足够的历史可供压缩')
+        await compactIdle(focus)
         for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(id)
         broadcast({type:'library-changed',reload:id},win)
         return {messages:await history()}
@@ -1116,7 +1356,7 @@ function createRuntime(win,initialId,deliver){
       if(portable&&current.mode===2&&!portable.hasBash())warning+=' 内置 Git Bash 缺少文件，仍可读写文件。请从便携版压缩包恢复完整的 App 文件夹。'
       return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
-    async prompt({message,images,title,attachmentBytes=0,attachmentLayout},automated=false,onDispatch){
+    async prompt({message,images,title,attachmentBytes=0,attachmentLayout,resumeId},automated=false,onDispatch){
       if(benchBusy)throw Error("工作台正在操作文件")
       if(unlinked(current.folder))throw Error('请先关联项目目录')
       const limit=attachmentLimit()
@@ -1127,8 +1367,10 @@ function createRuntime(win,initialId,deliver){
       if(!activeModel)throw Error('请先选择已启用的模型')
       if(images?.length&&!activeModel.input?.includes('image'))throw Error('此模型不支持图片，请切换模型或仅发送识别文字')
       if(compressing)throw Error('正在压缩上下文')
+      const resume=resumeId&&!automated?continuation.prepare(current,counters.entriesFor(data,current),resumeId,Date.now()):null
+      if(resume){message=resume.content;images=[]}
       budgetError=undefined
-      started=Date.now();firstByte=null;requestStart=0
+      started=Date.now();firstByte=null;requestStart=0;streaming=turnSeen=false
       queue={steering:[],followUp:[]};approvals.clear();tools.clear();failed=false;liveText=''
       edits.begin(current)
       journal.hold(current.id)
@@ -1141,39 +1383,57 @@ function createRuntime(win,initialId,deliver){
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')
         }
         // Don't persist or send this turn until Pi acknowledges the selected policy.
-        await promptControl('compaction-policy',!automated&&nativeCompact())
         require('./prices.js').set(catalog.rates())
+        const policy=library.insights
         const generation=generationFor(activeModel)
         const system=assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode()))
-        const used=current.title?(await rpc('get_session_stats').catch(()=>null))?.contextUsage?.tokens:0
-        generation.budget.floor=limits.checkTurn(generation.budget,used,message,images,system)
+        const state={automated,message,images,system,policy,resume,runId:randomUUID(),fallbackAttempted:false,
+          target:!automated&&mode()===0&&modelInfo(generation.fallback)}
+        retry=state
+        await preflight(generation,state)
         if(cancelled)throw Error('本轮已停止')
-        retry={automated,message,images,used,system,policy:library.insights,target:!automated&&mode()===0&&modelInfo(generation.fallback)}
+        await promptControl('compaction-policy',allowNative(generation.budget))
         await promptControl('resources',automated?[]:resources.available())
         await promptControl('generation',generation)
         await promptControl('set',system)
-        const record=require('./attachment-record.cjs').prepare(message,images||[],attachmentLayout)
+        const record=resume?null:require('./attachment-record.cjs').prepare(message,images||[],attachmentLayout)
         await promptControl('attachment-record',record)
+        if(cancelled)throw Error('本轮已停止')
         const created=!current.title
         if(created)current.title=title.slice(0,42)
         if(created&&!automated&&library.titleModel)
           retry.titleTask=titles.prepare(current,modelInfo(library.titleModel),message,record.map)
         current.selectedModel=modelKey(activeModel)
-        delete current.paused
         if(current.assistantId)current.sessionEffort=activeModel.thinkingLevel
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
         if(created)send({type:'session-created',chat:current})
         onDispatch?.()
+        if(resume){
+          if(!await promptControl('continue-task',resume))throw Error('上次请求尚未结束，请稍后再试')
+          return {disposition:'started'}
+        }
         const result=await rpc('prompt',{message,images})
         if(result?.disposition==='handled')settled()
         return result
-      }catch(e){settled('error');throw e}
+      }catch(e){
+        // Never replay a prompt already accepted by Pi even if the RPC acknowledgement failed.
+        const accepted=retry?.accepted&&!automated
+        if(accepted&&writingId){
+          rememberInterruption(counters.sanitize(e.message))
+          settled('error')
+          send({type:'done',failed:true})
+        }else settled('error')
+        retry=null
+        if(accepted)return {disposition:'started'}
+        throw e
+      }
     },
     history,
     async abort(){
       if(!writingId)return
       cancelled=true;cancelExternal();edits.cancel()
+      if(proc?.connected)proc.send({type:'context-stop',runId:retry?.runId},()=>{})
       return journal.stop(writingId,rpc)
     },
     model:async({provider,id},remember=true)=>{
@@ -1300,6 +1560,10 @@ function createRuntime(win,initialId,deliver){
       let snapshot
       if(operation){
         if(current?.id!==id||stale||unlinked(entry.folder))throw Error('请重新打开已关联的会话')
+        if(operation.action==='continue'){
+          const rows=continuation.decorate(entry,counters.entriesFor(data,entry))
+          if(!rows.some(m=>m.resumePoint?.id===operation.entryId))throw Error('中断记录已变化，请重新打开会话')
+        }
         snapshot=require('./message-branch.cjs')(historyBackup.transcript(data,entry),operation)
         if(snapshot.replay){
           if(!activeModel)throw Error('请先选择模型')
@@ -1312,7 +1576,13 @@ function createRuntime(win,initialId,deliver){
       }
       const branch={id:randomUUID(),parentChat:id,usageRoot:entry.usageRoot||entry.parentChat||id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         assistantId:entry.assistantId,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,
-        title:entry.title.slice(0,115)+' · 分支'}
+        title:entry.title.slice(0,115)+(operation?.action==='restore-context'?' · 压缩前':' · 分支')}
+      if(entry.fallbacks)branch.fallbacks={...entry.fallbacks}
+      if(entry.interruptions){
+        const ids=snapshot&&new Set(snapshot.entries.map(e=>e.id))
+        branch.interruptions=Object.fromEntries(Object.entries(entry.interruptions).filter(([key])=>!ids||ids.has(key)))
+        if(branch.interruptions[operation?.entryId]?.paused||!snapshot&&entry.paused)branch.paused=true
+      }
       let file
       if(snapshot){
         if(activeModel)branch.selectedModel=modelKey(activeModel)
@@ -1359,12 +1629,15 @@ function createRuntime(win,initialId,deliver){
       win.setTitleBarOverlay(colors)
     }
   }
-  return {actions,stop,mode,id:()=>current?.id,compacting:()=>compressing,
+  return {actions,stop,mode,onBackground:()=>{
+      if(confirmation)send({type:'context-deferred',hard:confirmation.hard})
+      decideContext()
+    },id:()=>current?.id,compacting:()=>compressing,
     describe:()=>({id:current?.id,mode:mode(),title:current?.title,assistantId:current?.assistantId,waiting:approvals.size>0}),
     async resume(){
       const messages=await history()
       return {chat:current,info:info(),model:activeModel,models:available,messages,
-        running:writingId?{liveText,liveId,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
+        running:writingId?{liveText:streaming?liveText:'',liveId,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
     },
     busy:()=>benchBusy||!!writingId||compressing,writing:id=>writingId===id||compressing&&current?.id===id,
     reset(){stop();stale=true;activeModel=null},

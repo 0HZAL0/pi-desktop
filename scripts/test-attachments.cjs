@@ -60,7 +60,7 @@ smoke.check=async win=>{
     const zip=data=>zipSync(Object.fromEntries(Object.entries(data).map(([k,v])=>[k,strToU8(v)])))
     const sheet=text=>'<worksheet><sheetData><row r="1"><c t="inlineStr"><is><t>'+text+'</t></is></c><c r="C1"><v>220</v></c></row></sheetData></worksheet>'
     const xml='<w:document><w:body><w:p><w:r><w:t>Word 正文</w:t></w:r></w:p></w:body></w:document>'
-    const samples={'项目概览.pdf':pdf(),'季度预算.xlsx':zip({'xl/worksheets/sheet1.xml':sheet('研发预算'),'xl/worksheets/sheet2.xml':sheet('未选择的部门')}),
+    const samples={'项目 概览.pdf':pdf(),'季度预算.xlsx':zip({'xl/worksheets/sheet1.xml':sheet('研发预算'),'xl/worksheets/sheet2.xml':sheet('未选择的部门')}),
       '讨论纪要.docx':zip({'word/document.xml':xml}),'说明.pptx':zip({'ppt/slides/slide1.xml':'<p:sld><a:p><a:r><a:t>演示文稿</a:t></a:r></a:p></p:sld>'}),
       '统计.js':'const total = rows.reduce((sum, item) => sum + item.cost, 0)'}
     const paths=Object.entries(samples).map(([k,v])=>{const file=path.join(root,k);fs.writeFileSync(file,v);return file})
@@ -76,6 +76,14 @@ smoke.check=async win=>{
     console.log('PASS drop, documents, per-item errors, retry and content deduplication')
     await js("(()=>{const c=document.createElement('canvas');c.width=680;c.height=100;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,680,100);g.font='50px Arial';g.fillStyle='#222';g.fillText('PI DESKTOP 2026',12,68);return new Promise(r=>c.toBlob(blob=>{const dt=new DataTransfer();dt.items.add(new File([blob],'截图.png',{type:'image/png'}));input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt}));r()}))})()")
     await wait("files.length===6&&!!files[5].image")
+    assert.ok(await js("document.querySelectorAll('#file-refs .att-card').length===5&&$('.att-rail').childElementCount===1&&input.firstChild.data===input.value&&getComputedStyle($('.att-picture .att-open')).borderRadius===getComputedStyle(by('box')).borderRadius"))
+    await js("files.push(...Array.from({length:12},()=>({...files[5]})));attachmentUI.cards(files.slice(6))")
+    await wait("$('.att-arrow:last-child').hidden&&!$('.att-arrow:first-child').hidden")
+    await js("$('.att-rail').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-2000}))")
+    await wait("$('.att-rail').scrollLeft===0&&$('.att-arrow:first-child').hidden&&!$('.att-arrow:last-child').hidden")
+    await js("$('.att-arrow:last-child').click()")
+    await wait("$('.att-rail').scrollLeft>0")
+    await js("files.splice(6);attachments()")
     await js("switchMode(1)")
     assert.ok(await js("chat.mode===1&&!files.length&&!input.value"))
     assert.ok(await js("call('attachmentProject',{id:chat.id,op:'list'}).then(()=>false,()=>true)"))
@@ -87,7 +95,7 @@ smoke.check=async win=>{
     assert.ok(await js("files.length===6&&!busy&&by('notice').textContent.includes('不支持图片')"))
     assert.equal(smoke.lastRequest(),undefined)
     await js("chooseModel(models.find(m=>m.id==='fixture'))")
-    await js("attachmentUI.preview(files[5])")
+    await js("$('.att-options').click()")
     await click('识别文字')
     await wait("!!$('.att-panel[open] textarea')||!!$('.att-panel[open] .att-error').textContent")
     assert.match(await js("$('.att-panel[open] textarea')?.value||$('.att-panel[open] .att-error').textContent"),/2026/)
@@ -117,7 +125,7 @@ smoke.check=async win=>{
       await shot(prefix+'meter')
       await js("by('context-card').hidePopover()")
       for(const [i,title] of ['pdf','sheet','word','slides','code','image'].entries()){
-        await js("document.querySelectorAll('.att-open')["+i+"].click()")
+        await js(i===5?"$('.att-picture .att-open').click()":"document.querySelectorAll('#file-refs .att-open')["+i+"].click()")
         await shot(prefix+title)
         if(!i){
           await click('查看原页')
@@ -139,16 +147,61 @@ smoke.check=async win=>{
       console.log('PASS theme, five sizes, keyboard, previews, recent, folder exclusions',prefix,scale)
     }
     assert.equal(smoke.lastRequest(),undefined)
+    let first,hold=false,held
+    smoke.onRequest=(r,res)=>{
+      if(first){
+        if(hold){held=res;return true}
+        return
+      }
+      first=r
+      const tool_calls=[{index:0,id:'read-doc',type:'function',function:{name:'read_attachment',arguments:JSON.stringify({path:paths[0]})}}]
+      res.writeHead(200,{'content-type':'text/event-stream'})
+      for(const [delta,finish_reason] of [[{role:'assistant',tool_calls},null],[{},'tool_calls']])
+        res.write('data: '+JSON.stringify({id:'x',model:'fixture',object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason}],
+          usage:finish_reason?{prompt_tokens:123,completion_tokens:12,total_tokens:135}:undefined})+'\n\n')
+      res.end('data: [DONE]\n\n')
+      return true
+    }
+    const ask="(()=>{const {message,attachmentLayout}=uxRules.compose(input.value,files);return call('sideRequest',{id:chat.id,kind:'btw',message,images:[],attachments:attachmentLayout.files})})()"
+    const usage=()=>js("call('contextStats',chat.id).then(s=>s.rows.filter(r=>r.kind==='btw').map(r=>r.input))")
+    const side=await js(ask)
+    assert.match(side,/Hello\** Pi/)
+    assert.deepEqual(first.tools.map(t=>t.function.name),['read_attachment'])
+    assert.doesNotMatch(JSON.stringify(first),/Page A|Page B|研发预算|Word 正文/)
+    assert.match(JSON.stringify(smoke.lastRequest().messages.at(-1)),/Page A/)
+    assert.deepEqual(await usage(),[123,21452])
+    first=null;hold=true
+    const interrupted=js(ask+".then(()=>false,()=>true)")
+    for(let i=0;!held&&i<180;i++)await delay(60)
+    assert.ok(held,'第二轮请求应已到达')
+    assert.deepEqual(await usage(),[123,21452,123])
+    await js("call('cancelSide',chat.id)")
+    assert.equal(await interrupted,true)
+    hold=false;held.end()
+    assert.deepEqual(await usage(),[123,21452,123])
+    console.log('PASS independent attachment turns metered exactly once, including before cancellation')
+    await js("(()=>{const c=document.createElement('canvas');c.width=3000;c.height=600;return new Promise(r=>c.toBlob(blob=>r(addFiles([new File([blob],'大图.png',{type:'image/png'})])))).then(()=>true)})()")
+    await wait("files.length===7&&!!files[6].image")
+    first=null
     await js("submit()")
     await wait("!busy&&article.innerText.includes('Hello Pi')")
-    const body=JSON.stringify(smoke.lastRequest().messages.at(-1))
-    for(const expected of ['Page A','研发预算','Word 正文','演示文稿','const total','data:image/png;base64,'])assert.ok(body.includes(expected),expected)
-    assert.doesNotMatch(body,/Page B|未选择的部门|DO NOT SEND/)
-    console.log('PASS actual RPC request includes selected text and image only')
+    smoke.onRequest=undefined
+    assert.ok(first.tools.some(t=>t.function.name==='read_attachment'))
+    assert.ok(!first.tools.some(t=>t.function.name==='read'))
+    const content=first.messages.at(-1).content
+    const [prompt,note]=content.find(p=>p.type==='text').text.split('\n\n')
+    assert.equal(prompt,'请对照附件，汇总本季度的预算。 '+paths.map(p=>/\s/.test(p)?'@"'+p+'"':'@'+p).join(' '))
+    assert.match(note,/^\[Image: original 3000x600, displayed at /)
+    assert.match(JSON.stringify(content),/data:image\/png;base64,/)
+    assert.doesNotMatch(JSON.stringify(first),/Page A|Page B|研发预算|未选择的部门|Word 正文|演示文稿|const total|DO NOT SEND/)
+    const tool=smoke.lastRequest().messages.at(-1)
+    assert.equal(tool.role,'tool')
+    assert.match(JSON.stringify(tool),/Page A/)
+    assert.doesNotMatch(JSON.stringify(tool),/Page B|未选择的部门|DO NOT SEND/)
+    console.log('PASS local paths and image on first request, selected PDF page only after read_attachment')
     await js("(()=>{const dt=new DataTransfer();dt.setData('text/plain','x'.repeat(350000));input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt}))})()")
     await wait("files[0]?.editable&&!files[0].pending")
-    await js("submit()")
-    await wait("!busy&&files.length===1&&by('notice').textContent.includes('窗口')")
+    assert.ok(await js("attachmentUI.estimate(input.value).attachments<200"))
     await js("attachmentUI.preview(files[0])")
     await click('编辑')
     await js("$('.att-panel[open] textarea').value='短文字'")
@@ -157,7 +210,7 @@ smoke.check=async win=>{
     await js("attachmentUI.preview(files[0])")
     await click('还原到输入框')
     assert.ok(await js("input.value==='短文字'&&!files.length"))
-    console.log('PASS long paste, budget refusal, editable text and restore')
+    console.log('PASS long paste, reference-only budget, editable text and restore')
     await js("input.value='附件失败样例';addFiles([new File(['retry body'],'重试.txt')]).then(()=>true)")
     await js('submit()')
     await wait("!busy&&files[0]?.body==='retry body'&&input.value==='附件失败样例'")
@@ -165,6 +218,10 @@ smoke.check=async win=>{
     await js("attachmentUI.preview(files[0])")
     await click('转知识库')
     await wait("!!$('dialog[open][aria-label=保存到本地知识库]')")
+    assert.ok(await js(`(()=>{
+      const s=$('dialog[open][aria-label=保存到本地知识库] select.form-select')
+      return s?.length>0&&s.selectedIndex===s.length-1&&getComputedStyle(s).appearance==='base-select'
+    })()`))
     await click('保存并检索')
     await wait("!!$('dialog[open][aria-label=从知识库引用] pre')")
     await js("$('.att-panel[open] .att-body button').click()")
@@ -218,6 +275,7 @@ smoke.check=async win=>{
       await wc.debugger.sendCommand('DOM.setFileInputFiles',{backendNodeId:params.backendNodeId,files:paths.slice(0,2)})
     }finally{wc.debugger.detach()}
     await wait("files.length===2&&files.every(t=>!t.pending&&!t.error)")
+    assert.deepEqual(await js("files.map(f=>f.path)"),paths.slice(0,2))
     console.log('PASS native multi-select request intercepted with two temporary files')
     await js("by('add').click();by('attachment-project').click()")
     await wait("!!$('.att-panel[open] .att-body button')")

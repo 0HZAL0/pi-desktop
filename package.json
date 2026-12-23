@@ -11,6 +11,8 @@
     "dist:portable:win": "node scripts/build-portable.cjs",
     "test:all": "npm run test:unit && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:unit": "node --test desktop/*.test.cjs",
+    "test:context-ui": "node scripts/test-smoke-pipes.cjs && electron scripts/test-context-tools-ui.cjs --smoke && electron scripts/test-context-continuity-ui.cjs --smoke",
+    "test:context-release": "node scripts/test-context-release.cjs",
     "test:portable": "node --test desktop/portable.test.cjs",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:win:arm64": "node scripts/build-arm64.cjs",
@@ -28,6 +30,7 @@
     "lucide": "^1.91.0",
     "marked": "^18.4.1",
     "pdfjs-dist": "^4.10.38",
+    "pinyin-pro": "3.29.5",
     "sanitize-html": "2.18.2"
   },
   "optionalDependencies": {
@@ -36,7 +39,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "build": {
     "appId": "io.github.0hzal0.pi-desktop",
     "electronDist": "node_modules/electron/dist",

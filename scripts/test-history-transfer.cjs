@@ -50,8 +50,9 @@ if(!process.versions.electron){
       assert.match(path.basename(app.getPath('userData')),/^pi-test-/)
       await wait("typeof ready!=='undefined'&&ready&&model?.provider==='fixture'")
       if(mode==='export'){
+        await js("input.value="+str(question)+";input.setSelectionRange(3,3)")
         await js("addFiles([new File(["+str(fileBody)+"],'真实.txt')]).then(()=>true)")
-        await js("input.value="+str(question)+";submit()")
+        await js("submit()")
         await wait("ready&&!busy&&!!$('.sent-file')")
         await exportBackup(true)
         await exportBackup(false)
@@ -61,13 +62,19 @@ if(!process.versions.electron){
         await js("call('backup',{kind:'chat',op:'apply',policy:'skip',token:"+str(token)+"})")
         await wait("ready&&!opening&&info.library.chats.length===1")
         await js("openChat(info.library.chats[0].id)")
-        assert.equal(await js("$('.question').firstChild.textContent"),question)
+        assert.equal(await js("$('.question-body')?[...document.querySelectorAll('.question-body')].map(n=>n.textContent).join(''):$('.question').textContent"),question)
         assert.equal(await js("document.querySelectorAll('.sent-file').length"),mode==='import'?1:0)
-        if(mode==='import')assert.equal(await js("$('.sent-file pre').textContent"),fileBody)
+        if(mode==='import'){
+          assert.equal(await js("$('.sent-file pre').textContent"),fileBody)
+          assert.equal(await js("$('.sent-file').previousElementSibling.textContent"),question.slice(0,3))
+        }
         await js("$('.user-actions button[aria-label=重新发送]').click()")
         await wait("ready&&!busy&&!!$('.answer')")
         const actual=smoke.lastRequest().messages.at(-1).content
-        assert.equal(typeof actual==='string'?actual:actual[0].text,question+(mode==='import'?'\n\n附件 真实.txt\n'+fileBody:''))
+        const request=typeof actual==='string'?actual:actual[0].text
+        if(mode==='import')assert.match(request,/^原问题 @pi-attachment:\/[\da-f-]+\/真实\.txt\n\n附件 这只是正文\n下一行$/)
+        else assert.equal(request,question)
+        assert.doesNotMatch(str(smoke.lastRequest()),/真实正文|模拟行/)
         assert.doesNotMatch(str(smoke.lastRequest()),/pi-desktop\.attachments|attachmentLayout/)
       }
       console.log('PASS '+mode)

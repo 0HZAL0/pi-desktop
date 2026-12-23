@@ -61,8 +61,15 @@ module.exports=async({js,act,wait,sleep,library})=>{
   await wait("!by('permission-menu').offsetWidth")
   await act("by('changes').click()")
   await wait("!!$('#changes-menu:popover-open .change-list button')&&!by('changes-menu').getAnimations().length")
-  await act("by('changes').click()")
-  assert.equal(await js("getComputedStyle(by('changes-menu')).pointerEvents"),'none')
+  const exit=await js(`(()=>{
+    const menu=by('changes-menu'),list=menu.querySelector('.change-list')
+    const layout=()=>[getComputedStyle(menu).flexDirection,menu.offsetHeight,list.offsetWidth]
+    const before=layout()
+    by('changes').click()
+    return {before,closing:layout(),pointerEvents:getComputedStyle(menu).pointerEvents}
+  })()`)
+  assert.equal(exit.pointerEvents,'none')
+  assert.deepEqual(exit.closing,exit.before,'文件修改记录淡出时应保持原布局')
   await wait("!by('changes-menu').offsetWidth")
   await check('项目工作台',"by('bench').click()")
   console.log('PASS dynamic dialogs, permission and change popovers, rapid queue and task reopening')

@@ -16,6 +16,20 @@ const smoke=require('../desktop/smoke.cjs'),usage=require('../desktop/usage.cjs'
 const sleep=n=>new Promise(resolve=>setTimeout(resolve,n))
 // Delay only an acknowledgement after Pi has received a queued message.
 const gate={}
+if(process.env.PI_MENU_CHECK){
+  // Hold only the next checkpoint reply in the isolated profile.
+  const records=require('../desktop/changes.cjs'),create=records.changes
+  records.changes=options=>{
+    const api=create(options),list=api.list
+    api.list=c=>{
+      const pending=gate.next
+      if(!pending)return list(c)
+      delete gate.next
+      return pending.promise
+    }
+    return api
+  }
+}
 if(process.env.PI_COMPONENT_CHECK){
   const services=require('../desktop/studio.cjs'),create=services.studio
   services.studio=(...args)=>{
@@ -193,6 +207,10 @@ smoke.check=async win=>{
    await act("window.realCall=window.pi.call;showAccount({name:'Alex'});model.name='GPT-5.4';showModel();input.blur()")
    wc.sendInputEvent({type:'mouseMove',x:990,y:80})
    await sleep(550)
+   if(process.env.PI_MENU_CHECK){
+     await require('./test-menu-motion.cjs')({win,wc,js,act,wait,sleep,library,gate})
+     app.exit(0);return
+   }
    if(process.env.PI_CONSISTENCY_CHECK){
      await require('./test-consistency.cjs')({win,wc,js,act,wait,close,sleep,db,library})
      app.exit(0);return
@@ -243,7 +261,7 @@ smoke.check=async win=>{
     await act("features.reset();applyFeatures();by('context-ring').click()")
     await snap('当前上下文')
     await act("by('context-card').hidePopover();busy=true;update();live=el('div','answer');status=el('div','status','等待响应…');article.replaceChildren(el('div','question','检查配置并整理更新记录。'),live,status);insights.start()")
-    await snap('运行中与工具输出', "insights.event({type:'tool-progress',tool:{name:'read',id:'r1',phase:'update',path:'README.md',output:'正在读取项目说明…'}});status.textContent='使用工具 · read';$('.tool-log details').open=true")
+    await snap('运行中与工具输出', "insights.event({type:'tool-progress',tool:{name:'read',id:'r1',phase:'update',path:'README.md',output:'正在读取项目说明…'}})")
     await snap('服务重试', "insights.event({type:'run-phase',phase:'auto_retry_start',attempt:1,max:3,delay:2000})")
     await act("busy=false;update();insights.draw();by('context-ring').click()")
     await draw(fixture)

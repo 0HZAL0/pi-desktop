@@ -5,6 +5,18 @@ const {prefs}=require('./usage.cjs')
 const m=Object.freeze({id:'demo',provider:'A',contextWindow:262144,maxTokens:131072})
 const fixed=value=>({kind:'tokens',value}),pct=value=>({kind:'percent',value}),full={kind:'full'}
 const {convert,preference,same,ticks}=require('./context-window.js')
+test('上下文气泡显示已用、剩余和十进制简写，正确区分空窗口、满窗和超限',()=>{
+  const {usageTip}=require('./context-window.js')
+  assert.equal(usageTip(25000,375000),'上下文窗口\n7% 已用（剩余 93%）\n已用 25k 标记，共 375k')
+  assert.equal(usageTip(0,375000),'上下文窗口\n0% 已用（剩余 100%）\n已用 0 标记，共 375k')
+  assert.match(usageTip(32768,65536),/50% 已用（剩余 50%）\n已用 32.8k 标记，共 65.5k/)
+  assert.match(usageTip(1,128000),/<1% 已用（剩余 >99%）/)
+  assert.match(usageTip(99999,100000),/>99% 已用（剩余 <1%）/)
+  assert.match(usageTip(100000,100000),/100% 已用（剩余 0%）/)
+  assert.match(usageTip(130000,100000),/130% 已用（剩余 0%）/)
+  assert.equal(usageTip(null,375000),'上下文窗口\n等待更新\n共 375k 标记')
+  assert.equal(usageTip(undefined,null),'上下文窗口\n用量未知')
+})
 test('window editor: conversions follow the layer, not a model override or effective cap',()=>{
   const w=update({global:fixed(63333)},'model',0,m,fixed(65536))
   const v=preference(w,'global',0,m)

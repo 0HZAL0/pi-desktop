@@ -55,7 +55,7 @@ async function readFiles(paths,used,limit,kind){
       const read=await file.read(bytes,0,size,0)
       if(read.bytesRead!==size)throw Error('文件内容已改变，请重新选择')
       used+=size
-      files.push({name,type,bytes})
+      files.push({name,type,bytes,...(kind==='attachments'?{path:full}:{})})
     }finally{await file.close()}
   }
   return files

@@ -18,6 +18,7 @@ function ask(kind,detail,plan={}){
     schedule:['clock','启用每天自动运行？','仅在客户端运行时按本机时间发送，错过不补跑。每一步可能产生费用。','clock','任务和时间','启用'],
     deleteWorkflow:['trash-2','移除这项工作流？','停止后续计划，保留运行记录和已有聊天。','workflow','工作流','移除','danger'],
     syncPrefs:['folder-sync','同步设备设置？','覆盖前会保存原配置副本。同步目录由你选择的服务传输。','folder','核对差异','确认同步'],
+    continueBranch:['git-branch','从这次中断处继续？','将在新分支中继续，保留原会话和之后的消息。工作区文件不会回滚。','messages-square','原会话','创建分支并继续'],
     clearMessages:['trash-2','清空待发消息？','将清除当前会话的追加指令、排队消息和待恢复副本。当前回复会继续生成。','messages-square','会话','清空','danger'],
     manualShell:['square-terminal','在此项目执行命令？','命令可操作项目以外的文件和系统。检查点只能覆盖部分项目文本，无法撤销命令的其他影响。','folder','目录和命令','执行一次'],
     compare:['columns-2','发送给多个模型？','每个模型会创建独立聊天并产生用量。仅发送本次输入，不包含已有历史。','messages-square','所选模型','开始对比'],
