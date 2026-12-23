@@ -64,7 +64,7 @@ function update(){
   by('workspace-row').inert=!ready||busy
   if(!ready||busy)workspaceMenu.hidePopover()
   if(!ready)by('changes-menu').hidePopover()
-  input.readOnly=submitting
+  input.readOnly=submitting||opening
   by('assistant').disabled=submitting||(!ready&&!assistantUI.switching)
   by('model').disabled=!ready||busy||!!chat?.unlinked
   by('effort').disabled=!ready||busy||by('effort').hidden
@@ -583,10 +583,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     sessionStatus.clear()
     if(assistantUI.superseded())return
     const changedAssistant=chat?.mode===0&&result.chat.mode===0&&(chat.assistantId||'')!==(result.chat.assistantId||'')
-    if(changedAssistant&&!assistantUI.switching){
-      assistantUI.remember()
-      if(!slot)slot=assistantUI.restore(result.chat)
-    }
+    if(changedAssistant&&!assistantUI.switching)assistantUI.remember()
     const newBranch=result.chat.parentChat && chat?.mode===result.chat.mode && !changedAssistant &&
       !info.library.chats.some(c=>c.id===result.chat.id)
     const newProject=!id && chat?.mode===result.chat.mode && !info.library.folders.includes(result.chat.folder)
@@ -599,7 +596,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
     if(!retain){
-      const draft=slot?.folder===chat.folder&&(!slot.id||slot.id===chat.id)&&slot.text!=null?slot:personal.load(chat)
+      const draft=personal.restore(chat)
       input.value=draft?.text??''
       slashMenu.restore(draft?.tags)
       files=features.enabled('attachments')?[...(draft?.files||[])]:[]
@@ -1179,7 +1176,7 @@ function manageFeatures(){
     const label=id==='recent'&&!chat.mode?'侧栏置顶与最近会话':name
     const b=button(folding?null:ico,folding?'':label,()=>{
       const on=!features.enabled(id)
-      if(id==='attachments'&&!on&&(files.length||personal.hasFiles()||assistantUI.hasFiles()||[...modeSlots.values()].some(s=>s.files.length))){
+      if(id==='attachments'&&!on&&(files.length||personal.hasFiles())){
         summary.textContent='请先移除或发送各模式的待发附件，再关闭此功能'
         return
       }
@@ -1219,7 +1216,7 @@ async function switchMode(index,keyboard=false){
   if(!ready||submitting||opening||confirmation.open)return
   if(chat.mode!==index){
     const folder=chat.folder
-    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,text:input.value,files,tags:slashMenu.tags,assistantId:chat.assistantId})
+    modeSlots.set(chat.mode,{folder,id:chat.title?chat.id:null,assistantId:chat.assistantId})
     const slot=modeSlots.get(index)
     await openChat(null,index,null,false,true,slot)
     if(ready&&chat.mode===index)modeSlots.delete(index)
@@ -2075,7 +2072,7 @@ window.pi.listen(async e=>{
   changeUI.event(e)
   if(e.type==='session-created'){
     if(e.chat.id!==chat?.id||info.library.chats.some(c=>c.id===e.chat.id))return
-    if(!chat.title){personal.clear(personal.key(chat));chat.title=e.chat.title;active(chat.title);personal.keep()}
+    if(!chat.title){personal.clear(personal.key(chat),input.value);chat.title=e.chat.title;active(chat.title);personal.keep()}
     info.library.chats.unshift(e.chat)
     recent({createdId:e.chat.id})
     return
@@ -2353,7 +2350,7 @@ async function submit(replay,extra=[],instruction){
     motion.reveal(question,first?16:7,first?240:165)
     request={message,images,title,attachmentBytes,attachmentLayout,owner}
     const r=await call('prompt',request)
-    if(!replay)personal.clear(draftId)
+    if(!replay)personal.clear(draftId,draft)
     if(r?.disposition==='handled'){attachmentUI.recover(owner,false);await finish()}
   }catch(e){
     if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];slashMenu.restore(originalTags);attachments()}}

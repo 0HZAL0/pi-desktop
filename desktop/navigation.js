@@ -110,7 +110,10 @@ const navigation=(()=>{
       try{
         await call('queue',{id:owner,action,kind,index,to,text:field.value,expected:pending[kind][index]})
         if(action==='add'||action==='edit'){
-          if(owner===chat.id&&input.value===initial&&action==='add'){input.value='';update()}
+          if(owner===chat.id&&input.value===initial&&action==='add'){
+            personal.clear(personal.key(chat),initial)
+            input.value='';update()
+          }
           field.value='';edit=null;queueView?.()
         }
       }catch(e){error.textContent=providerError(e);recover()}
@@ -125,7 +128,7 @@ const navigation=(()=>{
           row.append(button('corner-down-left',label+' · '+status+' · '+text,()=>{
             if(owner!==chat.id)return
             input.value+=(input.value?'\n':'')+text
-            update();d.close();input.focus()
+            update();personal.keep();d.close();input.focus()
           }))
           section.append(row)
         }
@@ -302,7 +305,7 @@ const navigation=(()=>{
       cite.style.top=Math.max(8,r.top-42)+'px';cite.hidden=false
       cite.onclick=()=>{
         input.setRangeText(text.split('\n').map(t=>'> '+t).join('\n')+'\n\n',input.selectionStart,input.selectionEnd,'end')
-        cite.hidden=true;input.focus();update()
+        cite.hidden=true;input.focus();update();personal.keep()
       }
     })
     document.addEventListener('pointerdown',e=>{if(!cite.contains(e.target))cite.hidden=true})

@@ -1,25 +1,68 @@
-// Drafts stay in this window unless the user enables local text recovery.
+// Only the text is shared across restarts. Files and slash tags stay in this window.
 const personal=(()=>{
   const drafts=new Map()
-  const store=()=>localStorage.getItem('saveDrafts')==='1'
+  const store=()=>localStorage.getItem('saveDrafts')!=='0'
   const key=c=>c.title?c.id:'new.'+JSON.stringify([c.mode,c.assistantId||'',(chat?.folder===c.folder&&info.projectIdentity)||c.folder])
+  // saved is the last text this window actually read or wrote, not a live
+  // view of another window's edits. An empty value means no stored copy.
+  function pending(draft){return draft&&draft.text!==draft.saved}
+  function saveText(id,draft){
+    try{
+      localStorage.setItem('draft.'+id,draft.text)
+      draft.saved=draft.text
+    }catch{
+      note('本地存储空间不足，文字草稿仅保留在当前窗口')
+    }
+  }
+  function retry(id,draft){
+    if(!pending(draft))return
+    const current=localStorage.getItem('draft.'+id)
+    if(current===draft.text)draft.saved=current
+    else if(current===null||current===draft.saved)saveText(id,draft)
+  }
+  function syncPreference(enabled){
+    for(const [id,draft] of drafts){
+      if(enabled)retry(id,draft)
+      else draft.saved=''
+    }
+  }
+  window.addEventListener('storage',event=>{
+    if(event.key==='saveDrafts')syncPreference(store())
+  })
   function keep(){
     if(!chat||opening||submitting)return
-    const id=key(chat)
-    const tags=slashMenu.tags
-    if(input.value||files.length||tags.length)drafts.set(id,{text:input.value,files:[...files],tags})
+    const id=key(chat),previous=drafts.get(id)
+    const enabled=store()
+    const draft={text:input.value,files:[...files],tags:slashMenu.tags,saved:enabled?(previous?.saved??''):''}
+    // Closing an idle window must not overwrite a newer draft in another window.
+    if(enabled){
+      if(draft.text===(previous?.text??''))retry(id,draft)
+      else if(draft.text)saveText(id,draft)
+      else {clear(id,previous.text);draft.saved=''}
+    }
+    if(draft.text||files.length||draft.tags.length)drafts.set(id,draft)
     else drafts.delete(id)
-    try{
-      if(store()&&input.value)localStorage.setItem('draft.'+id,input.value)
-      else localStorage.removeItem('draft.'+id)
-    }catch{note('草稿仅保留在当前窗口，存储空间不足')}
   }
-  function clear(id){
-    drafts.delete(id);localStorage.removeItem('draft.'+id)
+  function clear(id,expected){
+    const draft=drafts.get(id)
+    drafts.delete(id)
+    // A quota failure or a programmatic edit can leave our previous revision
+    // on disk. Never remove an unrelated revision written by another window.
+    const current=localStorage.getItem('draft.'+id)
+    if(expected===undefined||current===expected||current===draft?.saved)
+      localStorage.removeItem('draft.'+id)
   }
   function load(c){
-    const id=key(c)
-    return drafts.get(id)||(store()&&localStorage.getItem('draft.'+id)?{text:localStorage.getItem('draft.'+id)}:null)
+    const id=key(c),local=drafts.get(id)
+    if(!store()||pending(local)||local?.files.length||local?.tags.length)return local
+    const text=localStorage.getItem('draft.'+id)
+    return text?{text,saved:text,files:[],tags:[]}:null
+  }
+  function restore(c){
+    const draft=load(c),id=key(c)
+    if(draft)drafts.set(id,draft)
+    else drafts.delete(id)
+    return draft
   }
   function purge(ids){
     for(const id of ids){
@@ -44,12 +87,13 @@ const personal=(()=>{
       list.append(line)
     }
     const toggle=providerSwitch('重启后恢复文字草稿',store(),v=>{
+      keep()
       localStorage.setItem('saveDrafts',v?'1':'0')
       toggle.ariaChecked=String(v)
       if(!v)for(const k of Object.keys(localStorage))if(k.startsWith('draft.'))localStorage.removeItem(k)
-      keep()
+      syncPreference(v)
     })
-    list.prepend(toggle,el('small','','按会话保留草稿。开启后文字以明文保存在本地，关闭时清除磁盘草稿。附件仅在当前窗口内保留。'))
+    list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时不再询问。开启后文字以明文保存在本机，关闭此选项会清除本地副本，仅在当前窗口保留。附件仅在当前窗口内保留。'))
     list.classList.add('shortcut-list')
     d.append(list);d.showModal()
   }
@@ -83,9 +127,7 @@ const personal=(()=>{
     if(!chat)return true
     if(submitting||opening){note('请等待当前操作完成再关闭窗口');return false}
     keep()
-    const risk=uxRules.loss(drafts,id=>{
-      try{return store()?localStorage.getItem('draft.'+id):null}catch{return null}
-    })
+    const risk=uxRules.loss(drafts)
     const detail=[risk,attachmentUI.hasFailed()?'后台发送失败的附件':'',article.querySelector('.message-editor')?'正在编辑的消息':''].filter(Boolean).join('、')
     if(!detail)return true
     if(confirmation.open)return false
@@ -94,5 +136,5 @@ const personal=(()=>{
     return exit
   }
   window.addEventListener('beforeunload',keep)
-  return {confirmClose,keep,load,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
+  return {confirmClose,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
 })()

@@ -18,11 +18,7 @@ function createAssistantPicker(){
   const options=()=>[{id:'',name:'默认助手'},...info.assistants.filter(a=>!a.deleted)]
   function remember(){
     if(chat?.mode!==0)return
-    slots.set(key(),{id:chat.title?chat.id:null,folder:info.root,text:input.value,files,tags:slashMenu.tags})
-  }
-  function restore(c){
-    const slot=slots.get(c.assistantId||'')
-    return slot?.id===c.id?slot:null
+    slots.set(key(),{id:chat.title?chat.id:null,folder:info.root})
   }
   function label(a,direction=0){
     const title=a?.name||'默认助手'
@@ -164,9 +160,8 @@ function createAssistantPicker(){
     }catch(e){fail(e)}
   }
   window.addEventListener('resize',close)
-  return {current,missing,show,close,sync,remember,restore,
+  return {current,missing,show,close,sync,remember,
     matches:c=>!!c.mode||(c.assistantId||'')===key(),
-    hasFiles:()=>[...slots.values()].some(s=>s.files.length),
     get switching(){return switching},
     superseded:()=>switching&&requested!==loading,
     quick:()=>{

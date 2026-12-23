@@ -140,13 +140,10 @@ const uxRules=(()=>{
     return question+items.map(t=>'\n\n附件 '+t.name+'\n'+t.body).join('')
   }
   const sameContext=(a,b)=>a&&b&&a.mode===b.mode&&a.folder===b.folder&&(a.assistantId||'')===(b.assistantId||'')
-  function loss(drafts,saved){
-    let text=0,attachments=0
-    for(const [id,draft] of drafts){
-      if(draft.text&&saved(id)!==draft.text)text++
-      attachments+=draft.files.filter(f=>!f.duplicate).length
-    }
-    return [text&&text+' 份未保存的文字草稿',attachments&&attachments+' 个待发附件'].filter(Boolean).join('、')
+  function loss(drafts){
+    let attachments=0
+    for(const draft of drafts.values())attachments+=draft.files.filter(f=>!f.duplicate).length
+    return attachments?attachments+' 个待发附件':''
   }
   return {searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
 })()
