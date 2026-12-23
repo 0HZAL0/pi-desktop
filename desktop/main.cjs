@@ -330,15 +330,28 @@ function createRuntime(win,initialId,deliver){
   }
   let summaryStart,summaryMs,publicText=''
   let retry,budgetError
-  function windowFor(m=activeModel){return contextWindows.resolve(library.insights?.windows,mode(),m)}
+  const sessionWindows=()=>contextWindows.forChat(library.insights?.windows,current)
+  function windowFor(m=activeModel){return contextWindows.resolve(sessionWindows(),mode(),m)}
   function setWindows(windows,windowRequest){
     const previous=library.insights
     if(JSON.stringify(contextWindows.clean(previous?.windows))===JSON.stringify(windows))
       return windowRequest?{unchanged:true}:effectivePrefs(previous)
+    // An explicit model edit in Settings supersedes the quick choice for
+    // this chat and future chats. Other sessions retain their own choices.
+    const defaults=library.quickWindows,local=current?.quickWindows
+    const changed=k=>!contextWindows.same(previous?.windows?.models?.[k],windows.models[k])
+    const keep=rules=>rules&&Object.fromEntries(Object.entries(rules).filter(([k])=>!changed(k)))
+    library.quickWindows=keep(defaults)
+    if(current)current.quickWindows=keep(local)
     library.insights={...counters.prefs(previous),windows}
-    try{save()}catch(e){library.insights=previous;throw e}
+    try{save()}catch(e){
+      library.insights=previous
+      library.quickWindows=defaults
+      if(current)current.quickWindows=local
+      throw e
+    }
     const prefs=effectivePrefs(library.insights)
-    broadcast({type:'insights',prefs,windowRequest})
+    broadcast({type:'insights',prefs,windowRequest,owner:current?.id,quickWindows:current?.quickWindows})
     return prefs
   }
   function rememberInterruption(reason){
@@ -367,7 +380,7 @@ function createRuntime(win,initialId,deliver){
       try{
         // The failed turn is already in Pi. Measure the projected branch once, before
         // changing the selection or persisting a retry marker for an unusable model.
-        const backup=generationFor(target,state.policy??{})
+        const backup=generationFor(target,state.policy??{},state)
         await preflight(backup,state,{fallback:true})
         if(owner!==writingId||cancelled)throw Error('已取消')
         await selectModel(target)
@@ -392,7 +405,7 @@ function createRuntime(win,initialId,deliver){
       }
     }
     if(owner!==writingId)return
-    const changed=retry?.policy!==library.insights
+    const changed=retry?.policy!==library.insights||retry?.quickWindows!==current.quickWindows
     const titleTask=retry?.titleTask
     if(cancelled||e.aborted||budgetError||reply?.errorMessage||['error','aborted'].includes(reply?.stopReason))
       rememberInterruption(budgetError)
@@ -409,10 +422,11 @@ function createRuntime(win,initialId,deliver){
     retry=null
   }
   const params=require('./parameters.cjs')
-  const generationFor=(m,policy=library.insights)=>{
+  const generationFor=(m,policy=library.insights,owner=current)=>{
     const generation=params.decode(library.generation?.[contextWindows.key(m)]||{},m,safeStorage)
     const {enabled,threshold,policy:strategy}=counters.prefs(policy)
-    const base={...limits.budget(policy,mode(),m,generation),mode:mode()}
+    const windows=contextWindows.forChat(policy?.windows,owner)
+    const base={...limits.budget({windows},mode(),m,generation),mode:mode()}
     const decision=contextTrial.decide(m,base,sourceTrial?.enabled??policy?.continuity,!sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1')
     const continuity=decision.enabled
     const budget={...base,enabled:enabled&&!decision.paused,threshold,policy:strategy,paused:decision.paused,
@@ -511,10 +525,11 @@ function createRuntime(win,initialId,deliver){
   }
   function identified(c,messages){
     const raw=c.title?counters.entriesFor(data,c):[]
-    // The SDK can omit failed attempts from its projection. Keep the original
-    // branch when reconstructing a settled interruption and its waiting time.
+    // The SDK omits failed attempts from its model projection, even after success.
+    // Rebuild retry details from the active branch for display only.
     const interrupted=c.paused||c.interruptions||raw.some(m=>m.customType===continuation.type)
-    if(raw.some(m=>m.role==='compaction')||!writingId&&raw.length&&interrupted)messages=raw
+    const hasRetries=raw.some((m,i)=>m.stopReason==='error'&&raw[i+1]?.role==='assistant')
+    if(hasRetries||raw.some(m=>m.role==='compaction')||raw.length&&(writingId?retry?.wait:interrupted))messages=raw
     else messages=counters.restoreToolOutput(raw,messages)
     // A live RPC snapshot may contain messages Pi has not flushed yet.
     const visible=ms=>ms.filter(m=>m.role==='user'||m.role==='assistant')
@@ -588,8 +603,15 @@ function createRuntime(win,initialId,deliver){
     if(['tool_execution_start','tool_execution_update','tool_execution_end'].includes(e.type))
       send({type:'tool-progress',tool:counters.tool(e)})
     if(e.type.startsWith('compaction_')&&(nativeCompact()||compressing)||e.type.startsWith('auto_retry_')||e.type==='summarization_retry_attempt_start'){
-      send({type:'run-phase',phase:e.type,attempt:e.attempt,max:e.maxAttempts,delay:e.delayMs,
-        error:counters.sanitize(e.errorMessage||e.finalError),aborted:e.aborted})
+      const phase={type:'run-phase',phase:e.type,attempt:e.attempt,max:e.maxAttempts,delay:e.delayMs,
+        error:counters.sanitize(e.errorMessage||e.finalError),aborted:e.aborted}
+      if(e.type==='auto_retry_start'&&retry){
+        // Keep the same deadline when returning to a background conversation.
+        phase.deadline=Date.now()+e.delayMs
+        retry.wait=phase
+      }
+      if(e.type==='auto_retry_end'&&retry)delete retry.wait
+      send(phase)
     }
   }
   function environment(c){
@@ -922,9 +944,13 @@ function createRuntime(win,initialId,deliver){
       }
       return params.decode(library.generation?.[key]||{},modelInfo({provider,id}),safeStorage,true)
     },
-    permissions(value){
-      if(!current||mode()!==2||writingId||unlinked(current.folder))throw Error('仅可在空闲的编程项目中修改权限')
-      return edits.setPolicy(current,value)
+    permissions(arg){
+      const {id,value}=typeof arg==='string'?{id:current?.id,value:arg}:arg
+      if(!current||id!==current.id||mode()!==2||benchBusy||writingId||unlinked(current.folder)||
+        [...windows.values()].some(r=>r.writing(id)))throw Error('仅可在空闲的编程会话中修改权限')
+      edits.setPolicy(current,value)
+      broadcast({type:'permission-changed',chatId:id,value})
+      return value
     },
     approve(args){
       if(!approvals.delete(args.id))throw Error('授权请求已结束')
@@ -1056,11 +1082,19 @@ function createRuntime(win,initialId,deliver){
       return {reserve,contextUsage:contextWindows.usage(stats.contextUsage,windowFor()),assistantMessages:stats.assistantMessages,tokens,rows,
         costSummary:counters.aggregate(rows,'cost'),cost:rows.length&&rows.every(r=>r.cost!=null)?rows.reduce((n,r)=>n+r.cost,0):null}
     },
-    setWindow({scope,mode:idx,model,value,expected,windowRequest}){
+    setWindow({scope,mode:idx,model,value,expected,windowRequest,chatId}){
       if(scope==='model'&&!modelInfo(model))throw Error('模型不可用，请重新选择')
-      const current=contextWindows.preference(library.insights?.windows,scope,idx,model)
-      if(expected!==undefined&&!contextWindows.same(current,expected)&&!contextWindows.same(current,value))
+      if(chatId!==undefined&&(scope!=='model'||chatId!==current?.id||!activeModel||!matches(activeModel,model)))
+        throw Error('会话或模型已切换，请重新调整')
+      const selected=contextWindows.preference(chatId?sessionWindows():library.insights?.windows,scope,idx,model)
+      if(expected!==undefined&&!contextWindows.same(selected,expected)&&!contextWindows.same(selected,value))
         throw Error('此范围已在其他窗口修改，请确认要保留的值')
+      if(chatId){
+        if(contextWindows.same(selected,value))return {unchanged:true}
+        contextWindows.adjust(library,current,model,value,save)
+        broadcast({type:'insights',chatId,owner:chatId,quickWindows:current.quickWindows,prefs:effectivePrefs(library.insights),windowRequest})
+        return {unchanged:false}
+      }
       return setWindows(contextWindows.update(library.insights?.windows,scope,idx,model,value),windowRequest)
     },
     contextHealth(reset){
@@ -1186,7 +1220,7 @@ function createRuntime(win,initialId,deliver){
         const move=c=>{
           if(!inMode(c)||c.folder!==folder)return c
           if(historyBackup.sessionFile(data,c))created.push(copyHistory(c,c.id,dest))
-          return {...c,folder:dest}
+          return {...c,folder:dest,sessionPermission:undefined}
         }
         require('./memory.cjs').migrateScopes(library,owner,folder,dest)
         library.chats=library.chats.map(move)
@@ -1305,7 +1339,7 @@ function createRuntime(win,initialId,deliver){
         }
         if(!group.folders.includes(folder))throw Error('当前模式下找不到工作区')
         current=library.chats.find(c=>c.id===resume&&c.folder===folder&&c.mode===mode&&!c.archivedAt)
-          ??{id:randomUUID(),folder,mode,...(mode===0?{assistantId}:{})}
+          ??{id:randomUUID(),folder,mode,quickWindows:library.quickWindows,...(mode===0?{assistantId}:{})}
       }
       stale=false
       if(!projects().folders.includes(current.folder))throw Error('请先关联项目目录')
@@ -1316,6 +1350,7 @@ function createRuntime(win,initialId,deliver){
         return {chat:{...current,unlinked:true},info:info(),model:null,models:[],
           messages:identified(current,historyBackup.offlineMessages(data,current)),warning:'此项目仅可查阅。请右键项目选择「关联文件夹」后继续对话。'}
       }
+      edits.inheritPolicy(current)
       const custom=await providers.runtime()
       activeModel=null
       start(current,custom)
@@ -1387,7 +1422,7 @@ function createRuntime(win,initialId,deliver){
         const policy=library.insights
         const generation=generationFor(activeModel)
         const system=assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode()))
-        const state={automated,message,images,system,policy,resume,runId:randomUUID(),fallbackAttempted:false,
+        const state={automated,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),fallbackAttempted:false,
           target:!automated&&mode()===0&&modelInfo(generation.fallback)}
         retry=state
         await preflight(generation,state)
@@ -1551,7 +1586,7 @@ function createRuntime(win,initialId,deliver){
         if(r.writing(id)||other!==win&&r.uses({kind:'chat',key:id}))throw Error('请先结束生成并关闭其他窗口中的此会话')
       }
       const file=copyHistory(entry,id,folder)
-      try{changeChat(entry,{folder})}catch(e){fs.unlinkSync(file);throw e}
+      try{changeChat(entry,{folder,sessionPermission:undefined})}catch(e){fs.unlinkSync(file);throw e}
       if(current?.id===id)stale=true
     },
     branch(id,operation){
@@ -1576,6 +1611,7 @@ function createRuntime(win,initialId,deliver){
       }
       const branch={id:randomUUID(),parentChat:id,usageRoot:entry.usageRoot||entry.parentChat||id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         assistantId:entry.assistantId,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,
+        quickWindows:entry.quickWindows,sessionPermission:entry.sessionPermission,
         title:entry.title.slice(0,115)+(operation?.action==='restore-context'?' · 压缩前':' · 分支')}
       if(entry.fallbacks)branch.fallbacks={...entry.fallbacks}
       if(entry.interruptions){
@@ -1637,7 +1673,7 @@ function createRuntime(win,initialId,deliver){
     async resume(){
       const messages=await history()
       return {chat:current,info:info(),model:activeModel,models:available,messages,
-        running:writingId?{liveText:streaming?liveText:'',liveId,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
+        running:writingId?{liveText:streaming?liveText:'',liveId,retryWait:retry?.wait,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
     },
     busy:()=>benchBusy||!!writingId||compressing,writing:id=>writingId===id||compressing&&current?.id===id,
     reset(){stop();stale=true;activeModel=null},

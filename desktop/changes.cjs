@@ -4,6 +4,12 @@ const {diffLines}=require('diff')
 const {sanitize}=require('./usage.cjs')
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 const policies=['read','ask','edit','full']
+const projectId=(folder,identity)=>hash(identity?identity(folder):path.resolve(folder).toLowerCase())
+function permissionFor(c,defaults,identity){
+  const project=projectId(c.folder,identity),local=c.sessionPermission
+  const value=local?(local.project===project?local.value:'ask'):defaults?.[project]
+  return {project,value:policies.includes(value)?value:'ask'}
+}
 const locks=new Set()
 const limit=2*1024*1024
 function inside(root,file){
@@ -53,13 +59,28 @@ function changes({data,library,save,send,storage,identity}){
   const dir=path.join(data,'checkpoints')
   fs.mkdirSync(dir,{recursive:true})
   const grants=new Set(),pending=new Map(),active=new Map()
-  let turn,session,revision=0
-  const key=c=>hash(identity?identity(c.folder):path.resolve(c.folder).toLowerCase())
-  const policy=c=>library.permissions?.[key(c)]||'ask'
+  let turn,session,sessionPolicy,revision=0
+  const key=c=>projectId(c.folder,identity)
+  const policy=c=>permissionFor(c,library.permissions,identity).value
+  function inheritPolicy(c){
+    if(c.mode===2&&!c.sessionPermission)c.sessionPermission=permissionFor(c,library.permissions,identity)
+  }
   function setPolicy(c,value){
     if(c.mode!==2||!policies.includes(value))throw Error('无效的项目权限')
-    library.permissions={...library.permissions,[key(c)]:value}
-    save()
+    const project=key(c),defaults=library.permissions,previous=c.sessionPermission
+    // Older versions saved only the directory preference. Freeze it for
+    // existing chats (including deleted ones) before changing that default.
+    const legacy=[...(library.chats||[]),...(library.trash||[]).flatMap(t=>t.chats)]
+      .filter(other=>other!==c&&other.mode===2&&!other.sessionPermission&&key(other)===project)
+    legacy.forEach(inheritPolicy)
+    c.sessionPermission={project,value}
+    library.permissions={...defaults,[project]:value}
+    try{save()}catch(e){
+      library.permissions=defaults
+      c.sessionPermission=previous
+      for(const other of legacy)delete other.sessionPermission
+      throw e
+    }
     cancel()
     return value
   }
@@ -99,8 +120,9 @@ function changes({data,library,save,send,storage,identity}){
   }
   function begin(c){
     cancelPending()
-    if(session!==c.id)grants.clear()
+    if(session!==c.id||sessionPolicy!==c.sessionPermission)grants.clear()
     session=c.id
+    sessionPolicy=c.sessionPermission
     turn={id:randomUUID(),chat:c.id,project:key(c),time:Date.now(),files:[]}
   }
   function cancelPending(){
@@ -141,7 +163,7 @@ function changes({data,library,save,send,storage,identity}){
   async function authorize(c,e,manual=false){
     if(c?.mode!==2||!turn||turn.chat!==c.id)throw Error('会话没有写入权限')
     const level=policy(c),command=e.name==='bash'
-    if(level==='read')throw Error('当前项目设为只读，已拒绝修改或命令')
+    if(level==='read')throw Error('当前会话设为只读，已拒绝修改或命令')
     if(!command&&!['write','edit'].includes(e.name))throw Error('未知工具')
     const item=turn,rev=revision,root=c.folder
     let file
@@ -228,8 +250,8 @@ function changes({data,library,save,send,storage,identity}){
     }
     return list(c)
   }
-  return {list,review,begin,end,authorize,finish,policy,setPolicy,cancel,view,revert,
+  return {list,review,begin,end,authorize,finish,policy,inheritPolicy,setPolicy,cancel,view,revert,
     answer:({id,choice})=>pending.get(id)?.(choice),
     file(c,id,index){return resolve(c.folder,path.join(c.folder,read(c,id).files[index].name))}}
 }
-module.exports={changes,resolve,capture,scan}
+module.exports={changes,permissionFor,resolve,capture,scan}

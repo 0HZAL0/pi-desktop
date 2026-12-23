@@ -67,7 +67,7 @@ function omitAttachments(entry,parent){
   else if(typeof msg.content==='string')msg.content=redact({type:'text',text:msg.content}).text
   return entry
 }
-async function snapshot({library,root,data},opts,progress){
+async function snapshot({library,root,data,portable},opts,progress){
   const {projects,chats}=inventory(library,root)
   const wanted=p=>opts.modes.includes(p.mode)&&(opts.scope!=='projects'||opts.projects.includes(p.key))
   const selected=chats.filter(c=>wanted(c)&&(!c.deleted||opts.trash)&&(!c.archived||opts.archived)&&
@@ -96,6 +96,9 @@ async function snapshot({library,root,data},opts,progress){
     const header=entries[0]
     const parent=header?.parentSession&&path.basename(path.dirname(header.parentSession))
     const record={...c}
+    if(opts.recovery&&c.mode===2)
+      record.sessionPermission=require('./changes.cjs').permissionFor(c,library.permissions,portable?.identity)
+    else delete record.sessionPermission
     if(!opts.recovery)delete record.assistantPrompt
     records.push({...record,mode:c.mode??0,parentChat:c.parentChat||(uuid(parent)&&parent!==c.id?parent:undefined),entries})
   }
@@ -165,7 +168,7 @@ function writeSession(entries,folder,parentSession){
 async function apply(ctx,payload,policy,progress,restore=false){
   verify(payload)
   const {library,data,root,save}=ctx
-  const existing=new Set(allChats(library).map(c=>c.id))
+  const existing=new Map(allChats(library).map(c=>[c.id,c]))
   const mapping=new Map(),folders=new Map(),records=new Map(),files=new Map()
   const groups=restore?modes.map(()=>({folders:[root],projectMeta:{},lastFolder:root})):structuredClone(library.projectsByMode)
   let skipped=0
@@ -203,7 +206,20 @@ async function apply(ctx,payload,policy,progress,restore=false){
       if(!id)continue
       const {folder}=folders.get(projectKey(c.mode,c.folder))
       const record={id,mode:c.mode,folder,title:c.title+(id===c.id?'':' · 副本'),pinnedAt:Number(c.pinnedAt)||null,archivedAt:Number(c.archivedAt)||null}
+      if(record.mode===2){
+        const {permissionFor}=require('./changes.cjs')
+        const prior=existing.get(id)
+        if(restore){
+          // Missing or mismatched restore metadata must never grant the project's latest default.
+          const sameProfile=!ctx.portable||payload.portable?.id&&payload.portable.id===library.portable?.id
+          record.sessionPermission=permissionFor({folder,sessionPermission:sameProfile&&c.sessionPermission},null,ctx.portable?.identity)
+        }else if(prior?.mode===2&&prior.folder===folder){
+          // An external file cannot set permissions. Preserve the local choice on overwrite.
+          record.sessionPermission=permissionFor(prior,library.permissions,ctx.portable?.identity)
+        }
+      }
       Object.assign(record,continuation.restore(c,c.entries))
+      if(c.quickWindows)record.quickWindows=require('./context-window.js').cleanQuick(c.quickWindows)
       if(typeof c.goal==='string'&&c.goal.length<=4000)record.goal=c.goal.trim()
       if(typeof c.selectedModel?.id==='string'&&typeof c.selectedModel.provider==='string')record.selectedModel={id:c.selectedModel.id,provider:c.selectedModel.provider}
       if(!c.mode&&uuid(c.assistantId)){
@@ -244,7 +260,7 @@ async function apply(ctx,payload,policy,progress,restore=false){
     await progress(i,records.size)
     const before={...library}
     const replace=new Set(files.keys())
-    if(restore)for(const id of existing)replace.add(id)
+    if(restore)for(const id of existing.keys())replace.add(id)
     for(const id of replace){
       if(!uuid(id))throw Error('本地会话 ID 无效')
       const target=path.join(sessionDir,id),old=path.join(staging,'prior-'+id)

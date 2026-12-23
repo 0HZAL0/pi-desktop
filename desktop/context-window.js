@@ -26,18 +26,23 @@ const contextWindows=(()=>{
       v.kind==='tokens'&&v.value>=min||v.kind==='percent'&&v.value>=1&&v.value<=100))
       return {kind:v.kind,value:v.value}
   }
-  function clean(input,provider=p=>p){
-    const modes={},models={}
-    for(const i of [0,1,2]){
-      const value=rule(input?.modes?.[i])
-      if(value)modes[i]=value
-    }
-    for(const [k,v] of Object.entries(input?.models||{})){
+  function modelRules(input,provider,allowInherit){
+    const models={}
+    for(const [k,v] of Object.entries(input||{})){
       let pair
       try{pair=JSON.parse(k)}catch{continue}
       if(!Array.isArray(pair)||pair.length!==2||pair.some(x=>typeof x!=='string'||!x||x.length>512))continue
       const value=rule(v)
-      if(value)models[key({provider:provider(pair[0]),id:pair[1]})]=value
+      if(value||allowInherit&&v===null)models[key({provider:provider(pair[0]),id:pair[1]})]=value??null
+    }
+    return models
+  }
+  const cleanQuick=input=>modelRules(input,p=>p,true)
+  function clean(input,provider=p=>p){
+    const modes={},models=modelRules(input?.models,provider,false)
+    for(const i of [0,1,2]){
+      const value=rule(input?.modes?.[i])
+      if(value)modes[i]=value
     }
     return {global:rule(input?.global)??{kind:'full'},modes,models}
   }
@@ -53,6 +58,25 @@ const contextWindows=(()=>{
       else delete group[k]
     }
     return out
+  }
+  // Quick adjustments are a separate per-chat layer. Null explicitly restores
+  // mode/global inheritance, even when the settings page has a model rule.
+  function forChat(input,chat){
+    if(!chat?.quickWindows)return input
+    return {...input,models:{...input?.models,...chat.quickWindows}}
+  }
+  function adjust(library,chat,model,value,save){
+    const k=key(model),v=rule(value)??null
+    if(value!=null&&!v)throw Error('请输入至少 4096 个 Token 或 1–100 的整数百分比')
+    const before=chat.quickWindows,defaults=library.quickWindows
+    // Never replace other models' defaults with the values from an older chat.
+    chat.quickWindows={...before,[k]:v}
+    library.quickWindows={...defaults,[k]:v}
+    try{save()}catch(e){
+      chat.quickWindows=before
+      library.quickWindows=defaults
+      throw e
+    }
   }
   function resolve(input,mode,m){
     const upper=Number.isSafeInteger(m?.contextWindow)&&m.contextWindow>0?m.contextWindow:null
@@ -90,6 +114,6 @@ const contextWindows=(()=>{
     }
     return lines.join('\n')
   }
-  return {min,key,rule,clean,update,resolve,usage,usageTip,due,short,preference,same,convert,ticks}
+  return {min,key,rule,clean,cleanQuick,update,forChat,adjust,resolve,usage,usageTip,due,short,preference,same,convert,ticks}
 })()
 if(typeof module!=='undefined')module.exports=contextWindows

@@ -100,7 +100,7 @@ function createBackups(ctx){
         const folder=await ctx.pick(win,'destination')
         if(!folder)return
         await step('整理数据')
-        const payload=await module.snapshot(ctx,opts,tick)
+        const payload=await module.snapshot(ctx,{...opts,recovery:false},tick)
         if(kind==='chat'&&!payload.chats.length&&!payload.projects.some(p=>p.folder!==root))throw Error('没有可导出的项目或会话')
         await step('生成文件')
         const bytes=ext===extensions[kind][0]?await runWorker(job,'pack',kind,payload,opts.password||'',version):await runWorker(job,'readable',payload,ext)

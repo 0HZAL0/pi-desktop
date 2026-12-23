@@ -26,6 +26,17 @@ const step=(text,...ids)=>({role:'assistant',timestamp:2000,content:[
 const result=(id,output)=>({role:'toolResult',tool:{id,output,phase:'end'}})
 const final={...step('已完成'),timestamp:71000,durationMs:2000}
 
+test('连续错误只折叠已重试的请求，保留最后一次失败和中断后的手动续接',()=>{
+  const failed={...step('不完整输出'),stopReason:'error',errorMessage:'503 overloaded'}
+  const indexes=(rows,running)=>plan(rows,running,{备用:'备用模型'}).flatMap(t=>t.steps.map(s=>s.retryIndex||0))
+  assert.deepEqual(indexes([user,failed,failed,failed]),[0,1,2,0])
+  assert.deepEqual(indexes([user,failed,failed],{retryWait:{attempt:2}}),[0,1,2])
+  assert.deepEqual(indexes([user,failed,failed,final]),[0,1,2,0])
+  assert.deepEqual(indexes([user,failed,{role:'continuation'},failed,final]),[0,0,1,0])
+  assert.deepEqual(indexes([user,failed,{...user,content:'备用'},failed,user,failed]),[0,0,0,0,0,0])
+  assert.deepEqual(indexes([user,{...failed,stopReason:'aborted'},final]),[0,0,0])
+})
+
 test('整轮计时包含工具和等待时间，跨午夜按本地时间显示',()=>{
   assert.deepEqual(timing(user,final),{elapsed:72000,end:73000})
   const start=new Date(2026,0,1,23,59,59).getTime()

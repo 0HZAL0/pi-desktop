@@ -1759,8 +1759,7 @@ function locateMessage(query,hit){
     if(hit&&message.dataset.messageKey!==hit.key)continue
     const ranges=messageRanges(message,pattern)
     if(!ranges.length)continue
-    const process=message.closest('.turn-process')
-    if(process)process.open=true
+    revealMessage(message)
     const highlight=new Highlight()
     const regions=new Set()
     for(const range of ranges){
@@ -1935,6 +1934,22 @@ function finalActions(n,m,text,time){
   if(time?.end!=null)bar.append(timeNode('finished-time',time.end,'完成于 '))
   return bar
 }
+function revealMessage(message){
+  for(let d=message?.closest('details');d;d=d.parentElement?.closest('details'))d.open=true
+}
+function retryDetails(log,attempt){
+  if(!log){
+    log=el('details','retry-log')
+    const summary=el('summary','answer-time')
+    summary.append(icon('refresh-cw'),el('span',''))
+    log.append(summary)
+  }
+  log.firstChild.lastChild.textContent='此前请求失败 '+attempt+' 次'
+  return log
+}
+function failurePrefix(attempt){
+  return attempt===1?'首次请求 · ':'第 '+(attempt-1)+' 次重试 · '
+}
 function foldProcess(work,turn,previous){
   if(!work.childElementCount)return
   const id=messageIdentity.key(turn.final.m)
@@ -1948,13 +1963,16 @@ function foldProcess(work,turn,previous){
   if(saved){
     process.open=saved.open
     process.querySelectorAll('details').forEach((d,i)=>{if(saved.rows[i]!=null)d.open=saved.rows[i]})
-  }
+  }else if(process.querySelector('.retry-log[open]'))process.open=true
   article.append(process)
 }
 function render(messages,follow=true,completed=null,running=null){
   CSS.highlights.delete('search-hit')
   // Finishing a turn rebuilds earlier answers. Keep each block's manual choices.
   const previous=new Map()
+  const expandedRetries=new Set()
+  if(completed)for(const log of article.querySelectorAll('.retry-log[open][data-first-error]'))
+    expandedRetries.add(log.dataset.firstError)
   const expandedErrors=new Set()
   if(completed)for(const row of article.querySelectorAll('[data-error-key]:has(.error-toggle[aria-expanded=true])'))
     expandedErrors.add(row.dataset.errorKey)
@@ -1977,7 +1995,7 @@ function render(messages,follow=true,completed=null,running=null){
   for(const turn of chatTurns.plan(messages,running,chat.fallbacks||{})){
     insights.activity.reset()
     const work=document.createDocumentFragment()
-    let parent=turn.final?work:article
+    let parent=turn.final?work:article,retries
     for(const step of turn.steps){
       const {m,text,fallback,tools}=step
       const interrupted=m.role==='interruption'||m.role==='assistant'&&(m.errorMessage||['aborted','error'].includes(m.stopReason))
@@ -1994,11 +2012,20 @@ function render(messages,follow=true,completed=null,running=null){
         article.append(question,bar)
         continue
       }
-      insights.beforeMessage(m,parent)
+      if(step.retryIndex){
+        if(step.retryIndex===1){
+          retries=retryDetails(null,1)
+          retries.dataset.firstError=messageIdentity.key(m)
+          retries.open=expandedRetries.has(retries.dataset.firstError)||expandedRetries.has(m.liveId)
+          parent.append(retries)
+        }else retryDetails(retries,step.retryIndex)
+      }
+      let target=step.retryIndex?retries:parent
+      insights.beforeMessage(m,target)
       const final=step===turn.final
       if(final){
         foldProcess(work,turn,previous)
-        parent=article
+        target=parent=article
       }
       if(m.role==='assistant'&&text){
         // Keep the last delta fading while the completed reply gains its actions.
@@ -2024,22 +2051,22 @@ function render(messages,follow=true,completed=null,running=null){
           if(turn.complete)n.classList.add('complete-answer')
           n.append(finalActions(n,m,text,turn.time))
         }
-        parent.append(n)
+        target.append(n)
       }
-      for(const tool of tools.values())insights.activity.register(tool,node=>parent.append(node),turn.active&&turn.last===step&&!interrupted)
+      for(const tool of tools.values())insights.activity.register(tool,node=>target.append(node),turn.active&&turn.last===step&&!interrupted)
       if(interrupted){
         insights.activity.boundary()
         const issue=chatError(m,{paused:m.resumePoint?.paused})
         const key=messageIdentity.key(m)
-        const error=errorDisclosure(issue,'',expandedErrors.has(key))
+        const error=errorDisclosure(issue,step.retryIndex?failurePrefix(step.retryIndex):'',expandedErrors.has(key)||expandedErrors.has(m.liveId))
         error.classList.add('status')
         error.dataset.errorKey=key
         const actions=el('div','error-actions')
-        if(m.resumePoint&&!m.resumePoint.paused)actions.append(continueButton(()=>continueTask(m.resumePoint)))
+        if(!step.retryIndex&&m.resumePoint&&!m.resumePoint.paused)actions.append(continueButton(()=>continueTask(m.resumePoint)))
         if(!text&&step===turn.last&&!turn.active&&m.role==='assistant')actions.append(messageActions(null,m,''))
         if(actions.childElementCount)error.append(actions)
-        parent.append(error)
-        if(issue.auth)parent.append(button('key-round','打开登录与模型设置',settings))
+        target.append(error)
+        if(issue.auth)target.append(button('key-round','打开登录与模型设置',settings))
       }
     }
   }

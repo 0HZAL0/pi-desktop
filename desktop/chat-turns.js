@@ -14,8 +14,12 @@ const chatTurns=(()=>{
   }
   function plan(messages,running,fallbacks={}){
     const turns=[]
-    let turn,owners
+    let turn,owners,previousFailure,attempt=0
     for(const m of messages){
+      // Manual continuation, fallback markers and new questions break a retry chain.
+      if(previousFailure&&m.role==='assistant')previousFailure.retryIndex=++attempt
+      else attempt=0
+      previousFailure=null
       if(m.role==='continuation'){
         if(turn&&m.end>=(turn.resumed??turn.user?.timestamp)&&m.resumed>=m.end){
           turn.wait=(turn.wait||0)+m.resumed-m.end
@@ -49,12 +53,14 @@ const chatTurns=(()=>{
       if(m.role==='interruption'){turn.last=step;continue}
       if(m.role!=='assistant')continue
       turn.last=step
+      if(m.stopReason==='error')previousFailure=step
       for(const a of parts)if(a.type==='toolCall'){
         owners.set(a.id,step.tools)
         step.tools.set(a.id,{id:a.id,name:a.name,path:a.arguments?.path,command:a.arguments?.command,
           params:a.arguments?.params,target:a.arguments?.target})
       }
     }
+    if(previousFailure&&running?.retryWait)previousFailure.retryIndex=attempt+1
     for(const t of turns){
       t.active=!!running&&t===turn
       const last=t.last

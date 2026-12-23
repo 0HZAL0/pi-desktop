@@ -183,6 +183,7 @@ const navigation=(()=>{
       article.append(live,status);insights.start(true)
       if(stream)markdown(live,stream)
       for(const tool of running.tools)insights.event({type:'tool-progress',tool})
+      if(running.retryWait)insights.resumeRetry(running.retryWait)
       for(const e of running.approvals)changeUI.event(e)
     }
     const pos=localStorage.getItem('position.'+chat.id)
@@ -190,8 +191,7 @@ const navigation=(()=>{
     else bottom()
   }
   function locate(n){
-    const process=n?.closest('.turn-process')
-    if(process)process.open=true
+    revealMessage(n)
     n?.scrollIntoView({block:'center',behavior:document.body.classList.contains('motion')?'smooth':'instant'})
     if(n)motion.reveal(n,3,205)
   }

@@ -9,7 +9,7 @@ const changeUI=(()=>{
     by('bench').hidden=chat.mode!==2||chat.folder===info.root||!!chat.unlinked
     by('changes').hidden=b.hidden=chat.mode!==2
     if(b.hidden)return
-    b.dataset.tip='项目权限 · '+names[mode]
+    b.dataset.tip='会话权限 · '+names[mode]
     b.dataset.policy=mode
     b.replaceChildren(icon(icons[mode]),el('span','',names[mode]))
   }
@@ -26,15 +26,14 @@ const changeUI=(()=>{
     }
     saving=true
     try{
-      const value=await call('permissions',key)
-      if(chat===owner){info.permission=value;sync()}
+      await call('permissions',{id:owner.id,value:key})
     }catch(e){if(chat===owner)note(providerError(e))}
     finally{saving=false}
   }
   function updateMenu(){
     if(!ready)return menu.hidePopover()
     for(const b of menu.querySelectorAll('button'))b.disabled=busy||!!chat.unlinked
-    menu.querySelector('small').textContent=busy?'任务结束后可更改权限。':chat.unlinked?'请先重新关联项目目录。':'按工作目录记忆。只读工具仍可读取项目外的文件。'
+    menu.querySelector('small').textContent=busy?'任务结束后可更改权限。':chat.unlinked?'请先重新关联项目目录。':'按会话记忆，同一项目的新会话沿用此次选择。只读工具仍可读取项目外的文件。'
   }
   menu.onbeforetoggle=e=>{
     if(e.newState!=='open')return
@@ -64,6 +63,12 @@ const changeUI=(()=>{
     rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(next+rows.length)%rows.length].focus()
   }
   function event(e){
+    if(e.type==='permission-changed'){
+      menu.hidePopover()
+      info.permission=e.value
+      sync()
+      return
+    }
     if(e.type==='checkpoint-error')note('部分修改未能生成检查点，请检查工作目录。')
     if(e.type==='changes'){summary();return}
     if(e.type!=='approval')return

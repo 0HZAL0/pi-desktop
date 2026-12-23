@@ -27,8 +27,9 @@ const insights=(()=>{
     },{signal:listeners.signal})
     quick.stopFollowing=()=>{stop();listeners.abort()}
   }
+  const currentWindow=()=>contextWindows.resolve(contextWindows.forChat(info?.insights?.windows,chat),chat?.mode,model)
   function draw(){
-    const b=by('context-ring'),u=stats?.contextUsage,n=u?.tokens,max=u?.contextWindow??contextWindows.resolve(info?.insights?.windows,chat?.mode,model).limit
+    const b=by('context-ring'),u=stats?.contextUsage,n=u?.tokens,max=u?.contextWindow??currentWindow().limit
     const p=Number.isFinite(n)&&max>0?n/max*100:null
     b.hidden=!on('contextRing')
     b.classList.toggle('unknown',p===null)
@@ -65,7 +66,7 @@ const insights=(()=>{
     compress.disabled=!!(busy||working||!ready||!chat?.title||!model||chat.unlinked)
     const focusIndex=[...card().querySelectorAll('button')].indexOf(document.activeElement)
     const old=card().querySelector('.quick-window')
-    const identity=model&&JSON.stringify([chat?.mode,model.provider,model.id,model.contextWindow])
+    const identity=model&&JSON.stringify([chat?.id,model.provider,model.id,model.contextWindow])
     let quick=old
     if(!quick||quick.dataset.identity!==identity){
       old?.stopFollowing()
@@ -170,7 +171,53 @@ const insights=(()=>{
     return d
   }
   const activity=toolActivity.create(detail,on)
+  let retries,retryTimer
+  function resetRetry(){
+    clearTimeout(retryTimer)
+    retries=null
+  }
+  function countdown(e){
+    clearTimeout(retryTimer)
+    if(!on('runStatus')||stream)return
+    const deadline=Number.isFinite(e.deadline)?e.deadline:Date.now()+e.delay
+    const label='第 '+e.attempt+' / '+e.max+' 次重试 · '
+    const timer=el('span','retry-countdown')
+    status.classList.remove('thinking')
+    status.replaceChildren(timer)
+    function tick(){
+      if(!busy||!timer.isConnected)return
+      if(!on('runStatus'))return timer.remove()
+      const left=deadline-Date.now()
+      timer.textContent=label+(left>0?'等待 '+(Math.ceil(left/100)/10).toFixed(1)+' 秒':'等待响应…')
+      if(left>0)retryTimer=setTimeout(tick,Math.min(100,left))
+    }
+    tick()
+  }
+  function resumeRetry(e){
+    if(live.previousElementSibling?.matches('.retry-log'))retries=live.previousElementSibling
+    countdown(e)
+  }
+  function beginRetry(e){
+    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+    retries=retryDetails(e.attempt===1?null:retries,e.attempt)
+    if(!retries.isConnected)status.before(retries)
+    if(runSummary&&runSummary.dataset.liveId===live.dataset.liveId)retries.append(runSummary)
+    if(stream){
+      retries.append(live)
+      stream=''
+    }
+    const error=errorDisclosure(chatError(e.error),failurePrefix(e.attempt))
+    error.classList.add('status')
+    if(live.dataset.liveId){
+      retries.dataset.firstError??=live.dataset.liveId
+      error.dataset.errorKey=live.dataset.liveId
+    }
+    retries.append(error)
+    countdown(e)
+    if(follow)bottom()
+  }
   function render(messages){
+    resetRetry()
     activity.reset();runSummary=null;history=messages
   }
   function beforeMessage(m,parent){
@@ -232,6 +279,7 @@ const insights=(()=>{
     draw();metrics()
   }
   function start(resume=false){
+    resetRetry()
     if(!resume)activity.reset()
     runSummary=null
     if(!on('runStatus'))status.textContent=''
@@ -240,8 +288,9 @@ const insights=(()=>{
   function event(e){
     if(e.type==='insights'&&info){
       info.insights=e.prefs
+      if(e.owner&&e.owner===chat?.id)chat.quickWindows=e.quickWindows
       for(const editor of document.querySelectorAll('.window-editor'))editor.resync(e.windowRequest)
-      if(stats?.contextUsage)stats.contextUsage=contextWindows.usage(stats.contextUsage,contextWindows.resolve(e.prefs.windows,chat?.mode,model))
+      if(stats?.contextUsage)stats.contextUsage=contextWindows.usage(stats.contextUsage,currentWindow())
       draw();metrics();return
     }
     if(e.type==='context-confirm')return confirmRunning(e)
@@ -268,7 +317,10 @@ const insights=(()=>{
       runSummary.lastChild.textContent=e.text
     }
     activity.event(e)
+    if(e.type==='done'||e.type==='failure'||e.type==='fallback'||e.type==='run-phase'&&e.phase==='auto_retry_end')resetRetry()
+    if(e.type==='run-phase'&&e.phase==='auto_retry_start'&&status)return beginRetry(e)
     if(e.type==='run-phase'&&on('runStatus')&&status){
+      clearTimeout(retryTimer)
       status.classList.remove('thinking')
       if(e.error&&['compaction_end','auto_retry_end'].includes(e.phase)){
         const local=e.phase==='compaction_end'?'PI_COMPACTION_FAILED':'PI_REQUEST_FAILED'
@@ -277,7 +329,6 @@ const insights=(()=>{
       }
       status.textContent=({context_clean:'正在整理工具结果…',context_wait:'等待压缩确认…',
         compaction_start:'正在压缩上下文…',compaction_end:(e.before?'正在继续任务 · 估算 '+fmt(e.before)+' → '+fmt(e.after)+' Token':'等待响应…'),
-        auto_retry_start:'第 '+e.attempt+' / '+e.max+' 次重试 · 等待 '+fmt(e.delay/1000,1)+' 秒',
         auto_retry_end:'等待响应…',summarization_retry_attempt_start:'正在重试摘要…'})[e.phase]||''
     }
   }
@@ -523,5 +574,5 @@ const insights=(()=>{
     }
     await reload()
   }
-  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,event,render,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
+  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
 })()

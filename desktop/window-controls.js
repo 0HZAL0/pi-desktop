@@ -9,7 +9,8 @@ const windowControls=(()=>{
   }
   function editor(root,id,options={}){
     const draft=options.draft,quick=id==='quick'
-    const base=()=>info.insights?.windows
+    const ownerId=quick?chat?.id:undefined
+    const base=()=>quick?contextWindows.forChat(info.insights?.windows,chat):info.insights?.windows
     const active=()=>draft?options.model():model
     const owner=el('div','window-editor'),hint=el('small','window-hint')
     const states=new Map()
@@ -122,7 +123,7 @@ const windowControls=(()=>{
       s.pending=request
       sync()
       try{
-        const result=await call('setWindow',{scope:scope(),mode:modeIndex(),model:m&&{provider:m.provider,id:m.id},
+        const result=await call('setWindow',{chatId:ownerId,scope:scope(),mode:modeIndex(),model:m&&{provider:m.provider,id:m.id},
           value:rule,expected:previous??null,windowRequest:request.id})
         // The IPC return may arrive before the corresponding broadcast.
         if(!result.unchanged)return
@@ -147,9 +148,13 @@ const windowControls=(()=>{
       const minimum=r.requested.kind==='percent'&&r.upper>=min&&r.upper*r.requested.value/100<min
       const reason=clamped?'（受模型上限限制）':minimum?'（最低 4K）':''
       const previewing=!unapplied&&!higher&&(hasDraft()||!!edit||!!state().pending)
-      const infoText=r.limit?title+(previewing?'预览 ':'生效 ')+number(r.limit)+reason+' · 上限 '+number(r.upper)+' Token':'选择模型后计算'
-      const lead=unapplied?source(scope(),i)+'草稿 '+label:quick?'三种模式共用':higher?source(scope(),i)+'偏好 '+label:''
-      description.textContent=(lead?lead+'\n':'')+(quick?'':modelName)+infoText
+      // Keep the editor on its saved layer. A draft is not the live request budget.
+      const overridden=!quick&&m&&model&&key(m)===key(model)&&Object.hasOwn(chat?.quickWindows||{},key(m))
+      const actual=overridden&&resolve(contextWindows.forChat(info.insights?.windows,chat),chat.mode,model)
+      const infoText=r.limit?title+(previewing?'预览 ':overridden?'偏好 ':'生效 ')+number(r.limit)+reason+' · 上限 '+number(r.upper)+' Token':'选择模型后计算'
+      const current=actual?'\n当前会话'+(actual.source==='model'?'已单独设置':'继承'+source(actual.source,chat.mode))+' · 生效 '+number(actual.limit)+' Token':''
+      const lead=unapplied?source(scope(),i)+'草稿 '+label:quick?'按会话记忆，新会话沿用此次调整':higher?source(scope(),i)+'偏好 '+label:''
+      description.textContent=(lead?lead+'\n':'')+(quick?'':modelName)+infoText+current
       jump.hidden=!(higher&&r.source==='model')
       warning.textContent=over?'已用量达到窗口，请先压缩或调大窗口。':''
       if(options.value)options.value.textContent=!v?'继承':v.kind==='full'?'自动':v.kind==='percent'?label:compact(v.value)

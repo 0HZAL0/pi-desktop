@@ -5,6 +5,24 @@ const {prefs}=require('./usage.cjs')
 const m=Object.freeze({id:'demo',provider:'A',contextWindow:262144,maxTokens:131072})
 const fixed=value=>({kind:'tokens',value}),pct=value=>({kind:'percent',value}),full={kind:'full'}
 const {convert,preference,same,ticks}=require('./context-window.js')
+test('圆环按会话和模型记忆，恢复继承、切回及保存失败不会串改默认值',()=>{
+  const {adjust,forChat}=require('./context-window.js')
+  const defaults=update({global:fixed(90000)},'model',0,m,fixed(131072))
+  const other={...m,provider:'B'},library={}
+  const open=()=>({quickWindows:library.quickWindows})
+  const limit=(c,model=m)=>resolve(forChat(defaults,c),0,model).limit
+  const old={},a=open(),b=open()
+  adjust(library,b,m,pct(25),()=>{})
+  const c=open()
+  adjust(library,c,other,fixed(45000),()=>{})
+  adjust(library,b,m,null,()=>{})
+  assert.deepEqual([old,a,b,c,open()].map(x=>limit(x)),[131072,131072,90000,65536,90000])
+  assert.deepEqual([b,c,open()].map(x=>limit(x,other)),[90000,45000,45000])
+  assert.throws(()=>adjust(library,b,m,full,()=>{throw Error('保存失败')}),/保存失败/)
+  assert.equal(limit(b),90000)
+  assert.equal(limit(open()),90000)
+  assert.equal(limit(JSON.parse(JSON.stringify(c))),65536)
+})
 test('上下文气泡显示已用、剩余和十进制简写，正确区分空窗口、满窗和超限',()=>{
   const {usageTip}=require('./context-window.js')
   assert.equal(usageTip(25000,375000),'上下文窗口\n7% 已用（剩余 93%）\n已用 25k 标记，共 375k')

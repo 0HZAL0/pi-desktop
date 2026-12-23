@@ -275,6 +275,70 @@ test('阅读格式只展开已校验的路径快照，排除附件时不显示�
     assert.doesNotMatch(readable(broken,format),/私有快照/)
   }
 })
+test('本机加密恢复点保留各会话权限，外部覆盖和还原均不会让只读会话继承完全访问',async t=>{
+  const local=create(t),a=add(local,local.root,2),b=add(local,local.root,2)
+  const edits=require('./changes.cjs').changes(local)
+  edits.setPolicy(a,'read')
+  edits.setPolicy(b,'full')
+  const out=await local.chat('export',{...all,recovery:true})
+  const bytes=fs.readFileSync(out.file)
+  const {payload}=await unpack(bytes,'chat')
+  assert.ok(payload.chats.every(c=>!c.sessionPermission))
+  const {token}=await local.chat('preview',{bytes})
+  await local.chat('apply',{token,policy:'overwrite'})
+  const [point]=(await local.chat('list')).points
+  const overwritten=local.library.chats.find(c=>c.id===a.id)
+  assert.equal(edits.policy(overwritten),'read')
+  // The restore must use the checkpoint, not the current chat or project default.
+  edits.setPolicy(overwritten,'full')
+  await local.chat('restore',{point:point.id})
+  const restored=local.library.chats.find(c=>c.id===a.id)
+  edits.inheritPolicy(restored)
+  assert.equal(edits.policy(restored),'read')
+  edits.begin(restored)
+  await assert.rejects(edits.authorize(restored,{name:'bash',input:{command:'echo test'}}),/只读/)
+  edits.end()
+  assert.equal(edits.policy(local.library.chats.find(c=>c.id===b.id)),'full')
+  assert.equal(edits.policy({folder:local.root,mode:2}),'full')
+})
+test('便携版恢复点仅在原配置下恢复已确认的会话权限',async t=>{
+  const ctx=create(t),c=add(ctx,ctx.root,2),progress=async()=>{}
+  const identity=()=> 'workspace:'
+  ctx.portable={identity}
+  ctx.library.portable={id:randomUUID()}
+  const edits=require('./changes.cjs').changes({...ctx,identity})
+  edits.setPolicy(c,'edit')
+  const payload=await chats.snapshot(ctx,{...all,recovery:true},progress)
+  payload.portable=ctx.library.portable
+  await chats.apply(ctx,payload,'overwrite',progress,true)
+  assert.equal(edits.policy(ctx.library.chats[0]),'edit')
+  ctx.library.portable={id:randomUUID()}
+  await chats.apply(ctx,payload,'overwrite',progress,true)
+  assert.equal(edits.policy(ctx.library.chats[0]),'ask')
+})
+test('缺少权限或项目不匹配的恢复点不会套用完全访问的项目默认值',async t=>{
+  const dest=create(t),src=create(t),progress=async()=>{}
+  const edits=require('./changes.cjs').changes(dest)
+  edits.setPolicy(add(dest,dest.root,2),'full')
+  add(src,src.root,2)
+  add(src,src.root,2)
+  const payload=await chats.snapshot(src,all,progress)
+  payload.chats[1].sessionPermission={project:'other',value:'full'}
+  await chats.apply(dest,payload,'overwrite',progress,true)
+  assert.deepEqual(dest.library.chats.map(edits.policy),['ask','ask'])
+})
+test('聊天备份保留合法的会话窗口设置，不携带或导入编程授权',async t=>{
+  const src=create(t),dest=create(t),c=add(src,src.root,2),progress=async()=>{}
+  c.quickWindows={'["demo","x"]':{kind:'tokens',value:65536},'["demo","y"]':null}
+  c.sessionPermission={project:'test',value:'full'}
+  const payload=await chats.snapshot(src,all,progress)
+  assert.equal(payload.chats[0].sessionPermission,undefined)
+  payload.chats[0].sessionPermission=c.sessionPermission
+  payload.chats[0].quickWindows={...c.quickWindows,'["demo","z"]':{kind:'tokens',value:0}}
+  await chats.apply(dest,payload,'copy',progress)
+  assert.deepEqual(dest.library.chats[0].quickWindows,c.quickWindows)
+  assert.equal(dest.library.chats[0].sessionPermission,undefined)
+})
 test('导入与恢复点恢复有效会话目标，忽略非法或超长目标',async t=>{
   const src=create(t),progress=async()=>{}
   for(const goal of ['  保留要求  ','长'.repeat(4000),'长'.repeat(4001),{text:'无效'}])add(src).goal=goal

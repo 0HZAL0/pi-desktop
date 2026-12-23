@@ -11,8 +11,30 @@ function setup(t){
     isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()
   }})
   manager.begin(chat)
-  return {manager,chat,events,file:path.join(folder,'sample.md')}
+  return {manager,chat,events,library,data,file:path.join(folder,'sample.md')}
 }
+test('项目新会话继承最近选择，旧会话、回收站及其他项目不变，保存失败回滚',t=>{
+  const {manager:m,chat,library,data}=setup(t)
+  const fresh=id=>({id,folder:chat.folder,mode:2})
+  const legacy=fresh('legacy'),deleted=fresh('trash'),blank=fresh('blank')
+  library.chats=[chat,legacy]
+  library.trash=[{chats:[deleted]}]
+  m.inheritPolicy(blank)
+  m.setPolicy(chat,'full')
+  assert.deepEqual([legacy,deleted,blank,chat,fresh('next')].map(m.policy),['ask','ask','ask','full','full'])
+  const next=fresh('next')
+  m.inheritPolicy(next)
+  library.chats.push(next)
+  m.setPolicy(chat,'read')
+  assert.equal(m.policy(next),'full')
+  assert.equal(m.policy({...next,folder:data}),'ask')
+  assert.equal(m.policy({...fresh('other'),folder:data}),'ask')
+  assert.equal(m.policy(fresh('new')),'read')
+  const bad=changes({library,data,save(){throw Error('保存失败')}})
+  assert.throws(()=>bad.setPolicy(next,'edit'),/保存失败/)
+  assert.equal(m.policy(next),'full')
+  assert.equal(m.policy(fresh('new')),'read')
+})
 test('pre-execution denial, session grants, revocation and project containment',async t=>{
   const {manager:m,chat:c,events}=setup(t)
   const a={id:'x',name:'write',input:{path:'sample.md',content:'new'}}

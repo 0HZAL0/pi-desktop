@@ -136,7 +136,7 @@ body:not(.hide-tool-log) .tool-live~.status{display:none}
   content:'';margin:0;flex:none;width:15px;height:15px;background:currentColor;rotate:-90deg;
   clip-path:polygon(25% 33%,50% 58%,75% 33%,81% 39%,50% 70%,19% 39%)
 }
-.turn-process[open]>.answer-time::after,:is(.tool-log,.compact-result)[open]>summary::after,.tool-log details[open]>summary::after{rotate:0deg}
+:is(.turn-process,.retry-log)[open]>.answer-time::after,:is(.tool-log,.compact-result)[open]>summary::after,.tool-log details[open]>summary::after{rotate:0deg}
 .motion .answer-time::after{transition:rotate 205ms var(--settle)}
 :is(.answer-time,.tool-log summary,.compact-result>summary):is(:hover,:focus-visible){color:var(--ink)}
 :is(.answer-time,.tool-log summary,.compact-result>summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--radius-inner)}

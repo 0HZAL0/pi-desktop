@@ -326,10 +326,12 @@ article{--message-font-size:15px;--work-gap:10px;padding:var(--s6) 0;font:17px/1
 .question,.answer>:is(p,ol,ul,blockquote,table,div:not([class])){font-size:var(--message-font-size);line-height:1.5}
 .question{margin:0 0 var(--s3) auto;width:fit-content;max-width:86%}
 .question:not(.with-attachments),.question-text{background:var(--message-bg);padding:10px var(--s4);border-radius:var(--radius-panel);white-space:pre-wrap;overflow-wrap:anywhere}
-.turn-process{display:flow-root;margin:0 0 var(--work-gap)}
-.turn-process[open]{margin-bottom:0}
+.turn-process,.retry-log{display:flow-root;margin:0 0 var(--work-gap)}
+.turn-process[open],.retry-log[open]{margin-bottom:0}
+.retry-log>:not(summary){margin-left:20px}
+.retry-countdown{font-variant-numeric:tabular-nums}
 .answer-time{display:flex;width:fit-content;align-items:center;gap:5px;cursor:pointer;color:var(--soft);font:13px/22px "Segoe UI","Microsoft YaHei UI";font-variant-numeric:tabular-nums;user-select:none}
-.turn-process[open]>.answer-time{margin-bottom:var(--work-gap)}
+:is(.turn-process,.retry-log)[open]>.answer-time{margin-bottom:var(--work-gap)}
 .answer-time svg{width:14px;height:14px}
 .answer{margin:0 0 var(--s3)}
 .progress-answer{margin-bottom:var(--work-gap)}

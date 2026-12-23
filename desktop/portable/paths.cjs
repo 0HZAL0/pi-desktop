@@ -139,7 +139,10 @@ function relocate(library,now,save){
     if(item.kind==='project')item.projectMeta=meta(item.folder,item.projectMeta)
     item.folder=translate(item.folder)
   }
-  for(const c of [...library.chats,...(library.trash||[]).flatMap(t=>t.chats)])c.folder=translate(c.folder)
+  for(const c of [...library.chats,...(library.trash||[]).flatMap(t=>t.chats)]){
+    c.folder=translate(c.folder)
+    delete c.sessionPermission
+  }
   restoreNotes(library.notes||[],old,now)
   library.permissions={}
   for(const task of library.workflows||[])task.enabled=false
