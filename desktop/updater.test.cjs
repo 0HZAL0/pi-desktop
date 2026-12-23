@@ -155,3 +155,81 @@ test('cancelling a download removes partial data and allows retry',async t=>{
   assert.equal(updater.status().phase,'available')
   assert.deepEqual(fs.readdirSync(dir),[])
 })
+
+const tags='https://github.com/0HZAL0/pi-desktop/releases/tag/'
+test('quota exhaustion pauses API checks across restarts and resumes at reset',async t=>{
+  let time=1800000000000,api=0,pages=0
+  const reset=time+3600000
+  const options={portable:true,now:()=>time,fetch:async()=>{
+    api++
+    return time<reset?new Response(null,{status:403,headers:{
+      'X-RateLimit-Remaining':'0','X-RateLimit-Reset':String(reset/1000)
+    }}):Response.json({tag_name:'v1.9.9'})
+  },redirect:async()=>{pages++;return tags+'v1.9.9'}}
+  const first=fixture(t,options)
+  await first.updater.check(true)
+  assert.equal(first.updater.status().phase,'current')
+  assert.equal(first.updater.status().retryAt,reset)
+  first.updater.configure({key:'intervalDays',value:7})
+  const {updater,saved}=fixture(t,{...options,preferences:first.saved.at(-1)})
+  await updater.scheduledCheck(true)
+  await updater.check(true)
+  assert.equal(updater.status().phase,'current')
+  assert.deepEqual([api,pages],[1,1])
+  time=reset-1
+  await updater.scheduledCheck()
+  assert.deepEqual([api,pages],[1,1])
+  await updater.check(true)
+  assert.deepEqual([api,pages],[1,2])
+  time=reset
+  await updater.scheduledCheck()
+  assert.deepEqual([api,pages],[2,2])
+  assert.equal(updater.status().retryAt,0)
+  assert.equal(saved.at(-1).retryAt,undefined)
+})
+
+test('web releases are advisory even with automatic installation enabled',async t=>{
+  const time=Date.now()
+  const {updater,installed}=fixture(t,{now:()=>time,
+    fetch:async()=>new Response(null,{status:429,headers:{'Retry-After':'120'}}),
+    redirect:async()=>tags+'v1.10.0'})
+  await updater.check()
+  assert.equal(updater.status().phase,'web')
+  assert.equal(updater.status().latest,'1.10.0')
+  assert.equal(updater.status().retryAt,time+120000)
+  await updater.download()
+  assert.equal(updater.apply(true),false)
+  assert.deepEqual(installed,[])
+})
+
+test('invalid redirects and failed page checks retain the cooldown without claiming success',async t=>{
+  for(const url of [tags+'v2.0.0-beta',tags+'v2.0.0/extra','https://example.org/tag/v2.0.0',null]){
+    let api=0,pages=0
+    const {updater}=fixture(t,{fetch:async()=>{api++;return new Response(null,{status:429})},
+      redirect:async()=>{pages++;if(!url)throw Error();return url}})
+    await updater.check()
+    await updater.check(true)
+    assert.equal(updater.status().phase,'error')
+    assert.equal(updater.status().checkedAt,0)
+    assert.ok(updater.status().retryAt>0)
+    assert.deepEqual([api,pages],[1,1])
+  }
+})
+
+test('cache current version for five minutes across launches, invalidate on version change',async t=>{
+  let time=Date.now(),calls=0
+  const options={now:()=>time,fetch:async()=>{calls++;return Response.json({tag_name:'v1.9.9'})}}
+  const first=fixture(t,options)
+  await first.updater.check()
+  const preferences=first.saved.at(-1)
+  time+=299999
+  const next=fixture(t,{...options,preferences})
+  await next.updater.scheduledCheck(true)
+  await next.updater.check(true)
+  assert.equal(calls,1)
+  await fixture(t,{...options,preferences,version:'1.10.0'}).updater.check(true)
+  assert.equal(calls,2)
+  time++
+  await next.updater.check(true)
+  assert.equal(calls,3)
+})

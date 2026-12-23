@@ -4,13 +4,13 @@ function updateSummary(){
   const {phase,version,latest,progress}=updateState
   if(phase==='downloading')return '正在下载 v'+latest+' · '+progress+'%'
   if(phase==='ready')return 'v'+latest+' 已准备安装'
-  if(phase==='available')return '发现新版本 v'+latest
+  if(phase==='available'||phase==='web')return '发现新版本 v'+latest
   return '当前版本 v'+version+' · GitHub Releases'
 }
 function showUpdateStatus(state){
   updateState=state
   const {phase,version,latest,progress,installed,checkedAt,autoUpdate}=state
-  const available=['available','ready','downloading'].includes(phase)
+  const available=['available','web','ready','downloading'].includes(phase)
   by('profile').classList.toggle('has-update',available)
   if(!by('update-action')){
     const summary=by('update-summary')
@@ -23,6 +23,7 @@ function showUpdateStatus(state){
     idle:'通过 GitHub Releases 检查正式版',
     checking:'正在检查 GitHub Releases…',
     current:'已是最新版本 · '+time,
+    web:'发现 v'+latest+'，请从发布页下载',
     available:installed?'发现 v'+latest+' · '+(state.size/1048576).toFixed(1)+' MB':'发现 v'+latest+'，请从发布页下载',
     downloading:'正在下载 v'+latest+' · '+progress+'%',
     ready:'v'+latest+' 校验通过'+(autoUpdate?'，退出时自动安装':'，可退出并安装'),
@@ -30,8 +31,14 @@ function showUpdateStatus(state){
   }
   by('update-version').textContent='Pi Desktop  v'+version
   message.textContent=state.error||descriptions[phase]
+  if(state.retryAt&&phase!=='checking'){
+    const retry=new Date(state.retryAt).toLocaleString('zh-CN',{hour12:false})
+    const result=phase==='current'?'发布页显示已是最新版本 · '+time:message.textContent
+    message.textContent=result+'。GitHub API 已限流，'+retry+' 后可重试'
+  }
   const [label,command]=({
     available:installed?['下载更新','downloadUpdate']:['前往下载','updateReleases'],
+    web:['前往下载','updateReleases'],
     downloading:['取消下载','cancelUpdate'],
     ready:['退出并安装','installUpdate'],
     checking:['检查中…'],installing:['安装中…']
