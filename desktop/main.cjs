@@ -17,7 +17,9 @@ const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const appDir=path.resolve(__dirname,'..')
 const appVersion=require('../package.json').version
-const appId=portable?.appId||'io.github.0hzal0.pi-desktop'
+const sourceBuild=!portable&&!app.isPackaged
+const appId=portable?.appId||(sourceBuild?'io.github.0hzal0.pi-desktop.source':'io.github.0hzal0.pi-desktop')
+const toastId=sourceBuild?'{330CB1F7-9225-4D6F-B156-956D8BF55CFE}':'{53B8AC4A-2432-4851-AFC6-CB494EF8E425}'
 const appIcon=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(appDir,'build','icon.ico')
 const windowColors=dark=>dark
   ?{color:'#191919',symbolColor:'#eee'}
@@ -26,7 +28,7 @@ const test=!portable&&process.argv.includes('--smoke')
 if(!portable)app.setName('Pi Desktop')
 if(!portable&&process.platform==='win32'){
   app.setAppUserModelId(appId)
-  app.setToastActivatorCLSID('{53B8AC4A-2432-4851-AFC6-CB494EF8E425}')
+  app.setToastActivatorCLSID(toastId)
 }
 if(test) app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'pi-test-')))
 const data=app.getPath('userData'), index=path.join(data,'library.json')
@@ -1690,6 +1692,11 @@ else {
   // A close can still be cancelled while the draft warning is on screen.
   app.once('will-quit',()=>{titles.cancel();reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
   const startup=app.whenReady().then(async()=>{
+    if(sourceBuild&&!test&&process.platform==='win32'){
+      try{
+        require('./source-shortcut.cjs')(shell,app.getPath('appData'),appDir,process.execPath,appIcon,appId,toastId)
+      }catch(e){console.warn('无法设置源码版快捷方式',e.message)}
+    }
     try{
       assistants.migrate(library,root,data,save,historyBackup.sessionFile)
       if(migrateProjects)save()
@@ -1746,7 +1753,7 @@ async function createWindow(initialId){
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,disableDialogs:true}})
   if(process.platform==='win32'){
     // Windows also needs a relaunch icon and command when pinning the development build.
-    win.setAppDetails({appId,appIconPath:appIcon,appIconIndex:0,relaunchDisplayName:app.getName(),
+    win.setAppDetails({appId,appIconPath:appIcon,appIconIndex:0,relaunchDisplayName:sourceBuild?'Pi Desktop 源码版':app.getName(),
       relaunchCommand:app.isPackaged?`"${process.execPath}"`:`"${process.execPath}" "${appDir}"`})
   }
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
