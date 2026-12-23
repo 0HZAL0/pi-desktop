@@ -177,11 +177,11 @@ const navigation=(()=>{
     event({type:'queue',queue:running?.queue||{steering:[],followUp:[]}})
     if(running){
       stream=running.liveText||''
-      live=el('div','answer progress-answer');fadeOutput=motion.streamFade()
+      live=el('div','answer progress-answer')
       if(running.liveId)live.dataset.liveId=running.liveId
       status=el('div','status',features.enabled('runStatus')?'正在生成…':'')
       article.append(live,status);insights.start(true)
-      if(stream)markdown(live,stream)
+      if(stream)output=streamOutput(live,true)
       for(const tool of running.tools)insights.event({type:'tool-progress',tool})
       if(running.retryWait)insights.resumeRetry(running.retryWait)
       for(const e of running.approvals)changeUI.event(e)

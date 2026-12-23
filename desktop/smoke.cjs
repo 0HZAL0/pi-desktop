@@ -920,15 +920,63 @@ exports.check=async win=>{
         push('**第一**句话👩‍💻')
         const spans=Array.from(answer.querySelectorAll('p>span'))
         if(document.body.classList.contains('motion')){
-          if(spans.map(s=>s.textContent).join('|')!=='句|话|👩‍💻')return false
-          const delays=spans.map(s=>s.getAnimations()[0].effect.getTiming().delay)
-          if(!(delays[0]<delays[1]&&delays[1]<delays[2]))return false
+          if(spans.length!==1||spans[0].textContent!=='句话👩‍💻')return false
+          const animation=spans[0].getAnimations()[0]
+          if(!animation||animation.effect.getTiming().duration!==180)return false
         }else if(spans.length)return false
         push('**第一**句话👩‍💻。')
-        return !answer.querySelector('strong span')&&answer.textContent.trim()==='第一句话👩‍💻。'
+        if(answer.querySelector('strong span')||answer.textContent.trim()!=='第一句话👩‍💻。')return false
+        push('**第一**句话👩‍💻。'+'**长文本** 与行内元素 '.repeat(100))
+        if(answer.querySelectorAll('.stream-fade').length>12)return false
+        await new Promise(resolve=>setTimeout(resolve,340))
+        return !answer.querySelector('.stream-fade')
       }finally{answer.remove()}
     })()`)
     if(!streamOK)throw Error('Streaming text fade mismatch')
+    await js(`(async()=>{
+      const saved={live,stream,output}
+      const answer=live=el('div','answer')
+      article.append(answer)
+      try{
+        stream='~~~js\\nconst value = 1;'
+        output=streamOutput(live)
+        output.schedule()
+        const pre=live.querySelector('pre'),wrap=live.querySelector('.code-wrap')
+        if(!pre||pre.querySelector('.hljs-keyword'))throw Error('First chunk or deferred highlighting')
+        wrap.click()
+        for(const delta of ['\\n','const',' next',' = 2;','\\n~~~']){stream+=delta;output.schedule()}
+        if(pre.textContent.includes('next'))throw Error('Deltas were not batched')
+        output.finish()
+        if(output||!wrap.isConnected||wrap.ariaPressed!=='true'||!pre.querySelector('.hljs-keyword')||
+          pre.querySelectorAll('.line-start').length!==2||pre.textContent!=='const value = 1;\\nconst next = 2;\\n')
+          throw Error('Final flush lost code, highlighting or wrap')
+        stream='恢复的文字'
+        output=streamOutput(live,true)
+        if(live.querySelector('.stream-fade'))throw Error('Replayed restored text')
+        stream+='，新文字'
+        output.schedule()
+        if(document.body.classList.contains('motion')&&live.querySelector('.stream-fade')?.textContent!=='，新文字')
+          throw Error('Restored stream faded old content')
+        stream+='，稍后显示'
+        output.schedule()
+        await new Promise(resolve=>setTimeout(resolve,100))
+        if(live.textContent.trim()!==stream)throw Error('Missing timed flush')
+        output.finish()
+        stream='~~~js\\nfirst\\nsecond\\nthird'
+        output=streamOutput(live)
+        output.schedule()
+        live.querySelector('.code-wrap').click()
+        await new Promise(resolve=>setTimeout(resolve,340))
+        if(live.querySelector('pre').textContent!=='first\\nsecond\\nthird\\n'||
+          live.querySelectorAll('.line-start').length!==3)throw Error('Wrap during fade lost lines')
+        output.finish()
+      }finally{
+        output?.cancel()
+        answer.remove()
+        ;({live,stream,output}=saved)
+      }
+    })()`)
+    console.log('PASS bounded text fades, batched streaming, final flush, code wrap and resume')
     const syntaxOK=await js(`(()=>{
       const answer=el('div','answer'),fade=motion.streamFade()
       article.append(answer)

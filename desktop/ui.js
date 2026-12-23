@@ -7,7 +7,7 @@ function onComposer(type,handler){
 }
 const modes=[['聊天','message-circle','对话，可按需读取已引用的附件'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
-let info,chat,models=[],model,ready=false,busy=false,files=[],live,fadeOutput,status,stream='',opening=false
+let info,chat,models=[],model,ready=false,busy=false,files=[],live,output,status,stream='',opening=false
 let hold,submitting=false,pausedPoint,continuing=false
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
@@ -591,6 +591,10 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     const retain=keep&&uxRules.sameContext(chat,result.chat)&&(chat.id===result.chat.id||!chat.title&&!result.chat.title)
     if(chat?.mode===1&&result.chat.mode===2)reviewSource=chat.folder!==info.root&&!chat.unlinked?{folder:chat.folder,name:projectName(chat.folder)}:null
     if(result.chat.mode===2&&reviewSource?.folder===result.chat.folder)reviewSource=null
+    // The incoming snapshot already contains the current text of a running chat.
+    output?.cancel()
+    live=status=null
+    stream=''
     ;({chat,models,model,info}=result)
     busy=!!result.running
     assistantUI.sync()
@@ -1630,7 +1634,7 @@ function markLineStarts(pre){
       if(start){
         const marker=el('span','line-start')
         marker.dataset.line=++line
-        // A streaming character's fade span is removed when its animation ends.
+        // Anchor the marker outside the fading text when possible.
         let anchor=text
         while(!anchor.previousSibling&&anchor.parentElement.matches('span'))anchor=anchor.parentElement
         anchor.before(marker)
@@ -1649,9 +1653,10 @@ function setCodeWrap(button,on){
   body.classList.toggle('wrapped',on)
   if(on)markLineStarts(body.querySelector('pre'))
 }
+const deferredHighlights=new WeakSet()
 // Keep the scroll container and button mounted between streaming deltas, even
 // when a delta arrives between pointerdown and click inside a list or quote.
-function updateMarkdown(parent,next){
+function updateMarkdown(parent,next,streaming){
   const nodes=Array.from(next.childNodes)
   for(const [i,node] of nodes.entries()){
     const old=parent.childNodes[i]
@@ -1659,25 +1664,26 @@ function updateMarkdown(parent,next){
     if(!old)parent.append(node)
     else if(pre&&pre.cloneNode(false).isEqualNode(node.cloneNode(false))){
       const code=node.firstElementChild
-      // Keep completed blocks intact while later parts of a reply stream in.
-      if(code?.matches('code[data-language]')&&node.childNodes.length===1&&
+      // Keep completed blocks intact. Deferred highlighting needs clean code
+      // without the temporary fades and line markers on the last pass.
+      if((streaming||!deferredHighlights.has(pre))&&code?.matches('code[data-language]')&&node.childNodes.length===1&&
         code.dataset.language===pre.firstElementChild?.dataset.language&&pre.textContent===node.textContent&&
-        !pre.getAnimations({subtree:true}).length)continue
+        !pre.querySelector('.stream-fade'))continue
       pre.replaceChildren(...node.childNodes)
       updateLineNumbers(pre)
     }else if(old.querySelector?.('.code-block')&&old.cloneNode(false).isEqualNode(node.cloneNode(false))){
-      updateMarkdown(old,node)
+      updateMarkdown(old,node,streaming)
     }else old.replaceWith(node)
   }
   while(parent.childNodes.length>nodes.length)parent.lastChild.remove()
 }
-function markdown(n,t,renderer=answerRenderer){
+function markdown(n,t,renderer=answerRenderer,streaming=false){
   const content=DOMPurify.sanitize(marked.parse(t,{renderer}),{RETURN_DOM_FRAGMENT:true,USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
   for(const node of content.querySelectorAll('[title]')){
     node.dataset.tip=node.title
     node.removeAttribute('title')
   }
-  if(n.querySelector('.code-block'))updateMarkdown(n,content)
+  if(n.querySelector('.code-block'))updateMarkdown(n,content,streaming)
   else n.replaceChildren(content)
   for(const pre of n.querySelectorAll('pre')){
     if(pre.parentElement.closest('pre'))continue
@@ -1715,7 +1721,11 @@ function markdown(n,t,renderer=answerRenderer){
       updateLineNumbers(pre)
     }
     const code=pre.querySelector(':scope > code')
-    if(code)highlightCode(code)
+    if(streaming)deferredHighlights.add(pre)
+    else{
+      deferredHighlights.delete(pre)
+      if(code)highlightCode(code)
+    }
     const wrap=bar.querySelector('.code-wrap')
     if(wrap.ariaPressed===null)setCodeWrap(wrap,features.enabled('codeWrap'))
     else if(wrap.ariaPressed==='true')markLineStarts(pre)
@@ -1724,6 +1734,42 @@ function markdown(n,t,renderer=answerRenderer){
   }
 }
 function bottom(){feed.scrollTop=feed.scrollHeight}
+// Accumulate every delta synchronously in stream. Only rendering is throttled.
+// A single timer belongs to one answer and must never paint a different chat.
+function streamOutput(node,restored=false){
+  const fade=motion.streamFade()
+  let timer,last=-Infinity
+  if(restored){
+    markdown(node,stream,answerRenderer,true)
+    fade(node,true)
+  }
+  function paint(final=false){
+    clearTimeout(timer)
+    timer=null
+    if(node!==live||!node.isConnected)return
+    last=performance.now()
+    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+    markdown(node,stream,answerRenderer,!final)
+    fade(node)
+    if(follow)bottom()
+  }
+  function schedule(){
+    if(timer)return
+    const wait=50-(performance.now()-last)
+    if(wait<=0)paint()
+    else timer=setTimeout(paint,wait)
+  }
+  function cancel(){
+    clearTimeout(timer)
+    output=null
+  }
+  function finish(){
+    // Even without a pending delta, code still needs its final syntax highlighting.
+    if(timer||node.querySelector('pre'))paint(true)
+    cancel()
+  }
+  return {schedule,cancel,finish}
+}
 // Match across inline Markdown elements without modifying links, code or copy text.
 function messageRanges(message,pattern){
   const nodes=[]
@@ -2094,6 +2140,9 @@ async function finish(checkThreshold=true){
 window.pi.listen(async e=>{
   if(e.type==='attachment-settled')return attachmentUI.recover(e.id,e.failed)
   if(e.chatId&&e.chatId!==chat?.id)return
+  // Tools and retries may move the live node or reset stream in their handlers.
+  if(output&&(['answer-end','answer-start','done','failure','fallback'].includes(e.type)||
+    e.type==='run-phase'&&e.phase==='auto_retry_start'))output.finish()
   navigation.event(e)
   insights.event(e)
   changeUI.event(e)
@@ -2210,7 +2259,7 @@ window.pi.listen(async e=>{
       live=el('div','answer progress-answer')
       status.before(live)
     }
-    stream='';fadeOutput=motion.streamFade()
+    stream=''
     live.dataset.liveId=e.liveId
     return
   }
@@ -2224,13 +2273,16 @@ window.pi.listen(async e=>{
   }
   if(e.type==='text'){
     if(!e.delta)return
-    status.classList.remove('thinking')
-    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
-    status.textContent=features.enabled('runStatus')?'正在生成…':''
-    if(e.liveId)live.dataset.liveId=e.liveId
-    stream+=e.delta;markdown(live,stream)
-    fadeOutput(live)
-    if(follow)bottom()
+    if(e.liveId&&live.dataset.liveId&&live.dataset.liveId!==e.liveId)return
+    if(!output){
+      status.classList.remove('thinking')
+      if(e.liveId)live.dataset.liveId=e.liveId
+      output=streamOutput(live)
+    }
+    const label=features.enabled('runStatus')?'正在生成…':''
+    if(status.textContent!==label)status.textContent=label
+    stream+=e.delta
+    output.schedule()
   }
 })
 function continueButton(run){
@@ -2240,7 +2292,8 @@ function continueButton(run){
   return b
 }
 function startStream(assistant){
-  stream='';live=el('div','answer progress-answer');fadeOutput=motion.streamFade()
+  output?.cancel()
+  stream='';live=el('div','answer progress-answer')
   status=el('div','status thinking',(assistant?assistant+' ':'')+'正在思考…')
 }
 async function continueTask(point=pausedPoint){
@@ -2265,6 +2318,7 @@ async function continueTask(point=pausedPoint){
       insights.start();bottom()
       await call('prompt',{owner,resumeId:point.id})
     }catch(e){
+      output?.cancel()
       live.remove();status.remove()
       busy=false
       const error=errorDisclosure(chatError(e,{local:'PI_SEND_FAILED'}))
@@ -2378,8 +2432,9 @@ async function submit(replay,extra=[],instruction){
     request={message,images,title,attachmentBytes,attachmentLayout,owner}
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)
-    if(r?.disposition==='handled'){attachmentUI.recover(owner,false);await finish()}
+    if(r?.disposition==='handled'){output?.finish();attachmentUI.recover(owner,false);await finish()}
   }catch(e){
+    output?.finish()
     if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];slashMenu.restore(originalTags);attachments()}}
     busy=false;update();syncHistory()
     const reason=providerError(e)
