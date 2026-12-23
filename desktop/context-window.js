@@ -37,7 +37,7 @@ const contextWindows=(()=>{
     }
     return models
   }
-  const cleanQuick=input=>modelRules(input,p=>p,true)
+  const cleanQuick=(input,provider=p=>p)=>modelRules(input,provider,true)
   function clean(input,provider=p=>p){
     const modes={},models=modelRules(input?.models,provider,false)
     for(const i of [0,1,2]){

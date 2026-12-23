@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path')
 const {createHash}=require('node:crypto')
 const alerts=require('./reminders.cjs')
+const {clean,cleanQuick}=require('./context-window.js')
 const folderKey=folder=>createHash('sha256').update(folder.toLowerCase()).digest('hex')
 function uiValues(input={}){
   const out={}
@@ -28,7 +29,7 @@ function settings(ctx,ui){
   const state={ui:uiValues(ui),concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
     updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
-    lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},
+    lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},quickWindows:cleanQuick(l.quickWindows),
     folders:l.projectsByMode.flatMap((g,mode)=>g.folders.filter(f=>f!==root).map(folder=>({mode,key:folderKey(folder),folded:!!g.projectMeta[folder]?.folded})))}
   if(l.reminderFile&&fs.existsSync(toneFile))state.tone={name:l.reminderFile,bytes:fs.readFileSync(toneFile).toString('base64')}
   return state
@@ -94,9 +95,16 @@ async function prepare(ctx,payload,opts){
       if(![0,1,2].includes(mode)||typeof p!=='string'||typeof id!=='string'||!['off','minimal','low','medium','high','xhigh','max'].includes(v.level))throw Error('思考强度配置无效')
       efforts[JSON.stringify([mode,provider(p),id])]={level:v.level}
     }
+    // Older backups have no quick layer. On overwrite they must not inherit
+    // local overrides that would mask the imported model rules.
+    const quick=cleanQuick(s.quickWindows,provider)
+    if(!overwrite){
+      for(const k of Object.keys(l.insights?.windows?.models||{}))delete quick[k]
+      Object.assign(quick,old.quickWindows)
+    }
+    next.quickWindows=quick
     if(s.insights){
       const incoming=require('./usage.cjs').prefs({...s.insights,continuity:l.insights?.continuity})
-      const {clean}=require('./context-window.js')
       const windows=clean(incoming.windows,provider)
       if(overwrite||!l.insights)next.insights={...incoming,windows}
       else if(s.insights.windows){

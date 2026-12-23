@@ -2,19 +2,23 @@ const fs=require('node:fs'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
 const {uiValues}=require('./backup-settings.cjs')
 const {prefs}=require('./usage.cjs')
-function clean({ui,insights,attachmentMB,concurrency}){
+const {cleanQuick}=require('./context-window.js')
+function clean({ui,insights,quickWindows,attachmentMB,concurrency}){
   if(!Number.isInteger(attachmentMB)||attachmentMB<1||attachmentMB>100||
     !Number.isInteger(concurrency)||concurrency<1||concurrency>6)throw Error('同步数据格式不正确')
-  return {ui:uiValues(ui),insights:prefs(insights),attachmentMB,concurrency}
+  return {ui:uiValues(ui),insights:prefs(insights),quickWindows:cleanQuick(quickWindows),attachmentMB,concurrency}
+}
+function localSettings(ui,{insights,quickWindows,attachmentMB,concurrency}){
+  return clean({ui,insights,quickWindows,attachmentMB:attachmentMB??5,concurrency:concurrency??3})
 }
 function describe(folder,ui,library){
   const file=path.join(folder,'pi-desktop-settings-v1.json')
   const stat=fs.lstatSync(file,{throwIfNoEntry:false})
-  const local=clean({ui,insights:library.insights,attachmentMB:library.attachmentMB??5,concurrency:library.concurrency??3})
+  const local=localSettings(ui,library)
   if(stat&&(!stat.isFile()||stat.size>1024**2))throw Error('无效的同步文件')
   const bytes=stat&&fs.readFileSync(file)
   const revision=require('node:crypto').createHash('sha256').update(JSON.stringify(local)).update(bytes||'').digest('hex')
-  const labels={ui:'外观与偏好',insights:'上下文和用量',attachmentMB:'附件上限',concurrency:'并发数'}
+  const labels={ui:'外观与偏好',insights:'上下文和用量',quickWindows:'新会话上下文窗口',attachmentMB:'附件上限',concurrency:'并发数'}
   let remote
   if(bytes){
     const raw=JSON.parse(bytes)
@@ -28,7 +32,7 @@ function exchange(folder,{op,ui,revision},library,save){
   const file=path.join(folder,'pi-desktop-settings-v1.json')
   if(revision&&revision!==describe(folder,ui,library).revision)throw Error('配置已更改，请重新预览')
   if(op==='push'){
-    const value=clean({ui,insights:library.insights,attachmentMB:library.attachmentMB??5,concurrency:library.concurrency??3})
+    const value=localSettings(ui,library)
     const temp=file+'.'+randomUUID()
     fs.writeFileSync(temp,JSON.stringify({version:1,settings:value}),{flag:'wx'})
     try{
@@ -44,9 +48,13 @@ function exchange(folder,{op,ui,revision},library,save){
     const raw=JSON.parse(fs.readFileSync(file,'utf8'))
     if(raw.version!==1)throw Error('同步版本不兼容')
     const {ui,...patch}=clean(raw.settings)
-    const old=Object.fromEntries(Object.keys(patch).map(k=>[k,library[k]]))
+    const old=Object.fromEntries(Object.keys(patch).filter(k=>Object.hasOwn(library,k)).map(k=>[k,library[k]]))
     Object.assign(library,patch)
-    try{save()}catch(e){Object.assign(library,old);throw e}
+    try{save()}catch(e){
+      for(const k of Object.keys(patch))if(!Object.hasOwn(old,k))delete library[k]
+      Object.assign(library,old)
+      throw e
+    }
     return {file,ui}
   }
 }

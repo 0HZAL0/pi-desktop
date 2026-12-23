@@ -164,6 +164,7 @@ test('provider-only and key-only imports preserve unrelated settings; secrets ca
   const bytes=fs.readFileSync(basic.file)
   assert.equal((await unpack(bytes,'config')).payload.providers,undefined)
   const noKey=await src.config('export',{format:'piconfig',includeProviders:true})
+  const originalQuick=dest.library.quickWindows={'["demo","x"]':null}
   assert.ok(!JSON.stringify((await unpack(fs.readFileSync(noKey.file),'config')).payload).includes('old-key'))
   const out=await src.config('export',{format:'piconfig',includeProviders:true,includeKeys:true,password})
   const locked=await dest.config('preview',{bytes:fs.readFileSync(out.file)})
@@ -172,10 +173,12 @@ test('provider-only and key-only imports preserve unrelated settings; secrets ca
   assert.equal(preview.keys,1)
   assert.ok(!JSON.stringify(preview).includes('old-key'))
   await dest.config('apply',{token:preview.token,includeProviders:true,policy:'merge'})
+  assert.equal(dest.library.quickWindows,originalQuick)
   assert.equal(dest.providers.list()[0].hasKey,false)
   const again=()=>dest.config('preview',{bytes:fs.readFileSync(out.file),password})
   let result=await dest.config('apply',{token:(await again()).token,includeKeys:true,policy:'overwrite'})
   assert.equal(result.secrets,1)
+  assert.equal(dest.library.quickWindows,originalQuick)
   assert.equal(dest.library.attachmentMB,undefined)
   assert.equal((await dest.providers.runtime())[0].config.apiKey,'old-key')
   const point=(await dest.config('list')).points[0]
@@ -481,4 +484,50 @@ test('context window: software backup restores mode rules and remaps provider mo
   assert.equal(w.resolve(b.library.insights.windows,2,{...m,id:'other'}).limit,100000)
   assert.equal(w.resolve(b.library.insights.windows,1,{...m,id:'other'}).limit,43000)
   assert.equal(b.library.insights.enabled,false)
+})
+
+test('配置迁移映射圆环默认值和继承标记，恢复点只回滚新会话默认值',async t=>{
+  const src=create(t),dest=create(t),w=require('./context-window.js')
+  const model=id=>({provider:'desktop-'+id,id:'demo',contextWindow:262144})
+  const from=model(await src.providers.save(provider)),to=model(await dest.providers.save(provider))
+  assert.notEqual(from.provider,to.provider)
+  const other={...from,id:'other'},fixed=value=>({kind:'tokens',value})
+  src.library.insights={windows:w.update({global:fixed(32000)},'model',0,other,fixed(120000))}
+  w.adjust(src.library,{},from,fixed(65536),src.save)
+  w.adjust(src.library,{},other,null,src.save)
+  const previous=add(dest)
+  w.adjust(dest.library,previous,to,fixed(8192),dest.save)
+  const {file}=await src.config('export',{format:'piconfig',includeProviders:true})
+  const {token}=await dest.config('preview',{bytes:fs.readFileSync(file)})
+  await dest.config('apply',{token,policy:'overwrite',includeSettings:true,includeProviders:true})
+  const limit=(chat,m)=>w.resolve(w.forChat(dest.library.insights.windows,chat),0,m).limit
+  assert.equal(limit(dest.library,to),65536)
+  assert.equal(limit(dest.library,{...to,id:'other'}),32000)
+  assert.equal(limit(previous,to),8192)
+  assert.deepEqual(dest.library.quickWindows,{[w.key(to)]:fixed(65536),[w.key({...to,id:'other'})]:null})
+  const [point]=(await dest.config('list')).points
+  await dest.config('restore',{point:point.id})
+  assert.deepEqual(dest.library.quickWindows,{[w.key(to)]:fixed(8192)})
+})
+
+test('圆环默认值可单独迁移，合并保留本地选择，旧配置覆盖时清除残留',async t=>{
+  const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
+  const a='["demo","a"]',b='["demo","b"]',c='["demo","c"]'
+  const pct={kind:'percent',value:25}
+  src.library.quickWindows={[a]:pct,[b]:pct}
+  const payload=await config.snapshot(src,{})
+  const commit=async overwrite=>(await config.prepare(dest,payload,{includeSettings:true,overwrite}))()
+  await commit(true)
+  assert.deepEqual(dest.library.quickWindows,{[a]:pct,[b]:pct})
+  dest.library.quickWindows={[a]:null,[c]:{kind:'full'}}
+  dest.library.insights={windows:{models:{[c]:{kind:'full'},'["demo","d"]':{kind:'full'}}}}
+  payload.settings.quickWindows['["demo","d"]']=pct
+  payload.settings.quickWindows.bad={kind:'full'}
+  await commit(false)
+  assert.deepEqual(dest.library.quickWindows,{[a]:null,[b]:pct,[c]:{kind:'full'}})
+  delete payload.settings.quickWindows
+  payload.settings.insights={windows:{models:{[a]:pct}}}
+  await commit(true)
+  assert.deepEqual(dest.library.quickWindows,{})
+  assert.deepEqual(dest.library.insights.windows.models[a],pct)
 })

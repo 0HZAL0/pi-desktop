@@ -87,6 +87,34 @@ test('directory sync excludes credentials, tasks and permissions, validates befo
   assert.equal(target.attachmentMB,85)
 })
 
+test('目录同步预览、版本校验、写入与回滚包含新会话窗口，旧会话保持不变',t=>{
+  const {describe}=require('./sync.cjs')
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-window-sync-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const a='["demo","a"]',b='["demo","b"]'
+  const defaults={[a]:{kind:'tokens',value:65536},[b]:null}
+  const {file}=exchange(dir,{op:'push'},{quickWindows:{...defaults,invalid:'skip'}},()=>{})
+  const chat={quickWindows:{[a]:{kind:'full'}}}
+  const target={quickWindows:chat.quickWindows,chats:[chat]}
+  const plan=describe(dir,{},target)
+  assert.deepEqual(plan.remote.quickWindows,defaults)
+  assert.deepEqual(plan.fields,['新会话上下文窗口'])
+  const pull=(revision,save=()=>{})=>exchange(dir,{op:'pull',revision},target,save)
+  target.quickWindows={[a]:null}
+  assert.throws(()=>pull(plan.revision),/重新预览/)
+  assert.throws(()=>pull(null,()=>{throw Error('失败')}),/失败/)
+  assert.deepEqual(target.quickWindows,{[a]:null})
+  pull()
+  assert.deepEqual(target.quickWindows,defaults)
+  assert.deepEqual(chat.quickWindows,{[a]:{kind:'full'}})
+  assert.deepEqual(describe(dir,{},target).fields,[])
+  const old=JSON.parse(fs.readFileSync(file))
+  delete old.settings.quickWindows
+  fs.writeFileSync(file,JSON.stringify(old))
+  pull()
+  assert.deepEqual(target.quickWindows,{})
+})
+
 test('background thresholds use the original session, defer questions and never double compact',async()=>{
   const {createPool}=require('./runs.cjs')
   for(const policy of ['custom','ask','native']){
