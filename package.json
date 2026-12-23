@@ -39,7 +39,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "build": {
     "appId": "io.github.0hzal0.pi-desktop",
     "electronDist": "node_modules/electron/dist",

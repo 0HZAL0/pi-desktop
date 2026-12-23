@@ -1,5 +1,14 @@
 # Pi Desktop 更新日志
 
+## [v2.0.4](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.4) · Windows x64 与 ARM64
+
+提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.4/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
+
+- 输入框圆环按会话、提供商和模型记住上下文窗口。新会话沿用最近一次手动调整的值，切回旧会话不会改变新会话的默认值。配置备份、恢复和共享目录同步也会保留这些默认值。
+- 编程权限按会话保存。同一项目的新会话沿用最近选择的权限，已有会话保留自己的设置。新项目默认逐项确认。
+- 自动重试时实时显示等待倒计时。连续失败的详情默认收起，可逐条展开，重试结束时保留手动展开的内容。
+- 优化流式输出时的界面响应和内存占用。文字分批淡入，代码在本条回复结束时高亮。切回生成中的会话时，已有文字直接显示。
+
 ## [v2.0.3](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.3) · Windows x64 与 ARM64
 
 提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.3/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.3/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.3/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.3/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
