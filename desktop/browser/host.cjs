@@ -1,4 +1,4 @@
-const {WebContentsView,session,shell,dialog}=require('electron')
+const {BaseWindow,WebContentsView,session,shell,dialog}=require('electron')
 const {randomUUID}=require('node:crypto')
 const {actions}=require('./tool.cjs')
 const {attach,clean}=require('./page.cjs')
@@ -12,12 +12,13 @@ function host(win){
   while(profileSlots.has(slot))slot++
   profileSlots.add(slot)
   const tabs=new Map(),profiles=new Map(),calls=new Map(),stopped=new Set()
-  let selected,attached,bounds,sound=true,enabled=true,visible=false
+  let staging,selected,attached,bounds,sound=true,enabled=true,visible=false
   const history=[],downloads=[]
   const emit=()=>{
     if(win.isDestroyed())return
     win.webContents.send('pi-event',{type:'browser-state',selected,enabled,sound,visible,history,downloads,
       tabs:[...tabs.values()].map(t=>({id:t.id,url:t.view.webContents.getURL(),title:t.view.webContents.getTitle().slice(0,70),
+        back:t.view.webContents.navigationHistory.canGoBack(),forward:t.view.webContents.navigationHistory.canGoForward(),
         persistent:t.persistent,status:t.status,manual:t.manual,paused:t.paused,owner:!!t.owner,attention:t.attention,
         cursor:t.cursor,note:t.note,busy:t.busy,crashed:t.crashed}))})
   }
@@ -25,13 +26,25 @@ function host(win){
     const t=tabs.get(selected)
     const next=visible&&bounds&&t?.manual&&!t.busy&&!t.crashed?t.view:null
     if(win.isDestroyed())return
-    if(attached&&attached!==next&&!win.isDestroyed())win.contentView.removeChildView(attached)
+    if(attached&&attached!==next){
+      win.contentView.removeChildView(attached)
+      if([...tabs.values()].some(x=>x.view===attached))park(attached)
+    }
     if(next){
-      if(next!==attached)win.contentView.addChildView(next)
+      if(next!==attached){
+        staging?.contentView.removeChildView(next)
+        win.contentView.addChildView(next)
+      }
       next.setBounds(bounds)
     }
     attached=next
     emit()
+  }
+  // Keep detached tabs on a non-activating native surface for Chromium compositing.
+  function park(view){
+    staging??=new BaseWindow({show:false,focusable:false,skipTaskbar:true,width:1200,height:800})
+    staging.contentView.addChildView(view)
+    view.setBounds({x:0,y:0,width:1200,height:800})
   }
   function take(t,reason){
     t.version++
@@ -50,6 +63,7 @@ function host(win){
     if(selected===t.id)selected=[...tabs.keys()].at(-1)
     if(!tabs.size)visible=false
     sync()
+    if(staging&&!staging.isDestroyed()&&staging.contentView.children.includes(t.view))staging.contentView.removeChildView(t.view)
     if(!t.view.webContents.isDestroyed())t.view.webContents.close({waitForBeforeUnload:false})
     if(!t.persistent&&![...tabs.values()].some(x=>x.profile===t.profile)){
       profiles.delete(t.profile)
@@ -111,7 +125,7 @@ function host(win){
     const view=new WebContentsView({webPreferences:{session:ses,nodeIntegration:false,contextIsolation:true,sandbox:true,
       webSecurity:true,disableDialogs:true,webviewTag:false,backgroundThrottling:false,navigateOnDragDrop:false,autoplayPolicy:'document-user-activation-required'}})
     const wc=view.webContents
-    view.setBounds({x:0,y:0,width:1200,height:800})
+    park(view)
     wc.setAudioMuted(true)
     const t={id:randomUUID(),view,session:ses,profile:key,owner,persistent,manual:!owner,epoch:0,version:0,
       status:owner?'后台就绪':'手动浏览',errors:[],records:[]}
@@ -159,6 +173,7 @@ function host(win){
     emit()
     try{
       if(t.crashed&&a.action!=='recover')throw Error('页面崩溃，请检查后恢复')
+      if(!t.crashed&&!t.view.webContents.getURL())await load(t,'about:blank')
       if(t.crashed){
         if(!t.restore||t.uncertain||t.checkpoint?.changed)throw Error('请手动恢复')
         await load(t,'about:blank')
@@ -221,7 +236,14 @@ function host(win){
       address(a.url)
       t=create(ctx.owner,false,mine.find(x=>!x.persistent&&!x.manual)?.profile)
     }else t=owned(a.tab||(mine.length===1?mine[0].id:null),ctx.owner)
-    if(a.show&&!visible&&!t.manual){selected=t.id;visible=true;sync()}
+    if(a.show&&!visible&&!t.manual){
+      selected=t.id;visible=true;sync()
+      if(a.action==='open'){
+        // Size the initial layout before navigation. Later resizes must not invalidate live targets.
+        for(let i=0;i<12&&!bounds;i++)await new Promise(resolve=>setTimeout(resolve,16))
+        if(bounds&&tabs.has(t.id)&&!t.manual)t.view.setBounds({x:0,y:0,width:bounds.width,height:Math.max(240,bounds.height)})
+      }
+    }
     if(a.action==='handoff'){t.run=ctx.run;take(t,'需要人工协助');return {tab:t.id,waiting:true}}
     if(a.action==='close'){
       if(t.manual||t.paused||t.persistent||t.busy)throw Error('请用户手动关闭')
@@ -254,8 +276,12 @@ function host(win){
         break
       case 'frame':
         if(t&&!t.manual&&visible&&!t.crashed&&t.id===selected){
-          const img=await t.view.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})
-          if(!img.isEmpty()&&!t.manual)return 'data:image/jpeg;base64,'+img.toJPEG(75).toString('base64')
+          if(!t.connected||t.view.webContents.isLoadingMainFrame())return null
+          try{
+            const img=await t.view.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})
+            const data=!img.isEmpty()&&img.toJPEG(80).toString('base64')
+            if(data&&!t.manual&&visible&&selected===t.id)return 'data:image/jpeg;base64,'+data
+          }catch{ /* The first compositor frame can be unavailable during navigation. */ }
         }
         return null
       case 'close':if(t)close(t);break
@@ -302,6 +328,7 @@ function host(win){
   win.once('closed',()=>{
     for(const t of [...tabs.values()])close(t)
     for(const ses of profiles.values())ses.releaseBrowser()
+    if(staging&&!staging.isDestroyed())staging.destroy()
     profileSlots.delete(slot)
   })
   return api
