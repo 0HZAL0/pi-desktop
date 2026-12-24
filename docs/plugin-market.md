@@ -41,7 +41,18 @@
 
 ## 开发与分发
 
-正式目录签名使用 `node scripts/sign-cu-market.cjs`。密钥由签名机器的 Windows 用户通过 DPAPI 加密保管，位于 `%LOCALAPPDATA%\Pi Desktop Release\plugin-signing.dpapi`，请勿上传。签名目录有效期为 30 天，到期前重新签名并更新 plugin-market 分支。保留已发布的同版本包，内容变化时须提升插件版本。
+正式目录签名使用 `node scripts/sign-cu-market.cjs`。保留已发布的同版本包，内容变化时须提升插件版本。签名密钥由当前 Windows 用户通过 DPAPI 加密保管，请勿上传。
+
+### 维护者自动续签
+
+目录的 30 天有效期限制旧清单可以被重复使用的时间。过期后暂时无法新安装或更新，已安装插件仍会验证原签名和文件完整性。普通用户无需运行以下维护任务。
+
+1. 在签名机上以持有签名密钥和 GitHub 推送权限的 Windows 用户运行 `scripts\install-market-renewal.ps1`。使用 Program Files 下的 Node.js 和 Git for Windows。安装程序将运行文件复制到 `%USERPROFILE%\.pi-desktop-release\renewal`，首次安装时从 `%LOCALAPPDATA%\Pi Desktop Release` 复制已有的加密密钥到 `%USERPROFILE%\.pi-desktop-release\plugin-signing.dpapi`，保留原件。修改维护脚本后重新运行安装程序以同步副本。
+2. Windows 计划任务 `Pi Desktop Plugin Market Renewal` 在该用户登录时及每天本地时间 10 点检查。漏跑会补执行，失败后每隔一小时重试，最多重试三次。电脑必须联网且该用户已登录，无需启动 Pi。
+3. 任务只读取独立裸仓库内的已发布文件。它核对历史、签名、插件大小和摘要。剩余有效期不超过 14 天时，从当前时间重新签发 30 天，仅向 `plugin-market` 分支推送 `market.json` 的时间和签名变更。错过到期日后仍可补签。若历史回退、内容异常或推送冲突，任务停止本次更新并记录失败。
+4. 日志位于 `%USERPROFILE%\.pi-desktop-release\renewal.log`。运行 `node scripts/renew-cu-market.cjs --probe` 可测试密钥和 Git 推送权限，预演不会修改远程分支。运行 `Disable-ScheduledTask -TaskName 'Pi Desktop Plugin Market Renewal'` 可暂停，恢复时改用 `Enable-ScheduledTask`。
+
+### 构建插件
 
 源码版只读本地开发目录。新工作区在安装主项目依赖后，用项目自带的 Node.js 24 执行以下命令。已生成目录时可直接启动桌面版。
 
