@@ -32,7 +32,10 @@ function inPlaceRequested(instruction){
   // Only explicit current-document saves may map to Ctrl+S. A missing path
   // (including a model dropping the destination) otherwise opens the picker.
   const text=instruction.normalize('NFKC')
-  if(/(?:保存|\bsave\b|ctrl\s*\+\s*s\b)[\s\S]*(?:[a-z]:[\\/]|一份|新路径|新名称)/i.test(text))return false
+  // A later, explicit open command owns its path. Keep all other paths
+  // (including a destination in the next clause) as a veto on Ctrl+S.
+  const saveText=text.replace(/(?:(?:然后|再|随后)打开|\bthen\s+open)\s*["“']?[a-z]:[\\/]/gi,'')
+  if(/(?:保存|\bsave\b|ctrl\s*\+\s*s\b)[\s\S]*(?:[a-z]:[\\/]|一份|新路径|新名称)/i.test(saveText))return false
   if(/另存|副本|备份|新文件|保留原|不(?:要)?覆盖|保存\s*(?:到|为|至)|ctrl\s*\+\s*shift\s*\+\s*s\b|\bsave\s+(?:as|to|into)\b|\b(?:copy|backup)\b|(?:don't|do not|never) overwrite/i.test(text))return false
   return /(?:原地保存|保存(?:当前|这个|原)(?:文件|文档|工作簿|表格)|\bsave (?:in place|(?:the )?(?:current|original) (?:document|file|workbook))\b|ctrl\s*\+\s*s\b)(?=\s*(?:$|[，,。.;；！!]|然后|并|后))/i.test(text)
 }

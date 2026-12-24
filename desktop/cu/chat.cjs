@@ -130,7 +130,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(result.transition)throw Object.assign(Error('需要重新观察'),{refresh:result})
     if(!['list','displays'].includes(input.action)&&selected){
       if(result.rootTitle!==undefined)selected.title=result.rootTitle
-      activeTitle=result.activeTitle??selected.title
+      else if(!result.popup&&result.updatedTitle!==undefined)selected.title=result.updatedTitle
+      activeTitle=result.activeTitle??result.updatedTitle??selected.title
       privilege=result.privilege
     }
     return result
@@ -295,7 +296,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       if(request.action!=='batch')return await runOne(request)
       if(level!=='full')return JSON.stringify({error:'批量操作仅限完全访问'})
       try{sequence.validateBatch(request.steps,remaining)}
-      catch(e){return JSON.stringify({error:e.message,dispatched:false})}
+      catch(e){return JSON.stringify({error:e.message,dispatched:false,
+        hint:'整批预检未通过，没有执行任何步骤。改用单个动作，一次只填该动作所需的参数。'})}
       if(request.steps.some(step=>step.display!==undefined&&!displays.has(step.display)))
         return JSON.stringify({error:'请先调用 displays 核实整批所用的显示器编号',dispatched:false})
       await untilResumed()

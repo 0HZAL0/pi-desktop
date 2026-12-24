@@ -43,6 +43,16 @@ test('批量动作预检整批以及剩余步数，拒绝嵌套、旧引用、�
   assert.equal(resolveControl({items:[one,one]},focus),undefined)
   assert.equal(resolveControl({items:[one],truncated:true},focus),undefined)
 })
+test('批量步骤携带无关窗口参数时，明确整批未派发并提示逐步调用',async()=>{
+  const s=fixture()
+  try{
+    const result=await s.run(batch([select,{action:'hotkey',keys:'Ctrl+A',x:0}]))
+    assert.equal(result.dispatched,false)
+    assert.match(result.error,/第 2 步/)
+    assert.match(result.hint,/单个动作/)
+    assert.equal(s.calls.length,0)
+  }finally{s.stop()}
+})
 test('每步复核控件，只回传最后一次观察，按实际步数计数并单独显示进度',async()=>{
   const s=fixture({duration:'extended'})
   try{

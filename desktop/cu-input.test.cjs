@@ -42,6 +42,7 @@ test('模型遗漏另存路径时请求选择目标，只有明确原地保存�
   }
   await assert.rejects(prepare({action:'save_as'},'保存当前文档',async()=>null),/取消/)
   assert.equal(await prepare(save,'不要修改格式，保存当前文件'),'')
+  assert.equal(await prepare(save,'保存当前文件，然后打开“D:/old.txt”，再打开“D:/report.txt”'),'')
 })
 test('否定保存指令优先于原地保存、另存路径和快捷键',async()=>{
   for(const instruction of ['修改后不保存当前文件','请勿保存当前文件','请勿直接原地保存','禁止自动保存当前文档',
@@ -101,9 +102,11 @@ test('拖动前目标区域变化时只刷新图像，不重放鼠标动作',asy
 test('限制其他权限发出前台输入或文件操作',async()=>{
   for(const level of ['read','ask','turn'])for(const action of ['hotkey','type_text','save_file','open_file','drag','scroll_at']){
     const s=mock(level)
-    await s.run({action:'select'})
-    await assert.rejects(s.run({action}),/完全访问/)
-    assert.equal(s.calls.length,2)
+    try{
+      await s.run({action:'select'})
+      await assert.rejects(s.run({action}),/完全访问/)
+      assert.equal(s.calls.length,2)
+    }finally{s.stop()}
   }
 })
 test('拖拽校验两个端点，滚动校验方向和范围，输入更新标题并清除截图引用',async()=>{

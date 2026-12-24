@@ -16,7 +16,7 @@ function make({vision,level='full',describeImage,instruction='查看 Edge '+url}
     recognize:async()=>[{text:'确认',x:4,y:5,width:10,height:10},{text:'越界',x:-1,y:10,width:10,height:6}],
     start:async({signal})=>({signal,close:async()=>{},async run(input){
       calls.push(input)
-      if(input.action==='list')return [win]
+      if(input.action==='list')return [{...win}]
       if(input.action==='tabs')return {items:[{name:'页面',ref:'t',actions:['tab_switch']}]}
       if(input.action==='tab_switch')return {items:[],dispatched:true,updatedTitle:'页面 - Edge'}
       if(input.action==='screenshot'||input.action==='web_screenshot')return {width:110,height:100,image:'local-png',ref:'shot'}
@@ -94,7 +94,7 @@ test('已有浏览器仅在唯一匹配时自动选择，切换必须使用当�
     assert.ok(JSON.parse(await s.run({action:'tab_switch',ref:'old'})).error)
     await s.run({action:'tabs'})
     assert.equal(JSON.parse(await s.run({action:'tab_switch',ref:'t'})).window,'页面 - Edge')
-    await s.run({action:'page'})
+    assert.equal(JSON.parse(await s.run({action:'page'})).window,'页面 - Edge')
     assert.deepEqual(s.calls.map(c=>c.action),['list','bind','tabs','tab_switch','page'])
   }finally{s.stop()}
 })

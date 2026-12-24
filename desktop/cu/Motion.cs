@@ -88,7 +88,7 @@ public static partial class PiWindow {
            !ScreenToClient(hwnd,ref p)||p.x<0||p.y<0||p.x>=area.right||p.y>=area.bottom)
             throw new InvalidOperationException("鼠标路径离开目标客户区或被遮挡");
     }
-    static void VerifyMotionFocus(){
+    static void VerifyMotionFocus(bool hoverOnly){
         RequireForeground();
         var klass=new StringBuilder(128);
         GetClassName(hwnd,klass,klass.Capacity);
@@ -100,7 +100,7 @@ public static partial class PiWindow {
         if(focused!=null){
             if(focused.Current.IsPassword)throw new InvalidOperationException("检测到密码控件");
             Verify(new Item{node=focused});
-            if(focused.Current.ControlType==ControlType.Edit)
+            if(!hoverOnly&&focused.Current.ControlType==ControlType.Edit)
                 throw new InvalidOperationException("请先离开文本输入框再使用持续操作");
         }
         if(focused==null&&AdminScope)throw new InvalidOperationException("无法核实管理员窗口焦点");
@@ -130,7 +130,7 @@ public static partial class PiWindow {
         }
         refs.Clear();
         expectedFocus=null;
-        VerifyMotionFocus();
+        VerifyMotionFocus(kind==3&&keys.Count==0&&!AdminScope);
         var dpi=PhysicalPixels();
         var clock=new System.Diagnostics.Stopwatch();
         bool released=false;

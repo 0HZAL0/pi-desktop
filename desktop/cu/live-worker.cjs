@@ -87,7 +87,7 @@ async function native(input){
   const {value,done}=await lines.next()
   if(done)throw Error('Windows 自动化服务未启动，请检查系统 PowerShell 和 UI Automation')
   const reply=JSON.parse(value)
-  if(reply.error)throw Error(reply.error)
+  if(reply.error&&reply.dispatched!==false)throw Error(reply.error)
   return reply
 }
 

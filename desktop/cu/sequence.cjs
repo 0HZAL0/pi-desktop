@@ -58,7 +58,7 @@ function validateBatch(steps,remaining){
     if(action==='type_text'&&/[\r\n\t]/.test(text)||['type_text','fill'].includes(action)&&/[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]/.test(text))
       throw Error('不支持此控制字符')
     if(action!=='window'&&['operation','display','x','y','width','height'].some(k=>step[k]!==undefined))
-      throw Error('批量操作不能使用坐标点击，窗口布局参数仅用于 window')
+      throw Error('第 '+(index+1)+' 步含无关窗口参数，请省略 operation、display、x、y、width、height')
     if(action!=='wait'&&(step.condition!==undefined||step.timeoutMs!==undefined))
       throw Error('请将检查条件写成独立的 wait 步骤')
   }

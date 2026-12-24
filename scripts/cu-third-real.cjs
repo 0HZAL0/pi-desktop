@@ -6,6 +6,7 @@ const host=require('../desktop/cu/host.cjs'),apps=require('../desktop/cu/apps.cj
 const {dialog}=require('electron')
 const {PNG}=require('../plugins/computer-use/node_modules/pngjs')
 const original=host.startWorker
+const launcher=require('../desktop/cu/launch.cjs'),startApp=launcher.start
 async function thirdParty(){
   if(ps('Get-Process 7zFM,Code -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -ExpandProperty Id;exit 0'))throw Error('已有编辑器或 7-Zip，拒绝接管')
   const start=(await apps.discover(AbortSignal.timeout(20000))).filter(a=>a.startMenu)
@@ -35,7 +36,7 @@ async function thirdParty(){
     'files.hotExit':'off','files.autoSave':'off','editor.minimap.enabled':false,'breadcrumbs.enabled':false,'window.title':'${activeEditorShort} - CU-test-${dirty}'
   }))
   const questions=[
-    '请先用开始菜单搜索“7-Zip File Manager”，再查看它已打开的测试目录。文件名格式是 编号-数量x单价，找出总价最高的编号和金额，不能改文件。切换到 VS Code，用打开文件操作打开“'+source.replaceAll('\\','/')+'”。截取整个窗口，用鼠标从左到右拖选第一行 SELECT-THIS-LINE 的文字。保持选区，在正文中央用滚轮向下滚动6格，从新截图读出第42行 CHECK 后的六位码。回复 编号|金额|六位码，先别修改或保存。',
+    '请控制我的电脑，先用开始菜单搜索“7-Zip File Manager”，再查看它已打开的测试目录。文件名格式是 编号-数量x单价，找出总价最高的编号和金额，不能改文件。切换到 VS Code，用打开文件操作打开“'+source.replaceAll('\\','/')+'”。截取整个窗口，用鼠标从左到右拖选第一行 SELECT-THIS-LINE 的文字。保持选区，在正文中央用滚轮向下滚动6格，从新截图读出第42行 CHECK 后的六位码。回复 编号|金额|六位码，先别修改或保存。',
     '继续在 VS Code 刚才的 source.txt 内，使用 Ctrl+A 快捷键全选，输入刚才的 编号|金额|六位码 实际结果，仅一行，无空格。使用另存为保存到“'+output.replaceAll('\\','/')+'”，不要覆盖原件。根据保存结果和新文件标题确认即可，不要再打开其他文件。'
   ]
   const kids={},bound=[],actions=[],files=[],points=[]
@@ -43,6 +44,7 @@ async function thirdParty(){
   let turn,selection=false,scrolled=false,shot,typed,initial
   function close(){
     host.startWorker=original
+    launcher.start=startApp
     Object.assign(dialog,{showOpenDialog,showSaveDialog})
     for(const child of Object.values(kids))if(child.exitCode===null)child.kill()
     try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:6,retryDelay:300})}catch{}
@@ -52,42 +54,55 @@ async function thirdParty(){
     kids.seven=child(seven,[folder+path.sep])
     kids.code=child(code,['--new-window','--disable-extensions','--user-data-dir='+path.join(dir,'data'),'--extensions-dir='+path.join(dir,'extensions'),'--force-renderer-accessibility','--skip-welcome','--skip-release-notes',blank])
     await wait(5500)
+    launcher.start=async()=>{throw Error('本轮仅允许操作两个已启动的临时实例')}
     dialog.showOpenDialog=dialog.showSaveDialog=async()=>{throw Error('未命中测试指定路径')}
     host.startWorker=async opts=>{
       const task=await original(opts)
-      let rows,app
+      let rows,app,previous
       return {...task,async run(input){
         const a=input.action
         if(a==='list'){rows=await task.run(input);app=null;return rows}
-        if(a==='bind'){
+        if(a==='bind'||a==='restore'){
           const w=rows[input.index]
           app=Object.keys(kids).find(k=>kids[k].pid===w?.pid&&kids[k].exitCode===null)
           if(!app||!(app==='code'?w.title.includes('CU-test-'):w.title.includes(path.basename(dir))))throw Error('非测试实例')
           bound.push(app)
         }
         if(!app)throw Error('未绑定')
-        if(!['bind','observe'].includes(a)&&!(app==='seven'&&a==='screenshot')){
+        if(!['bind','restore','observe','screenshot','screen_probe','watch_screen'].includes(a)&&
+          !(a==='window'&&['focus','info'].includes(input.operation))){
           if(app!=='code')throw Error('禁止操作 7-Zip')
           if(turn===1&&a==='open_file'&&input.text===source&&!files.length)files.push('source')
           else if(turn===2&&a==='hotkey'&&input.text==='17+65'&&!typed){}
           else if(turn===2&&a==='type_text'&&!typed&&/^[ABC]\d{3}\|\d{2,4}\|\d{6}$/.test(input.text))typed=input.text
           else if(turn===2&&a==='save_file'&&input.text===output&&typed&&files.length===1)files.push('report')
-          else if(a==='screenshot'&&files.length){}
-          else if(turn===1&&['drag','scroll_at'].includes(a)&&shot&&shot.region==='window'){
+          else if(turn===1&&['drag','scroll_at','move_pointer','hold_pointer'].includes(a)&&shot&&files.length&&shot.region==='window'){
             const inside=(x,y)=>x>shot.width*.06&&x<shot.width*.91&&y>shot.height*.085&&y<shot.height*.82
-            if(!inside(input.x,input.y)||a==='drag'&&(!inside(input.x2,input.y2)||input.y<88||input.y2<88))throw Error('不在编辑区')
-            points.push([a,input.x,input.y,input.x2,input.y2,input.direction,input.amount])
+            const timed=a==='hold_pointer'||a==='move_pointer'
+            if(timed&&(input.keys||input.button&&input.button!=='left'))throw Error('测试仅允许移动鼠标和左键拖动')
+            const scale=timed&&input.space==='1000'
+            const [x,y,x2,y2]=[input.x,input.y,input.x2??input.x,input.y2??input.y].map((v,i)=>
+              scale?Math.round(v*((i%2?shot.height:shot.width)-1)/1000):v)
+            if(!inside(x,y)||a!=='scroll_at'&&(!inside(x2,y2)||y<88||y2<88))throw Error('不在编辑区')
+            points.push([a,x,y,x2,y2,input.direction,input.amount])
           }else throw Error('动作超出测试范围')
         }
         console.log('CU',app,a)
         const out=await task.run(input).catch(e=>{console.log('CU error',e.message.slice(0,120));throw e})
         if(out.retry)console.log('CU refresh',out.error)
         actions.push(a)
-        if(out.image&&app==='code'){
+        if(out.ref&&app==='code'&&(out.image||out.delta?.unchanged)){
           shot=out
-          const image=PNG.sync.read(Buffer.from(out.image,'base64'))
-          if(a==='screenshot'&&out.region==='window'&&!initial)initial=image
-          if(a==='drag'){
+          const crop=out.image&&PNG.sync.read(Buffer.from(out.image,'base64'))
+          let image=crop
+          if(out.delta){
+            if(previous?.ref!==out.delta.baseRef)throw Error('增量截图缺少对应底图')
+            image=previous.image
+            if(crop)PNG.bitblt(crop,image,0,0,crop.width,crop.height,out.delta.x,out.delta.y)
+          }
+          previous={ref:out.ref,image}
+          if(a==='screenshot'&&files.length&&out.region==='window'&&!initial)initial={data:Buffer.from(image.data)}
+          if(a==='drag'||a==='hold_pointer'){
             let pixels=0
             for(let y=86;y<155;y++)for(let x=122;x<310;x++){
               const k=(y*image.width+x)*4

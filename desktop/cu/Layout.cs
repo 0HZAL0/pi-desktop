@@ -153,12 +153,21 @@ public static partial class PiWindow {
             // Keep z-order and activation unchanged. Let the owning UI thread
             // process WM_DPICHANGED and any application minimum size constraints.
             if(!SetWindowPos(hwnd,IntPtr.Zero,left,top,w,height,0x4214))return LayoutResult(true,false);
+            // Legacy DPI-virtualized windows can round a physical edge by
+            // one pixel on a different monitor, including negative origins.
+            int tolerance=op=="move"&&current!=screen.handle?1:0;
             int stable=0;
+            Box previous=new Box();
             for(int n=0;n<25;n++){
                 Thread.Sleep(60);
                 ReadyForInput();
                 var actual=Bounds();
-                if(actual.left==left&&actual.top==top&&actual.Width==w&&actual.Height==height&&MonitorFromWindow(hwnd,2)==screen.handle){
+                if(Math.Abs(actual.left-left)<=tolerance&&Math.Abs(actual.top-top)<=tolerance&&
+                   Math.Abs(actual.right-(left+w))<=tolerance&&Math.Abs(actual.bottom-(top+height))<=tolerance&&
+                   MonitorFromWindow(hwnd,2)==screen.handle){
+                    if(previous.left!=actual.left||previous.top!=actual.top||previous.right!=actual.right||previous.bottom!=actual.bottom)
+                        stable=0;
+                    previous=actual;
                     if(++stable>=2)return LayoutResult(true,true);
                 }else stable=0;
             }

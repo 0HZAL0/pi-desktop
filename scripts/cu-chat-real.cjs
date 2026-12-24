@@ -44,6 +44,12 @@ smoke.onRequest=async(body,res)=>{
     current.exposed=body.tools?.some(t=>t.function.name==='computer_use')||false
     if(!current.exposed)throw Error('tool missing')
     if(visual){
+      const last=body.messages.at(-1)
+      if(last?.role==='tool'&&typeof last.content==='string'){
+        let result
+        try{result=JSON.parse(last.content)}catch{}
+        if(result?.error||result?.stoppedAt)console.log('TOOL',String(result.error||result.reason).replaceAll(key,'[redacted]').slice(0,140))
+      }
       const images=body.messages.flatMap(m=>Array.isArray(m.content)?m.content.filter(t=>t.type==='image_url'&&t.image_url?.url?.startsWith('data:image/png;base64,')):[]).length
       current.images=Math.max(current.images||0,images)
       console.log('REQUEST',current.model,current.turn,current.requests,images)
@@ -166,9 +172,13 @@ smoke.check=async win=>{
         const messages=history.slice(offset)
         offset=history.length
         const parts=messages.filter(m=>m.role==='assistant').flatMap(m=>m.content)
-        row.calls=parts.filter(p=>p.type==='toolCall').map(p=>JSON.parse(p.arguments.params).action)
+        row.calls=parts.filter(p=>p.type==='toolCall').map(p=>{
+          const args=p.arguments
+          if(typeof args?.params!=='string')return args?.action
+          try{return JSON.parse(args.params).action}catch{return 'invalid'}
+        })
         row.reply=parts.filter(p=>p.type==='text').map(p=>p.text).join('').slice(-450)
-        row.errors=messages.filter(m=>m.role==='toolResult'&&m.tool.error).map(m=>m.tool.output?.slice(0,150))
+        row.errors=messages.filter(m=>m.role==='toolResult'&&m.tool?.error).map(m=>m.tool.output?.slice(0,150))
         row.events=record.trim().split(/\r?\n/).slice(1)
         row.verified=i===0?row.calls[0]==='select'&&row.picks===1&&!row.errors.length&&!row.failure:
           row.events.length===1&&row.events[0]==='Applied 蓝天 426'&&row.reply.includes('Applied 蓝天 426')

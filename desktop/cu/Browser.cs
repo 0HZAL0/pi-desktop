@@ -33,6 +33,7 @@ public static partial class PiWindow {
         var walker=TreeWalker.ControlViewWalker;
         var pending=new Queue<AutomationElement>();
         var documents=new List<AutomationElement>();
+        var selectedNames=new List<string>();
         var tabs=new List<object>();
         pending.Enqueue(root);
         int visited=0;
@@ -46,9 +47,14 @@ public static partial class PiWindow {
                     continue;
                 }
                 if(c.ControlType==ControlType.TabItem){
-                    if(action!="tabs"||tabs.Count>=80||!c.IsEnabled)continue;
+                    if(!c.IsEnabled)continue;
                     var selection=Pattern(node,SelectionItemPattern.Pattern) as SelectionItemPattern;
                     if(selection==null)continue;
+                    if(action=="page"){
+                        if(selection.Current.IsSelected)selectedNames.Add(c.Name);
+                        continue;
+                    }
+                    if(tabs.Count>=80)continue;
                     string token=Guid.NewGuid().ToString("N").Substring(0,12);
                     browserTabs[token]=new Item{node=node,name=c.Name};
                     tabs.Add(new {@ref=token,role="TabItem",name=Clip(c.Name,160),selected=selection.Current.IsSelected,actions=new string[]{"tab_switch"}});
@@ -62,7 +68,13 @@ public static partial class PiWindow {
         ReadyForInput();
         if(action=="tabs")return new {items=tabs,truncated=tabs.Count>=80||visited>=700,
             hint=tabs.Count==0?"浏览器未暴露标签栏，请改用窗口观察或截图":"使用 tab_switch 加当前标签 ref 切换"};
-        if(documents.Count!=1)return new {items=new object[0],error="无法唯一识别活动网页，请用窗口观察或截图"};
+        // Edge may expose the previously active document as visible even
+        // after tab selection. Only disambiguate by an exact, selected tab.
+        if(documents.Count>1&&selectedNames.Count==1&&!String.IsNullOrWhiteSpace(selectedNames[0])&&
+           pending.Count==0&&visited<700&&title.StartsWith(selectedNames[0],StringComparison.Ordinal)){
+            documents.RemoveAll(delegate(AutomationElement doc){return doc.Current.Name!=selectedNames[0];});
+        }
+        if(documents.Count!=1)return new {items=new object[0],error="无法唯一识别活动网页，请用窗口观察或截图",dispatched=false};
         var document=documents[0];
         if(document.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsPasswordProperty,true))!=null)
             throw new InvalidOperationException("敏感窗口需要用户手动处理，已暂停");

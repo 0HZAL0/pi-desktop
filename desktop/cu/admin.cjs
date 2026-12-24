@@ -26,7 +26,7 @@ async function connect(root,event,signal,minutes){
       const {value,done}=await lines.next()
       if(done)throw Error('管理员辅助进程已退出，操作结果待核对')
       const result=JSON.parse(value)
-      if(result.error)throw Error(result.error)
+      if(result.error&&result.dispatched!==false)throw Error(result.error)
       return result
     }}
   }catch(e){close();throw e}

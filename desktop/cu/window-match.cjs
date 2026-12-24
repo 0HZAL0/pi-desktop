@@ -44,7 +44,7 @@ function documentNames(text,labels){
       if(app){
         const index=base.indexOf(app)
         const rest=base.slice(index+app.length)
-        const separator=/^(?:里的|中的|的|\s+的\s+|\s+)/u.exec(rest)
+        const separator=/^(?:里的|中的|的|\s*(?:刚才|打开|当前|选中)?的\s+|\s+)/u.exec(rest)
         if(separator&&(!index||/[\s\p{Script=Han}]/u.test(base[index-1])))
           base=rest.slice(separator[0].length).trim()
       }else base=base.replace(/^(?:\p{Script=Han}+|\b(?:in|file|open|edit))\s+/iu,'')

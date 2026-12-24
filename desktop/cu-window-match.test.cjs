@@ -19,6 +19,7 @@ test('匹配中文名称、英文别名和普通软件进程，拒绝仅由模�
 test('多窗口不按顺序猜测，不对错误文件降级匹配',()=>{
   assert.equal(resolveWindow(list,'查看记事本','记事本').choose,true)
   assert.equal(resolveWindow(list,'查看记事本里的beta.txt','记事本').window,second)
+  assert.equal(resolveWindow(list,'继续在记事本 刚才的 beta.txt 内写入','记事本').window,second)
   assert.equal(resolveWindow([note],'打开记事本 beta.txt','notepad').choose,true)
   assert.equal(resolveWindow(list,'从记事本复制到写字板').choose,true)
   assert.equal(resolveWindow(list,'从记事本复制到写字板','写字板').window,word)
