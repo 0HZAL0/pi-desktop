@@ -62,6 +62,20 @@ async function main(){
     const again=(await run('list')).find(w=>w.pid===child.pid&&w.handle===choice.handle&&w.title===choice.title)
     assert.ok(again)
     await run('bind',{index:again.index})
+    // Only move the fixture window. Use its current screen and inspect all
+    // work areas without taking a desktop screenshot or moving other apps.
+    const {displays}=await run('displays')
+    assert.ok(displays.length&&displays[0].primary)
+    assert.ok(displays.every(d=>d.work.width>0&&d.work.height>0&&!('key' in d)))
+    const before=await run('window',{operation:'info'})
+    assert.ok(before.layout.verified&&!before.dispatched)
+    const centered=await run('window',{operation:'center',display:before.layout.display})
+    assert.equal(centered.layout.verified,true)
+    const {bounds,work}=centered.layout
+    assert.equal(bounds.x,work.x+Math.floor((work.width-bounds.width)/2))
+    assert.equal(bounds.y,work.y+Math.floor((work.height-bounds.height)/2))
+    assert.equal((await run('window',{operation:'minimize'})).layout.minimized,true)
+    assert.equal((await run('window',{operation:'restore'})).layout.minimized,false)
     await assert.rejects(run('screenshot',{region:'window'}),/密码控件/)
     console.log('PASS isolated existing window, password exclusion, fill, click, readback, stale ref, screenshot blocked')
   }finally{

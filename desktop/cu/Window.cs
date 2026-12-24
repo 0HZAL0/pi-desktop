@@ -48,12 +48,12 @@ public static partial class PiWindow {
         public ValuePattern edit;
         public ScrollPattern scroll;
     }
-    static void Check() {
+    static void Check(bool allowMinimized=false) {
         int pid;
         var caption=new StringBuilder(4096);
         GetWindowText(hwnd,caption,caption.Capacity);
         if(GetWindowThreadProcessId(hwnd,out pid)==0 || pid!=owner || !IsWindowVisible(hwnd) ||
-           IsIconic(hwnd) || !IsWindowEnabled(hwnd) || caption.ToString()!=title ||
+           (!allowMinimized && IsIconic(hwnd)) || !IsWindowEnabled(hwnd) || caption.ToString()!=title ||
            (hosted!=0 && Hosted(hwnd.ToInt64(),owner)!=hosted) ||
            !Automation.Compare(root,AutomationElement.FromHandle(hwnd)))
             throw new InvalidOperationException("窗口已关闭、被对话框阻挡或标题已变更，请重新选窗");
@@ -112,6 +112,7 @@ public static partial class PiWindow {
         var walker=TreeWalker.ControlViewWalker;
         queue.Enqueue(root);
         int visited=0,chars=0;
+        bool incomplete=false;
         while(queue.Count>0 && visited++<500 && rows.Count<100 && chars<10000){
             var e=queue.Dequeue();
             try{
@@ -127,11 +128,11 @@ public static partial class PiWindow {
                 chars+=Math.Min(content.Length,1800);
                 rows.Add(new { @ref=key,role=item.role,name=Clip(item.name,160),id=Clip(item.id,80),
                     value=Clip(item.value,1500),state=item.state,actions=item.actions });
-            }catch(ElementNotAvailableException){}
+            }catch(ElementNotAvailableException){incomplete=true;}
         }
         Check();
         ReadyForInput();
-        return new { items=rows,truncated=queue.Count>0 || visited>=500,dispatched=sent,point=point };
+        return new { items=rows,truncated=incomplete || queue.Count>0 || visited>=500,dispatched=sent,point=point };
     }
     static void Verify(Item old) {
         Check();
@@ -173,8 +174,9 @@ public static partial class PiWindow {
             }
             root=AutomationElement.FromHandle(hwnd);
         }
-        Check();
+        Check(action=="window");
         CheckPermission();
+        if(action=="window"&&(AllowTransfer||AdminScope))return Arrange(text,search);
         if(action=="pick_file")return PickFile(key);
         if(action=="drop_file")return DropFile(search,key,text);
         if(action=="hotkey" || action=="type_text" || action=="open_file" || action=="save_file" ||

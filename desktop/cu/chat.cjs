@@ -5,6 +5,7 @@ const launch=require('./launch.cjs')
 const apps=require('./apps.cjs')
 const visual=require('./vision.cjs')
 const input=require('./input.cjs')
+const sequence=require('./sequence.cjs')
 const fs=require('node:fs')
 const clean=s=>String(s??'').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,180)
 const labels={click:'激活控件',fill:'替换控件的全部文字',scroll:'滚动'}
@@ -13,18 +14,30 @@ function policy(level,project){
   if(project==='full'||project==='read')return project
   return levels.includes(level)?level:'ask'
 }
-function createSession({win,valid,model,open,execPath,begin,end,level='ask',admin='off',panel,status=()=>{},memory={},instruction=''},
+function createSession({win,valid,model,open,execPath,begin,end,level='ask',admin='off',duration='standard',panel,status=()=>{},memory={},instruction=''},
   {pick=choose,start=require('./host.cjs').startWorker,show=showIndicator,locate=launch.locate,registry=apps,confirm=options=>require('electron').dialog.showMessageBox(win,options)}={}){
-  let job,task,hide,timer,selected,view,busy=false,stopped=false,remaining=40
+  const limits=sequence.profiles[sequence.profile(duration)]
+  let job,task,hide,timer,selected,view,busy=false,stopped=false,remaining=limits.actions
+  let deadline,batchStep,pauseCount=0
+  function budget(){
+    return {remaining,imagesRemaining:limits.images-captures,
+      secondsRemaining:deadline?Math.max(0,Math.ceil((deadline-Date.now())/1000)):limits.minutes*60}
+  }
+  function progress(){
+    if(!stopped)controls?.progress?.({...budget(),batchStep})
+  }
   const recipient=clean(model.id)+' · '+clean(model.group||model.provider)
   let granted=false,recovering=false
   const sent=new Set()
   const launched=new Set()
+  const displays=new Set()
   let frame,captures=0,inventory,dragSource,clipboard
   let controls,waiting,release,afterPause=false,activeTitle,privilege
   function onPause(paused,reason){
     if(stopped)return
     if(paused){
+      pauseCount++
+      displays.clear()
       afterPause=true
       waiting??=new Promise(resolve=>{release=resolve})
     }else{
@@ -64,6 +77,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     }
   }
   function check(){
+    if(!stopped&&deadline&&Date.now()>=deadline)stop()
     if(stopped||!valid()||job?.signal.aborted||task?.signal.aborted){
       stop()
       throw Error('本轮电脑操作已停止，请勿重试')
@@ -74,7 +88,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     const result=await task.run({...input,target:'window'})
     check()
     if(result.transition)throw Object.assign(Error('需要重新观察'),{refresh:result})
-    if(input.action!=='list'&&selected){
+    if(!['list','displays'].includes(input.action)&&selected){
       if(result.rootTitle!==undefined)selected.title=result.rootTitle
       activeTitle=result.activeTitle??selected.title
       privilege=result.privilege
@@ -85,14 +99,16 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(!job){
       job=begin()
       job.signal.addEventListener('abort',stop,{once:true})
-      timer=setTimeout(stop,300000)
+      deadline=Date.now()+limits.minutes*60000
+      timer=setTimeout(()=>{status('本轮电脑操作已达到时长上限');stop()},limits.minutes*60000)
       const dir=await open()
       check()
-      task=await start({dir,execPath,scenario:{live:true,full:level==='full',admin:level==='full'?admin:'off'},mode:'confirm',signal:job.signal,
+      task=await start({dir,execPath,scenario:{live:true,full:level==='full',admin:level==='full'?admin:'off',minutes:limits.minutes},mode:'confirm',signal:job.signal,
         onPointer:point=>hide?.pointer(point),onStop:stop,onPause,onStatus:status})
       check()
       if(panel)controls=await panel({signal:job.signal,pause:()=>task.pause(),resume:()=>task.resume(),stop})
       check()
+      progress()
       task.monitor?.(true)
     }
   }
@@ -159,6 +175,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(!hide)hide=await show({owner:win,job,model:recipient,observe:false})
     const restore=level==='full'&&choice.minimized
     const result=await call({action:restore?'restore':'bind',index:choice.index})
+    if(restore)choice.minimized=false
     if(result.popup||afterPause)granted=false
     if(afterPause||result.privilege==='administrator')dragSource=clipboard=undefined
     afterPause=false
@@ -177,11 +194,41 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     selected=undefined
     return JSON.stringify(result)
   }
-  async function run({action,query='',ref,sourceRef,text,x,y,x2,y2,keys,path,direction,amount=1,region='window',space='pixel'}={}){
+  async function run(request={}){
     check()
     if(busy)throw Error('请等待上一步返回后再操作')
+    busy=true
+    try{
+      if(request.action==='task_status')return JSON.stringify({...budget(),paused:!!waiting,window:activeTitle})
+      if(request.action!=='batch')return await runOne(request)
+      if(level!=='full')return JSON.stringify({error:'批量操作仅限完全访问'})
+      try{sequence.validateBatch(request.steps,remaining)}
+      catch(e){return JSON.stringify({error:e.message,dispatched:false})}
+      if(request.steps.some(step=>step.display!==undefined&&!displays.has(step.display)))
+        return JSON.stringify({error:'请先调用 displays 核实整批所用的显示器编号',dispatched:false})
+      await untilResumed()
+      if(afterPause){
+        const last=selected?JSON.parse(await runOne({action:'observe'})):undefined
+        afterPause=false
+        return JSON.stringify({completed:[],stoppedAt:1,reason:'人工接管后请核实目标，整批未执行',last})
+      }
+      const startPause=pauseCount
+      const result=await sequence.executeBatch(request.steps,runOne,(index,total)=>{
+        batchStep=index+'/'+total
+        progress()
+        status('正在执行电脑操作 '+batchStep)
+      },()=>stopped||afterPause||!!waiting||startPause!==pauseCount)
+      status(result.stoppedAt?'批量操作停在第 '+result.stoppedAt+' 步':'批量操作结束，正在核对结果')
+      return JSON.stringify({...result,budget:budget()})
+    }finally{busy=false;batchStep=undefined;progress()}
+  }
+  async function runOne(step){
+    let {action,query='',ref,sourceRef,text,x,y,x2,y2,keys,path,direction,amount=1,region='window',space='pixel'}=step
+    check()
     if(typeof query!=='string'||query.length>100)throw Error('搜索词过长')
-    if(--remaining<0){stop();throw Error('本轮电脑操作次数已达上限')}
+    if(remaining<=0){stop();throw Error('本轮电脑操作次数已达上限')}
+    remaining--
+    progress()
     if(action==='hotkey'){
       if(level!=='full')throw Error('快捷键仅限完全访问')
       let mapped
@@ -194,9 +241,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     // a fresh selection, never replay the proposed action or reuse an old ref.
     const resumeInput=!selected&&level==='full'&&memory.window&&(action==='screenshot'||input.actions.includes(action))&&
       /继续|刚才|上一步|同一窗口|continue|same window/i.test(instruction)&&resolveWindow([memory.window],instruction).window
-    if(!selected&&!resumeInput&&!['select','switch','find_apps','search_start'].includes(action)&&!(action==='observe'&&memory.window))
+    if(!selected&&!resumeInput&&!['select','switch','find_apps','search_start','displays'].includes(action)&&!(action==='observe'&&memory.window))
       throw Error('本轮尚未选窗，未执行任何操作。请调用 select 重新选窗授权，再使用新返回的控件引用。')
-    busy=true
     let dispatched=false,newSignature
     function record(signature){
       if(!sent.has(signature))newSignature=signature
@@ -213,6 +259,48 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         afterPause=false
       }
       if(resumeInput)view=await select('',false,true)
+      if(batchStep&&view?.popup&&!['select','switch','observe','wait'].includes(action))
+        return JSON.stringify({error:'当前为弹窗，请先核实其用途，未派发操作',popup:true,dispatched:false})
+      if(action==='displays'){
+        if(level!=='full')return JSON.stringify({error:'显示器信息仅限完全访问'})
+        await initialize()
+        const screens=await call({action})
+        displays.clear()
+        for(const screen of screens.displays)displays.add(screen.display)
+        return JSON.stringify(screens)
+      }
+      if(selected?.minimized&&!['window','select','switch','find_apps','search_start'].includes(action))
+        return JSON.stringify({error:'目标已最小化，请先用 window restore 还原'})
+      if(action==='window'){
+        if(level!=='full')return JSON.stringify({error:'窗口管理仅限完全访问'})
+        try{sequence.validateLayout(step)}catch(e){return JSON.stringify({error:e.message,dispatched:false})}
+        const {operation,display,width,height}=step
+        if(display!==undefined&&!displays.has(display))return JSON.stringify({error:'请先用 displays 核实显示器编号',dispatched:false})
+        if(selected.minimized&&!['info','restore'].includes(operation))return JSON.stringify({error:'请先还原最小化窗口'})
+        const signature=JSON.stringify([selected.handle,action,operation,display,x,y,width,height])
+        dispatched=operation!=='info'
+        if(dispatched&&recovering&&sent.has(signature))throw Error('恢复时发现重复的窗口操作，请先核对')
+        if(dispatched)record(signature)
+        frame=undefined
+        view=await call({action,operation,display,x,y,width,height})
+        if(view.layout)selected.minimized=view.layout.minimized
+        if(view.error&&!view.dispatched&&newSignature)sent.delete(newSignature)
+        return JSON.stringify({app:selected.app,window:activeTitle??selected.title,...view})
+      }
+      if(action==='wait'){
+        try{sequence.validateWait(step)}catch(e){return JSON.stringify({error:e.message,dispatched:false})}
+        frame=undefined
+        view=await sequence.waitFor(step,filter=>call({action:'observe',query:filter}),job.signal)
+        check()
+        return JSON.stringify({app:selected.app,window:activeTitle??selected.title,...view,
+          ...level==='read'?{items:view.items.map(i=>({...i,actions:[],ref:null})),readOnly:true}:{}})
+      }
+      if(batchStep&&sequence.controls.includes(action)&&!ref){
+        frame=undefined
+        view=await call({action:'observe',query:(step.controlId||step.name).slice(0,100)})
+        ref=sequence.resolveControl(view,step)
+        if(!ref||view.popup)return JSON.stringify({...view,error:'无法唯一核实批量操作控件，未执行此步',dispatched:false})
+      }
       if(privilege==='administrator'&&['open_file','save_file','save_as','copy','cut','paste','paste_plain','pick_file','drop_file'].includes(action))
         return JSON.stringify({error:'管理员窗口不支持文件、剪贴板和跨窗口拖放操作，请交给用户处理'})
       if(action==='find_apps'||action==='search_start'){
@@ -266,7 +354,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(level!=='full')throw Error('截图及坐标操作仅限完全访问模式')
         if(!model.input?.includes('image'))return JSON.stringify({error:'当前模型没有图片输入能力，请使用控件操作或切换视觉模型'})
         if(!['window','top_left','top_right','bottom_left','bottom_right'].includes(region))throw Error('截图区域无效')
-        if(captures>=8&&action!=='drop_file')throw Error('本轮截图已达上限')
+        if(captures>=limits.images&&action!=='drop_file')throw Error('本轮截图已达上限')
         if(coordinate){
           if(!frame||frame.ref!==ref)return JSON.stringify({error:'请先截图，再使用最新截图的 ref'})
           const coords=action==='drag'?[x,y,x2,y2]:[x,y]
@@ -294,7 +382,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(shot.retry){
           if(newSignature)sent.delete(newSignature)
           dispatched=false
-          if(captures>=8)return JSON.stringify({error:'截图已失效，未派发操作。本轮截图已达上限'})
+          if(captures>=limits.images)return JSON.stringify({error:'截图已失效，未派发操作。本轮截图已达上限'})
           // The worker did not dispatch any input. Return a new frame in the
           // same turn so the model can locate the target again.
           const {image:replacement,...next}=await call({action:'screenshot',region:shot.region||region})
@@ -333,7 +421,9 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(recovering&&sent.has(signature))throw Error('恢复时检测到重复输入，请核对窗口')
         record(signature)
         dispatched=true
+        const previousTitle=activeTitle
         const {updatedTitle,...after}=await call({action,text:value})
+        if(batchStep&&updatedTitle!==undefined&&updatedTitle!==previousTitle)after.titleChanged=true
         if(updatedTitle&&!after.popup)selected.title=updatedTitle
         view=after
         if(action==='copy'||action==='cut'){
@@ -395,12 +485,13 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         memory.window=selected
         privilege=view.privilege
         activeTitle=view.activeTitle??selected.title
+        if(view.transition==='minimized')selected.minimized=true
         granted=afterPause=false
         frame=clipboard=dragSource=undefined
         if(view.uncertain)recovering=true
-        const message=({popup:'已切换到所属弹窗',returned:'已返回原窗口',title:'窗口标题已变化',
+        const message=({popup:'已切换到所属弹窗',returned:'已返回原窗口',title:'窗口标题已变化',minimized:'窗口已最小化，请先用 window restore 还原',
           resumed:'人工接管结束',refreshed:'原控件已失效'})[view.transition]||'窗口已更新'
-        status(message+'，已重新读取控件')
+        status(message+(view.transition==='minimized'?'':'，已重新读取控件'))
         return JSON.stringify({app:selected.app,window:activeTitle,...view,
           hint:message+'，旧引用已失效。'+(view.uncertain?'上一步是否生效待核对，禁止重复执行。':'请求动作未派发。')+
             '根据新界面判断下一步，敏感确认交给用户。',
@@ -409,7 +500,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       stop()
       if(dispatched)throw Error('操作结果待核对，禁止重放。'+e.message)
       throw e
-    }finally{busy=false}
+    }
   }
   return {run,stop,recover(){recovering=true}}
 }

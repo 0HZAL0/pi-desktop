@@ -7,6 +7,8 @@ const guard=require(path.resolve('guard.cjs'))
 const send=data=>{if(process.connected)process.send(data,()=>{})}
 const {setTimeout:delay}=require('node:timers/promises')
 const admin=require('./admin.cjs')
+const {validateLayout}=require('./sequence.cjs')
+let minutes,displayKeys=new Map()
 let watcher,root,scope,adminPolicy,timeout,wake,epoch=0,refresh=false,resumeQueued=false
 const lifetime=new AbortController()
 const bridges=new Map()
@@ -26,7 +28,7 @@ const script=String.raw`
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
-$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs'){
+$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Layout.cs'){
   [IO.File]::ReadAllText([IO.Path]::Combine($env:PI_WINDOW_SOURCE,$file))
 }
 Add-Type -TypeDefinition ($sources -join [Environment]::NewLine) -ReferencedAssemblies @(
@@ -38,7 +40,9 @@ Add-Type -TypeDefinition ($sources -join [Environment]::NewLine) -ReferencedAsse
 while ($null -ne ($line=[Console]::ReadLine())) {
   try {
     $r=ConvertFrom-Json -InputObject $line
-    if($r.action -eq 'probe'){
+    if($r.action -eq 'displays'){
+      $result=[PiWindow]::Displays()
+    }elseif($r.action -eq 'probe'){
       $result=[PiWindow]::Probe($r.handle,$r.pid)
       if($r.childPid -and ([PiWindow]::Hosted($r.handle,$r.pid) -ne $r.childPid -or [PiWindow]::Integrity($r.childPid) -ne $result.integrity)){
         throw '托管应用的进程或权限不一致'
@@ -86,6 +90,7 @@ function deadline(ms=25000){
 function pauseChanged(paused,reason){
   if(paused){
     epoch++
+    displayKeys.clear()
     refresh=true
     visual?.invalidate()
     deadline(0)
@@ -152,7 +157,7 @@ async function authorize(){
     watcher.arm(false)
     deadline(120000)
     send({type:'status',message:'检测到管理员窗口，请在 Windows 中确认授权并核对应用路径'})
-    try{bridges.set(key,await admin.connect(root,watcher.name,lifetime.signal))}
+    try{bridges.set(key,await admin.connect(root,watcher.name,lifetime.signal,minutes))}
     catch(e){throw Object.assign(e,{denied:true})}
     finally{watcher.arm(true);deadline()}
     send({type:'status',message:'已授权此管理员窗口，随时可以接管'})
@@ -197,6 +202,12 @@ async function dispatch(input){
   if(require('./vision.cjs').actions.includes(input.action)||input.action==='drop_file'&&input.x!==undefined)
     return visual.act(selected,input)
   visual.invalidate()
+  if(input.action==='window'){
+    validateLayout(input)
+    const {operation,display=0,x=-1,y=-1,width=-1,height=-1}=input
+    if(display&&!displayKeys.has(display))return {items:[],error:'请先调用 displays 并使用当前显示器编号',dispatched:false}
+    return route(selected,{action:'window',text:[operation,display,x,y,width,height].join(','),query:displayKeys.get(display)})
+  }
   return route(selected,input)
 }
 async function run(input){
@@ -204,6 +215,11 @@ async function run(input){
     throw Error('仅完全访问允许此操作')
   await ready()
   if(input.action==='list')return list()
+  if(input.action==='displays'){
+    const {displays}=await native({action:'displays'})
+    displayKeys=new Map(displays.map(d=>[d.display,d.key]))
+    return {displays:displays.map(({key,...screen})=>screen),units:'物理像素。窗口坐标相对 work 左上角，截图操作仍使用图内坐标。'}
+  }
   const binding=input.action==='bind'||input.action==='restore'
   if(binding){
     if(!rows?.[input.index])throw Error('没有可用目标')
@@ -214,11 +230,16 @@ async function run(input){
   }
   if(!root)throw Error('没有已授权窗口')
   let attempted=false
-  const write=!['bind','observe','screenshot'].includes(input.action)
+  const write=!['bind','observe','screenshot'].includes(input.action)&&!(input.action==='window'&&input.operation==='info')
   for(let attempt=0;attempt<3;attempt++){
     const start=epoch
     try{
       const next=await probe()
+      if(next.minimized&&!binding&&(refresh||input.action!=='window')){
+        visual.invalidate()
+        refresh=false
+        return describe({items:[],transition:'minimized',uncertain:attempted&&write,dispatched:attempted&&write?null:false})
+      }
       if(!scope){
         await authorize()
         target(next)
@@ -280,6 +301,7 @@ process.on('message',async({type,id,input,scenario,enabled})=>{
       const c=await import(pathToFileURL(path.resolve('node_modules/@trycua/cua-driver/dist/index.js')).href)
       driver=c.CuaDriver.create()
       full=scenario?.full===true
+      minutes=[15,30].includes(scenario?.minutes)?scenario.minutes:5
       adminPolicy=full&&['ask','turn'].includes(scenario.admin)?scenario.admin:'off'
       visual=require('./vision.cjs').vision(c,driver,require(path.resolve('node_modules/pngjs')).PNG,send,
         w=>route(w,{action:'visual'}),(w,action,text,query)=>route(w,{action,text,query}),guardDispatch)

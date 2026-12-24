@@ -100,6 +100,12 @@ const pluginStore=(()=>{
           const hint=el('p','plugin-description')
           const admin=formSelect('管理员应用',[['off','关闭'],['ask','每次选窗时授权'],['turn','本轮复用同一窗口授权']],'off')
           const adminHint=el('p','plugin-description')
+          const duration=formSelect('单轮电脑操作上限',[
+            ['standard','标准 · 5 分钟 / 40 步 / 8 张截图'],
+            ['extended','扩展 · 15 分钟 / 120 步 / 24 张截图'],
+            ['long','长任务 · 30 分钟 / 240 步 / 48 张截图']
+          ],'standard')
+          duration.disabled=true
           admin.disabled=true
           const scope=el('strong','','电脑操作权限')
           const forget=button('unlink','解除当前窗口绑定',async()=>{
@@ -107,12 +113,16 @@ const pluginStore=(()=>{
           })
           forget.hidden=true
           level.disabled=true
-          box.append(scope,level,hint,el('strong','','管理员应用'),admin,adminHint,forget)
+          box.append(scope,level,hint,el('strong','','管理员应用'),admin,adminHint,
+            el('strong','','单轮电脑操作上限'),duration,
+            el('p','plugin-description','批量操作逐步计数，等待和暂停计入时长。长任务可能增加模型费用。'),forget)
           const render=s=>{
             forget.hidden=!s.bound
             forget.disabled=item.active
             level.disabled=item.active||s.locked
             level.value=s.level
+            duration.value=s.duration||'standard'
+            duration.disabled=item.active||s.mode===1
             admin.value=s.admin||'off'
             admin.disabled=item.active||s.mode===1||s.level!=='full'||!s.adminAvailable
             adminHint.textContent=s.level!=='full'?'仅完全访问可使用管理员应用。':
@@ -123,6 +133,12 @@ const pluginStore=(()=>{
           }
           const loadLevel=()=>call('computerSettings').then(render).catch(e=>{hint.textContent=providerError(e)})
           void loadLevel()
+          duration.onchange=async()=>{
+            const value=duration.value
+            duration.disabled=true
+            try{render(await call('setComputerDuration',value))}
+            catch(e){await loadLevel();message.textContent=providerError(e)}
+          }
           admin.onchange=async()=>{
             const value=admin.value
             admin.disabled=true

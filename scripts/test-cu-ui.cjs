@@ -48,6 +48,10 @@ async function checkSessionLock(js,wait){
   assert.equal((await actions.computerSettings()).level,'turn')
   assert.equal(config.library.cuChatLevel,'read')
   assert.equal(config.library.cuCodeLevel,'turn')
+  assert.equal((await actions.computerSettings()).duration,'standard')
+  assert.equal((await actions.setComputerDuration('long')).duration,'long')
+  assert.equal(config.library.cuChatDuration,'extended')
+  assert.equal(config.library.cuCodeDuration,'long')
   const previous=dialog.showMessageBox
   let checked=false
   dialog.showMessageBox=async(win,options)=>{
@@ -75,7 +79,7 @@ dialog.showMessageBox=async(win,options)=>options?.title==='插件市场'?{respo
 const toggle=op=>windows[0].pool.actions.pluginAction({id:'computer-use',op})
 async function checkPermissionCleanup(){
   const {config,pool}=windows[0]
-  const saved={cuChatLevel:'full',cuCodeLevel:'full',cuChatAdmin:'turn',cuCodeAdmin:'ask'}
+  const saved={cuChatLevel:'full',cuCodeLevel:'full',cuChatAdmin:'turn',cuCodeAdmin:'ask',cuChatDuration:'extended',cuCodeDuration:'long'}
   const disk=()=>JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'library.json'),'utf8'))
   Object.assign(config.library,saved)
   config.save()
@@ -100,6 +104,7 @@ async function checkPermissionCleanup(){
     const settings=await pool.actions.computerSettings()
     assert.equal(settings.configured,'ask')
     assert.equal(settings.admin,'off')
+    assert.equal(settings.duration,'standard')
   }finally{marketResponse=1}
 }
 smoke.check=async win=>{
@@ -215,6 +220,10 @@ smoke.check=async win=>{
     await wait(setting)
     await js("(()=>{const s="+setting+";s.value='read';s.dispatchEvent(new Event('change'))})()")
     await wait(setting+"?.value==='read'")
+    const duration="document.querySelector('.plugin-store select[aria-label=单轮电脑操作上限]:enabled')"
+    await wait(duration)
+    await js("(()=>{const s="+duration+";s.value='extended';s.dispatchEvent(new Event('change'))})()")
+    await wait(duration+"?.value==='extended'")
     await js("modal.close()")
     assert.equal((await windows[0].pool.actions.computerSettings()).level,'read')
     assert.equal(await js("by('permission').hidden"),true)

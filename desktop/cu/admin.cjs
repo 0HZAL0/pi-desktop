@@ -7,10 +7,10 @@ const available=()=>process.platform==='win32'&&process.arch==='x64'&&fs.existsS
 
 // One bridge per authorized top-level window. Only the host chooses scope,
 // executable and arguments. No model input is passed to ShellExecute.
-async function connect(root,event,signal){
+async function connect(root,event,signal,minutes){
   signal.throwIfAborted()
   if(!available())throw Error('当前版本未包含 x64 管理员辅助程序，无法操作管理员应用')
-  const child=spawn(exe,['--bridge',String(root.pid),String(root.windowId),event,root.birth],
+  const child=spawn(exe,['--bridge',String(root.pid),String(root.windowId),event,root.birth,String(minutes)],
     {cwd:path.dirname(exe),windowsHide:true,stdio:['pipe','pipe','ignore']})
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
   const close=()=>{if(!child.killed)child.kill()}

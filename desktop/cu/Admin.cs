@@ -17,7 +17,8 @@ internal static class Admin {
     static void Bridge(string[] args){
         int pid=int.Parse(args[1]);
         long handle=long.Parse(args[2]);
-        Require(pid>0 && handle>0 && Regex.IsMatch(args[3],@"^Local\\PiCU-[a-f0-9-]{36}$"));
+        int minutes=int.Parse(args[5]);
+        Require((minutes==5||minutes==15||minutes==30)&&pid>0 && handle>0 && Regex.IsMatch(args[3],@"^Local\\PiCU-[a-f0-9-]{36}$"));
         var scope=PiWindow.Probe(handle,pid);
         Require(scope.integrity>=0x3000 && scope.integrity<0x4000 && scope.birth==args[4]);
         string pipe="PiCU-"+Guid.NewGuid().ToString("N");
@@ -25,7 +26,7 @@ internal static class Admin {
         acl.SetAccessRuleProtection(true,false);
         acl.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,PipeAccessRights.FullControl,AccessControlType.Allow));
         using(var channel=new NamedPipeServerStream(pipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,8192,8192,acl)){
-            string command="--target "+Process.GetCurrentProcess().Id+" "+pipe+" "+pid+" "+handle+" "+args[3]+" "+scope.birth;
+            string command="--target "+Process.GetCurrentProcess().Id+" "+pipe+" "+pid+" "+handle+" "+args[3]+" "+scope.birth+" "+minutes;
             var start=new ProcessStartInfo(Self(),command){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(Self())};
             using(var child=Process.Start(start)){
                 Require(child!=null);
@@ -61,6 +62,8 @@ internal static class Admin {
             case "fill":case "type_text":
                 Require(text.Length>0 && !Regex.IsMatch(text,@"[\x00-\x1f\u202a-\u202e\u2066-\u2069]"));break;
             case "scroll":Require(text=="up"||text=="down");break;
+            case "window":
+                Require(Regex.IsMatch(text,@"\A(?:info|focus|minimize|maximize|restore|left|right|top|bottom|center|move|resize|place),[0-9]{1,2}(?:,(?:-1|[0-9]{1,5})){4}\z"));break;
             case "hotkey":
                 Require(Regex.IsMatch(text,@"^(?:9|13|27|32|3[3-9]|40|8|46|113|114|116|17\+(?:65|70|90|89)|(?:17\+)?16\+(?:9|3[3-9]|40))$"));break;
             case "pointerInput":
@@ -99,7 +102,9 @@ internal static class Admin {
             Require(!Regex.IsMatch(app.ProcessName,@"^(?:consent|lsass|winlogon|logonui|credentialuibroker|services|cmd|pwsh|powershell|windowsterminal|conhost|regedit|mmc|taskmgr|msiexec|explorer)$",RegexOptions.IgnoreCase));
             PiWindow.Watch(args[5]);
             PiWindow.AdminScope=true;
-            var deadline=DateTime.UtcNow.AddMinutes(6);
+            int minutes=int.Parse(args[7]);
+            Require(minutes==5||minutes==15||minutes==30);
+            var deadline=DateTime.UtcNow.AddMinutes(minutes+1);
             using(var timer=new System.Threading.Timer(delegate(object state){
                 try{if(parent.HasExited||app.HasExited||DateTime.UtcNow>deadline)Environment.Exit(2);}
                 catch{Environment.Exit(2);}
@@ -107,7 +112,7 @@ internal static class Admin {
                 string caption=Regex.Replace(target.parentTitle,@"[\p{Cc}\p{Cf}]"," ");
                 string detail="允许 Pi 在当前任务中读取和操作此管理员窗口及其同进程弹窗？\n\n"+
                     app.MainModule.FileName+"\nPID "+pid+" · 窗口 "+handle+"\n"+caption.Substring(0,Math.Min(caption.Length,120))+
-                    "\n\n模型可接收控件内容及请求的截图，执行点击和键盘输入。这可能修改系统设置。只允许你信任的任务。";
+                    "\n\n本轮最长 "+minutes+" 分钟。模型可接收控件内容及请求的截图，调整窗口、点击和输入。这可能修改系统设置。只允许你信任的任务。";
                 Require(MessageBox(IntPtr.Zero,detail,"Pi Desktop · 管理员窗口授权",0x00050134)==6);
                 var reader=new StreamReader(channel,utf);
                 var writer=new StreamWriter(channel,utf){AutoFlush=true};
@@ -119,9 +124,9 @@ internal static class Admin {
     }
     [STAThread] static int Main(string[] args){
         try{
-            if(args.Length==5 && args[0]=="--bridge"){
+            if(args.Length==6 && args[0]=="--bridge"){
                 Bridge(args);
-            }else if(args.Length==7 && args[0]=="--target")Serve(args);
+            }else if(args.Length==8 && args[0]=="--target")Serve(args);
             else return 1;
             return 0;
         }catch(Exception){return 2;}
