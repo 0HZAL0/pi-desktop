@@ -2,6 +2,17 @@ const http=require('node:http')
 const {randomUUID}=require('node:crypto')
 const {address,safe}=require('./actions.cjs')
 const {clean}=require('./page.cjs')
+const elementRef=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+function sanitizeReply(data,op){
+  if(op!=='read')return {dispatched:data?.dispatched===true}
+  const text=clean(data?.text).slice(0,4000),elements=[]
+  for(const item of Array.isArray(data?.elements)?data.elements:[]){
+    if(elements.length>=80)break
+    if(typeof item?.ref!=='string'||!elementRef.test(item.ref))continue
+    elements.push({ref:item.ref,label:clean(item.label).slice(0,80)})
+  }
+  return {text,elements}
+}
 function bridge(win,policy){
   let server,owner,token,origin,last=0,port,listed=[]
   const pending=new Map(),approved=new Map()
@@ -31,7 +42,7 @@ function bridge(win,policy){
           if(reply&&pending.has(reply.id)){
             const x=pending.get(reply.id);pending.delete(reply.id)
             if(!approved.has(x.cmd.tab)||reply.error)x.reject(Error('标签变化、敏感页面或未获授权，请复核'))
-            else x.resolve({untrusted:clean(JSON.stringify(reply.data)).slice(0,12000)})
+            else x.resolve({untrusted:sanitizeReply(reply.data,x.cmd.op)})
           }
           const x=[...pending.values()].find(x=>!x.sent&&x.valid()&&approved.get(x.cmd.tab)===x.cmd.url)
           if(x)x.sent=true
@@ -66,6 +77,7 @@ function bridge(win,policy){
     if(a.action==='external_import')return {url}
     if(write){
       if(!['click','fill'].includes(a.text))throw Error('仅支持点击和填写')
+      if(!elementRef.test(a.ref))throw Error('请先读取外部页面获取有效的元素引用')
       await policy.ask(t,'write',url,'外部标签 · '+a.text,true)
       if(!ctx.valid()||approved.get(a.tab)!==url||ctx.owner!==owner)throw Error('标签授权已变化')
     }
@@ -79,4 +91,4 @@ function bridge(win,policy){
   win.once('closed',stop)
   return {ui,run,stop,forget:id=>{if(id===owner)stop()}}
 }
-module.exports={bridge}
+module.exports={bridge,sanitizeReply}

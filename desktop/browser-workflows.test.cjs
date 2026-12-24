@@ -10,6 +10,42 @@ const {registry}=require('./browser/files.cjs')
 const {report}=require('./browser/delivery.cjs')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 
+test('外部页面保留可操作的 UUID，清理网页文本并丢弃未知字段',()=>{
+  const {sanitizeReply}=require('./browser/external.cjs')
+  const ref=require('node:crypto').randomUUID()
+  const data={text:'token=private',elements:[{ref,label:'user@example.org',html:'private'},{ref:'fake',label:'private'}]}
+  const result=sanitizeReply(data,'read')
+  assert.deepEqual(result.elements,[{ref,label:'[已隐藏]'}])
+  assert.doesNotMatch(JSON.stringify(result),/private|example\.org/)
+  assert.deepEqual(sanitizeReply({dispatched:true,text:'private'},'fill'),{dispatched:true})
+})
+
+test('下载正文的下一页偏移同时适用于主模型和独立任务',async()=>{
+  const {Type}=await import('typebox')
+  let tool
+  require('./browser/tool.cjs').register({registerTool:x=>{tool=x}},Type)
+  const schema=tool.parameters.properties
+  assert.equal(schema.x.maximum,10000)
+  assert.equal(schema.index.minimum,0)
+  const file=path.join(os.tmpdir(),'pi-pages-'+require('node:crypto').randomUUID()+'.txt')
+  const files=registry(null,[],new Map())
+  fs.writeFileSync(file,'abc '.repeat(33000)+'final-page',{flag:'wx'})
+  try{
+    const ref=files.register('owner',file,'下载')
+    for(const index of [0,120000]){
+      const page=await files.run({action:'read_download',ref,index},{owner:'owner'})
+      assert.equal(page.next,index+12000)
+      assert.ok(page.next<=schema.index.maximum)
+      const input=parse(JSON.stringify({action:'read_download',ref,index:page.next}),['read_download'])
+      const next=await files.run(input,{owner:'owner'})
+      if(index)assert.match(next.untrusted,/final-page/)
+      else assert.equal(next.next,24000)
+    }
+    for(const index of [-1,1.5,Number.MAX_SAFE_INTEGER+1])
+      assert.throws(()=>parse(JSON.stringify({action:'read_download',index}),['read_download']))
+  }finally{fs.unlinkSync(file)}
+})
+
 test('执行计划拒绝未知动作、越界坐标与不合法文件引用',()=>{
   const ops=['click','observe']
   for(const x of [{action:'shell'},{action:'click',x:1e9},{action:'click',refs:[3]}])

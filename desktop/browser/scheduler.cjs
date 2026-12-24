@@ -31,7 +31,8 @@ function parse(raw,ops){
   try{x=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g,''))}catch{throw Error('模型 JSON 格式异常')}
   if(!x||typeof x!=='object'||!x.summary&&!ops.includes(x.action))throw Error('模型动作格式异常')
   for(const k of ['text','url','ref','summary','until','frame','tab'])if(x[k]!=null&&(typeof x[k]!=='string'||x[k].length>4096))throw Error('参数格式异常')
-  for(const k of ['x','y','x2','y2','width','height','timeout','index','after','status'])if(x[k]!=null&&(!Number.isInteger(x[k])||Math.abs(x[k])>120000))throw Error('数值格式异常')
+  if(x.index!==undefined&&(!Number.isSafeInteger(x.index)||x.index<0))throw Error('索引或文件偏移无效')
+  for(const k of ['x','y','x2','y2','width','height','timeout','after','status'])if(x[k]!=null&&(!Number.isInteger(x[k])||Math.abs(x[k])>120000))throw Error('数值格式异常')
   if(x.refs&&(!Array.isArray(x.refs)||x.refs.length>20||x.refs.some(v=>typeof v!=='string')))throw Error('文件引用格式异常')
   if(x.devices&&(!Array.isArray(x.devices)||x.devices.length>8||x.devices.some(v=>typeof v!=='string')))throw Error('设备格式异常')
   return x

@@ -5,6 +5,12 @@ const {address,safe}=require('./actions.cjs')
 const {seal,unseal,locator,redact}=require('./state.cjs')
 const {mutations,budget,classify,digest,decide}=require('./scheduler.cjs')
 const terminal=j=>['已完成','已取消'].includes(j.status)
+// This state lives only until the same action is dispatched or abandoned.
+function sameTarget(d,t){
+  return d&&d.tab===t.id&&d.version===t.version&&d.epoch===t.epoch&&d.url===t.view.webContents.getURL()
+}
+// These handlers revalidate their own document-bound references before dispatch.
+const preflightActions=new Set(['invoke','body','responsive','thumbnail','export_asset','export_assets','manifest'])
 function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
   const all=new Map(),d=policy.data,pending=new Set()
   const checkpoints=d.jobs??=[]
@@ -99,12 +105,29 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
         j.pending={action:a.action,key,at:Date.now()};persist(j)
       }
       let r
+      const deferred=j.deferred
+      const retrying=deferred?.input===a
+      if(retrying&&!sameTarget(deferred,j.t)){
+        j.deferred=j.pending=null
+        throw Error('授权目标已变化，请重新观察')
+      }
+      // Re-observing the same target may itself need the pending read grant.
+      // Never expose write or upload grants to this intermediate observation.
+      const checking=a.action==='observe'&&sameTarget(deferred,j.t)
+      const tickets=retrying?deferred.tickets:checking?
+        new Map([...deferred.tickets].filter(([,ticket])=>ticket.type==='read')):new Map()
+      let keep=false
       try{
-        r=await execute(j.t,a,{mode:j.mode,owner:j.owner,folder:j.folder,run:j.id,valid,signal})
+        r=await execute(j.t,a,{mode:j.mode,owner:j.owner,folder:j.folder,run:j.id,valid,signal,tickets})
       }catch(e){
         if(e.beforeDispatch)j.pending=null
-        if(j.permission&&e.beforeDispatch&&a.ref&&a.ref.startsWith(j.t.prefix+'-'))j.deferred={input:a,version:j.t.version,epoch:j.t.epoch,tab:j.t.id}
+        if(j.permission&&e.beforeDispatch&&valid()&&(preflightActions.has(a.action)||a.ref?.startsWith(j.t.prefix+'-'))){
+          j.deferred={input:a,version:j.t.version,epoch:j.t.epoch,tab:j.t.id,url:j.t.view.webContents.getURL(),tickets}
+          keep=true
+        }
         throw e
+      }finally{
+        if(retrying&&!keep)j.deferred=null
       }
       guard()
       j.url=j.t.view.webContents.getURL()||j.url
@@ -127,12 +150,12 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     let failures=0,repeat=0,previous='',next=j.fresh?{action:'open',url:j.url}:j.t.crashed?{action:'recover'}:{action:'observe'}
     try{
       if(j.deferred){
-        const {input,epoch,version,tab}=j.deferred
-        j.deferred=null
-        if(j.t.epoch===epoch&&j.t.version===version&&j.t.id===tab&&!j.fresh&&!j.t.uncertain){
+        const {input}=j.deferred
+        if(sameTarget(j.deferred,j.t)&&!j.fresh&&!j.t.uncertain){
           const observed=await observe()
-          if(observed.elements?.some(x=>x.ref===input.ref))next=input
+          if(sameTarget(j.deferred,j.t)&&(preflightActions.has(input.action)||observed.elements?.some(x=>x.ref===input.ref)))next=input
         }
+        if(next!==input)j.deferred=null
       }
       while(valid()){
         let state
@@ -190,7 +213,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
   function cancel(j){
     if(!j||terminal(j))return
     j.status='已取消';j.controller?.abort('已取消');pending.delete(j.id)
-    j.plan=null
+    j.plan=j.deferred=j.permission=null
     for(const x of j.pages){x.version++;if(x.busy&&!x.view.webContents.isDestroyed())x.view.webContents.stop();x.job=null}
     persist(j);notify(j,true)
   }
@@ -210,7 +233,12 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     if(j.running)throw Error('请等待当前步骤结束')
     if(a.cmd==='extend'){j.budget.steps+=d.steps;j.budget.requests+=d.requests;j.budget.ms+=d.minutes*60000}
     if(a.cmd==='approve'&&j.permission){
-      policy.approve(j.t,j.permission,a.scope)
+      if(j.deferred&&!sameTarget(j.deferred,j.t)){
+        j.deferred=j.permission=null
+        j.status='待复核';persist(j);notify(j)
+        throw Error('授权目标已变化，请重新观察')
+      }
+      policy.approve(j.t,j.permission,a.scope,j.deferred?.tickets)
       j.permission=null
       if(j.fresh)j.t.uncertain=false
       if(j.pending){persist(j);notify(j);return}

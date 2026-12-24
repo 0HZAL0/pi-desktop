@@ -1,5 +1,5 @@
 window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
-  const $=s=>panel.querySelector(s),root=$('.wb-library'),settings=$('.wb-settings')
+  const $=s=>panel.querySelector(s),settings=$('.wb-settings'),root=settings.querySelector('.wb-library')
   const make=(parent,tag,text='')=>{
     const el=document.createElement(tag)
     el.textContent=text

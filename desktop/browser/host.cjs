@@ -63,6 +63,8 @@ function host(win){
     if(t.job?.running)t.job.controller?.abort('等待交还')
     else if(t.job?.status==='排队中')t.job.status='等待交还'
     t.cleanup?.();t.clearDev?.()
+    if(t.job)t.job.deferred=t.job.permission=null
+    t.ticket=null;t.actionTickets?.clear()
     t.manual=true;t.resumeRecord=t.recording||t.resumeRecord;t.recording=false;t.once?.clear()
     t.prefix=t.frame=t.cursor=null
     t.status=reason||'手动浏览'
@@ -216,6 +218,7 @@ function host(win){
     const write=['click','double_click','right_click','drag','fill','select','check','key','type','hover','focus','highlight','reveal','scroll','answer_dialog','attach_files','drop_files','invoke'].includes(a.action)
     if(write&&writers.has(t.profile))throw Error('同一身份正在操作，请稍后重新观察')
     if(write)writers.add(t.profile)
+    t.actionTickets=ctx.tickets
     t.busy=true;t.run=ctx.run;t.status=labels[a.action]||'检查页面'
     emit()
     try{
@@ -268,6 +271,7 @@ function host(win){
       if(t.persistent&&tabs.has(t.id)&&!closing){
         try{library.checkpoint()}catch{t.status='检查点写入失败'}
       }
+      t.actionTickets=null
       t.once.clear()
       t.busy=false
       if(t.manual&&!t.view.webContents.isDestroyed()&&t.view.webContents.debugger.isAttached())t.view.webContents.debugger.detach()
@@ -444,7 +448,9 @@ function host(win){
     if(a.op==='job'&&owner)return jobs.control(owner,a)
     if(a.op==='access'){
       if(a.cmd==='reset'&&dialog.showMessageBoxSync(win,{message:'重置所有浏览器站点权限？',buttons:['取消','重置'],cancelId:0,defaultId:0})!==1)return
-      if(a.cmd!=='list')for(const x of tabs.values()){x.once?.clear();x.ticket=null}
+      if(a.cmd!=='list')for(const x of tabs.values()){
+        x.once?.clear();x.ticket=null;x.actionTickets?.clear();x.job?.deferred?.tickets.clear()
+      }
       return policy.admin(a)
     }
     if(a.op==='people'){const result=await people.manage(a);jobs.pump();emit();return result}

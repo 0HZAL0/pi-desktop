@@ -20,6 +20,7 @@ function policy(win,slot){
   const grants=new Map()
   data.defaults??={};data.audit??=[];data.expires??={}
   const keyFor=(t,type,url)=>[t.persistent?t.profile:'private',safe(url),type].join(' ')
+  const ticketKey=(key,force,detail)=>force?JSON.stringify([key,detail]):key
   const prompts=new Map(),asking=new Map()
   function identity(owner,name,url){
     const id=require('node:crypto').randomUUID()
@@ -66,11 +67,14 @@ function policy(win,slot){
     if(data.expires[key]&&data.expires[key]<Date.now()){delete data.rules[key];delete data.expires[key]}
     return data.rules[key]||data.rules[safe(url)+' '+type]||data.defaults[type]||(type==='read'?'allow':'ask')
   }
-  function approve(t,p,scope){
+  function approve(t,p,scope,tickets){
     const key=keyFor(t,p.type,p.url)
     if(level(t,p.type,p.url)==='deny')throw Error('已拒绝此权限')
-    if(p.force||scope==='once')t.ticket={key,detail:p.detail,until:Date.now()+120000}
-    else if(scope==='chat')grants.set(t.owner+' '+key,true)
+    if(p.force||scope==='once'){
+      const ticket={key,type:p.type,detail:p.detail,force:!!p.force,until:Date.now()+120000}
+      if(tickets)tickets.set(ticketKey(key,p.force,p.detail),ticket)
+      else t.ticket=ticket
+    }else if(scope==='chat')grants.set(t.owner+' '+key,true)
     else rule(p.url,p.type,'allow',t.persistent?t.profile:'private',scope==='hour'?Date.now()+3600000:0)
     data.audit.unshift({key,time:Date.now(),scope});data.audit.splice(150);save()
   }
@@ -90,8 +94,9 @@ function policy(win,slot){
     if(value==='deny')throw Error('站点已拒绝'+types[type])
     const approved=value==='allow'||grants.has(scope)||t.once?.has(key)
     if(approved&&!force)return
-    if(t.ticket?.key===key&&t.ticket.until>Date.now()&&(!force||t.ticket.detail===detail)){
-      t.ticket=null
+    const ticket=t.actionTickets?.get(ticketKey(key,force,detail))??t.ticket
+    if(ticket?.key===key&&ticket.until>Date.now()&&ticket.force===force&&(!force||ticket.detail===detail)){
+      if(ticket===t.ticket)t.ticket=null
       ;(t.once??=new Set()).add(key)
       return
     }

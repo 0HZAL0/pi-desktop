@@ -11,6 +11,7 @@ const server=http.createServer((req,res)=>{
     submits++;res.setHeader('content-type','application/json');return res.end('{"ok":true}')
   }
   res.setHeader('content-type','text/html;charset=utf-8')
+  if(req.url==='/upload')return res.end('<title>授权测试</title><input type="file">')
   res.end('<title>Pi 浏览器验证</title><button onclick="fetch(\'/result\').then(()=>this.textContent=\'完成\')">执行</button><input type="checkbox"><div style="width:700px">宽度样本</div>')
 })
 app.whenReady().then(async()=>{
@@ -37,6 +38,32 @@ app.whenReady().then(async()=>{
   const result=await call('wait_tasks',{timeout:15000})
   assert.equal(result.tasks[0].status,'已完成')
   assert.equal(submits,1)
+  const file=path.join(app.getPath('userData'),'attachment.txt')
+  fs.writeFileSync(file,'sample')
+  host.attach('test',[file])
+  await host.ui({op:'access',cmd:'rule',url,type:'write',value:'ask'},'test',2)
+  const uploadPlan=async message=>{
+    const state=JSON.parse(JSON.parse(message).untrusted)
+    if(state.selected===1)return JSON.stringify({summary:'文件已选定'})
+    return JSON.stringify({action:'attach_files',ref:state.elements.find(x=>x.type==='file').ref,refs:[state.files[0].ref]})
+  }
+  const startUpload=async()=>{
+    const result=await host.request({action:'agent',url:url+'/upload',text:'选择附件'},
+      {...ctx,call:randomUUID(),snapshot:()=>({...snapshot(),plan:uploadPlan})})
+    return JSON.parse(result.text).id
+  }
+  const progress=async id=>(await call('wait_tasks',{refs:[id],timeout:10000})).tasks[0]
+  const approve=ref=>host.ui({op:'job',cmd:'approve',ref,scope:'once'},'test',2)
+  const id=await startUpload()
+  assert.equal((await progress(id)).permission?.type,'write')
+  await approve(id)
+  assert.equal((await progress(id)).permission?.type,'upload')
+  await approve(id)
+  assert.equal((await progress(id)).status,'已完成')
+  const other=await startUpload()
+  assert.equal((await progress(other)).permission?.type,'write')
+  await call('stop_task',{ref:other})
+  assert.equal((await progress(other)).status,'已取消')
   win.destroy()
   console.log('浏览器隔离、等待、回放、设备验证与独立任务检查通过')
 }).then(()=>{server.close();app.exit(0)},e=>{console.error(e);server.close();app.exit(1)})
