@@ -1,0 +1,23 @@
+Computer Use 0.1.4 — upstream sources
+
+The npm packages are redistributed without modifying their runtime code.
+See THIRD-PARTY.json for versions and the individual package directories for
+license texts and notices. Pi Desktop's MIT license covers its own code.
+
+@trycua/cua-driver and @trycua/cua-driver-win32-x64-msvc 0.85.0
+MIT (Cua-MIT.txt), with the Node compatibility runtime under MPL-2.0.
+https://github.com/trycua/cua/tree/cua-driver-rs-v0.85.0/libs/cua-driver
+Runtime build script, lockfile and source transformations:
+https://github.com/trycua/cua/tree/cua-driver-rs-v0.85.0/libs/cua-driver/scripts
+See also node_modules/@trycua/cua-driver-win32-x64-msvc/node-runtime-NOTICE.md.
+
+@ubjs/core 0.31.0-3, MPL-2.0
+https://github.com/jhugman/uniffi-bindgen-react-native/tree/49bc59194d183a05855ed4104c18eb92fb465e02
+
+@ubjs/node and @ubjs/node-win32-x64-msvc 0.31.0-3, MPL-2.0
+https://github.com/jhugman/uniffi-bindgen-react-native/tree/dcb5c4ab2350d57f6d26f5fa81a99c77ed86d449
+The MPL-2.0 source is available at the above links at no charge.
+See MPL-2.0.txt and UniFFI-MPL.txt.
+
+@koromix/koffi-win32-x64 3.5.0 is part of Koffi (MIT).
+See node_modules/koffi/LICENSE.txt.

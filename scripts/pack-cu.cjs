@@ -1,5 +1,4 @@
-// Source-only feed. The ephemeral signing key is never written to disk.
-// A release job supplies its own signing callback and deploys the signed output.
+// The development CLI uses an ephemeral key. Release builds supply a signing callback.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {pack,hash,validVersion}=require('../desktop/plugin-format.cjs')
 const root=path.resolve(__dirname,'..')
@@ -20,6 +19,8 @@ async function bundle(version){
   }
   entries.push(['attachment-ocr.cjs',fs.readFileSync(path.join(root,'desktop','attachment-ocr.cjs'))])
   entries.push(['LICENSE',fs.readFileSync(path.join(root,'LICENSE'))])
+  for(const file of ['Cua-MIT.txt','MPL-2.0.txt','UniFFI-MPL.txt','SOURCES.txt'])
+    entries.push(['notices/'+file,fs.readFileSync(path.join(source,'notices',file))])
   function dep(name,base=source){
     const prefix='node_modules/'+name
     const location=path.join(base,prefix)
@@ -47,7 +48,7 @@ async function bundle(version){
   const item={...info,name:'Computer Use',publisher:'Pi Desktop',minApp:'2.0.5',maxApp:'2.99.99',
     description:'查看网页、核对两个标签页，在独立的 Windows 测试文档中整理资料。',
     permissions:['读取指定网页','网页截图与本机 OCR','操作指定测试窗口','保存专用浏览器资料'],
-    changes:'配合新版 Pi 主程序显示独立的蓝色操作指针，表单和画布操作使用可见的专用浏览器窗口。',
+    changes:'显示蓝色操作指针，核对网页来源和跨应用写入结果，画布撤销后不再返回旧结果。',
     file:id+'-'+version+'-x64.piplug',sha256:hash(bytes),size:bytes.length,indexHash}
   return {item,bytes}
 }

@@ -2,17 +2,17 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-## 下载 Pi Desktop v2.0.5
+## 下载 Pi Desktop v2.0.6
 
-本版改进了更新检查。GitHub API 限流时，客户端会显示重试时间，并通过正式发布页核对版本。Windows 源码版也修复了任务栏显示旧图标的问题。
+本版新增插件市场。Windows x64 用户可选装 Computer Use，在指定网页和独立测试窗口中使用 AI，操作时显示模型名、渐变边框和指针，连按两次 Esc 可停止。
 
 | Windows 版本 | 下载 |
 | --- | --- |
-| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Setup-x64.exe) |
-| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Setup-arm64.exe) |
-| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Portable-x64.zip) |
+| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-x64.exe) |
+| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-arm64.exe) |
+| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Portable-x64.zip) |
 
-[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.5) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.6) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
 ARM64 安装版已核对归档内容与原生模块架构，尚未在 ARM64 真机上运行。便携版仅提供 x64。三份下载均未签名，升级前请分别备份配置和聊天记录。便携版请另行备份 Data 和 Workspace。
 
@@ -52,7 +52,7 @@ ARM64 安装版已核对归档内容与原生模块架构，尚未在 ARM64 真�
 
 ## 安装与启动
 
-当前源码版可在「设置 → 会话与工具 → 插件市场」按需安装 Computer Use。插件试用限 Windows x64，支持范围和本地目录准备见[插件市场使用说明](docs/plugin-market.md)。已发布的 2.0.5 安装包不含此功能。
+Windows x64 用户可在「设置 → 会话与工具 → 插件市场」按需安装 Computer Use 0.1.4。支持范围、授权和急停方法见[插件市场使用说明](docs/plugin-market.md)。
 
 在 Windows「设置 → 系统 → 系统信息」中查看「系统类型」。基于 x64 的处理器选择 `Pi-Desktop-Setup-x64.exe`，基于 ARM 的 64 位处理器选择 `Pi-Desktop-Setup-arm64.exe`。已有 x64 版的 ARM 设备需要手动下载安装 ARM64 版才能切换架构。
 
@@ -325,7 +325,7 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 | --- | --- | --- |
 | Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
 | Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
-| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.0.5/Pi-Desktop-Portable-x64.zip` |
+| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.0.6/Pi-Desktop-Portable-x64.zip` |
 
 ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 

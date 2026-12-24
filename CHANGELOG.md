@@ -1,5 +1,13 @@
 # Pi Desktop 更新日志
 
+## [v2.0.6](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.6) · Windows x64 与 ARM64
+
+提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
+
+- 新增插件市场。前往「设置 → 会话与工具 → 插件市场」按需安装、启用、更新、回退或卸载插件。安装前核对权限，下载后校验签名和文件摘要。
+- Windows x64 可选装 Computer Use 0.1.4，在授权网页和独立测试窗口中读取资料、填写表单、绘图或整理到 Excel。可选仅观察、逐步确认或单次任务授权。需要已配置的 OpenAI 兼容 Chat Completions 模型，模型服务可能计费。
+- 操控期间显示蓝色渐变边框、模型名和操作指针。连按两次 Esc 可停止。跨窗口锁定会话权限，写入前核对网页来源，撤销绘图后旧结果失效。
+
 ## [v2.0.5](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.5) · Windows x64 与 ARM64
 
 提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.5/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。

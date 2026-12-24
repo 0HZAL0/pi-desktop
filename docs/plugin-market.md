@@ -2,7 +2,7 @@
 
 ## 在这台机器上使用
 
-在项目根目录运行 `npm.cmd run desktop`，打开 **设置 → 会话与工具 → 插件市场**。本机开发目录已有 Computer Use 0.1.4，适用于 Windows x64。此功能在当前源码版中提供，已有的 2.0.5 公开下载包没有包含这次改动。
+在 Pi Desktop 2.0.6 中打开 **设置 → 会话与工具 → 插件市场**。Windows x64 安装版和便携版可安装 Computer Use 0.1.4。ARM64 暂不支持此插件。源码版通过本地开发目录测试。
 
 1. 展开「权限与版本信息」，点击「安装」并确认。安装后默认停用。点击「启用」，再点击「打开」，或使用消息输入区的显示器按钮。普通聊天不会自动启动插件。
 2. 使用已在「模型服务」配置并选中的 OpenAI 兼容 Chat Completions 模型。选择任务、核对地址和任务描述。先试「查看 GitHub 发布页」，再试「从 GitHub 整理到 Excel」。后者需要本机已安装 Excel，会新建临时工作簿，核对 A1 后关闭。
@@ -41,6 +41,8 @@
 
 ## 开发与分发
 
+正式目录签名使用 `node scripts/sign-cu-market.cjs`。密钥由签名机器的 Windows 用户通过 DPAPI 加密保管，位于 `%LOCALAPPDATA%\Pi Desktop Release\plugin-signing.dpapi`，请勿上传。签名目录有效期为 30 天，到期前重新签名并更新 plugin-market 分支。保留已发布的同版本包，内容变化时须提升插件版本。
+
 源码版只读本地开发目录。新工作区在安装主项目依赖后，用项目自带的 Node.js 24 执行以下命令。已生成目录时可直接启动桌面版。
 
 ```powershell
@@ -52,7 +54,7 @@ npm.cmd run desktop
 
 - `scripts/pack-cu.cjs` 将执行器、精确版本依赖、本机模块、上游包自带许可与 NOTICE、版本清单和 THIRD-PARTY.json 装入独立文件。开发签名私钥在内存中生成，磁盘上只保留开发公钥、目录和包。生成更高版本可运行 `npm.cmd run plugins:dev -- 0.1.5`，然后点击「检查更新」。同一版本不做覆盖安装。
 - 开发目录是 `dist/plugin-feed/`，仅适合可信源码工作区。开发公钥和包存放在同一个本地目录，不能据此判断第三方发行方身份。请保留原有开发公钥，已安装版本每次使用时都需要重新验证。
-- 正式构建只从随程序分发的 `desktop/plugin-origin.json` 读取批准的 HTTPS 目录（url 以 / 结尾）和 Ed25519 公钥列表 keys。未设置正式发行源、正式签名和在线托管，未公开发布。公开发行前还需核对上游缺少独立许可文件的包、MPL 对应源代码和分发说明。
+- 正式构建只从随程序分发的 `desktop/plugin-origin.json` 读取批准的 HTTPS 目录（url 以 / 结尾）和 Ed25519 公钥列表 keys。正式目录由本仓库 plugin-market 分支提供。插件内 notices 目录列出上游许可证和对应源码地址。
 - 下载器拒绝跳转，校验清单、版本、大小、SHA-256、索引和各文件。按版本写入暂存目录，握手后原子替换激活记录。插件进程使用环境变量白名单，无模型凭据。Windows 上用[作业对象](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject)管理直接启动的进程树，从 0.1.2 起，Excel 辅助进程会在新实例显示前，将其绑定到单独的作业对象。已存在的 Excel 实例不参与。
 - 安装位置为应用数据目录的 `plugins/<id>/<版本>`，插件专用数据在 `plugin-data/<id>`，离线目录在 `plugin-cache/`。便携版均放在 Data 下。每次任务的授权和控件编号只在内存中有效。
 
