@@ -1,5 +1,6 @@
 const {randomUUID}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
+const motion=require('./motion.cjs')
 
 function sameArea(a,b,x,y){
   if(!a||!b||a.width!==b.width||a.height!==b.height)return false
@@ -46,15 +47,20 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
   async function capture(w,region){
     await validate(w)
     const {pid,windowId}=w
-    const s=await driver.getWindowState(c.GetWindowStateInput.new({session,pid,windowId,
-      includeAccessibilityTree:false,includeScreenshot:true,maxImageDimension:region==='window'?1280:1920}))
-    const image=s.images?.[0],bounds=s.windowBounds
-    if(s.pid!==pid||s.windowId!==windowId||s.screenshotFrameValid!==true||!bounds||
+    let s
+    try{
+      s=await driver.getWindowState(c.GetWindowStateInput.new({session,pid,windowId,
+        includeAccessibilityTree:false,includeScreenshot:true,maxImageDimension:region==='window'?1280:1920}))
+    }catch{throw Object.assign(Error('窗口截图不可用'),{captureFailed:true})}
+    const image=s?.images?.[0],bounds=s?.windowBounds
+    if(!s||s.pid!==pid||s.windowId!==windowId||s.screenshotFrameValid!==true||!bounds||
       ![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isFinite)||bounds.width<=0||bounds.height<=0||
-      image?.mimeType!=='image/png'||s.images.length!==1||image.dataBase64.length>16*1024*1024)
-      throw Error('无法核实目标窗口截图')
-    const pixels=PNG.sync.read(Buffer.from(image.dataBase64,'base64'))
-    if(pixels.width!==s.screenshotWidth||pixels.height!==s.screenshotHeight)throw Error('截图尺寸不一致')
+      image?.mimeType!=='image/png'||s.images.length!==1||typeof image.dataBase64!=='string'||image.dataBase64.length>16*1024*1024)
+      throw Object.assign(Error('无法核实目标窗口截图'),{captureFailed:true})
+    let pixels
+    try{pixels=PNG.sync.read(Buffer.from(image.dataBase64,'base64'))}
+    catch{throw Object.assign(Error('截图格式不可用'),{captureFailed:true})}
+    if(pixels.width!==s.screenshotWidth||pixels.height!==s.screenshotHeight)throw Object.assign(Error('截图尺寸不一致'),{captureFailed:true})
     const width=region==='window'?pixels.width:Math.ceil(pixels.width/2)
     const height=region==='window'?pixels.height:Math.ceil(pixels.height/2)
     const left=region.endsWith('right')?pixels.width-width:0
@@ -65,7 +71,11 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
   async function screenshot(w,region='window',incremental=false,previous=frame){
     frame=null
     const shot=await capture(w,region)
-    const {pixels,width,height,left,top,ref}=shot
+    return publish(shot,incremental,previous)
+  }
+  function publish(shot,incremental,previous){
+    beforeClick()
+    const {pixels,width,height,left,top,ref,region}=shot
     const delta=incremental?changes(previous,shot):undefined
     const result={width,height,region,ref,...delta?{delta}:{}}
     if(delta?.unchanged){frame=shot;return result}
@@ -76,6 +86,57 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     if(data.length>6*1024*1024)throw Error('截图过大，请选择局部区域')
     frame=shot
     return {...result,image:data}
+  }
+  async function watch(w,input){
+    const old=frame
+    frame=null
+    let result
+    try{
+      result=await motion.monitor(input,()=>capture(w,input.region||'window'),{check:beforeClick})
+    }catch(e){
+      if(!e.captureFailed)throw e
+      return {items:[],dispatched:false,error:'驱动未返回可核实的窗口画面。请尝试窗口化模式或通过控件观察。',capture:'unavailable'}
+    }
+    if(result.error)return result
+    const {shot,observation}=result
+    if(observation.capture!=='visible')return {items:[],observation,dispatched:false,error:'目标画面疑似空白，暂停持续输入，请核对窗口或切到窗口化模式。'}
+    return {...publish(shot,input.incremental,old),observation}
+  }
+  async function gesture(w,input){
+    const old=frame
+    frame=null
+    const blocked=error=>({error,items:[],dispatched:false})
+    if(!old||old.pid!==w.pid||old.windowId!==w.windowId||input.ref!==old.ref)
+      return blocked('请先读取目标画面，使用最新 ref')
+    const plan=motion.gesture(input,old)
+    let fresh
+    try{fresh=await capture(w,old.region)}catch(e){
+      if(!e.captureFailed)throw e
+      return blocked('无法复核当前窗口画面，未派发持续操作')
+    }
+    if(JSON.stringify(fresh.bounds)!==JSON.stringify(old.bounds)||fresh.pixels.width!==old.pixels.width||
+      fresh.pixels.height!==old.pixels.height)return blocked('窗口位置或尺寸已变化，请重新检查画面')
+    if(motion.sample(fresh).blank)return blocked('目标画面疑似空白，不派发持续操作')
+    if(plan.kind>=2){
+      for(const [x,y] of [[plan.x,plan.y],[plan.x2,plan.y2]]){
+        const p=point(old,x,y)
+        if(!sameArea(old.pixels,fresh.pixels,p.x,p.y))return blocked('按下位置或终点的画面已变化，请重新截图')
+      }
+    }
+    beforeClick()
+    const outcome=await interact(w,'motion',motion.encode(plan,fresh))
+    if(!outcome?.dispatched||!outcome.released)throw Error('持续输入结果或松键状态待核对，请勿重复执行')
+    await delay(100)
+    beforeClick()
+    let after
+    try{after=await capture(w,old.region)}catch(e){
+      if(!e.captureFailed)throw e
+      return {...outcome,uncertain:true,error:'输入已派发，无法读取操作后画面，禁止重放'}
+    }
+    const end=motion.sample(after)
+    if(end.blank)return {...outcome,uncertain:true,error:'输入已派发，后续画面疑似空白，禁止重放'}
+    const changePercent=motion.difference(motion.sample(fresh),end)
+    return {...outcome,changePercent,...publish(after,input.incremental,old)}
   }
   async function act(w,{action,x,y,x2,y2,direction,amount=1,ref,sourceRef,incremental}){
     const old=frame
@@ -129,6 +190,6 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     await delay(350)
     return {dispatched:true,...await screenshot(w,old.region,incremental,old)}
   }
-  return {screenshot,act,invalidate(){frame=null}}
+  return {screenshot,act,gesture,watch,invalidate(){frame=null}}
 }
 module.exports={vision,point,sameArea,changes,actions}

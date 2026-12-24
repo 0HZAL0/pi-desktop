@@ -8,6 +8,8 @@ const send=data=>{if(process.connected)process.send(data,()=>{})}
 const {setTimeout:delay}=require('node:timers/promises')
 const admin=require('./admin.cjs')
 const web=require('./web.cjs')
+const motion=require('./motion.cjs')
+let pendingMotion
 let managed
 const {validateLayout}=require('./sequence.cjs')
 let minutes,displayKeys=new Map()
@@ -19,6 +21,9 @@ async function close(){
   if(closed)return
   closed=true
   watcher?.dispose()
+  // The named pause event wakes the helper's timed wait. Let its finally
+  // block send key/button-up packets before closing pipes or killing the job.
+  if(pendingMotion)await Promise.race([pendingMotion.catch(()=>{}),delay(1200)])
   lifetime.abort()
   for(const bridge of bridges.values())bridge.close()
   helper?.kill()
@@ -31,7 +36,7 @@ const script=String.raw`
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
-$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Layout.cs','Browser.cs'){
+$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Layout.cs','Browser.cs','Motion.cs'){
   [IO.File]::ReadAllText([IO.Path]::Combine($env:PI_WINDOW_SOURCE,$file))
 }
 Add-Type -TypeDefinition ($sources -join [Environment]::NewLine) -ReferencedAssemblies @(
@@ -114,6 +119,7 @@ async function ready(){
   if(watcher.paused)await new Promise(resolve=>{wake=resolve})
 }
 function guardDispatch(){
+  if(closed)throw Error('电脑操作已停止')
   lifetime.signal.throwIfAborted()
   watcher.pump()
   if(watcher.paused||refresh)throw Error('已暂停，需要重新观察')
@@ -177,7 +183,10 @@ async function route(w,input){
   guardDispatch()
   const args={...input,handle:String(w.windowId),pid:w.pid,title:w.title,childPid:w.childPid||0,
     dialog:scope.popup,query:input.action==='drop_file'?input.sourceRef:input.query}
-  return w.elevated?w.bridge.call(args):native(args)
+  const result=w.elevated?w.bridge.call(args):native(args)
+  if(input.action!=='motion')return result
+  pendingMotion=result
+  try{return await result}finally{pendingMotion=undefined}
 }
 function describe(state){
   if(state.updatedTitle!==undefined){
@@ -203,6 +212,24 @@ async function rebind(next,transition,uncertain=false){
   return describe({...state,transition,uncertain,dispatched:uncertain?null:false})
 }
 async function dispatch(input){
+  const gesture=motion.gestures.includes(input.action)
+  const observe=motion.observations.includes(input.action)
+  if(gesture||observe){
+    if(scope.popup)return {items:[],error:'请先处理弹窗，持续操作只允许在主窗口使用',dispatched:false}
+    if(!watcher.focused(selected.windowId)){
+      visual.invalidate()
+      return {items:[],error:'请先用 window focus 将目标切到前台，再用 screen_probe 检查画面',dispatched:false}
+    }
+    watcher.pin(selected.windowId)
+    guardDispatch()
+    if(gesture)return visual.gesture(selected,input)
+    if(input.action==='screen_probe'){
+      const surface=await route(selected,{action:'surface'})
+      return {...await visual.watch(selected,input),surface}
+    }
+    return visual.watch(selected,input)
+  }
+  watcher.pin()
   if(input.action==='screenshot')return visual.screenshot(selected,input.region,input.incremental)
   if(require('./vision.cjs').actions.includes(input.action)||input.action==='drop_file'&&input.x!==undefined)
     return visual.act(selected,input)
@@ -222,6 +249,7 @@ async function run(input){
   if(!full&&!['list','bind','observe','click','fill','scroll'].includes(input.action))
     throw Error('仅完全访问允许此操作')
   await ready()
+  if(['list','bind','restore'].includes(input.action)||web.actions.includes(input.action))watcher.pin()
   if(web.actions.includes(input.action)){
     if(!full)throw Error('网页操作仅限完全访问')
     visual.invalidate()
@@ -261,7 +289,7 @@ async function run(input){
   }
   if(!root)throw Error('没有已授权窗口')
   let attempted=false
-  const write=!['bind','observe','screenshot','tabs','page'].includes(input.action)&&!(input.action==='window'&&input.operation==='info')
+  const write=!['bind','observe','screenshot','tabs','page',...motion.observations].includes(input.action)&&!(input.action==='window'&&input.operation==='info')
   for(let attempt=0;attempt<3;attempt++){
     const start=epoch
     try{
@@ -290,12 +318,12 @@ async function run(input){
       }
       return result
     }catch(e){
-      if(attempt===2||e.denied)throw e
+      if(attempt===2||e.denied||closed||/未能确认释放/.test(e.message))throw e
       if(watcher.paused||start!==epoch){
         await ready()
         continue
       }
-      if(/未能将目标窗口切到前台|鼠标路径被其他窗口遮挡/.test(e.message)){
+      if(/持续操作目标失焦|持续操作期间目标窗口|鼠标路径离开目标|未能将目标窗口切到前台|鼠标路径被其他窗口遮挡/.test(e.message)){
         watcher.pause('请将目标窗口置于前台，完成后点继续')
         await ready()
         continue
@@ -353,7 +381,7 @@ process.on('message',async({type,id,input,scenario,enabled})=>{
   if(type!=='call')return
   if(busy)return send({type:'result',id,error:'请等待当前操作结束'})
   busy=true
-  deadline()
+  deadline(input.action==='watch_screen'?40000:25000)
   try{send({type:'result',id,result:await run(input)})}
   catch(e){send({type:'result',id,error:e.message,terminal:true})}
   finally{

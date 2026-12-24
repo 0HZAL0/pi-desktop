@@ -4,6 +4,7 @@ const {resolveWindow,fileExt,withoutSource,names,normalize}=require('./window-ma
 const launch=require('./launch.cjs')
 const apps=require('./apps.cjs')
 const visual=require('./vision.cjs')
+const motion=require('./motion.cjs')
 const perception=require('./perception.cjs')
 const browser=require('./web.cjs')
 const input=require('./input.cjs')
@@ -117,6 +118,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       check()
       frame=undefined
       return JSON.stringify({...context,dispatched:!!shot.dispatched,
+        observation:shot.observation,surface:shot.surface,released:shot.released,elapsedMs:shot.elapsedMs,
         error:signal.aborted?'接管期间已丢弃视觉结果':via==='ocr'?'本机 OCR 不可用，请检查 Windows 语言包或使用控件观察':'视觉辅助请求失败，请检查已授权的模型与接口',
         hint:shot.dispatched?'上一步已派发，禁止重放，请重新观察。':'未向主模型发送图片。'})
     }finally{reading=undefined}
@@ -329,7 +331,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     }
     // No window has been authorized or touched. Allow the model to request
     // a fresh selection, never replay the proposed action or reuse an old ref.
-    const resumeInput=!selected&&level==='full'&&memory.window&&(['screenshot','ocr'].includes(action)||input.actions.includes(action))&&
+    const resumeInput=!selected&&level==='full'&&memory.window&&(['screenshot','ocr',...motion.observations].includes(action)||input.actions.includes(action))&&
       /继续|刚才|上一步|同一窗口|continue|same window/i.test(instruction)&&resolveWindow([memory.window],instruction).window
     if(!selected&&!resumeInput&&!browser.actions.includes(action)&&!['select','switch','find_apps','search_start','displays'].includes(action)&&!(action==='observe'&&memory.window))
       throw Error('本轮尚未选窗，未执行任何操作。请调用 select 重新选窗授权，再使用新返回的控件引用。')
@@ -457,6 +459,46 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           if(!result.dispatched)throw Error('未确认文件拖放')
           return finishDrop()
         }
+      }
+      const gesture=motion.gestures.includes(action)
+      if(gesture||motion.observations.includes(action)){
+        const fail=error=>JSON.stringify({error,dispatched:false})
+        if(level!=='full'||settings.mode==='controls')return fail('持续键鼠和画面观察需要完全访问及允许截图的视觉模式')
+        if(view?.popup||frame?.popup)return fail('请先关闭弹窗，再重新读取目标主窗口')
+        if(captures>=limits.images)return fail('本轮截图额度不足，未执行动作')
+        if(!['window','top_left','top_right','bottom_left','bottom_right'].includes(region))return fail('截图区域无效')
+        if(gesture&&(!frame||frame.ref!==ref))return fail('请先用 screen_probe 检查前台画面，并使用最新 ref')
+        const via=gesture?frame.via:perception.route(settings,model,false)
+        const incremental=action!=='screen_probe'&&settings.incremental&&step.fullFrame!==true&&via==='image'&&frame?.via==='image'
+        const {durationMs,dx,dy,button,condition,intervalMs,timeoutMs,threshold}=step
+        const request=gesture?{action,keys,ref,durationMs,dx,dy,button,x,y,x2,y2,space,incremental}:
+          {action,region,condition,intervalMs,timeoutMs,threshold,incremental}
+        let plan
+        try{
+          if(gesture)plan=motion.gesture(request,frame)
+          else motion.sampling(request)
+        }catch(e){return fail(e.message)}
+        if(gesture){
+          const signature=JSON.stringify([selected.handle,action,plan.kind>=2?frame.region:null,plan])
+          if(recovering&&sent.has(signature))return fail('恢复时检测到重复持续操作，请核对目标，禁止重放')
+          if(deadline-Date.now()<durationMs+250)return fail('剩余时间不足，未发送持续操作')
+          record(signature)
+          dispatched=true
+        }
+        status(gesture?'正在执行前台持续操作 · '+durationMs+' 毫秒':action==='screen_probe'?'正在检查窗口画面':'正在本机连续观察窗口')
+        frame=undefined
+        view={items:[]}
+        const result=await call(request)
+        if(result.error){
+          if(!result.dispatched&&!result.uncertain&&newSignature)sent.delete(newSignature)
+          if(result.uncertain)recovering=true
+          if(result.observation)captures++
+          status(result.error)
+          return JSON.stringify(result)
+        }
+        if(result.observation)status('已观察 '+result.observation.frames+' 帧，正在核对最后一帧')
+        else status('持续操作结束，已发送释放指令，正在核对画面')
+        return await present(result,via,query)
       }
       const coordinate=visual.actions.includes(action)||action==='drop_file'
       if(action==='screenshot'||action==='ocr'||coordinate){

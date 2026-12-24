@@ -185,6 +185,8 @@ public static partial class PiWindow {
            action=="copy" || action=="cut" || action=="paste" || action=="paste_plain")
             return InputAction(action,text);
         if(action=="focus"){FocusWindow();return new {valid=true};}
+        if(action=="surface"&&(AllowTransfer||AdminScope))return SurfaceInfo();
+        if(action=="motion")return Motion(text);
         if(action=="pointerInput")return PointerAction(text);
         if(action=="visual"){
             var secret=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsPasswordProperty,true));

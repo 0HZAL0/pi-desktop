@@ -1,7 +1,7 @@
 // The renderer receives catalog metadata only. It cannot supply URLs, paths or package bytes.
 const pluginStore=(()=>{
   const cuNames={read:'仅观察',ask:'逐项确认',turn:'本轮授权',full:'完全访问'}
-  const cuHints={read:'只读选定窗口的控件和文字。',ask:'每次点击、填写或滚动前确认。',turn:'同一轮、同一窗口仅确认一次。',full:'可启动软件、使用前台键鼠和系统剪贴板、跨窗口拖放及保存文件。复制会覆盖剪贴板。视觉模型可按窗口截图操作，截图可能随会话保存。'}
+  const cuHints={read:'只读选定窗口的控件和文字。',ask:'每次点击、填写或滚动前确认。',turn:'同一轮、同一窗口仅确认一次。',full:'可启动软件、持续操作前台键鼠（每次最长 5 秒）、使用系统剪贴板、跨窗口拖放及保存文件。复制会覆盖剪贴板。视觉模型可按窗口截图操作，截图可能随会话保存。'}
   const label={all:'全部',installed:'已安装',updates:'可更新'}
   const size=n=>n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
   let current

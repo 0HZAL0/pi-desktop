@@ -57,7 +57,7 @@ internal static class Admin {
         string text=r.text??"";
         Require(text.Length<=1500 && (r.query??"").Length<=100 && (r.@ref??"").Length<=32);
         switch(r.action){
-            case "bind":case "restore":case "observe":case "visual":case "focus":
+            case "bind":case "restore":case "observe":case "visual":case "focus":case "surface":
             case "click":case "focus_control":break;
             case "fill":case "type_text":
                 Require(text.Length>0 && !Regex.IsMatch(text,@"[\x00-\x1f\u202a-\u202e\u2066-\u2069]"));break;
@@ -66,6 +66,8 @@ internal static class Admin {
                 Require(Regex.IsMatch(text,@"\A(?:info|focus|minimize|maximize|restore|left|right|top|bottom|center|move|resize|place),[0-9]{1,2}(?:,(?:-1|[0-9]{1,5})){4}\z"));break;
             case "hotkey":
                 Require(Regex.IsMatch(text,@"^(?:9|13|27|32|3[3-9]|40|8|46|113|114|116|17\+(?:65|70|90|89)|(?:17\+)?16\+(?:9|3[3-9]|40))$"));break;
+            case "motion":
+                Require(text.Length<=90&&String.IsNullOrEmpty(r.query)&&String.IsNullOrEmpty(r.@ref));break;
             case "pointerInput":
                 Require(Regex.IsMatch(text,@"^-?\d{1,6},-?\d{1,6},-?\d{1,6},-?\d{1,6},[0-5],-?\d{1,2}$"));break;
             default:throw new InvalidOperationException("此动作不在管理员窗口授权范围内");
@@ -106,13 +108,15 @@ internal static class Admin {
             Require(minutes==5||minutes==15||minutes==30);
             var deadline=DateTime.UtcNow.AddMinutes(minutes+1);
             using(var timer=new System.Threading.Timer(delegate(object state){
-                try{if(parent.HasExited||app.HasExited||DateTime.UtcNow>deadline)Environment.Exit(2);}
-                catch{Environment.Exit(2);}
+                bool stop;
+                try{stop=parent.HasExited||app.HasExited||DateTime.UtcNow>deadline;}
+                catch{stop=true;}
+                if(stop){try{PiWindow.EndMotion();}finally{Environment.Exit(2);}}
             },null,300,300)){
                 string caption=Regex.Replace(target.parentTitle,@"[\p{Cc}\p{Cf}]"," ");
                 string detail="允许 Pi 在当前任务中读取和操作此管理员窗口及其同进程弹窗？\n\n"+
                     app.MainModule.FileName+"\nPID "+pid+" · 窗口 "+handle+"\n"+caption.Substring(0,Math.Min(caption.Length,120))+
-                    "\n\n本轮最长 "+minutes+" 分钟。模型可接收控件内容及请求的截图，调整窗口、点击和输入。这可能修改系统设置。只允许你信任的任务。";
+                    "\n\n本轮最长 "+minutes+" 分钟。模型可接收控件内容及请求的截图，调整窗口、点击和输入，包括最长 5 秒的持续键鼠操作。这可能修改系统设置。只允许你信任的任务。";
                 Require(MessageBox(IntPtr.Zero,detail,"Pi Desktop · 管理员窗口授权",0x00050134)==6);
                 var reader=new StreamReader(channel,utf);
                 var writer=new StreamWriter(channel,utf){AutoFlush=true};

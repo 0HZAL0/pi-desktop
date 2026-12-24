@@ -4,6 +4,7 @@ const {randomUUID}=require('node:crypto')
 function watch(notify){
   const ffi=require('koffi')
   const user=ffi.load('user32.dll'),kernel=ffi.load('kernel32.dll')
+  const foreground=user.func('intptr_t __stdcall GetForegroundWindow()')
   const create=user.func('intptr_t __stdcall CreateWindowExW(uint32_t,str16,str16,uint32_t,int,int,int,int,intptr_t,intptr_t,intptr_t,intptr_t)')
   const destroy=user.func('int __stdcall DestroyWindow(intptr_t)')
   const register=user.func('int __stdcall RegisterRawInputDevices(void*,uint32_t,uint32_t)')
@@ -16,7 +17,7 @@ function watch(notify){
   const close=kernel.func('int __stdcall CloseHandle(intptr_t)')
   const window=create(0,'STATIC','',0,0,0,0,0,-3,0,0,0)
   const devices=Buffer.alloc(32),msg=Buffer.alloc(48),data=Buffer.alloc(128),size=Buffer.alloc(4)
-  let armed=false,paused=false,closed=false,timer,last,travel=0,stamp=0
+  let armed=false,paused=false,closed=false,timer,last,travel=0,stamp=0,pinned
   function dispose(){
     if(closed)return
     closed=true
@@ -34,11 +35,14 @@ function watch(notify){
   function pause(reason){
     if(paused||closed)return
     paused=true
+    pinned=undefined
     set(event)
     notify(true,reason)
   }
   function pump(){
     if(closed)return
+    if(armed&&!paused&&pinned!==undefined&&BigInt(foreground())!==pinned)
+      pause('持续操作目标失焦，请核对前台窗口')
     for(let i=0;i<512&&peek(msg,window,255,255,1);i++){
       size.writeUInt32LE(data.length)
       const count=raw(msg.readBigInt64LE(24),0x10000003,data,size,24)
@@ -67,6 +71,11 @@ function watch(notify){
   timer=setInterval(pump,16)
   timer.unref()
   return {name,dispose,pump,pause,get paused(){return paused},
+    pin(id){
+      pinned=!paused&&id!==undefined?BigInt(id):undefined
+      pump()
+    },
+    focused(id){return BigInt(foreground())===BigInt(id)},
     arm(value){pump();armed=value;travel=0;last=null},
     resume(){
       if(!paused||closed)return
