@@ -39,7 +39,7 @@ const changeUI=(()=>{
     if(e.newState!=='open')return
     if(!ready||saving||chat.mode!==2)return e.preventDefault()
     menu.replaceChildren(el('strong','','编程权限'),el('p','',chat.folder))
-    const hints={read:'允许读取和搜索，禁止写入和运行命令。',ask:'修改文件或运行命令前逐项询问。',edit:'可直接编辑项目文件，运行命令前询问。',full:'可直接修改文件和运行命令，可能影响项目外的数据。'}
+    const hints={read:'允许读取和搜索，禁止写入和运行命令。',ask:'修改文件或运行命令前逐项询问。',edit:'可直接编辑项目文件，运行命令前询问。',full:'可直接修改文件和运行命令，电脑操作也将获得完全访问。'}
     for(const [key,name] of Object.entries(names)){
       const b=button(icons[key],name,()=>choose(key))
       b.value=key

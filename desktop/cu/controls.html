@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Pi · 电脑操作</title>
+<style>
+*{box-sizing:border-box}
+body{display:flex;align-items:center;gap:6px;margin:0;padding:0 12px;height:100vh;background:#20232a;color:#fff;font:13px "Microsoft YaHei UI",sans-serif;user-select:none}
+div{flex:1;min-width:0;-webkit-app-region:drag}
+small{display:block;line-height:14px;max-height:28px;overflow:hidden;color:#c0c5d2;margin-top:2px}
+button{font:inherit;cursor:pointer;border:none;border-radius:7px;padding:7px 10px;background:#363c48;color:#fff}
+button:disabled{opacity:.43;cursor:default}
+button:enabled:hover{filter:brightness(1.22)}
+#resume{background:#266d59}#stop{background:#973f42}
+</style>
+<div><strong id="label">Pi 正在操作电脑</strong><small id="hint">动鼠标或按键可暂停</small></div>
+<button id="pause">暂停</button><button id="resume" disabled>继续</button><button id="stop">停止</button>
+</html>

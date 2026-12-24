@@ -29,7 +29,7 @@ export function fingerprint(){
     const absolute=path.resolve(dir,'../../',file)
     if(fs.existsSync(absolute))hash.update(file).update(fs.readFileSync(absolute))
   }
-  for(const folder of [dir,path.resolve(dir,'../../desktop/cu'),path.resolve(dir,'../../scripts')]){
+  for(const folder of [dir,path.resolve(dir,'../../desktop/cu'),path.resolve(dir,'../../desktop/desktop-agent'),path.resolve(dir,'../../scripts')]){
     for(const file of fs.readdirSync(folder).sort()){
       if(!/\.(?:[cm]js|ps1|json)$/.test(file)||file.includes('.test.')||
         folder.endsWith('scripts')&&!/^cu-(?:cases|fixtures|eval|holdout|reference|ref-canvas|validation|score|suite|revision|candidate|round-two)\./.test(file))continue

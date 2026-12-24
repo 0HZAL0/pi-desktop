@@ -123,7 +123,8 @@ async function openComputerUse(back=settings){
   choose.onchange=change
   change()
   status.updateComputerLock(options.otherJob)
-  what.append(el('strong','','测试范围'),choose,address,second,profile,helper,hint,el('strong','','任务描述'),prompt,grant,
+  what.append(el('p','update-hint','直接在普通聊天中描述任务。完全访问时可说“打开计算器，截图查看当前显示”。以下仅供独立测试。'),
+    el('strong','','测试范围'),choose,address,second,profile,helper,hint,el('strong','','任务描述'),prompt,grant,
     el('p','update-hint','使用会话模型单独运行，不保存对话。连按两次 Esc 或关闭此页可停止。'),start,stop,stopOther,status,output)
   panel.append(what)
   resize()

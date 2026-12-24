@@ -5,6 +5,7 @@
   "author": "0HZAL0",
   "license": "MIT",
   "scripts": {
+    "build:cu-admin": "node scripts/build-cu-admin.cjs",
     "start": ".\\pi.cmd",
     "pi": ".\\pi.cmd",
     "desktop": "electron .",
@@ -13,6 +14,8 @@
     "test:unit": "node --test desktop/*.test.cjs",
     "test:cu": "node --test plugins/computer-use/*.test.mjs",
     "test:cu-ui": "electron scripts/test-cu-ui.cjs --smoke",
+    "test:cu-live": "node scripts/test-cu-live.cjs --scratch",
+    "test:cu-files": "node scripts/test-cu-files.cjs --scratch",
     "test:cu-indicator": "electron scripts/test-cu-indicator.cjs",
     "test:cu-pointer": "electron scripts/test-cu-pointer.cjs",
     "plugins:dev": "node scripts/pack-cu.cjs",
@@ -46,6 +49,7 @@
   "productName": "Pi Desktop",
   "version": "2.0.6",
   "build": {
+    "beforePack": "./scripts/build-cu-admin.cjs",
     "appId": "io.github.0hzal0.pi-desktop",
     "electronDist": "node_modules/electron/dist",
     "asar": false,

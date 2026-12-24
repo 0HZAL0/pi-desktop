@@ -1,6 +1,7 @@
 const query=new URLSearchParams(location.search)
 document.getElementById('model').textContent=query.get('model')
 document.getElementById('action').textContent=query.get('observe')==='1'?'在观察电脑':'在操控电脑'
+if(query.get('front')==='1')document.getElementById('action').textContent='前台操控 · 移动鼠标或按键接管'
 const pointer=document.getElementById('pointer')
 const banner=document.querySelector('aside')
 let clearPulse,last

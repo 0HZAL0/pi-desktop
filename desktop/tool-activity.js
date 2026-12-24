@@ -9,6 +9,7 @@ const toolActivity=(()=>{
     write:['file-pen','写入','个文件','写入文件'],grep:['search','搜索','次','搜索'],
     find:['search','查找','次','查找文件'],ls:['folder','列出','个目录','列出目录'],
     desktop_resource:['wrench','工作工具','次','调用工作工具'],
+    computer_use:['monitor','操作电脑','次','操作电脑'],
     desktop_context_read:['files','回读','次','回读工具结果']
   }
   const kind=name=>Object.hasOwn(kinds,name)?kinds[name]:['wrench',name||'工具调用','次','调用工具']

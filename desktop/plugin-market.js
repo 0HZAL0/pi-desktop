@@ -1,5 +1,7 @@
 // The renderer receives catalog metadata only. It cannot supply URLs, paths or package bytes.
 const pluginStore=(()=>{
+  const cuNames={read:'仅观察',ask:'逐项确认',turn:'本轮授权',full:'完全访问'}
+  const cuHints={read:'只读选定窗口的控件和文字。',ask:'每次点击、填写或滚动前确认。',turn:'同一轮、同一窗口仅确认一次。',full:'可启动软件、使用前台键鼠和系统剪贴板、跨窗口拖放及保存文件。复制会覆盖剪贴板。视觉模型可按窗口截图操作，截图可能随会话保存。'}
   const label={all:'全部',installed:'已安装',updates:'可更新'}
   const size=n=>n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
   let current
@@ -75,7 +77,7 @@ const pluginStore=(()=>{
       if(!item.installed)add('install','安装','download',true,!item.canInstall)
       else{
         if(item.id==='computer-use'&&item.enabled){
-          const start=button('play','打开',()=>openComputerUse(open))
+          const start=button('play','独立测试',()=>openComputerUse(open))
           start.classList.add('primary')
           start.dataset.operation='run'
           controls.append(start)
@@ -91,6 +93,51 @@ const pluginStore=(()=>{
       cancel.dataset.operation='cancel'
       busy.append(bar,percent,cancel)
       box.append(header,el('p','plugin-description',item.description||''),detail)
+      if(item.id==='computer-use'){
+        box.append(el('p','plugin-description','选定窗口的标题和控件文字会发给当前模型。同一会话自动复用已核验的窗口。'))
+        if(item.enabled){
+          const level=formSelect('电脑操作权限',Object.entries(cuNames),'ask')
+          const hint=el('p','plugin-description')
+          const admin=formSelect('管理员应用',[['off','关闭'],['ask','每次选窗时授权'],['turn','本轮复用同一窗口授权']],'off')
+          const adminHint=el('p','plugin-description')
+          admin.disabled=true
+          const scope=el('strong','','电脑操作权限')
+          const forget=button('unlink','解除当前窗口绑定',async()=>{
+            try{render(await call('setComputerLevel','forget'))}catch(e){message.textContent=providerError(e)}
+          })
+          forget.hidden=true
+          level.disabled=true
+          box.append(scope,level,hint,el('strong','','管理员应用'),admin,adminHint,forget)
+          const render=s=>{
+            forget.hidden=!s.bound
+            forget.disabled=item.active
+            level.disabled=item.active||s.locked
+            level.value=s.level
+            admin.value=s.admin||'off'
+            admin.disabled=item.active||s.mode===1||s.level!=='full'||!s.adminAvailable
+            adminHint.textContent=s.level!=='full'?'仅完全访问可使用管理员应用。':
+              !s.adminAvailable?'当前版本缺少 Windows x64 管理员辅助程序。':
+              '检测到管理员窗口时，需手动确认 Windows 提权及目标应用。仅授权所选窗口和同进程所属弹窗。动鼠标或按键可随时接管。'
+            scope.textContent=['普通聊天','查阅模式','编程模式'][s.mode]+' · 电脑操作权限'
+            hint.textContent=(s.locked?'跟随当前会话权限。':'仅对此模式生效。')+cuHints[s.level]
+          }
+          const loadLevel=()=>call('computerSettings').then(render).catch(e=>{hint.textContent=providerError(e)})
+          void loadLevel()
+          admin.onchange=async()=>{
+            const value=admin.value
+            admin.disabled=true
+            try{render(await call('setComputerAdmin',value))}
+            catch(e){await loadLevel();message.textContent=providerError(e)}
+          }
+          level.onchange=async()=>{
+            const value=level.value
+            level.disabled=true
+            if(value==='full'&&!await ask('cuFull',scope.textContent))return loadLevel()
+            try{render(await call('setComputerLevel',value))}
+            catch(e){await loadLevel();message.textContent=providerError(e)}
+          }
+        }
+      }
       if(item.issue||!item.compatible||item.active||item.update&&!item.canInstall){
         box.append(el('small','plugin-warning',item.issue||(item.active?'任务结束后可停用、回退或卸载':
           item.update&&!item.canInstall?'新版不可用，请检查目录有效期和兼容范围':'需要兼容的主程序版本与 Windows 架构')))
@@ -123,10 +170,10 @@ const pluginStore=(()=>{
       }
       by('list').scrollTop=position
     }
-    current={panel,paint,progress}
+    current={panel,paint,progress,refresh:()=>{if(state)paint(state)}}
     resize()
     motion.page(1)
     void load()
   }
-  return {open,receive}
+  return {open,receive,refreshSettings:()=>{if(current?.panel.isConnected)current.refresh()}}
 })()

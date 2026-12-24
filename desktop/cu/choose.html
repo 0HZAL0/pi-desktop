@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Computer Use · 选择窗口</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.6 "Microsoft YaHei UI",sans-serif}
+body{margin:22px;display:flex;flex-direction:column;gap:14px;height:calc(100vh - 44px)}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:19px;margin:0}
+p{margin:0;overflow-wrap:anywhere}
+input,button{font:inherit;color:inherit;background:transparent;padding:8px 12px;border:1px solid #8886;border-radius:9px}
+button{cursor:pointer;text-align:left}
+button:hover,button:focus-visible{background:#3183fa19;border-color:#4588dc}
+main{overflow:auto;min-height:0}
+main button{width:100%;margin-bottom:7px;overflow-wrap:anywhere}
+span{display:block;opacity:.78}
+</style>
+<header><h1>选择本会话的窗口</h1><button id="cancel">取消</button></header>
+<p>点击即允许本会话读取该窗口，标题、控件和文字会发给 <strong id="model"></strong>，并可能保存在会话中。请避开敏感窗口。<strong id="scope"></strong></p>
+<input id="filter" aria-label="搜索窗口" placeholder="搜索应用或窗口标题">
+<main id="windows"></main>
+<small>列表仅在本机显示。连按两次 Esc 可停止本轮电脑操作。</small>
+</html>

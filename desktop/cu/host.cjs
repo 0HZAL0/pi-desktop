@@ -21,12 +21,13 @@ function resolveScenario(name,url,second){
   return scope
 }
 
-async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onPointer}){
+async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onPointer,onPause,onStatus}){
   signal.throwIfAborted()
   const env=Object.fromEntries(['SystemRoot','PATH','TEMP','TMP','ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA','USERPROFILE','APPDATA']
     .filter(k=>process.env[k]).map(k=>[k,process.env[k]]))
   // No provider config, project directory, user prompt or API key in the worker.
-  const child=fork(path.join(dir,'worker.mjs'),[],{cwd:dir,execPath,env,execArgv:[],windowsHide:true,silent:true})
+  const entry=scenario.live?path.join(__dirname,'live-worker.cjs'):path.join(dir,'worker.mjs')
+  const child=fork(entry,[],{cwd:dir,execPath,env,execArgv:[],windowsHide:true,silent:true})
   child.stderr.resume()
   child.stdout.resume()
   const pending=new Map()
@@ -55,6 +56,8 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
       const {type,id,error,info,result}=message
       if(type==='ready')resolve()
       else if(type==='pointer')onPointer?.(message.point)
+      else if(type==='paused')onPause?.(message.paused,message.reason)
+      else if(type==='status')onStatus?.(message.message)
       else if(type==='failed')fail(Error(error))
       else if(type==='stop')fail(Error(message.reason==='escape'?'已停止，检测到双击 Esc':'已停止，收到键盘中断'))
       else if(type==='approve'){
@@ -64,6 +67,7 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
       }else if(type==='result'){
         const job=pending.get(id)
         pending.delete(id)
+        if(result?.uncertain)uncertain=true
         if(error)job?.reject(Error(error))
         else job?.resolve(result)
         if(error&&message.terminal)fail(Error(error))
@@ -81,16 +85,19 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
   }
   try{await ready}catch(error){await close();throw error}
   const targets=new Map()
+  if(scenario.live)targets.set('window',{})
   if(scenario.url)targets.set('web',scenario.perception?{[scenario.perception]:true}:{})
   if(scenario.second)targets.set('other',{})
   if(scenario.editor||scenario.notepad||scenario.electron)targets.set('editor',{})
   if(scenario.excel)targets.set('excel',{})
   const invoke=protectTransfer(scenario,input=>new Promise((resolve,reject)=>{
     const id=randomUUID()
-    pending.set(id,{resolve,reject,mutation:['fill','drag','click'].includes(input.action)})
+    pending.set(id,{resolve,reject,mutation:['fill','drag','click','scroll','scroll_at','restore','click_at','right_click_at','double_click_at',
+      'open_file','save_file','hotkey','type_text','focus_control','pick_file','drop_file','copy','cut','paste','paste_plain'].includes(input.action)})
     send({type:'call',id,input})
   }))
-  return {signal:combined,targets,close,get uncertain(){return uncertain},run(input){
+  return {signal:combined,targets,close,pause:()=>send({type:'pause'}),resume:()=>send({type:'resume'}),
+    monitor:enabled=>send({type:'monitor',enabled}),get uncertain(){return uncertain},run(input){
     combined.throwIfAborted()
     if(!targets.has(input.target))throw Error('未授权目标')
     return invoke(input).catch(error=>{

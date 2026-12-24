@@ -2140,10 +2140,13 @@ async function finish(checkThreshold=true){
 }
 window.pi.listen(async e=>{
   if(e.type==='cu-step')return computerStep(e)
+  if(e.type==='cu-settings')return pluginStore.refreshSettings()
   if(e.type==='plugin-state'||e.type==='plugin-progress')return pluginStore.receive(e)
   if(e.type==='cu-lock')return by('cu-status')?.updateComputerLock?.(e.id)
   if(e.type==='attachment-settled')return attachmentUI.recover(e.id,e.failed)
   if(e.chatId&&e.chatId!==chat?.id)return
+  if(e.type==='cu-state'&&status){status.textContent=e.message;return}
+  if(e.type==='cu-retry'&&status){status.textContent='模型连接中断，正在重试当前请求，保留已完成的操作…';return}
   // Tools and retries may move the live node or reset stream in their handlers.
   if(output&&(['answer-end','answer-start','done','failure','fallback'].includes(e.type)||
     e.type==='run-phase'&&e.phase==='auto_retry_start'))output.finish()
@@ -2520,6 +2523,16 @@ async function init(){
     info=await call('info')
     by('computer-tool').onclick=()=>{
       if(!ready)return
+      if(chat?.mode===0){
+        const prefix='请使用 Computer Use 操作我的电脑，'
+        if(!input.value.startsWith(prefix)){
+          input.value=prefix+input.value
+          update();personal.keep()
+        }
+        input.focus()
+        revealInputEnd()
+        return
+      }
       settings()
       void openComputerUse(()=>modal.close())
     }

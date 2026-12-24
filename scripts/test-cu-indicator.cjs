@@ -69,7 +69,7 @@ async function check(){
   assert.equal(windows(owner).length,0)
   // Render the same layer against a neutral background for the documentation preview.
   owner.setContentSize(1280,720)
-  await owner.loadFile(path.resolve(__dirname,'../desktop/cu/indicator.html'),{query:{model:'GPT-6.2 Sol',observe:'0'}})
+  await owner.loadFile(path.resolve(__dirname,'../desktop/desktop-agent/indicator.html'),{query:{model:'GPT-6.2 Sol',observe:'0'}})
   await owner.webContents.insertCSS('html{height:100%;background:linear-gradient(130deg,#edf2fa,#cbdaf1 55%,#eaf0fa)}')
   await owner.webContents.executeJavaScript("draw({x:735,y:313,phase:'move'})")
   await delay(150)

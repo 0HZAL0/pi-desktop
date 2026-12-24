@@ -33,12 +33,21 @@ async function checkSessionLock(js,wait){
   assert.equal(await js('model.id'),'cu-local')
   config.library.chats.push({...chat,title:'CU 临时权限测试'})
   const {id}=chat
+  await js('openChat('+JSON.stringify(id)+',2)')
   await actions.newWindow(id)
   const other=windows[1].pool
   for(let i=0;i<150&&!other.foreground(id);i++)await delay(100)
   assert.equal(other.foreground(id),true)
   const change=value=>other.actions.permissions({id,value})
+  assert.equal(await change('full'),'full')
+  assert.equal((await actions.computerSettings()).level,'full')
+  assert.equal((await actions.computerSettings()).locked,true)
   assert.equal(await change('edit'),'edit')
+  assert.equal((await actions.computerSettings()).level,'ask')
+  await actions.setComputerLevel('turn')
+  assert.equal((await actions.computerSettings()).level,'turn')
+  assert.equal(config.library.cuChatLevel,'read')
+  assert.equal(config.library.cuCodeLevel,'turn')
   const previous=dialog.showMessageBox
   let checked=false
   dialog.showMessageBox=async(win,options)=>{
@@ -54,6 +63,8 @@ async function checkSessionLock(js,wait){
     assert.ok(checked)
     assert.equal(pool.writing(id),false)
     assert.equal(await change('read'),'read')
+    assert.equal((await actions.computerSettings()).level,'read')
+    assert.equal(config.library.cuCodeLevel,'turn')
     console.log('PASS CU two-window permission lock')
   }finally{dialog.showMessageBox=previous}
 }
@@ -162,9 +173,20 @@ smoke.check=async win=>{
     await wait(select('install'))
     await js("modal.close()")
     await delay(300)
-    await js("by('computer-tool').click()")
-    await wait("modal.open&&by('heading').textContent==='Computer Use'")
-    await js("by('back').click()")
+    await js("openChat(null,0)")
+    await wait("ready&&!opening&&chat.mode===0")
+    assert.equal(await js("by('permission').hidden"),true)
+    await js("input.value='查看测试窗口';by('computer-tool').click()")
+    assert.match(await js("input.value"),/Computer Use.*查看测试窗口/)
+    await checkComputerChat(js,wait)
+    await js("settings();pluginStore.open()")
+    const setting="document.querySelector('.plugin-store select[aria-label=电脑操作权限]:enabled')"
+    await wait(setting)
+    await js("(()=>{const s="+setting+";s.value='read';s.dispatchEvent(new Event('change'))})()")
+    await wait(setting+"?.value==='read'")
+    await js("modal.close()")
+    assert.equal((await windows[0].pool.actions.computerSettings()).level,'read')
+    assert.equal(await js("by('permission').hidden"),true)
     await wait("!modal.open")
     await checkSessionLock(js,wait)
     await js("settings();Array.from(by('list').querySelectorAll('button')).find(b=>b.innerText.includes('插件市场')).click()")
@@ -178,3 +200,53 @@ smoke.check=async win=>{
   }catch(e){console.error(e.stack);app.exit(1)}
 }
 require('../desktop/main.cjs')
+
+async function checkComputerChat(js,wait){
+  const host=require('../desktop/cu/host.cjs'),original=host.startWorker
+  const calls=[],wire=[]
+  host.startWorker=async({signal})=>({signal,close:async()=>{},async run(input){
+    calls.push(input.action)
+    if(input.action==='list')return [{index:0,title:'LocalOnly',app:'Fixture',pid:101},{index:1,title:'Chosen',app:'Demo',pid:102}]
+    assert.equal(input.index,1)
+    return {items:[{name:'FromFixture'}]}
+  }})
+  smoke.onRequest=(body,res)=>{
+    wire.push(body)
+    const call=wire.length===1
+    res.writeHead(200,{'Content-Type':'text/event-stream'})
+    const chunk=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({
+      id:'local-cu',object:'chat.completion.chunk',model:body.model,choices:[{index:0,delta,finish_reason}]
+    })+'\n\n')
+    chunk({role:'assistant',...call?{tool_calls:[{index:0,id:'cu_1',type:'function',
+      function:{name:'computer_use',arguments:JSON.stringify({action:'select',query:'Demo'})}}]}:{content:'CU_DONE'}})
+    chunk({},call?'tool_calls':'stop')
+    res.end('data: [DONE]\n\n')
+    return true
+  }
+  try{
+    await js("input.value='控制我的电脑';void submit()")
+    let chosen=false
+    for(let i=0;i<140;i++){
+      await delay(100)
+      const picker=require('electron').BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/cu/choose.html'))
+      if(picker&&!chosen){
+        chosen=await picker.webContents.executeJavaScript("(()=>{const b=document.querySelector('main button');if(!b?.textContent.includes('Chosen'))return false;setTimeout(()=>b.click(),30);return true})()")
+      }
+      if(!await js('busy'))break
+    }
+    assert.ok(wire[0]?.tools?.some(t=>t.function.name==='computer_use'),'missing computer_use')
+    assert.deepEqual(calls,['list','bind'],JSON.stringify(wire.at(-1)?.messages.at(-1)))
+    assert.match(JSON.stringify(wire[1].messages.at(-1)),/FromFixture/)
+    assert.doesNotMatch(JSON.stringify(wire),/LocalOnly/)
+    await wait("!busy&&article.innerText.includes('CU_DONE')")
+    console.log('PASS chat -> computer_use -> local chooser -> chat')
+    const toggle=op=>windows[0].pool.actions.pluginAction({id:'computer-use',op})
+    await toggle('disable')
+    await js("input.value='普通聊天';void submit()")
+    await wait('!busy')
+    assert.equal(wire.length,3)
+    assert.ok(!wire[2].tools?.some(t=>t.function.name==='computer_use'))
+    await toggle('enable')
+    console.log('PASS disabling CU removes it from the next model request')
+  }finally{host.startWorker=original;delete smoke.onRequest}
+}
