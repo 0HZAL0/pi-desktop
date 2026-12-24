@@ -180,7 +180,7 @@ async function list(){
       w.onCurrentSpace===true&&w.bounds?.width>0&&w.bounds?.height>0&&watcher.visible(w.windowId))))
   const result=rows.map(({appName:app,pid,title,windowId,minimized},index)=>({app,pid,title,index,handle:String(windowId),minimized:!!minimized}))
   for(const w of result){
-    if(!full||w.app?.toLowerCase()!=='applicationframehost.exe')continue
+    if(w.app?.toLowerCase()!=='applicationframehost.exe')continue
     const child=await native({action:'hosted',pid:w.pid,handle:w.handle})
     if(child.childPid){
       rows[w.index]={...rows[w.index],childPid:child.childPid}
@@ -466,7 +466,7 @@ async function run(input){
     }
   }
 }
-process.on('message',async({type,id,input,scenario})=>{
+process.on('message',async({type,id,input,scenario,reason})=>{
   if(type==='stop')return close()
   if(type==='start'&&!unlock){
     try{
@@ -482,7 +482,7 @@ process.on('message',async({type,id,input,scenario})=>{
       send({type:'ready'})
     }catch{send({type:'failed',error:'无法启动窗口驱动或人工接管保护，请检查插件或其他电脑操作任务'})}
   }
-  if(type==='pause')return watcher.pause('已手动暂停',true)
+  if(type==='pause')return watcher.pause(reason||'已手动暂停',!reason)
   if(type==='resume'){
     // Keep the native stop event set until the old operation has unwound.
     // A quick pause/continue must never let a pending dialog submit itself.

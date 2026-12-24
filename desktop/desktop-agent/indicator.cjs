@@ -19,7 +19,7 @@ function locate(screen,point){
 }
 
 // One passive surface per display. No main app preload, tool access or task data.
-async function showIndicator({owner,job,model,observe,front=false},electron=require('electron')){
+async function showIndicator({owner,job,model,observe,front=false,border=true,pointerEnabled=true,animations=true},electron=require('electron')){
   const {screen,BrowserWindow}=electron
   const {signal}=job
   signal.throwIfAborted()
@@ -94,7 +94,7 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
     win.setIgnoreMouseEvents(true)
     win.setAlwaysOnTop(true,'screen-saver')
     win.setBounds(bounds)
-    const query={model:modelLabel(model),observe:observe?'1':'0',...(front?{front:'1'}:{})}
+    const query={...(!animations?{motion:'0'}:{}),...(!border?{border:'0'}:{}),...(!pointerEnabled?{pointer:'0'}:{}),model:modelLabel(model),observe:observe?'1':'0',...(front?{front:'1'}:{})}
     entry.ready=win.loadFile(path.join(__dirname,'indicator.html'),{query}).then(()=>{
       if(!current())return
       if(activity)win.webContents.send('cu-activity',activity)

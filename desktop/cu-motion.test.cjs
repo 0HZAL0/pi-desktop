@@ -175,11 +175,11 @@ test('只允许完全访问及视觉授权，每次返回新引用，禁止恢�
       const sent=await s.run({...hold,ref:JSON.parse(result.text).ref})
       assert.equal(JSON.parse(sent.text).released,true)
       s.recover()
-      assert.match(await s.run({...hold,ref:JSON.parse(sent.text).ref}),/重复/)
+      assert.match(await s.run({...hold,ref:JSON.parse(sent.text).ref}),/resumed/)
       assert.equal(s.calls.filter(c=>c.action==='hold_keys').length,1)
       const watch=await s.run({action:'watch_screen',condition:'stable'})
       assert.equal(JSON.parse(watch.text).observation.frames,4)
-      assert.equal(JSON.parse(await s.run({action:'task_status'})).imagesRemaining,5)
+      assert.equal(JSON.parse(await s.run({action:'task_status'})).captures,3)
     }finally{s.stop()}
   }
 })

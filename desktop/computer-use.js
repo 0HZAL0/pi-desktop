@@ -1,132 +1,200 @@
-function computerStep({target,action}){
-  const label={observe:'读取控件',click:'点击并检查',drag:'绘图并检查',fill:'填写并回读',image:'读取测试页图像',ocr:'识别文字'}
-  const targetLabel={web:'浏览器',other:'第二个标签页',editor:'编辑器',excel:'Excel'}
-  const line=by('cu-status')
-  if(line)line.textContent=(targetLabel[target]||'测试窗口')+' · '+(label[action]||'执行操作')
-}
-async function openComputerUse(back=settings){
-  const before=by('list').firstElementChild
-  let options
-  try{options=await call('cuOptions')}catch(e){return note(providerError(e))}
-  if(!modal.open||!before?.isConnected)return
-  if(!options)return note('请先在插件市场安装并启用 Computer Use')
-  const resize=motion.measure(modal),panel=providerPanel('Computer Use',leave)
-  const {scenarios,readOnly}=options
-  const choose=formSelect('测试任务',Object.entries(scenarios).map(([k,v])=>[k,v.title]),'release')
-  const grant=formSelect('允许的操作',[['observe','仅观察'],...readOnly?[]:[['confirm','每步操作前确认'],['task','允许本次任务操作测试目标']]],'observe')
-  const prompt=el('textarea',''),hint=el('p','update-hint'),status=el('p','update-hint')
-  prompt.ariaLabel='任务描述'
-  prompt.rows=4
-  prompt.maxLength=1500
-  status.id='cu-status'
-  status.setAttribute('role','status')
-  const output=el('div','cu-answer')
-  const what=el('div','provider-fields cu-lab')
-  const address=el('input','')
-  address.type='url'
-  address.ariaLabel='网页地址'
-  address.placeholder='https://example.com/'
-  address.maxLength=1500
-  const second=address.cloneNode()
-  const helper=formSelect('图片接收模型',[['','使用会话模型看图'],...options.helpers.map(id=>[id,'辅助看图 · '+id])],'')
-  second.ariaLabel='第二个网页地址'
-  second.placeholder='第二个网页地址'
-  const start=button('play','开始任务',run),stop=button('square','停止',cancel)
-  const stopOther=button('square','停止其他窗口的任务',()=>{
-    if(otherJob)call('cuStop',otherJob).catch(e=>note(providerError(e)))
-  })
-  const profile=el('div','cu-profile')
-  const open=button('globe','打开专用浏览器',()=>manage('open'))
-  const reset=button('trash-2','清除专用资料',()=>manage('reset'))
-  profile.append(open,reset)
-  let running=false,otherJob
-  status.updateComputerLock=id=>{
-    otherJob=id
-    if(running)return
-    stopOther.hidden=!id
-    start.disabled=open.disabled=reset.disabled=!!id
-    if(id)status.textContent='其他窗口正在使用 Computer Use'
-    else if(status.textContent==='其他窗口正在使用 Computer Use')status.textContent=''
+const computerUI=(()=>{
+  let shownId,installed=false,on=false,saving=false,revision=0,activityState
+  const rules={inherit:'跟随全局',allow:'始终允许',ask:'每次询问',read:'仅观察',deny:'禁止访问'}
+  const events={...rules,once:'允许一次',turn:'本轮允许',selected:'已选窗口',admin:'管理员授权',cancel:'已拒绝',full:'完全访问'}
+  const states={observe:'正在观察',foreground:'正在操控',background:'正在后台操作',thinking:'正在思考',waiting:'正在等待',paused:'已暂停',assist:'需要你协助'}
+  function draw(){
+    const b=by('computer-tool')
+    b.hidden=!installed||!chat||chat.mode===1||!!chat.unlinked
+    b.ariaPressed=String(on)
+    b.ariaLabel=on?'关闭电脑操作':'启用电脑操作'
+    b.dataset.state=on?activityState||'':''
+    b.dataset.tip=(on?(states[activityState]||'电脑操作已启用')+' · 点击关闭':'启用电脑操作')+' · 右键设置'
   }
-  start.classList.add('primary')
-  stop.hidden=true
-  function change(){
-    const s=scenarios[choose.value]
-    address.hidden=!s.custom
-    second.hidden=!s.paired
-    helper.hidden=s.perception!=='image'
-    helper.value=''
-    profile.hidden=!s.persistent
-    prompt.value=s.prompt
-    const input=s.editor||s.notepad||s.excel||s.editable||s.canvas
-    grant.value=input&&!readOnly?'confirm':'observe'
-    grant.disabled=readOnly||!input
-    const webHint=s.persistent?'请先在专用窗口自行登录并关闭窗口，再读取指定地址的前 3200 字符':
-      s.paired?'临时浏览器，分别读取两页的前 3200 字符':'临时浏览器，只读当前页的前 3200 字符'
-    hint.textContent=[s.custom&&!s.perception&&webHint,s.url,s.frameUrl,s.editor&&'独立写字板',
-      s.notepad&&'新建临时文件，保存并核对后清理。已有记事本打开时不会运行',
-      s.electron&&'新建独立 VS Code 窗口，只读取其中的测试资料',
-      s.excel&&(s.table?'Excel A1:B2，保存临时副本并重开核对，结束后删除':'独立 Excel 工作簿 A1'),
-      s.perception==='image'?'发送网页视口或局部截图，最多四次':s.perception==='ocr'?'本机识别，发送文字和边界，最多四次':'仅读取指定范围的文字',
-      (s.editor||s.excel&&!s.table)&&'测试文档将在任务结束时关闭，不保存'].filter(Boolean).join(' · ')
-    status.textContent=otherJob?'其他窗口正在使用 Computer Use':''
-    output.textContent=''
-  }
-  function cancel(){
-    if(!running)return
-    status.textContent='正在停止…'
-    call('cuStop').catch(e=>note(providerError(e)))
-  }
-  async function manage(operation){
-    if(running)return
-    running=open.disabled=reset.disabled=start.disabled=choose.disabled=address.disabled=prompt.disabled=true
-    stop.hidden=operation==='reset'
-    output.textContent=''
-    status.textContent=operation==='open'?'登录完成后请关闭专用窗口，模型未连接。':'等待清除确认…'
-    try{
-      const done=await call('cuProfile',{operation})
-      status.textContent=!done?'已取消':operation==='open'?'专用窗口已关闭':'专用资料已清除'
-    }catch(e){status.textContent=providerError(e)}
-    finally{
-      running=open.disabled=reset.disabled=start.disabled=choose.disabled=address.disabled=prompt.disabled=false
-      stop.hidden=true
-      status.updateComputerLock(otherJob)
+  async function sync(){
+    const token=++revision
+    if(shownId!==chat?.id){
+      shownId=chat?.id
+      activityState=null
+      on=false
+      draw()
     }
-  }
-  function leave(){
-    cancel()
-    modal.removeEventListener('close',cancel)
-    back()
-  }
-  async function run(){
-    if(running)return
-    running=true
-    const disabled=grant.disabled
-    start.hidden=choose.disabled=grant.disabled=prompt.disabled=address.disabled=second.disabled=helper.disabled=open.disabled=reset.disabled=true
-    stop.hidden=false
-    output.textContent=''
-    status.textContent='正在准备本次任务…'
+    if(!installed||!chat||chat.mode===1){on=false;draw();return}
     try{
-      const result=await call('cuRun',{id:chat.id,name:choose.value,url:address.value,second:second.value,helper:helper.value,mode:grant.value,prompt:prompt.value})
-      output.textContent=result.text+(result.readback!=null?'\n\n应用回读\n'+(result.readback||'空白'):'')
-      status.textContent=(result.notice||'已结束')+' · 工具调用 '+result.calls+' 次 · 模型请求 '+result.requests+' 次'
-    }catch(e){status.textContent=providerError(e)}
-    finally{
-      running=false
-      stop.hidden=true
-      start.hidden=choose.disabled=prompt.disabled=address.disabled=second.disabled=helper.disabled=open.disabled=reset.disabled=false
-      grant.disabled=disabled
-      status.updateComputerLock(otherJob)
-    }
+      const s=await call('computerSettings')
+      if(token===revision&&s.id===chat?.id){on=s.enabled;draw()}
+    }catch(e){if(token===revision){on=false;draw();note(providerError(e))}}
   }
-  modal.addEventListener('close',cancel,{once:true})
-  choose.onchange=change
-  change()
-  status.updateComputerLock(options.otherJob)
-  what.append(el('p','update-hint','直接在普通聊天中描述任务。完全访问时可说“打开计算器，截图查看当前显示”。以下仅供独立测试。'),
-    el('strong','','测试范围'),choose,address,second,profile,helper,hint,el('strong','','任务描述'),prompt,grant,
-    el('p','update-hint','使用会话模型单独运行，不保存对话。双击Esc 或关闭此页可停止。'),start,stop,stopOther,status,output)
-  panel.append(what)
-  resize()
-  motion.page(1)
-}
+  function init(){
+    const b=by('computer-tool')
+    b.onclick=async()=>{
+      if(!ready||saving||b.hidden)return
+      const id=chat.id
+      saving=true
+      ++revision
+      try{
+        const s=await call('setComputerEnabled',{id,on:!on})
+        if(id===chat?.id){on=s.enabled;activityState=null;draw()}
+      }catch(e){note(providerError(e))}
+      finally{saving=false;void sync()}
+    }
+    b.oncontextmenu=e=>{e.preventDefault();if(ready&&!modal.open)void settings()}
+  }
+  async function settings(back){
+    const owner=chat,previous=by('list').firstElementChild
+    let s
+    try{s=await call('computerSettings')}catch(e){return note(providerError(e))}
+    if(chat!==owner||!installed||(back?!modal.open||!previous?.isConnected:modal.open))return
+    if(s.id!==owner?.id)return
+    if(s.locked)return note('请在聊天或编程模式下设置电脑操作')
+    const scope=s.mode===2?'编程模式':'普通聊天'
+    let page='',pending=false,panel
+    const alive=()=>chat===owner&&panel?.isConnected&&modal.open
+    const set=(key,value)=>call('computerPreference',{id:s.id,key,value})
+    async function save(fn,apply){
+      if(pending||!alive())return
+      pending=true
+      const old=panel
+      panel.inert=true
+      try{
+        const next=await fn()
+        if(!alive()||panel!==old)return
+        if(next&&next.id===owner.id)s=next
+        if(apply)apply()
+        else show(page,0)
+      }catch(e){
+        if(alive()&&panel===old){note(providerError(e));show(page,0)}
+      }finally{old.inert=false;pending=false}
+    }
+    function show(next,direction){
+      const resize=motion.measure(modal),direct=!modal.open
+      page=next
+      const title=next||'电脑操作（Computer Use）'
+      const leave=next?()=>show('',-1):back
+      panel=direct?el('div','provider-panel'):providerPanel(title,leave)
+      if(!leave)by('back').hidden=true
+      panel.classList.add('cu-settings')
+      const add=(...nodes)=>panel.append(...nodes)
+      const hint=text=>el('small','',text)
+      const heading=text=>add(el('h3','',text))
+      function row(label,control){
+        const line=el('label','cu-line')
+        line.append(el('span','',label),control)
+        return line
+      }
+      function toggle(key,label,admin=false){
+        const value=()=>admin?s.admin!=='off':s.prefs[key]
+        const b=providerSwitch(label,value(),v=>save(()=>admin?call('setComputerAdmin',v?'turn':'off'):set(key,v),
+          ()=>{b.ariaChecked=String(value())}))
+        b.disabled=s.active||admin&&(s.level!=='full'||!s.adminAvailable)
+        add(b)
+        return b
+      }
+      function link(name,glyph){
+        const b=button(glyph,name,()=>show(name,1))
+        b.classList.add('cu-line')
+        b.append(icon('chevron-right'))
+        add(b)
+      }
+      const p=s.prefs
+      if(s.active)add(hint('任务运行中，结束后重新打开即可修改设置。'))
+      if(next==='应用访问管理'){
+        add(hint('仅对当前模式生效。始终允许仅免除已核实应用的普通控件确认。限制规则也适用于同名程序。选择「跟随全局」移除规则。'))
+        const b=button('plus','添加应用',()=>save(()=>set('add')))
+        b.disabled=s.active
+        add(b)
+        for(const app of p.apps){
+          const name=app.exe.split('\\').pop()
+          const select=formSelect(name,Object.entries(rules),app.rule)
+          select.disabled=s.active
+          select.onchange=()=>save(async()=>{
+            const rule=select.value
+            if(rule==='allow'&&!await ask('cuAllow',app.exe))return
+            return set('rule',{exe:app.exe,rule})
+          })
+          add(row(name,select),hint(app.exe))
+        }
+      }else if(next==='授权记录'){
+        add(hint('仅保留当前模式最近 100 条记录，不保存窗口内容。'))
+        for(const event of p.history){
+          const line=el('div','cu-log')
+          line.append(el('span','',event.app+' · '+(events[event.rule]||event.rule)),hint(new Date(event.at).toLocaleString()))
+          add(line)
+        }
+        if(!p.history.length)add(hint('暂无授权记录'))
+        else{
+          const clear=button('trash-2','清空记录',()=>save(async()=>await ask('cuClear',scope)?set('clear'):null))
+          clear.disabled=s.active
+          add(clear)
+        }
+      }else{
+        heading(scope+' · 常规')
+        toggle('defaultOn','新对话默认启用')
+        heading('操作权限')
+        const levels=segments({read:'仅观察',ask:'询问授权',full:'完全访问'},s.level==='turn'?'ask':s.level,
+          value=>save(async()=>{
+            if(value==='full'&&s.level!=='full'&&!await ask('cuFull',scope))return
+            return call('setComputerLevel',value)
+          },update))
+        levels.inert=s.active
+        const description=hint('')
+        add(levels,description)
+        const admin=toggle('admin','允许操作管理员应用',true)
+        const adminHint=hint(s.adminAvailable?'需要时由你确认 Windows 提权和目标窗口。':'未安装可用的管理员辅助程序。')
+        add(adminHint)
+        link('应用访问管理','app-window')
+        heading('视觉识别')
+        const mode=formSelect('视觉模式',[['auto','自动'],['ocr','仅本机识别'],['controls','禁止截图']])
+        const helper=formSelect('视觉辅助模型')
+        const helperRow=row('视觉辅助模型',helper),privacy=hint('')
+        const fold=el('div','fold-region'),clip=el('div','')
+        clip.append(helperRow)
+        fold.append(clip)
+        const visionGroup=el('div','cu-vision')
+        visionGroup.append(row('视觉模式',mode),fold)
+        add(visionGroup,privacy)
+        function update(){
+          const full=s.level==='full'
+          levels.setValue(s.level==='turn'?'ask':s.level)
+          description.textContent={read:'仅查看所选窗口的控件和文字。',ask:'操作前询问，可选择仅本次、本轮或始终允许。',turn:'沿用原有本轮授权。重新选择询问授权可逐次确认。',full:'可启动应用、控制键鼠和跨软件传递内容。敏感操作仍需确认。'}[s.level]
+          admin.disabled=s.active||!full||!s.adminAvailable
+          adminHint.hidden=!full
+          const v=s.vision
+          mode.value=v.mode==='helper'?'auto':v.mode
+          mode.disabled=s.active||!full
+          const choices=[['','跟随当前模型'],...s.visionModels.map(m=>[m.key,m.label])]
+          if(v.helper&&!choices.some(([key])=>key===v.helper))choices.push([v.helper,'模型已不可用'])
+          helper.setItems(choices,v.helper)
+          helper.disabled=s.active||!full
+          fold.inert=mode.value!=='auto'||!full
+          privacy.textContent=!full?'截图和坐标操作仅在完全访问下可用。':{
+            helper:'截图只发送给已授权的辅助模型，主模型接收文字结果。',auto:'优先使用控件，必要时发送截图。模型不支持图片时使用本机识别。',
+            controls:'不截图，不使用 OCR 或坐标操作。',ocr:'仅发送本机识别的文字和位置，不发送截图。'
+          }[v.mode]
+        }
+        mode.onchange=()=>save(()=>call('setComputerVision',{mode:mode.value,incremental:true}),update)
+        helper.onchange=()=>save(()=>call('setComputerVision',{mode:helper.value?'helper':'auto',helper:helper.value,incremental:true}),update)
+        update()
+        heading('外观与提示')
+        toggle('border','显示屏幕边框')
+        toggle('pointer','显示虚拟光标')
+        toggle('sound','接管提示音')
+        heading('安全与隐私')
+        link('授权记录','history')
+        const reset=button('rotate-ccw','恢复默认设置',()=>save(async()=>await ask('cuReset',scope)?set('reset'):null))
+        reset.disabled=s.active
+        add(reset,hint('双击 Esc 停止电脑操作'))
+      }
+      if(direct){
+        delete modal.dataset.fromComposer
+        dialog(title,[list=>list.append(panel)])
+      }else{
+        resize()
+        if(direction)motion.page(direction)
+        if(!leave)by('close').focus()
+      }
+    }
+    show('',1)
+  }
+  return {init,sync,settings,plugin(value){installed=value;draw();void sync()},activity(progress){activityState=progress?.activity;draw()}}
+})()

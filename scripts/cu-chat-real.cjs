@@ -87,8 +87,8 @@ smoke.onRequest=async(body,res)=>{
 }
 dialog.showMessageBox=async(_win,opts)=>{
   if(opts.title==='插件市场')return {response:1}
-  const ok=row?.turn===2&&child?.exitCode===null&&opts.title==='Computer Use'&&opts.detail.includes(target+' · PID '+child.pid)&&
-    (opts.message.includes('替换')&&opts.detail.endsWith('替换为 "蓝天 426"')&&opts.detail.includes('Message')||
+  const ok=row?.turn===2&&child?.exitCode===null&&opts.title==='电脑操作'&&opts.detail.includes(target+' · PID '+child.pid)&&
+    (opts.message.includes('替换')&&opts.detail.includes('替换为 "蓝天 426"')&&opts.detail.includes('Message')||
      opts.message.includes('激活控件')&&opts.detail.includes('Button · Apply'))
   row?.approvals.push(ok?'allow':'deny')
   return {response:ok?1:0}
@@ -132,13 +132,14 @@ smoke.check=async win=>{
       await js('openChat(null,0)')
       await js('chooseModel(models.find(m=>m.id==='+JSON.stringify(model)+'))')
       if(await js('model.id')!==model||await js('chat.mode')!==0)throw Error('wrong model or mode')
+      await a.setComputerEnabled({id:await js('chat.id'),on:true})
       if(process.argv.includes('--full')){
         if(!await js("by('permission').hidden"))throw Error('Unexpected chat permission selector')
         if((await a.computerSettings()).level!=='full'){
-          await js("settings();pluginStore.open()")
-          const pick="document.querySelector('.plugin-store select[aria-label=电脑操作权限]:enabled')"
+          await js("computerUI.settings()")
+          const pick="document.querySelector('.cu-settings .segments [value=full]')"
           for(let n=0;n<80&&!await js('!!'+pick);n++)await wait(100)
-          await js("(()=>{const s="+pick+";s.value='full';s.dispatchEvent(new Event('change'))})()")
+          await js("(()=>{const s="+pick+";s.click()})()")
           await js("document.querySelector('#confirm-enter').click()")
           await js("modal.close()")
         }

@@ -7,10 +7,10 @@ const select={action:'select',query:'记事本'}
 const batch=steps=>({action:'batch',steps})
 const edit={id:'Editor',role:'Edit',name:'正文',actions:['fill','focus_control']}
 const focus={action:'focus_control',controlId:'Editor',role:'Edit'}
-function fixture({level='full',duration='standard',hook}={}){
+function fixture({level='full',hook}={}){
   const calls=[],updates=[]
   let params
-  const session=createSession({level,duration,instruction:'请在记事本中编辑',model:{id:'unit',input:['image']},
+  const session=createSession({level,instruction:'请在记事本中编辑',model:{id:'unit',input:['image']},
     valid:()=>true,open:async()=>'',begin:()=>new AbortController(),end(){},
     panel:async()=>Object.assign(()=>{},{progress:value=>updates.push(value)})},{
     start:async options=>{
@@ -30,13 +30,13 @@ function fixture({level='full',duration='standard',hook}={}){
   })
   return {calls,updates,params:()=>params,stop:session.stop,raw:session.run,run:async input=>JSON.parse(await session.run(input))}
 }
-test('批量动作预检整批以及剩余步数，拒绝嵌套、旧引用、快捷键绕行和非法条件',()=>{
+test('批量动作预检整批，拒绝嵌套、旧引用、快捷键绕行和非法条件',()=>{
   for(const invalid of [{action:'batch',steps:[select]},{action:'click',ref:'old'},{action:'click_at',x:2,y:3},
     {action:'hotkey',keys:'Ctrl+S'},{action:'hotkey',keys:'Alt+Tab'},{action:'window',operation:'close'},
     {action:'wait',condition:'text'},{action:'wait',timeoutMs:60001},{action:'type_text',text:'a\nb'}]){
     assert.throws(()=>validateBatch([select,invalid],10))
   }
-  assert.throws(()=>validateBatch([select,focus],1))
+  assert.doesNotThrow(()=>validateBatch([select,focus]))
   assert.throws(()=>validateBatch(Array(13).fill(select),40))
   const one={...edit,ref:'fresh'}
   assert.equal(resolveControl({items:[one]},focus),'fresh')
@@ -54,19 +54,18 @@ test('批量步骤携带无关窗口参数时，明确整批未派发并提示�
   }finally{s.stop()}
 })
 test('每步复核控件，只回传最后一次观察，按实际步数计数并单独显示进度',async()=>{
-  const s=fixture({duration:'extended'})
+  const s=fixture()
   try{
     const out=await s.run(batch([select,focus,{action:'hotkey',keys:'Ctrl+A'},{action:'type_text',text:'hello'},
       {action:'wait',condition:'control',query:'正文'}]))
     assert.equal(out.stoppedAt,undefined)
     assert.equal(out.completed.length,5)
     assert.equal(out.last.matched,true)
-    assert.equal(out.budget.remaining,115)
-    assert.equal(out.budget.imagesRemaining,24)
-    assert.equal(s.params().scenario.minutes,15)
+    assert.equal(out.progress.steps,5)
+    assert.equal(s.params().scenario.minutes,30)
     assert.equal(s.calls.find(c=>c.action==='focus_control').ref,'r3')
     assert.ok(s.updates.some(u=>u.batchStep==='5/5'))
-    assert.equal((await s.run({action:'task_status'})).remaining,115)
+    assert.equal((await s.run({action:'task_status'})).steps,5)
     assert.ok(!JSON.stringify(out.completed).includes('hello'))
   }finally{s.stop()}
 })
@@ -121,7 +120,7 @@ test('非完全访问不能批处理、管理窗口或枚举显示器，只读�
   }
 })
 test('跨屏排列使用工作区相对坐标，窗口变更废弃旧截图，最小化后需还原',async()=>{
-  const s=fixture({duration:'long'})
+  const s=fixture()
   try{
     const screens=await s.run({action:'displays'})
     assert.equal(screens.displays[1].work.x,-1600)

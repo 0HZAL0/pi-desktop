@@ -130,6 +130,7 @@ test('拖拽校验两个端点，滚动校验方向和范围，输入更新标�
     assert.match(await s.run({...scroll,ref:'shot5'}),/最新截图/)
     await s.run({action:'type_text',text:'ok'})
     s.recover()
+    assert.match(await s.run({action:'observe'}),/resumed/)
     await assert.rejects(s.run({action:'type_text',text:'ok'}),/重复输入/)
   }finally{s.stop()}
 })

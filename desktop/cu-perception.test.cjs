@@ -44,7 +44,7 @@ test('本机 OCR 和辅助模式都不把截图发给主模型，显式 OCR 不�
     assert.equal(local.words.length,1)
     assert.equal(local.words[0].cy,10)
     assert.equal(requests,1)
-    assert.equal((JSON.parse(await s.run({action:'task_status'}))).imagesRemaining,6)
+    assert.equal((JSON.parse(await s.run({action:'task_status'}))).captures,2)
   }finally{s.stop()}
 })
 test('仅控件模式禁图，辅助模型失败时不改发主模型',async()=>{

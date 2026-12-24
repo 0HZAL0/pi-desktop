@@ -91,6 +91,15 @@ function companionTitle(item,w){
 function candidates(item,windows){
   return windows.filter(w=>normalize(w.app)===normalize(item.app)||companionTitle(item,w))
 }
+async function executable(w,signal){
+  const pid=w.childPid||w.pid
+  if(!Number.isSafeInteger(pid))return
+  try{
+    const line=await system('identity',signal,{PI_CU_IDS:String(pid)})
+    const p=JSON.parse(line)
+    if(p.pid===pid&&require('./access.cjs').valid(p.exe))return p.exe
+  }catch{signal.throwIfAborted()}
+}
 async function verified(item,windows,signal){
   if(!windows.length)return []
   const ids=[...new Set(windows.map(w=>w.childPid||w.pid).filter(Number.isSafeInteger))]
@@ -107,4 +116,4 @@ function mainWindow(item,verifiedRows){
   const exact=verifiedRows.filter(w=>item.displayNames?.has(normalize(w.title)))
   if(exact.length===1)return exact[0]
 }
-module.exports={discover,entries,search,explicit,eligible,activate,candidates,verified,mainWindow}
+module.exports={executable,discover,entries,search,explicit,eligible,activate,candidates,verified,mainWindow}

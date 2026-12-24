@@ -86,7 +86,9 @@ test('视觉能力按模型启用，归一坐标映射到当前帧，过期和�
     assert.match(await s.run(click),/最新截图/)
     assert.equal(s.calls.length,4)
     s.recover()
-    await assert.rejects(s.run({...click,ref:'pic4'}),/重复点击/)
+    assert.match(await s.run({...click,ref:'pic4'}),/resumed/)
+    const fresh=await s.run({action:'screenshot'})
+    await assert.rejects(s.run({...click,ref:JSON.parse(fresh.text).ref}),/重复点击/)
   }finally{s.stop()}
 })
 test('裁剪坐标加回偏移，禁止负数、小数和溢出',()=>{

@@ -1,14 +1,6 @@
 const {setTimeout:delay}=require('node:timers/promises')
 const {parse}=require('./shortcuts.cjs')
 
-// The host owns all limits. The model may inspect the budget but cannot
-// extend it. One batch consumes one action per step, not one per request.
-const profiles={
-  standard:{minutes:5,actions:40,images:8},
-  extended:{minutes:15,actions:120,images:24},
-  long:{minutes:30,actions:240,images:48}
-}
-const profile=value=>typeof value==='string'&&Object.hasOwn(profiles,value)?value:'standard'
 const layouts=['info','focus','minimize','maximize','restore','left','right','top','bottom','center','move','resize','place']
 const conditions=['stable','text','gone','title','control']
 const controls=['click','fill','scroll','focus_control']
@@ -34,9 +26,8 @@ function validateLayout({operation,display,x,y,width,height}){
     throw Error('resize 或 place 需要宽度至少 100、高度至少 80 的整数像素')
   if(operation==='move'&&display===undefined&&x===undefined)throw Error('请指定显示器或移动坐标')
 }
-function validateBatch(steps,remaining){
+function validateBatch(steps){
   if(!Array.isArray(steps)||!steps.length||steps.length>12)throw Error('batch 必须包含 1–12 步')
-  if(steps.length>remaining)throw Error('剩余操作次数不足以完成整批动作')
   for(const [index,step] of steps.entries()){
     if(!step||!allowed.includes(step.action)||Object.keys(step).some(key=>!fields.has(key)))
       throw Error('第 '+(index+1)+' 步不是支持的批量动作')
@@ -125,4 +116,4 @@ async function executeBatch(steps,execute,progress,interrupted){
     if(position===steps.length)return {completed,last}
   }
 }
-module.exports={profiles,profile,layouts,conditions,allowed,controls,validateWait,validateLayout,validateBatch,resolveControl,waitFor,executeBatch}
+module.exports={layouts,conditions,allowed,controls,validateWait,validateLayout,validateBatch,resolveControl,waitFor,executeBatch}

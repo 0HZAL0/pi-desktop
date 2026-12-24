@@ -103,9 +103,10 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
   .motion #quick-menu:popover-open{opacity:0}
   .motion #quick-menu:popover-open .segments{translate:0 8px;scale:.975}
 }
-.motion #send,.motion #add{
+.motion #send,.motion #add,.motion #computer-tool{
   transition:background-color 130ms,opacity 130ms,transform 160ms var(--settle)}
-.motion #send:not(:disabled):active,.motion #add:active{
+.motion #computer-tool{transition:color 140ms,background-color 140ms,transform 160ms var(--settle)}
+.motion #send:not(:disabled):active,.motion #add:active,.motion #computer-tool:active{
   transform:scale(.95);transition-duration:65ms}
 .motion #send svg{animation:swap 155ms var(--settle)}
 @keyframes swap{from{opacity:.25;transform:translateY(3px) scale(.8)}}

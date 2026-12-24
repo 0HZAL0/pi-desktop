@@ -99,7 +99,7 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
   }))
   return {signal:combined,targets,close,
     beforeLaunch:()=>invoke({target:'window',action:'launch_ready'}),
-    pause:()=>send({type:'pause'}),resume:()=>send({type:'resume'}),
+    pause:reason=>send({type:'pause',reason}),resume:()=>send({type:'resume'}),
     get uncertain(){return uncertain},run(input){
     combined.throwIfAborted()
     if(!targets.has(input.target))throw Error('未授权目标')

@@ -47,6 +47,18 @@ const toolActivity=(()=>{
     if(unit!=='次'&&name!=='bash'&&distinct!==executed)return verb+'了 '+executed+' 次'
     return verb+'了 '+executed+' '+unit
   }
+  function computerAction(t){
+    let action,app
+    try{action=JSON.parse(t.params).action}catch{}
+    try{app=JSON.parse(t.output).app}catch{}
+    const label={select:'定位窗口',switch:'切换窗口',observe:'读取窗口',click:'点击控件',fill:'填写内容',
+      scroll:'滚动',scroll_at:'滚动',screenshot:'观察画面',ocr:'识别文字',click_at:'点击',double_click_at:'双击',
+      right_click_at:'右键点击',drag:'拖动',open_file:'打开文件',save_file:'保存文件',type_text:'输入文字',
+      hotkey:'使用快捷键',copy:'复制',cut:'剪切',paste:'粘贴',paste_plain:'粘贴文本',pick_file:'选取文件',
+      drop_file:'拖放文件',window:'调整窗口',wait:'等待界面更新',batch:'批量操作',find_apps:'查找应用',
+      search_start:'搜索开始菜单',task_status:'检查进度',page:'读取网页',tabs:'查看标签页',tab_switch:'切换标签页'}[action]
+    return [typeof label==='string'?label:'操作电脑',typeof app==='string'?app.slice(0,60):''].filter(Boolean).join(' · ')
+  }
   function create(detail,on){
     const latest=new Map(),pending=new Set()
     let groups=new Map(),order=0
@@ -86,7 +98,7 @@ const toolActivity=(()=>{
       }
       let g=slot.groups.get(name)
       if(!g){
-        g={name,box:detail('','tool-log',!on('foldTools')),members:[],
+        g={name,box:detail('','tool-log',name!=='computer_use'&&!on('foldTools')),members:[],
           counts:{成功:0,失败:0,未执行:0,已中断:0},paths:new Set()}
         slot.groups.set(name,g)
       }
@@ -119,7 +131,8 @@ const toolActivity=(()=>{
       const filename=t.path?.split(/[\\/]/).at(-1)||t.path
       const arg=t.command||t.target||filename
       const label=el('span','tool-label')
-      if((g.name==='read'||g.name===imageRead)&&filename){
+      if(g.name==='computer_use')label.textContent=computerAction(t)
+      else if((g.name==='read'||g.name===imageRead)&&filename){
         label.classList.add('tool-read')
         label.append(el('span','',verb),' ',el('span','tool-filename',filename))
       }else label.textContent=verb+(arg?'　'+arg:'')
@@ -154,7 +167,7 @@ const toolActivity=(()=>{
       }
       const {t}=next
       const phase=t.phase==='waiting'?'等待授权':t.phase==='checking'?'正在检查权限':'正在'+kind(category(t))[3]
-      const target=t.command||t.target||t.path||t.name||''
+      const target=t.name==='computer_use'?computerAction(t):t.command||t.target||t.path||t.name||''
       if(on('runStatus'))status.textContent=phase
       if(!line){
         line=el('div','tool-live')

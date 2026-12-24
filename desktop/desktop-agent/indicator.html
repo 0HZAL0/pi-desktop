@@ -8,6 +8,14 @@
   :root{font:500 14px/20px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
     color:white;user-select:none;pointer-events:none;overflow:hidden}
   body{margin:0}
+  body.no-motion,body.no-motion::before,body.no-motion #pointer,body.no-motion #pointer::after,body.no-motion #pointer svg{
+    animation:none!important;transition:none!important}
+  body.no-border::before{display:none}
+  body[data-activity="thinking"]::before{opacity:.18}
+  body[data-activity="thinking"] #pointer{opacity:0}
+  @media(prefers-reduced-motion:no-preference){
+    body::before{transition:opacity 140ms ease-out}
+  }
   @keyframes reveal{from{opacity:0}to{opacity:1}}
   @media(prefers-reduced-motion:no-preference){
     body{animation:reveal 240ms ease-out}
@@ -28,7 +36,7 @@
       linear-gradient(to right,var(--fade)) left / var(--depth) 100% no-repeat,
       linear-gradient(to left,var(--fade)) right / var(--depth) 100% no-repeat}
   #pointer{position:fixed;left:0;top:0;width:0;height:0;z-index:2;
-    transition:transform 165ms cubic-bezier(.18,.68,.28,1);will-change:transform}
+    transition:transform 165ms cubic-bezier(.18,.68,.28,1),opacity 140ms ease-out;will-change:transform}
   #pointer svg{position:absolute;left:-4px;top:-4px;width:34px;height:36px;
     filter:drop-shadow(0 2px 2px #051e4e50);
     transform-origin:4px 4px;transition:transform .09s}

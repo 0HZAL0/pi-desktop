@@ -19,9 +19,9 @@ function setup(overrides={},options={}){
   })
   return {...session,job,calls,dialogs,env}
 }
-test('CU respects full and read project policies, otherwise follows plugin defaults',()=>{
-  assert.equal(policy('ask','full'),'full')
-  assert.equal(policy('full','read'),'read')
+test('CU permissions stay independent of project policies',()=>{
+  assert.equal(policy('ask','full'),'ask')
+  assert.equal(policy('full','read'),'full')
   assert.equal(policy('turn','edit'),'turn')
   assert.equal(policy('unexpected'),'ask')
 })
@@ -44,7 +44,8 @@ test('same window is rebound across turns without copying live refs or per-turn 
           assert.equal(s.dialogs.length,level==='ask'?2:level==='turn'?i:0)
           if(i===1){
             s.recover()
-            await assert.rejects(s.run({...edit,ref:'ref4'}),/重复/)
+            assert.match(await s.run({...edit,ref:'ref4'}),/resumed/)
+            await assert.rejects(s.run({...edit,ref:'ref5'}),/重复/)
           }
         }
       }finally{s.stop(true)}
@@ -109,4 +110,30 @@ test('rejecting, stopping or changing chat while approving cannot dispatch',asyn
     await assert.rejects(pending,/拒绝|停止/)
     assert.deepEqual(s.calls,['list','bind','close','end'])
   }
+})
+
+test('禁止访问在绑定前阻止，应用仅观察覆盖全局完全访问',async()=>{
+  for(const rule of ['deny','read']){
+    const s=setup({},{level:'full',preferences:{apps:[{exe:'C:\\Apps\\Editor.exe',rule}]}})
+    try{
+      if(rule==='deny'){
+        await assert.rejects(s.run({action:'select'}),/禁止访问/)
+        assert.ok(!s.calls.includes('bind'))
+      }else{
+        const result=JSON.parse(await s.run({action:'select'}))
+        assert.equal(result.readOnly,true)
+        await assert.rejects(s.run({action:'fill',ref:'ref2',text:'内容'}),/仅观察/)
+        assert.ok(!s.calls.includes('fill'))
+      }
+    }finally{s.stop()}
+  }
+})
+test('询问模式可以仅为当前窗口授予本轮权限',async()=>{
+  let count=0
+  const s=setup({confirm:async()=>{count++;return {response:2}}})
+  try{
+    await s.run({action:'select'})
+    for(const n of [2,3])await s.run({action:'fill',ref:'ref'+n,text:String(n)})
+    assert.equal(count,1)
+  }finally{s.stop()}
 })

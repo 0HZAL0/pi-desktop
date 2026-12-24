@@ -206,6 +206,7 @@ function createPool(create,config){
   return {actions,runSingle,mode:()=>current.mode(),stop:()=>[...running].forEach(release),
     busy:()=>checks.size>0||jobs.size>0||any('busy'),writing:id=>any('writing',id),count:()=>[...running].filter(r=>r.busy()||jobs.has(r)).length,
     foreground:id=>current.id()===id,uses:(...args)=>any('uses',...args),
+    disableComputer:id=>running.forEach(r=>r.disableComputer?.(id)),
     invalidate:id=>running.forEach(r=>r.invalidate(id)),
     reset(){for(const r of running)if(r===current)r.reset();else release(r)}}
 }

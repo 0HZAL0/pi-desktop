@@ -44,22 +44,14 @@ function alignInsets(scale){
 watchPixelRatio(alignInsets)
 const attachmentUI=createAttachments()
 const assistantUI=createAssistantPicker()
-let cuClock
-function showComputerProgress(budget){
-  clearInterval(cuClock)
+function showComputerProgress(progress){
   const row=by('cu-progress')
-  row.hidden=!budget
-  if(!budget)return
-  by('cu-pause').hidden=budget.paused
-  const deadline=Date.now()+budget.secondsRemaining*1000
-  function refresh(){
-    const left=Math.max(0,Math.ceil((deadline-Date.now())/1000))
-    const clock=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
-    const state=budget.paused?'已暂停':budget.batchStep?'批量 '+budget.batchStep:'操作电脑'
-    row.querySelector('span').textContent=state+' · 剩余 '+budget.remaining+' 步 · '+clock
-  }
-  refresh()
-  cuClock=setInterval(refresh,1000)
+  row.hidden=!progress
+  computerUI.activity(progress)
+  if(!progress)return
+  by('cu-pause').hidden=progress.paused
+  const labels={observe:'正在观察',background:'正在后台操作',foreground:'正在操作',thinking:'正在思考',waiting:'等待你完成操作',assist:'需要你协助',paused:'已暂停'}
+  row.querySelector('span').textContent=[labels[progress.activity]||'正在操作电脑',progress.app,progress.batchStep].filter(Boolean).join(' · ')
 }
 by('cu-pause').onclick=()=>call('cuPause').catch(fail)
 function update(){
@@ -617,6 +609,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     stream=''
     await window.piAsk?.exit()
     ;({chat,models,model,info}=result)
+    computerUI.sync()
     window.piAsk?.draw()
     window.piWebChatChanged?.()
     busy=!!result.running
@@ -2162,10 +2155,9 @@ async function finish(checkThreshold=true){
   finally{if(owner===chat.id&&!opening){busy=false;navigation.recover();memorySuggestions.scan();update();insights.refresh(checkThreshold);syncHistory()}}
 }
 window.pi.listen(async e=>{
-  if(e.type==='cu-step')return computerStep(e)
-  if(e.type==='cu-settings')return pluginStore.refreshSettings()
+  if(e.type==='cu-enabled'&&e.id===chat?.id)return computerUI.sync()
+  if(e.type==='cu-settings'){computerUI.sync();return pluginStore.refreshSettings()}
   if(e.type==='plugin-state'||e.type==='plugin-progress')return pluginStore.receive(e)
-  if(e.type==='cu-lock')return by('cu-status')?.updateComputerLock?.(e.id)
   if(e.type==='attachment-settled'){void window.piAsk?.settle(e.id,e.failed||e.aborted);return attachmentUI.recover(e.id,e.failed)}
   if(e.chatId&&e.chatId!==chat?.id)return
   if(e.type==='cu-progress'){
@@ -2358,7 +2350,7 @@ async function continueTask(point=pausedPoint){
       busy=submitting=true;update();note()
       article.append(live,status)
       insights.start();bottom()
-      await call('prompt',{owner,resumeId:point.id})
+      await call('prompt',{owner,resumeId:point.id,cuMotion:features.enabled('motion')})
     }catch(e){
       output?.cancel()
       live.remove();status.remove()
@@ -2479,7 +2471,7 @@ async function submit(replay,extra=[],instruction){
     if(!replay){attachmentUI.remember(owner,input.value,selected,originalTags);input.value='';files=[];slashMenu.restore();attachments()}
     bottom()
     motion.reveal(question,first?16:7,first?240:165)
-    request={message,images,title,attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>!f.unit||f.chosen?.size===f.rows?.length).map(f=>f.path).filter(Boolean),annotationIds:replay?.annotationIds??web?.ids}
+    request={message,images,title,cuMotion:features.enabled('motion'),attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>!f.unit||f.chosen?.size===f.rows?.length).map(f=>f.path).filter(Boolean),annotationIds:replay?.annotationIds??web?.ids}
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)
@@ -2566,21 +2558,7 @@ async function init(){
     remindersUI.sync(await call('reminderSettings'))
     showUpdateStatus(await call('updateStatus'))
     info=await call('info')
-    by('computer-tool').onclick=()=>{
-      if(!ready)return
-      if(chat?.mode===0){
-        const prefix='请使用 Computer Use 操作我的电脑，'
-        if(!input.value.startsWith(prefix)){
-          input.value=prefix+input.value
-          update();personal.keep()
-        }
-        input.focus()
-        revealInputEnd()
-        return
-      }
-      settings()
-      void openComputerUse(()=>modal.close())
-    }
+    computerUI.init()
     call('pluginList',false).then(state=>pluginStore.receive({type:'plugin-state',state})).catch(()=>{})
     await personal.init()
     if(info.portable)document.title='Pi Desktop Portable'
