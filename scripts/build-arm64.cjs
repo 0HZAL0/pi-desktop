@@ -21,22 +21,29 @@ function checkArm64(file){
   }finally{fs.closeSync(fd)}
 }
 
+function stagedManifest(){
+  const build={...pkg.build,directories:{output},electronVersion:version}
+  // The x64-only helper is not built in the isolated ARM64 project.
+  // electron-builder resolves the hook module before it can check the arch.
+  if(build.beforePack==='./scripts/build-cu-admin.cjs')delete build.beforePack
+  delete build.electronDist
+  return {...pkg,build}
+}
+
 function build(dir){
   // Stage the same explicit resources as the x64 build, including new guides.
   const resources=pkg.build.files.filter(file=>!file.startsWith('!')&&!file.includes('*'))
   for(const file of ['desktop',pkg.build.win.icon,...resources,'package-lock.json'])
     fs.cpSync(path.join(root,file),path.join(dir,file),{recursive:true})
-  pkg.build.directories={output}
-  pkg.build.electronVersion=version
+  const staged=stagedManifest()
   // Never reuse an x64 developer's node_modules/electron/dist.
-  delete pkg.build.electronDist
   if(process.env.PI_ARM64_ELECTRON_ZIP){
     const zip=path.resolve(process.env.PI_ARM64_ELECTRON_ZIP)
     const hash=createHash('sha256').update(fs.readFileSync(zip)).digest('hex')
     if(hash!==require('electron/checksums.json')[archive])throw Error('Electron ARM64 checksum mismatch')
-    pkg.build.electronDist=zip
+    staged.build.electronDist=zip
   }
-  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify(pkg,null,2))
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify(staged,null,2))
   const run=(...args)=>execFileSync(process.execPath,args,{cwd:dir,stdio:'inherit'})
   run(process.env.npm_execpath,'ci','--cpu=arm64','--os=win32','--omit=dev','--include=optional',
     '--ignore-scripts','--no-audit','--no-fund','--prefer-offline')
@@ -49,5 +56,8 @@ function build(dir){
   for(const file of binaries)checkArm64(path.join(app,'resources/app/node_modules',file))
 }
 
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-desktop-arm64-'))
-try{build(dir)}finally{fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})}
+module.exports={stagedManifest}
+if(require.main===module){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-desktop-arm64-'))
+  try{build(dir)}finally{fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})}
+}

@@ -88,7 +88,7 @@ function driverFixture(){
     static sync={read:()=>pixels(state.invert),write:()=>Buffer.from('png')}
     static bitblt(){}
   }
-  const api=vision({GetWindowStateInput:{new:v=>v}},driver,PNG,()=>{},async()=>{},async(_,action,text)=>{
+  const api=vision({GetWindowStateInput:{new:v=>v}},driver,PNG,()=>{},async()=>{},async(_,{action,text})=>{
     state.calls.push([action,text])
     return {dispatched:true,released:true}
   },()=>{if(!state.focused)throw Error('失焦')})

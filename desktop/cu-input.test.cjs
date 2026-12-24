@@ -37,11 +37,20 @@ test('模型遗漏另存路径时请求选择目标，只有明确原地保存�
     }),/取消/)
     assert.ok(asked,instruction)
   }
-  for(const instruction of ['按 Ctrl+S','保存当前文档','原地保存','save the current file']){
+  for(const instruction of ['按 Ctrl+S','保存当前文档','识别文字后保存当前文件','原地保存','save the current file']){
     assert.equal(await prepare(save,instruction,()=>assert.fail('原地保存不应弹出选择器')),'')
   }
   await assert.rejects(prepare({action:'save_as'},'保存当前文档',async()=>null),/取消/)
-  await assert.rejects(prepare(save,'不要按 Ctrl+S'),/明确要求/)
+  assert.equal(await prepare(save,'不要修改格式，保存当前文件'),'')
+})
+test('否定保存指令优先于原地保存、另存路径和快捷键',async()=>{
+  for(const instruction of ['修改后不保存当前文件','请勿保存当前文件','请勿直接原地保存','禁止自动保存当前文档',
+    '不要按 Ctrl+S','修改后不按 Ctrl + S','请勿按下 Ｃｔｒｌ＋Ｓ','不要自动按 Ctrl+Shift+S',
+    'Do not save the current file','Don’t press Ctrl+S','never save in place','保存当前文件？请勿保存']){
+    for(const request of [{action:'save_file'},{action:'save_as',path:'D:\\new.txt'}]){
+      await assert.rejects(prepare(request,instruction,()=>assert.fail('否定保存时不应弹出选择器')),/明确要求/,instruction)
+    }
+  }
 })
 test('文件路径必须来自本轮原文或本机选择器，另存为不可覆盖',{skip:process.platform!=='win32'},async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cu-file-'))

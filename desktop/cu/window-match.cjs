@@ -27,6 +27,33 @@ function names(app){
   return direct.concat(Object.hasOwn(aliases,key)?aliases[key]:[])
 }
 const fileExt=/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)\b/iu
+function documentNames(text,labels){
+  // A dash, dot or plus is part of the basename. Quoted names and paths
+  // can contain spaces. Keep ambiguous prefixes instead of guessing a suffix.
+  const docs=new Set()
+  let start=0
+  for(const ext of text.matchAll(new RegExp(fileExt.source,'giu'))){
+    const end=ext.index+ext[0].length
+    if(!/^(?:$|[\s,，。;；!！?？"”’'」》、]|\.(?:\s|$)|\p{Script=Han})/u.test(text.slice(end)))continue
+    const before=text.slice(start,ext.index)
+    const part=before.split(/[\\/"“‘「《,，;；:：!！?？。、\n]/u).at(-1)
+    let base=part.trim()
+    if(part===before){
+      // Strip application context only once, never words inside the name.
+      const app=labels.find(label=>contains(base,label))
+      if(app){
+        const index=base.indexOf(app)
+        const rest=base.slice(index+app.length)
+        const separator=/^(?:里的|中的|的|\s+的\s+|\s+)/u.exec(rest)
+        if(separator&&(!index||/[\s\p{Script=Han}]/u.test(base[index-1])))
+          base=rest.slice(separator[0].length).trim()
+      }else base=base.replace(/^(?:\p{Script=Han}+|\b(?:in|file|open|edit))\s+/iu,'')
+    }
+    if(base)docs.add(base+ext[0])
+    start=end
+  }
+  return docs
+}
 function withoutSource(text,file){
   if(!file)return text
   const escaped=file.replace(/[.*+?^$()|[\]\\{}]/g,'\\$&')
@@ -46,7 +73,7 @@ function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={})
   if(!named.length&&['浏览器','browser',''].includes(hint)&&/(?:浏览器|\bbrowser\b)/i.test(text)&&
      !Object.keys(aliases).some(app=>names(app).some(x=>contains(text,x)))){
     const browsers=windows.filter(w=>require('./web.cjs').browser(w.app))
-    if(browsers.length===1)return {window:browsers[0]}
+    if(browsers.length===1&&!fileExt.test(text))return {window:browsers[0]}
     return {choose:true}
   }
   const requested=named.filter(w=>names(w.app).some(x=>contains(hint,x)))
@@ -63,12 +90,15 @@ function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={})
   if(hint&&!requested.length&&(!text.includes(hint)||!candidates.some(w=>normalize(w.title).includes(hint))))return {choose:true}
   // An explicit file name must not silently fall back to a different document.
   if(fileExt.test(text)){
+    const labels=[...new Set(candidates.flatMap(w=>names(w.app)))].sort((a,b)=>b.length-a.length)
+    const docs=documentNames(instruction.toLowerCase(),labels)
     candidates=candidates.filter(w=>{
       // In Explorer the source is a list item, not the window caption.
       if(dragSourceWindow&&stem(w.app)==='explorer')return true
-      const doc=normalize(w.title).split(/\s+[-–—|]\s+/)[0].replace(/^\*/,'').trim()
-      return fileExt.test(doc)&&contains(text,doc)
+      const doc=String(w.title||'').toLowerCase().split(/\s+[-–—|]\s+/)[0].replace(/^\*/,'').trim()
+      return docs.has(doc)
     })
+    return candidates.length===1?{window:candidates[0]}:{choose:true}
   }
   if(candidates.length===1)return {window:candidates[0]}
   // Application aliases are shared by every instance, so never use one

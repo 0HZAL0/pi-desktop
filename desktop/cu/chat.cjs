@@ -172,11 +172,11 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(dragSource)scope=withoutSource(scope,dragSource.file)
     else if(clipboard&&fresh&&query.trim()){
       const doc=clipboard.title.split(/\s+[-–—|]\s+/)[0].replace(/^\*/,'').trim()
-      if(/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)$/iu.test(doc))scope=scope.replaceAll(doc,' ')
+      if(fileExt.test(doc))scope=withoutSource(scope,doc)
     }
     const match=level==='full'?resolveWindow(windows,scope,query,{dragSourceWindow:dragIntent&&!dragSource}):{}
     if(requirePrevious&&(!same||match.window!==same))throw Error('未能唯一核实上轮目标，未发送输入，请重新选择窗口')
-    const needsDocument=dragIntent&&fileExt.test(scope)
+    const needsDocument=fileExt.test(scope)
     let choice=match.window||(!match.choose&&!needsDocument&&same)
     let key=!choice&&!needsDocument&&level==='full'&&launch.requested(scope,query,windows)
     if(!choice&&!needsDocument&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
@@ -187,7 +187,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(running.length){
           key=undefined
           const verified=await registry.verified(item,running,job.signal)
-          if(verified.length===1&&!fileExt.test(scope))choice=verified[0]
+          if(verified.length===1)choice=verified[0]
         }else if(launch.permitted(scope,query))key=item
       }else if(results.length===1){
         key=undefined

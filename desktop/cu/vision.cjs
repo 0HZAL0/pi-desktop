@@ -124,7 +124,7 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
       }
     }
     beforeClick()
-    const outcome=await interact(w,'motion',motion.encode(plan,fresh))
+    const outcome=await interact(w,{action:'motion',text:motion.encode(plan,fresh)})
     if(!outcome?.dispatched||!outcome.released)throw Error('持续输入结果或松键状态待核对，请勿重复执行')
     await delay(100)
     beforeClick()
@@ -146,7 +146,7 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     const p=point(old,x,y)
     const end=action==='drag'?point(old,x2,y2):p
     const pointer=action==='drag'||action==='scroll_at'||w.elevated===true
-    if(pointer)await interact(w,'focus')
+    if(pointer)await interact(w,{action:'focus'})
     let fresh=await capture(w,old.region)
     const stationary=()=>JSON.stringify(fresh.bounds)===JSON.stringify(old.bounds)
     const unchanged=()=>sameArea(old.pixels,fresh.pixels,p.x,p.y)&&sameArea(old.pixels,fresh.pixels,end.x,end.y)
@@ -163,7 +163,7 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
       y:fresh.bounds.y+p.y*fresh.bounds.height/fresh.pixels.height}
     await validate(w,physical)
     if(action==='drop_file'){
-      const result=await interact(w,action,[physical.x,physical.y].map(Math.round).join(','),sourceRef)
+      const result=await interact(w,{action,sourceRef,text:[physical.x,physical.y].map(Math.round).join(',')})
       if(result.point)send({type:'pointer',point:result.point})
       return {dispatched:result.dispatched,items:[]}
     }
@@ -174,7 +174,7 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
         ({click_at:3,double_click_at:4,right_click_at:5})[action]
       const ticks=['left','down'].includes(direction)?-amount:amount
       send({type:'pointer',point:{...physical,phase:axis?'move':'down'}})
-      await interact(w,'pointerInput',[physical.x,physical.y,dest.x,dest.y,axis,ticks].map(Math.round).join(','))
+      await interact(w,{action:'pointerInput',text:[physical.x,physical.y,dest.x,dest.y,axis,ticks].map(Math.round).join(',')})
       send({type:'pointer',point:{...dest,phase:axis?'move':'up'}})
       await delay(500)
       return {dispatched:true,...await screenshot(w,old.region,incremental,old)}

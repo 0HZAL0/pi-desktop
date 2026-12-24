@@ -3,6 +3,7 @@ const assert=require('node:assert/strict')
 const {requested,start}=require('./cu/launch.cjs')
 const {createSession}=require('./cu/chat.cjs')
 const {vision,point}=require('./cu/vision.cjs')
+const {nativeRequest}=require('./cu/window-request.cjs')
 const w={app:'WordPad.exe',title:'文档 - 写字板',index:0,pid:7,handle:'54',windowId:54}
 test('启动要求当轮原文和模型查询一致，排除重复、否定、文档和任意命令',async()=>{
   assert.equal(requested('打开写字板','WordPad',[]),'wordpad')
@@ -106,8 +107,27 @@ function fixture(){
     click:async input=>{state.clicks.push(input);return {}}
   }
   state.inputs=[]
-  return {...vision(c,driver,PNG,()=>{},async()=>{},async(_,action,data)=>state.inputs.push([action,data])),state}
+  return {...vision(c,driver,PNG,()=>{},async()=>{},async(target,input)=>{
+    const args=nativeRequest(target,input,false)
+    state.inputs.push([args.action,args.text])
+    state.lastRequest=args
+    return {dispatched:true}
+  }),state}
 }
+test('坐标和控件拖放都在原生请求中保留源文件引用与各自的目标',async()=>{
+  const f=fixture()
+  const {ref}=await f.screenshot(w,'bottom_right')
+  const drop={action:'drop_file',sourceRef:'picked-file'}
+  const result=await f.act(w,{...drop,ref,x:11,y:9})
+  assert.equal(result.dispatched,true)
+  assert.equal(f.state.lastRequest.query,drop.sourceRef)
+  assert.equal(f.state.lastRequest.text,'142,98')
+  assert.equal(f.state.lastRequest.ref,undefined)
+  const control=nativeRequest(w,{...drop,ref:'target'},false)
+  assert.equal(control.query,drop.sourceRef)
+  assert.equal(control.ref,'target')
+  assert.throws(()=>nativeRequest(w,{action:'drop_file',query:'stale'},false),/源文件引用/)
+})
 test('相同画面仅更新引用，换区、窗口移动和强制刷新均返回完整区域',async()=>{
   const f=fixture()
   const first=await f.screenshot(w)

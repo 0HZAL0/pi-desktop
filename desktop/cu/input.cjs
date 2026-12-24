@@ -16,6 +16,18 @@ function authorized(file,instruction){
   const index=value.indexOf(target)
   return index>=0&&!/[a-z0-9_\\:]/i.test(value[index-1]||'')&&!/[.a-z0-9_\\-]/i.test(value[index+target.length]||'')
 }
+function saveRequested(instruction){
+  const text=instruction.normalize('NFKC').replace(/[’‘]/g,"'")
+  // Apply the same veto before both the picker and the Ctrl+S shortcut.
+  const save=/(?:另存|保存|\bsave\b|ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i
+  if(!save.test(text))return false
+  const denied=/(?:不(?:要|许|用|必|得|能|可以|允许|希望|需要|应该|想)|勿|(?<![识分区类特])别|禁止|无需|无须|避免|严禁|取消|没让|\b(?:not|never|don't|dont|without|avoid)\b)/i
+  return !text.split(/[,。;!?、\n]|\.(?=\s|$)/u).some(clause=>{
+    const negation=denied.exec(clause)
+    if(negation&&save.test(clause.slice(negation.index+negation[0].length)))return true
+    return /不\s*(?:(?:再|自动|直接|原地|立即|按下?|使用)\s*)*(?:另存|保存|ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i.test(clause)
+  })
+}
 function inPlaceRequested(instruction){
   // Only explicit current-document saves may map to Ctrl+S. A missing path
   // (including a model dropping the destination) otherwise opens the picker.
@@ -42,8 +54,7 @@ async function prepare({action,text,keys,path:requested},instruction,choose){
     return text
   }
   const save=action==='save_file'||action==='save_as'
-  if(save&&(!/(?:另存|保存|\bsave\b|ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i.test(instruction)||
-    /(?:不要|禁止|别|不许|无需)(?:自动|直接)?(?:另存|保存|按\s*ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)|(?:do not|don't|never) (?:save|press ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i.test(instruction)))
+  if(save&&!saveRequested(instruction))
     throw Error('请用户明确要求保存当前文档')
   if(action==='save_file'&&!requested&&inPlaceRequested(instruction))return ''
   let file=requested?fileName(requested.replaceAll('/','\\')):''

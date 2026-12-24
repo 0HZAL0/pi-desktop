@@ -9,6 +9,7 @@ const {setTimeout:delay}=require('node:timers/promises')
 const admin=require('./admin.cjs')
 const web=require('./web.cjs')
 const motion=require('./motion.cjs')
+const {nativeRequest}=require('./window-request.cjs')
 let pendingMotion
 let managed
 const {validateLayout}=require('./sequence.cjs')
@@ -181,8 +182,7 @@ function target(state){
 }
 async function route(w,input){
   guardDispatch()
-  const args={...input,handle:String(w.windowId),pid:w.pid,title:w.title,childPid:w.childPid||0,
-    dialog:scope.popup,query:input.action==='drop_file'?input.sourceRef:input.query}
+  const args=nativeRequest(w,input,scope.popup)
   const result=w.elevated?w.bridge.call(args):native(args)
   if(input.action!=='motion')return result
   pendingMotion=result
@@ -363,7 +363,7 @@ process.on('message',async({type,id,input,scenario,enabled})=>{
       minutes=[15,30].includes(scenario?.minutes)?scenario.minutes:5
       adminPolicy=full&&['ask','turn'].includes(scenario.admin)?scenario.admin:'off'
       visual=require('./vision.cjs').vision(c,driver,require(path.resolve('node_modules/pngjs')).PNG,send,
-        w=>route(w,{action:'visual'}),(w,action,text,query)=>route(w,{action,text,query}),guardDispatch)
+        w=>route(w,{action:'visual'}),route,guardDispatch)
       send({type:'ready'})
     }catch{send({type:'failed',error:'无法启动窗口驱动或人工接管保护，请检查插件或其他电脑操作任务'})}
   }

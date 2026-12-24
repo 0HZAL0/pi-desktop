@@ -24,6 +24,38 @@ test('多窗口不按顺序猜测，不对错误文件降级匹配',()=>{
   assert.equal(resolveWindow(list,'从记事本复制到写字板','写字板').window,word)
   assert.equal(resolveWindow([note,word],'请读取记事本','写字板').choose,true)
 })
+test('自动选窗严格匹配完整文件名，单个窗口和模型提示都不能放宽限制',()=>{
+  const short={...note,title:'report.txt - 记事本'}
+  for(const file of ['2026-report.txt','final.report.txt','x+report.txt','年度report.txt','report.txt.bak','“yearly report.txt”']){
+    const instruction='请在记事本的 '+file+' 里填写日期'
+    assert.equal(resolveWindow([short],instruction,'记事本').choose,true,file)
+  }
+  for(const file of ['2026-report.txt','final.report.txt','yearly report.txt','年度report.txt','中国.txt']){
+    const exact={...second,title:'*'+file+' - 记事本'}
+    for(const name of ['“'+file+'”','D:/Reports/'+file,file.toUpperCase()]){
+      assert.equal(resolveWindow([short,exact],'请在记事本的 '+name+' 里填写日期','记事本').window,exact,name)
+    }
+    assert.equal(resolveWindow([exact,{...exact,handle:'15'}],'记事本 '+file).choose,true)
+  }
+})
+test('显式文件名不匹配时，完全访问也不能复用记忆窗口或启动新窗口',async()=>{
+  const previous={...note,title:'report.txt - 记事本'}
+  const calls=[]
+  const session=createSession({level:'full',instruction:'请在记事本的 2026-report.txt 里填写日期',
+    memory:{window:previous},model:{id:'unit'},valid:()=>true,open:async()=>'',begin:()=>new AbortController(),end(){}},{
+    start:async({signal})=>({signal,close:async()=>{},async run(input){
+      calls.push(input.action)
+      return [previous]
+    }}),
+    pick:async()=>{calls.push('pick')},
+    registry:{discover:async()=>assert.fail('不应回退到应用搜索')},
+    locate:async()=>assert.fail('不应启动空白窗口')
+  })
+  try{
+    await assert.rejects(session.run({action:'select',query:'记事本'}),/取消选窗/)
+    assert.deepEqual(calls,['list','pick'])
+  }finally{session.stop()}
+})
 test('拖放只排除选中的源文件，目标文档必须匹配，包括路径和同名后缀',async()=>{
   const targetOnly='把已选文件拖到 Word 的 beta.docx'
   assert.equal(withoutSource(targetOnly,'beta.docx'),targetOnly)
