@@ -5,6 +5,39 @@ const {vision}=require('./cu/vision.cjs')
 const {createSession}=require('./cu/chat.cjs')
 const {validateBatch}=require('./cu/sequence.cjs')
 
+test('接管监听只监测持续操作的前台窗口，手动暂停仍可恢复',()=>{
+  const {watch}=require('./cu/takeover.cjs')
+  const changes=[]
+  let foreground=42
+  const functions={
+    GetForegroundWindow:()=>foreground,
+    CreateEventW:()=>1,SetEvent:()=>1,ResetEvent:()=>1,CloseHandle:()=>1
+  }
+  const ffi={load:()=>({func(signature){
+    const name=signature.match(/__stdcall (\w+)\(/)[1]
+    assert.ok(Object.hasOwn(functions,name),'意外的输入监听接口 '+name)
+    return functions[name]
+  }})}
+  const watcher=watch((paused,reason)=>changes.push({paused,reason}),ffi)
+  try{
+    watcher.pump()
+    watcher.pin(42)
+    watcher.pump()
+    assert.deepEqual(changes,[])
+    watcher.pause('已手动暂停')
+    watcher.resume()
+    foreground=43
+    watcher.pump()
+    assert.equal(watcher.paused,false)
+    watcher.pin(43)
+    foreground=44
+    watcher.pump()
+    assert.match(changes.at(-1).reason,/失焦/)
+    watcher.resume()
+    assert.deepEqual(changes.map(c=>c.paused),[true,false,true,false])
+  }finally{watcher.dispose()}
+})
+
 const hold={action:'hold_keys',keys:'Shift+W',durationMs:2000}
 const drag={action:'hold_pointer',button:'middle',durationMs:450,x:0,y:0,x2:1000,y2:1000,space:'1000'}
 const relative={action:'move_relative',durationMs:150,dx:-40,dy:10}

@@ -56,10 +56,10 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
       const {type,id,error,info,result}=message
       if(type==='ready')resolve()
       else if(type==='pointer')onPointer?.(message.point)
-      else if(type==='paused')onPause?.(message.paused,message.reason)
+      else if(type==='paused')onPause?.(message.paused,message.reason,message.manual)
       else if(type==='status')onStatus?.(message.message)
       else if(type==='failed')fail(Error(error))
-      else if(type==='stop')fail(Error(message.reason==='escape'?'已停止，检测到双击 Esc':'已停止，收到键盘中断'))
+      else if(type==='stop')fail(Error(message.reason==='escape'?'已停止，检测到双击Esc':'已停止，收到键盘中断'))
       else if(type==='approve'){
         let allow=false
         try{allow=await approve(info,combined)}catch{}
@@ -97,7 +97,7 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
     send({type:'call',id,input})
   }))
   return {signal:combined,targets,close,pause:()=>send({type:'pause'}),resume:()=>send({type:'resume'}),
-    monitor:enabled=>send({type:'monitor',enabled}),get uncertain(){return uncertain},run(input){
+    get uncertain(){return uncertain},run(input){
     combined.throwIfAborted()
     if(!targets.has(input.target))throw Error('未授权目标')
     return invoke(input).catch(error=>{

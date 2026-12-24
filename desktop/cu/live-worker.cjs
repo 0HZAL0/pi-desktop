@@ -96,7 +96,7 @@ function deadline(ms=25000){
   if(ms&&busy&&!watcher.paused)
     timeout=setTimeout(()=>send({type:'failed',error:'窗口响应超时，操作结果待核对'}),ms)
 }
-function pauseChanged(paused,reason){
+function pauseChanged(paused,reason,manual){
   if(paused){
     epoch++
     displayKeys.clear()
@@ -109,7 +109,7 @@ function pauseChanged(paused,reason){
     wake?.()
     wake=undefined
   }
-  send({type:'paused',paused,reason})
+  send({type:'paused',paused,reason,manual})
 }
 async function ready(){
   watcher.pump()
@@ -148,16 +148,13 @@ async function list(){
 }
 async function probe(){
   const state=await native({action:'probe',handle:String(root.windowId),pid:root.pid,childPid:root.childPid})
-  if(!Number.isInteger(state.integrity)||state.integrity<0x1000||state.integrity>=0x4000||!state.birth)
-    throw Error('无法核实窗口权限，或目标属于系统保护进程')
+  const needsHelper=admin.needsHelper(state,full,adminPolicy,root.childPid)
   if(root.birth&&(root.birth!==state.birth||root.integrity!==state.integrity))
     throw Error('应用进程或权限已改变，停止当前授权')
   if(!root.birth&&root.title!==state.parentTitle)throw Error('选窗期间标题已改变，请重新核对目标')
   root.birth=state.birth
   root.integrity=state.integrity
-  root.elevated=state.integrity>=0x3000
-  if(root.elevated&&(!full||adminPolicy==='off'||root.childPid))
-    throw Error('检测到管理员窗口。需要完全访问和单独的管理员授权，不支持提权操作托管窗口')
+  root.elevated=needsHelper
   return state
 }
 async function authorize(){
@@ -166,12 +163,12 @@ async function authorize(){
   await ready()
   const key=[root.pid,root.windowId,root.birth].join('/')
   if(!bridges.has(key)){
-    watcher.arm(false)
     deadline(120000)
-    send({type:'status',message:'检测到管理员窗口，请在 Windows 中确认授权并核对应用路径'})
+    send({type:'status',message:root.integrity===admin.tokenAccessDenied?'Windows 拒绝读取窗口权限，需授权管理员辅助程序核实。请核对应用路径':
+      '检测到管理员窗口，请在 Windows 中确认授权并核对应用路径'})
     try{bridges.set(key,await admin.connect(root,watcher.name,lifetime.signal,minutes))}
     catch(e){throw Object.assign(e,{denied:true})}
-    finally{watcher.arm(true);deadline()}
+    finally{deadline()}
     send({type:'status',message:'已授权此管理员窗口，随时可以接管'})
   }
   root.bridge=bridges.get(key)
@@ -284,7 +281,6 @@ async function run(input){
     if(!rows?.[input.index])throw Error('没有可用目标')
     root={...rows[input.index]}
     scope=selected=undefined
-    watcher.arm(true)
     refresh=false
   }
   if(!root)throw Error('没有已授权窗口')
@@ -323,13 +319,19 @@ async function run(input){
         await ready()
         continue
       }
+      // A held button or modifier can change the meaning of simulated input.
+      // Rebind on the next pass without replaying a possibly partial action.
+      if(scope&&/用户正在使用键鼠|鼠标正在使用|目标按键已被占用|鼠标未到达起点/.test(e.message)){
+        await delay(180)
+        continue
+      }
       if(/持续操作目标失焦|持续操作期间目标窗口|鼠标路径离开目标|未能将目标窗口切到前台|鼠标路径被其他窗口遮挡/.test(e.message)){
         watcher.pause('请将目标窗口置于前台，完成后点继续')
         await ready()
         continue
       }
       if(/敏感窗口|其他进程的对话框|安全桌面|可操作的用户桌面/.test(e.message)){
-        watcher.pause('请手动处理阻挡窗口，完成后点继续')
+        watcher.pause('请处理弹窗，完成后点继续')
         await ready()
         continue
       }
@@ -342,7 +344,7 @@ async function run(input){
         try{after=await probe()}
         catch(blocked){
           if(!watcher.paused&&!/其他进程的对话框|安全桌面|可操作的用户桌面/.test(blocked.message))throw blocked
-          watcher.pause('请手动处理阻挡窗口，完成后点继续')
+          watcher.pause('请处理弹窗，完成后点继续')
           await ready()
           continue
         }
@@ -351,7 +353,7 @@ async function run(input){
     }
   }
 }
-process.on('message',async({type,id,input,scenario,enabled})=>{
+process.on('message',async({type,id,input,scenario})=>{
   if(type==='stop')return close()
   if(type==='start'&&!unlock){
     try{
@@ -367,7 +369,7 @@ process.on('message',async({type,id,input,scenario,enabled})=>{
       send({type:'ready'})
     }catch{send({type:'failed',error:'无法启动窗口驱动或人工接管保护，请检查插件或其他电脑操作任务'})}
   }
-  if(type==='pause')return watcher.pause('已手动暂停')
+  if(type==='pause')return watcher.pause('已手动暂停',true)
   if(type==='resume'){
     // Keep the native stop event set until the old operation has unwound.
     // A quick pause/continue must never let a pending dialog submit itself.
@@ -377,7 +379,6 @@ process.on('message',async({type,id,input,scenario,enabled})=>{
     }
     return watcher.resume()
   }
-  if(type==='monitor')return watcher.arm(enabled===true)
   if(type!=='call')return
   if(busy)return send({type:'result',id,error:'请等待当前操作结束'})
   busy=true

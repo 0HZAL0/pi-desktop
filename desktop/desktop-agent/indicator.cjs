@@ -26,7 +26,14 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
   if(owner.isDestroyed())throw Error('任务窗口已关闭')
   const contents=owner.webContents
   const surfaces=new Map()
-  let closed=false
+  let closed=false,paused=false
+  close.paused=value=>{
+    if(closed||value===paused)return
+    paused=value
+    for(const {win} of surfaces.values()){
+      if(!win.isDestroyed())win.webContents.send('cu-paused',paused)
+    }
+  }
   function pointer(point){
     if(closed)return
     try{
@@ -75,6 +82,7 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
     const query={model:modelLabel(model),observe:observe?'1':'0',...(front?{front:'1'}:{})}
     entry.ready=win.loadFile(path.join(__dirname,'indicator.html'),{query}).then(()=>{
       if(!current())return
+      if(paused)win.webContents.send('cu-paused',true)
       win.showInactive()
       if(!win.isVisible())throw Error('提示层不可见')
     }).catch(error=>{if(current())throw error})

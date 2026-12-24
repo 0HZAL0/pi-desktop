@@ -71,22 +71,35 @@ async function spawnApp(exe,key){
 }
 async function locate(key,signal,list){
   const pid=await module.exports.start(key,signal)
+  return waitForWindow(key,pid,signal,list)
+}
+const identity=w=>JSON.stringify([w.pid,w.childPid,w.handle,w.app,w.title])
+const signature=rows=>JSON.stringify(rows.map(identity).sort())
+async function waitForWindow(key,pid,signal,list,{sleep=wait,verify=apps.verified}={}){
+  const dynamic=typeof key==='object'
+  const candidates=windows=>dynamic?apps.candidates(key,windows):windows.filter(w=>supports(key,w.app))
   let last
+  let rejected
   for(let i=0;i<40;i++){
-    await wait(300,null,{signal})
-    const dynamic=typeof key==='object'
-    const rows=(await list()).filter(w=>dynamic?normalize(w.app)===normalize(key.app):supports(key,w.app))
-    if(!rows.length)continue
+    await sleep(300,null,{signal})
+    const rows=candidates(await list())
+    const current=signature(rows)
+    const stable=last===current
+    last=current
+    if(!rows.length||!stable||i<4||current===rejected)continue
+    if(dynamic){
+      const choice=apps.mainWindow(key,await verify(key,rows,signal))
+      if(!choice){rejected=current;continue}
+      // Verification can outlast the splash screen. Bind only a fresh index.
+      const fresh=candidates(await list())
+      if(signature(fresh)===current)return fresh.find(w=>identity(w)===identity(choice))
+      last=undefined
+      continue
+    }
     // Prefer an exact child when another application window appears concurrently.
     const own=rows.filter(w=>w.pid===pid)
     const candidate=own.length===1?own[0]:rows.length===1&&key!=='wordpad'?rows[0]:null
-    if(!candidate)continue
-    if(last&&last.pid===candidate.pid&&last.handle===candidate.handle&&last.title===candidate.title&&i>=4){
-      if(dynamic&&!(await apps.verified(key,[candidate],signal)).length)throw Error('启动后窗口不属于目标应用，已停止')
-      return candidate
-    }
-    last=candidate
+    if(candidate)return candidate
   }
-  throw Error('已尝试启动，但未定位到唯一窗口。请核对应用状态，不要重复启动。')
 }
-module.exports={requested,permitted,compatibilityPath,start,locate}
+module.exports={requested,permitted,compatibilityPath,start,locate,waitForWindow}

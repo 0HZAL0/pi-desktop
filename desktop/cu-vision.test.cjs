@@ -38,9 +38,11 @@ function session(level,windows,image=true){
 const select={action:'select',query:'写字板'}
 test('仅完全访问在没有窗口时启动一次，有最小化窗口时优先还原',async()=>{
   const s=session('full',[])
-  assert.equal(JSON.parse(await s.run(select)).launched,true)
-  await assert.rejects(s.run(select),/本轮已尝试/)
-  assert.deepEqual(s.calls.map(c=>c.action),['list','launch','bind','list'])
+  try{
+    assert.equal(JSON.parse(await s.run(select)).launched,true)
+    assert.match(JSON.parse(await s.run(select)).error,/本轮已尝试/)
+    assert.deepEqual(s.calls.map(c=>c.action),['list','launch','bind','list'])
+  }finally{s.stop()}
   const restored=session('full',[{...w,minimized:true}])
   try{
     assert.equal(JSON.parse(await restored.run(select)).restored,true)

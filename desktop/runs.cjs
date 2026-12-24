@@ -20,10 +20,10 @@ function createPool(create,config){
   // Pi can send the final event before acknowledging clear_queue and abort.
   // Keep its transport alive until the recovery journal has consumed both replies.
   const stopping=new Map(),pausing=new WeakSet()
-  function interrupt(r){
+  function interrupt(r,source){
     if(!r)return
     if(!stopping.has(r)){
-      const done=Promise.resolve(r.actions.abort()).finally(()=>stopping.delete(r))
+      const done=Promise.resolve(r.actions.abort(source)).finally(()=>stopping.delete(r))
       stopping.set(r,done)
     }
     return stopping.get(r)
@@ -192,7 +192,7 @@ function createPool(create,config){
       emit({type:'library-changed'})
     },
     stopTask(id){return interrupt([...running].find(r=>r.id()===id&&r.busy()))},
-    abort(){return interrupt(current)},
+    abort(source){return interrupt(current,source)},
     async prompt(arg){
       if(config.count()>=limit())throw Error('已达到并发上限，请等待其他会话完成或调整并发数')
       const owner=current

@@ -78,6 +78,7 @@ function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={})
   }
   const requested=named.filter(w=>names(w.app).some(x=>contains(hint,x)))
   let candidates=requested.length?requested:named
+  const titleOnly=!candidates.length
   if(!candidates.length){
     // A browser page titled "记事本" must not stand in for a missing app.
     if(Object.keys(aliases).some(app=>names(app).some(x=>contains(text,x))))return {choose:true}
@@ -100,7 +101,7 @@ function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={})
     })
     return candidates.length===1?{window:candidates[0]}:{choose:true}
   }
-  if(candidates.length===1)return {window:candidates[0]}
+  if(candidates.length===1)return titleOnly?{window:candidates[0],titleOnly:true}:{window:candidates[0]}
   // Application aliases are shared by every instance, so never use one
   // as a title fragment when breaking a tie.
   const exact=candidates.filter(w=>{

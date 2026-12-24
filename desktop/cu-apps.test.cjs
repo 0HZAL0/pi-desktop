@@ -2,10 +2,24 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const apps=require('./cu/apps.cjs')
 const launch=require('./cu/launch.cjs')
+const admin=require('./cu/admin.cjs')
 const {createSession}=require('./cu/chat.cjs')
 const item={name:'样例编辑器',exe:'D:\\Tools\\SampleEdit.exe'}
 const pack={name:'样例绘图',exe:'D:\\Packages\\Art.exe',package:'Paint.Sample_123456789!App'}
 const list=apps.entries([item,{...item,name:'Sample Editor'},pack])
+test('令牌拒绝读取时只允许交由管理员辅助程序复核，未知和系统权限始终拒绝',()=>{
+  const birth='123'
+  assert.equal(admin.needsHelper({integrity:0x2000,birth},false,'off'),false)
+  for(const integrity of [undefined,-1,0,0x4000,NaN,'12288'])
+    assert.throws(()=>admin.needsHelper({integrity,birth},true,'turn'),/无法核实/)
+  for(const integrity of [-2,0x3000]){
+    assert.throws(()=>admin.needsHelper({integrity},true,'turn'),/无法核实/)
+    for(const policy of ['ask','turn'])
+      assert.equal(admin.needsHelper({integrity,birth},true,policy),true)
+    for(const args of [[false,'turn'],[true,'off'],[true,'ask',42],[true,undefined]])
+      assert.throws(()=>admin.needsHelper({integrity,birth},...args),/管理员授权/)
+  }
+})
 test('合并安装项，限制当前用户原文、查询和本地来源',()=>{
   assert.equal(list.length,2)
   for(const [instruction,q] of [['打开样例编辑器','样例编辑器'],['打开 Sample Editor','sampleedit'],['打开样例编辑器','Sample Editor']])
@@ -24,7 +38,7 @@ test('目录不接受命令、网络路径、卸载器、安装器或伪造的�
   assert.equal(apps.eligible(list[0]),false)
   await assert.rejects(launch.start(list[0],new AbortController().signal),/应用不可用/)
 })
-function mock({instruction='查找并打开样例编辑器',level='full',windows=[],verified=windows,inventory=list,memory={}}={}){
+function mock({instruction='查找并打开样例编辑器',level='full',windows=[],verified=windows,inventory=list,memory={},timeout=false}={}){
   const calls=[]
   const session=createSession({level,instruction,memory,model:{id:'unit'},open:async()=>'',valid:()=>true,
     begin:()=>new AbortController(),end(){}},{
@@ -33,7 +47,7 @@ function mock({instruction='查找并打开样例编辑器',level='full',windows
       return input.action==='list'?windows:{items:[]}
     }}),
     registry:{discover:async()=>{calls.push('lookup');return inventory},search:apps.search,eligible:()=>true,verified:async()=>verified},
-    locate:async item=>{calls.push('launch '+item.name);return {app:item.app,index:0,pid:1,title:item.name,handle:'1'}},
+    locate:async item=>{calls.push('launch '+item.name);if(!timeout)return {app:item.app,index:0,pid:1,title:item.name,handle:'1'}},
     show:async()=>()=>{},pick:async()=>{calls.push('pick')}
   })
   return {...session,calls}
@@ -88,7 +102,7 @@ test('按需查询只返回应用名，直接选窗也可发现和启动，一�
       assert.equal(JSON.parse(await s.run({...find,action:'select'})).launched,true)
       assert.equal(s.calls.filter(x=>x==='lookup').length,1)
       assert.deepEqual(s.calls.slice(-2),['launch 样例编辑器','bind'])
-      await assert.rejects(s.run({...find,action:'switch'}),/已尝试/)
+      assert.match(JSON.parse(await s.run({...find,action:'switch'})).error,/已尝试/)
     }finally{s.stop()}
   }
 })
@@ -119,4 +133,54 @@ test('按安装项关联的进程路径复用最小化窗口，错误路径不�
   const wrong=mock({windows,verified:[]})
   await assert.rejects(wrong.run({...find,action:'select'}),/取消/)
   assert.deepEqual(wrong.calls,['list','lookup','pick'])
+})
+const companion={app:'Main.exe',title:item.name,index:0,pid:43,handle:'60'}
+test('安装入口与实际窗口进程不同，超时后允许重新枚举，绝不重复启动',async()=>{
+  const windows=[]
+  const memory={window:{app:'Other.exe',handle:'2',pid:12,title:'Other'}}
+  const s=mock({windows,timeout:true,memory})
+  try{
+    const first=JSON.parse(await s.run({...find,action:'select'}))
+    assert.equal(first.launched,true)
+    assert.equal(memory.window,undefined)
+    assert.match(first.hint,/switch/)
+    const retry=JSON.parse(await s.run({...find,action:'switch'}))
+    assert.equal(retry.dispatched,false)
+    windows.push({...companion})
+    const found=JSON.parse(await s.run({...find,action:'switch'}))
+    assert.equal(found.app,'Main.exe')
+    assert.equal(found.launched,false)
+    assert.deepEqual(s.calls,['list','lookup','launch 样例编辑器','list','list','bind'])
+  }finally{s.stop()}
+})
+test('同标题不能跳过安装身份核验，错误签名或多个主窗口交给用户选择',async()=>{
+  for(const verified of [[],[companion,{...companion,handle:'61',index:1}]]){
+    const s=mock({windows:verified.length?verified:[companion],verified,memory:{window:companion}})
+    await assert.rejects(s.run({...find,action:'select'}),/取消/)
+    assert.deepEqual(s.calls,['list','lookup','pick'])
+  }
+  assert.deepEqual(apps.candidates(list[0],[companion,{...companion,title:'sampleedit'},
+    {...companion,childPid:2},{...companion,app:'cmd.exe'}]),[companion])
+})
+test('启动后按签名核实主窗口，窗口消失、变动或索引变化时重新核对',async()=>{
+  const signal=new AbortController().signal
+  const splash={...companion,app:'SampleEdit.exe',title:'Splash',pid:42,handle:'51'}
+  const next={...companion,handle:'62'}
+  let count=0,checks=0
+  const listWindows=async()=>{
+    count++
+    if(count===5)return []
+    return [splash,count<8?companion:{...next,index:count}]
+  }
+  const choice=await launch.waitForWindow(list[0],42,signal,listWindows,{
+    sleep:async()=>{},verify:async(key,rows)=>{checks++;return rows}
+  })
+  assert.equal(checks,2)
+  assert.equal(choice.handle,next.handle)
+  assert.equal(choice.index,count)
+  let attempts=0
+  assert.equal(await launch.waitForWindow(list[0],42,signal,async()=>[companion],{
+    sleep:async()=>{},verify:async()=>{attempts++;return []}
+  }),undefined)
+  assert.equal(attempts,1)
 })

@@ -30,7 +30,14 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       secondsRemaining:deadline?Math.max(0,Math.ceil((deadline-Date.now())/1000)):limits.minutes*60}
   }
   function progress(){
-    if(!stopped)controls?.progress?.({...budget(),batchStep})
+    if(!stopped&&hide)controls?.progress?.({...budget(),batchStep,paused:!!waiting})
+  }
+  async function indicate(){
+    if(hide)return
+    hide=await show({owner:win,job,model:recipient,observe:level==='read'})
+    check()
+    hide.paused?.(!!waiting)
+    progress()
   }
   const recipient=clean(model.id)+' · '+clean(model.group||model.provider)
   let granted=false,recovering=false
@@ -39,8 +46,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   const displays=new Set()
   let frame,captures=0,inventory,dragSource,clipboard
   let controls,waiting,release,afterPause=false,activeTitle,privilege
-  function onPause(paused,reason){
-    if(stopped)return
+  function onPause(paused,reason,manual=false){
+    if(stopped||paused===!!waiting)return
     if(paused){
       reading?.abort()
       webView=undefined
@@ -52,19 +59,18 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       release?.()
       waiting=release=undefined
     }
-    controls?.(paused,paused?reason:'')
-    status(paused?reason+'，电脑操作已暂停。处理完成后点继续。':'已继续，将重新核对窗口')
+    hide?.paused?.(paused)
+    controls?.(paused,paused?reason:'',manual)
+    progress()
+    status(paused?'电脑操作已暂停。'+reason+'。':'已继续，将重新核对窗口')
   }
   async function untilResumed(){
     while(waiting)await waiting
     check()
   }
-  // The user's interaction with our own picker/approval dialog is expected.
   async function promptUser(showDialog){
     await untilResumed()
-    task.monitor?.(false)
-    try{return await showDialog()}
-    finally{task.monitor?.(true)}
+    return showDialog()
   }
   const dragIntent=/(?:拖动|拖放|拖拽|拖入|拖到|拖进|拖至|拖给|拖往|\bdrag\b|\bdrop\b)/i.test(instruction)&&
     !/(?:不要|禁止|不许|别)(?:再|自动)?拖|(?:don't|do not|never) (?:drag|drop)/i.test(instruction)
@@ -147,10 +153,9 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       task=await start({dir,execPath,scenario:{live:true,full:level==='full',admin:level==='full'?admin:'off',minutes:limits.minutes},mode:'confirm',signal:job.signal,
         onPointer:point=>hide?.pointer(point),onStop:stop,onPause,onStatus:status})
       check()
-      if(panel)controls=await panel({signal:job.signal,pause:()=>task.pause(),resume:()=>task.resume(),stop})
+      if(panel)controls=await panel({signal:job.signal,resume:()=>task.resume(),stop})
       check()
       progress()
-      task.monitor?.(true)
     }
   }
   async function lookup(query,startOnly=false){
@@ -178,33 +183,39 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     const match=level==='full'?resolveWindow(windows,scope,query,{dragSourceWindow:dragIntent&&!dragSource}):{}
     if(requirePrevious&&(!same||match.window!==same))throw Error('未能唯一核实上轮目标，未发送输入，请重新选择窗口')
     const needsDocument=fileExt.test(scope)
-    let choice=match.window||(!match.choose&&!needsDocument&&same)
+    let choice=match.titleOnly?undefined:match.window||(!match.choose&&!needsDocument&&same)
     let key=!choice&&!needsDocument&&level==='full'&&launch.requested(scope,query,windows)
     if(!choice&&!needsDocument&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
       const results=await lookup(query)
       if(results.length===1&&apps.explicit(results[0],instruction,query)){
         const item=results[0]
-        const running=windows.filter(w=>w.app?.toLowerCase()===item.app.toLowerCase())
+        const running=apps.candidates(item,windows)
         if(running.length){
           key=undefined
           const verified=await registry.verified(item,running,job.signal)
-          if(verified.length===1)choice=verified[0]
-        }else if(launch.permitted(scope,query))key=item
+          choice=apps.mainWindow(item,verified)
+        }else if(!match.titleOnly&&launch.permitted(scope,query))key=item
       }else if(results.length===1){
         key=undefined
         if(!windows.length)return {items:[],error:'只有部分名称匹配，请让用户明确应用全名',apps:[results[0].name]}
       }else if(results.length>1){
         return {items:[],error:'存在多个安装项，请让用户明确目标',apps:results.slice(0,6).map(a=>a.name)}
-      }
+      }else if(match.titleOnly)choice=match.window
     }
     if(key){
+      // A pending launch must not let a subsequent observe reuse the old app.
+      delete memory.window
       const id=typeof key==='string'?key:key.exe.toLowerCase()
-      if(launched.has(id))throw Error('本轮已尝试启动该应用，请先核实状态')
+      const pending={items:[],error:'本轮已尝试启动该应用，暂未定位到唯一窗口',
+        hint:'稍后用 switch 和同一应用名重新查找窗口，本轮不会重复启动。'}
+      if(launched.has(id))return {...pending,launched:false,dispatched:false}
       launched.add(id)
-      if(!hide)hide=await show({owner:win,job,model:recipient,observe:false})
+      await indicate()
       check()
       await untilResumed()
       choice=await locate(key,job.signal,()=>call({action:'list'}))
+      check()
+      if(!choice)return {...pending,launched:true,dispatched:true}
     }
     if(!choice){
       if(!windows.length)throw Error('没有可用窗口，请先打开目标软件')
@@ -214,7 +225,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(!choice)throw Error('用户取消选窗，本轮停止')
     selected=choice
     if(choice!==same)granted=true
-    if(!hide)hide=await show({owner:win,job,model:recipient,observe:false})
+    await indicate()
     const restore=level==='full'&&choice.minimized
     const result=await call({action:restore?'restore':'bind',index:choice.index})
     if(restore)choice.minimized=false
@@ -245,7 +256,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     const signature=JSON.stringify([action,url||webView?.tab,item?.id,item?.name,item?.role,text,step.direction,action==='web_switch'?ref:null])
     if(browser.writes.includes(action)&&recovering&&sent.has(signature))return fail('恢复时发现重复网页动作，请先核对结果')
     await initialize()
-    if(!hide)hide=await show({owner:win,job,model:recipient,observe:false})
+    await indicate()
     check()
     const download=action==='web_download'
     if(action==='web_upload'||download){
@@ -592,7 +603,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       else if(action==='observe'){
         if(!selected){
           view=await select('',false)
-          if(query)view=await call({action,query})
+          if(query&&selected)view=await call({action,query})
         }else view=await call({action,query})
       }
       else{
@@ -608,7 +619,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         const detail=[clean(selected.app)+' · '+clean(activeTitle||selected.title)+' · PID '+selected.pid,
           clean(item.role)+' · '+clean(item.name||item.id||ref),
           ...(action==='fill'?['原内容预览 · '+(clean(item.value)||'空白')]:[]),
-          '这会直接操作真实窗口。连按两次 Esc 可停止后续操作。',
+          '这会直接操作真实窗口。双击Esc 可停止后续操作。',
           action==='fill'?'替换为 '+JSON.stringify(text):action==='scroll'?(text==='up'?'向上':'向下'):''].join('\n')
         if(level!=='full'&&!(level==='turn'&&granted)){
           const turn=level==='turn'
@@ -651,6 +662,6 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       throw e
     }
   }
-  return {run,stop,recover(){recovering=true}}
+  return {run,stop,pause(){if(!stopped&&hide&&!waiting)task.pause()},recover(){recovering=true}}
 }
 module.exports={createSession,levels,policy}

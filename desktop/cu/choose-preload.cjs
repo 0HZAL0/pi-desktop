@@ -3,7 +3,6 @@ ipcRenderer.once('windows',(_,data)=>{
   const by=id=>document.getElementById(id)
   const cancel=()=>ipcRenderer.send('choose-window',-1)
   by('cancel').onclick=cancel
-  document.onkeydown=e=>{if(e.key==='Escape')cancel()}
   by('model').textContent=data.model
   by('scope').textContent={read:'仅观察，不允许操作。',ask:'每次操作前询问。',turn:'点击即允许本轮操作，下一轮首次操作再确认。',full:'完全访问，可发送截图、使用前台键鼠和剪贴板、拖放及保存文件，不再逐次询问。'}[data.level]
   const input=by('filter'),list=by('windows')

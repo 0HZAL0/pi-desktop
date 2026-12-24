@@ -3,10 +3,46 @@ param([string]$Mode)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 if($Mode -eq 'identity'){
+  # Get-Process.Path can be empty for an elevated GUI even though Windows
+  # permits PROCESS_QUERY_LIMITED_INFORMATION for that process.
+  Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class PiImagePath {
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int rights,bool inherit,int id);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+  static extern bool QueryFullProcessImageName(IntPtr h,uint flags,StringBuilder name,ref int length);
+  public static string Read(int id) {
+    var h=OpenProcess(0x1000,false,id);
+    if(h==IntPtr.Zero)return null;
+    try {
+      var name=new StringBuilder(32768);
+      int size=name.Capacity;
+      return QueryFullProcessImageName(h,0,name,ref size)?name.ToString():null;
+    } finally {CloseHandle(h);}
+  }
+}
+'@
+  function Test-Companion($entry,$exe){
+    if(!$entry -or !$exe -or $entry -ieq $exe){return $false}
+    $root=[IO.Path]::GetDirectoryName($entry)
+    $dir=[IO.Path]::GetDirectoryName($exe)
+    if($dir -ine $root -and ([IO.Path]::GetDirectoryName($dir) -ine $root -or
+        [IO.Path]::GetFileName($dir) -notmatch '^v?\d+(?:\.\d+){1,4}$')){return $false}
+    $product=[Diagnostics.FileVersionInfo]::GetVersionInfo($entry).ProductName
+    if(!$product -or $product -ine [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductName){return $false}
+    $a=Get-AuthenticodeSignature -LiteralPath $entry
+    $b=Get-AuthenticodeSignature -LiteralPath $exe
+    return $a.Status -eq 'Valid' -and $b.Status -eq 'Valid' -and $a.SignerCertificate.Thumbprint -eq $b.SignerCertificate.Thumbprint
+  }
   foreach($number in ($env:PI_CU_IDS -split ',')){
     try{
-      $p=Get-Process -Id ([int]$number)
-      if($p.Path){[Console]::WriteLine((ConvertTo-Json -Compress -InputObject @{pid=$p.Id;exe=$p.Path}))}
+      $exe=[PiImagePath]::Read([int]$number)
+      if(!$exe){continue}
+      $companion=Test-Companion $env:PI_CU_EXE $exe
+      [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @{pid=[int]$number;exe=$exe;companion=$companion}))
     }catch{}
   }
   exit

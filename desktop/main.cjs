@@ -759,10 +759,21 @@ function createRuntime(win,initialId,deliver){
               try{ledger.record(owner,{provider:target.provider,model:target.model,usage,timestamp:Date.now()},{},'computer_use')}
               catch{send({type:'meter-error'})}
             }}),
-          admin:adminSetting(),duration:durationSetting(),panel:require('./cu/controls.cjs').show,status:message=>send({type:'cu-state',message}),
+          admin:adminSetting(),duration:durationSetting(),status:message=>send({type:'cu-state',message}),
+          panel:async options=>{
+            const panel=await require('./cu/controls.cjs').show({...options,notify(){
+              const {volume}=reminderSettings()
+              if(volume&&!test)send({type:'cu-takeover',volume})
+            }})
+            panel.progress=budget=>send({type:'cu-progress',budget})
+            return panel
+          },
           win,valid,model:activeModel,open:cuRoot,execPath:path.join(bin,'node.exe'),
           begin:()=>cuJob=beginComputerUse(win),
-          end:job=>{finishComputerUse(job);if(cuJob===job)cuJob=undefined}
+          end:job=>{
+            finishComputerUse(job)
+            if(cuJob===job){cuJob=undefined;send({type:'cu-progress',budget:null})}
+          }
         })
         state.computer.run(msg.input).then(result=>finish(typeof result==='string'?{text:result}:result),e=>finish({error:counters.sanitize(e.message).slice(0,240)}))
         return
@@ -999,6 +1010,7 @@ function createRuntime(win,initialId,deliver){
       return {helpers,scenarios:require('./cu/host.cjs').scenarios,readOnly:mode()===1||mode()===2&&edits.policy(current)==='read',
         otherJob:activeComputerUse?.owner===win?null:activeComputerUse?.id}
     },
+    cuPause(){if(cuJob)retry?.computer?.pause()},
     cuStop(id){
       if(!id)cuJob?.abort()
       else if(activeComputerUse?.id===id)activeComputerUse.controller.abort()
@@ -1074,7 +1086,7 @@ function createRuntime(win,initialId,deliver){
           '模型 · '+target.id+' · '+new URL(config.baseUrl).origin,
           '将发送任务和'+(s.perception==='image'?'指定网页的视口或局部截图，最多四次':s.perception==='ocr'?'本机 OCR 的文字与边界':'目标文字')+'，可能产生费用。'+
             ((s.editor||s.excel&&!s.table)?'测试文档结束时关闭且不保存。':''),
-          '连按两次 Esc 可停止。',prompt].join('\n')))throw Error('已取消')
+          '双击Esc 可停止。',prompt].join('\n')))throw Error('已取消')
         hideIndicator=await require('./cu/indicator.cjs').showIndicator({
           owner:win,job,model:m.name||target.id,observe:grant==='observe'
         })
@@ -1780,8 +1792,9 @@ function createRuntime(win,initialId,deliver){
       }
     },
     history,
-    async abort(){
-      if(!writingId)return
+    async abort(source){
+      // While CU owns the desktop, its global double-Esc guard handles the shortcut.
+      if(!writingId||(source==='escape'&&cuJob))return
       retry?.computer?.stop()
       cancelled=true;cancelExternal();edits.cancel()
       if(proc?.connected)proc.send({type:'context-stop',runId:retry?.runId},()=>{})

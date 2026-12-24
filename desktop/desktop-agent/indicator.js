@@ -13,6 +13,7 @@ function draw(point){
   if(!point){pointer.hidden=true;return}
   let {x,y,phase}=point
   if(phase==='dock'){
+    pointer.className='dock'
     const rect=banner.getBoundingClientRect()
     x=Math.min(innerWidth-34,rect.right+12)
     y=x<rect.right?rect.bottom+5:rect.top+5

@@ -4,6 +4,18 @@ const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const exe=path.join(__dirname,'bin','PiWindow.exe')
 const available=()=>process.platform==='win32'&&process.arch==='x64'&&fs.existsSync(exe)
+const tokenAccessDenied=-2 // PiWindow.TokenAccessDenied
+// A denied query can only go to the helper for verification, never to the
+// ordinary input path. Other unknown or system integrity levels stay blocked.
+function needsHelper({integrity,birth},full,policy,childPid){
+  const denied=integrity===tokenAccessDenied
+  if(!birth||!Number.isInteger(integrity)||(!denied&&integrity<0x1000)||integrity>=0x4000)
+    throw Error('无法核实窗口权限，或目标属于系统保护进程')
+  if(!denied&&integrity<0x3000)return false
+  if(!full||!['ask','turn'].includes(policy)||childPid)
+    throw Error((denied?'Windows 拒绝读取窗口权限。':'检测到管理员窗口。')+'需要完全访问和单独的管理员授权，不支持提权操作托管窗口')
+  return true
+}
 
 // One bridge per authorized top-level window. Only the host chooses scope,
 // executable and arguments. No model input is passed to ShellExecute.
@@ -31,4 +43,4 @@ async function connect(root,event,signal,minutes){
     }}
   }catch(e){close();throw e}
 }
-module.exports={connect,available}
+module.exports={connect,available,needsHelper,tokenAccessDenied}

@@ -128,6 +128,19 @@ smoke.check=async win=>{
   try{
     await initial
     for(let n=0;n<220&&!await js('typeof ready!=="undefined"&&ready&&!busy&&!opening');n++)await delay(60)
+    win.webContents.send('pi-event',{type:'cu-progress',budget:{remaining:32,secondsRemaining:163}})
+    await wait("!by('cu-progress').hidden&&!by('cu-pause').hidden")
+    assert.match(await js("by('cu-progress').innerText"),/剩余 32 步/)
+    win.webContents.send('pi-event',{type:'cu-progress',budget:{paused:true,remaining:32,secondsRemaining:160}})
+    await wait("by('cu-pause').hidden&&by('cu-progress').innerText.includes('已暂停')")
+    win.webContents.send('pi-event',{type:'cu-progress',budget:null})
+    await wait("by('cu-progress').hidden")
+    // Exercise the playback route without playing a sound during the UI suite.
+    await js("window.savedPlay=remindersUI.play;remindersUI.play=async options=>{window.testTone=options};true")
+    win.webContents.send('pi-event',{type:'cu-takeover',volume:37})
+    await wait("window.testTone?.volume===37&&window.testTone.tone==='system'")
+    await js("remindersUI.play=window.savedPlay;delete window.savedPlay;delete window.testTone")
+    console.log('PASS chat takeover controls and notification volume')
     await js('settings()')
     await delay(350)
     const out=process.env.PI_TEST_OUTPUT||path.resolve('dist','cu-ui')

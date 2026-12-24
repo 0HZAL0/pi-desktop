@@ -20,7 +20,13 @@ internal static class Admin {
         int minutes=int.Parse(args[5]);
         Require((minutes==5||minutes==15||minutes==30)&&pid>0 && handle>0 && Regex.IsMatch(args[3],@"^Local\\PiCU-[a-f0-9-]{36}$"));
         var scope=PiWindow.Probe(handle,pid);
-        Require(scope.integrity>=0x3000 && scope.integrity<0x4000 && scope.birth==args[4]);
+        // Only the ordinary bridge may defer a denied token query. Serve and
+        // Execute still require a positively identified high-integrity target.
+        Require((scope.integrity==PiWindow.TokenAccessDenied ||
+                 scope.integrity>=0x3000 && scope.integrity<0x4000) && scope.birth==args[4]);
+        using(var app=Process.GetProcessById(pid)){
+            Require(app.SessionId==Process.GetCurrentProcess().SessionId && Allowed(app));
+        }
         string pipe="PiCU-"+Guid.NewGuid().ToString("N");
         var acl=new PipeSecurity();
         acl.SetAccessRuleProtection(true,false);
@@ -86,6 +92,9 @@ internal static class Admin {
             return json.Serialize(PiWindow.Run(r.action,long.Parse(target.handle),pid,target.title,r.@ref,r.text,r.query,0));
         }catch(Exception e){return json.Serialize(new {error=e.GetBaseException().Message});}
     }
+    static bool Allowed(Process app){
+        return !Regex.IsMatch(app.ProcessName,@"^(?:consent|lsass|winlogon|logonui|credentialuibroker|services|cmd|pwsh|powershell|windowsterminal|conhost|regedit|mmc|taskmgr|msiexec|explorer)$",RegexOptions.IgnoreCase);
+    }
     static void Serve(string[] args){
         Require(PiWindow.Integrity(Process.GetCurrentProcess().Id)==0x3000);
         int server=int.Parse(args[1]),pid=int.Parse(args[3]);
@@ -101,7 +110,7 @@ internal static class Admin {
             Require(parent.SessionId==app.SessionId && app.SessionId==Process.GetCurrentProcess().SessionId);
             var target=PiWindow.Probe(handle,pid);
             Require(target.integrity>=0x3000 && target.integrity<0x4000 && target.birth==args[6]);
-            Require(!Regex.IsMatch(app.ProcessName,@"^(?:consent|lsass|winlogon|logonui|credentialuibroker|services|cmd|pwsh|powershell|windowsterminal|conhost|regedit|mmc|taskmgr|msiexec|explorer)$",RegexOptions.IgnoreCase));
+            Require(Allowed(app));
             PiWindow.Watch(args[5]);
             PiWindow.AdminScope=true;
             int minutes=int.Parse(args[7]);

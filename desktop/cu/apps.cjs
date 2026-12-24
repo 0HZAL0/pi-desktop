@@ -38,10 +38,11 @@ function entries(rows){
     const key=normalize(pkg||exe)
     let entry=result.get(key)
     if(!entry){
-      entry={name,exe,app,pkg,labels:new Set(names(app))}
+      entry={name,exe,app,pkg,labels:new Set(names(app)),displayNames:new Set()}
       result.set(key,entry)
     }
     entry.labels.add(normalize(name))
+    entry.displayNames.add(normalize(name))
     if(startMenu)entry.startMenu=true
   }
   return [...result.values()]
@@ -83,14 +84,27 @@ async function activate(item,signal){
   try{await system('activate',signal,{PI_CU_PACKAGE:item.pkg,PI_CU_EXE:item.exe})}
   catch{throw Error('无法通过 Windows 打开此应用，请核对应用状态')}
 }
+function companionTitle(item,w){
+  return !item.pkg&&!w.childPid&&w.app&&item.displayNames?.has(normalize(w.title))&&
+    !restricted.test(String(w.app).replace(/\.exe$/i,''))&&!maintenance.test(w.app)
+}
+function candidates(item,windows){
+  return windows.filter(w=>normalize(w.app)===normalize(item.app)||companionTitle(item,w))
+}
 async function verified(item,windows,signal){
   if(!windows.length)return []
   const ids=[...new Set(windows.map(w=>w.childPid||w.pid).filter(Number.isSafeInteger))]
   if(!ids.length)return []
   let result
-  try{result=await system('identity',signal,{PI_CU_IDS:ids.join(',')})}
+  try{result=await system('identity',signal,{PI_CU_IDS:ids.join(','),PI_CU_EXE:item.exe})}
   catch{signal.throwIfAborted();throw Error('无法核实目标进程的安装路径')}
   const valid=result.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line))
-  return windows.filter(w=>valid.some(p=>(w.childPid||w.pid)===p.pid&&normalize(p.exe)===normalize(item.exe)))
+  return windows.filter(w=>valid.some(p=>(w.childPid||w.pid)===p.pid&&
+    (p.exe.toLowerCase()===item.exe.toLowerCase()||p.companion===true&&companionTitle(item,w))))
 }
-module.exports={discover,entries,search,explicit,eligible,activate,verified}
+function mainWindow(item,verifiedRows){
+  if(verifiedRows.length===1)return verifiedRows[0]
+  const exact=verifiedRows.filter(w=>item.displayNames?.has(normalize(w.title)))
+  if(exact.length===1)return exact[0]
+}
+module.exports={discover,entries,search,explicit,eligible,activate,candidates,verified,mainWindow}

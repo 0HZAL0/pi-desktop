@@ -8,20 +8,33 @@
   :root{font:500 14px/20px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
     color:white;user-select:none;pointer-events:none;overflow:hidden}
   body{margin:0}
-  body::before{content:"";position:fixed;inset:0;box-sizing:border-box;
+  @keyframes reveal{from{opacity:0}to{opacity:1}}
+  @media(prefers-reduced-motion:no-preference){
+    body{animation:reveal 240ms ease-out}
+  }
+  body::before{content:"";position:fixed;inset:0;box-sizing:border-box;opacity:.62;
     --depth:clamp(36px,6vmin,82px);
-    --fade:#0782ff 0px,#0782ff 2px,#0782ff9e 5px,#0782ff52 17%,#0782ff23 40%,#0782ff09 73%,#0782ff00 100%;
+    /* Scale the whole falloff with the border depth, including the outer edge. */
+    --blue:7 130 255;
+    --fade:rgb(var(--blue)) 0%,rgb(var(--blue)/.93) 2.5%,rgb(var(--blue)/.845) 5%,
+      rgb(var(--blue)/.75) 7.5%,rgb(var(--blue)/.655) 10%,rgb(var(--blue)/.562) 12.5%,
+      rgb(var(--blue)/.477) 15%,rgb(var(--blue)/.402) 17.5%,rgb(var(--blue)/.339) 20%,
+      rgb(var(--blue)/.277) 23%,rgb(var(--blue)/.23) 26%,rgb(var(--blue)/.183) 30%,
+      rgb(var(--blue)/.143) 35%,rgb(var(--blue)/.113) 40%,rgb(var(--blue)/.082) 47%,
+      rgb(var(--blue)/.054) 55%,rgb(var(--blue)/.029) 65%,rgb(var(--blue)/.013) 75%,
+      rgb(var(--blue)/.003) 85%,rgb(var(--blue)/0) 100%;
     background:linear-gradient(to bottom,var(--fade)) top / 100% var(--depth) no-repeat,
       linear-gradient(to top,var(--fade)) bottom / 100% var(--depth) no-repeat,
       linear-gradient(to right,var(--fade)) left / var(--depth) 100% no-repeat,
       linear-gradient(to left,var(--fade)) right / var(--depth) 100% no-repeat}
   #pointer{position:fixed;left:0;top:0;width:0;height:0;z-index:2;
     transition:transform 165ms cubic-bezier(.18,.68,.28,1);will-change:transform}
-  #pointer svg{position:absolute;left:-4px;top:-4px;width:34px;height:40px;
-    filter:drop-shadow(0 1px 2px #00337099) drop-shadow(0 0 6px #087bffbd);
-    transform-origin:4px 4px;scale:.88;transition:transform .09s}
-  #pointer::before{content:"";position:absolute;inset:-35px;border-radius:50%;
-    background:radial-gradient(circle,#0785ff65,#0785ff25 44%,#0785ff00 72%)}
+  #pointer svg{position:absolute;left:-4px;top:-4px;width:34px;height:36px;
+    filter:drop-shadow(0 2px 2px #051e4e50);
+    transform-origin:4px 4px;transition:transform .09s}
+  #pointer::before{content:"";position:absolute;inset:-78px;border-radius:50%;
+    background:radial-gradient(circle closest-side,#007aff91,#007aff66 32%,#007aff29 62%,#007aff00)}
+  #pointer.dock::before{inset:-40px;opacity:.65}
   #pointer.drag svg{transform:scale(.87)}
   #pointer.drag{transition:transform 28ms linear}
   #pointer.pulse::after{content:"";position:absolute;inset:-15px;border:2px solid #0080ff;
@@ -48,16 +61,13 @@
 </style>
 </head>
 <body>
-<aside role="status"><span><bdi id="model"></bdi><span id="action"></span></span><small>双按 Esc 停止</small></aside>
+<aside role="status"><span><bdi id="model"></bdi><span id="action"></span></span><small>双击Esc 停止</small></aside>
 <div id="pointer" hidden aria-hidden="true">
-  <svg viewBox="0 0 34 40" fill="#0678f7" stroke="white" stroke-width="2.3" stroke-linejoin="round">
-    <path d="M3.8 6.1 C3.7 3.9 5.1 3.2 6.9 4.5
-      L28.2 20.2 C30.2 21.7 29.8 23.5 27.3 23.8
-      L20.5 24.6 Q18.8 24.8 19.6 26.4
-      L23.6 34 Q24.5 35.8 22.7 36.7
-      L20.3 37.9 Q18.5 38.8 17.6 37
-      L13.6 29.3 Q12.8 27.7 11.5 29
-      L7.3 33.3 C5.7 34.9 4.4 34.2 4.3 31.9 Z"/>
+  <svg viewBox="0 0 34 36" fill="#0b1019" stroke="#fff" stroke-width="3.4" stroke-linejoin="round">
+    <path d="M3.4 6.8 Q2.1 2.1 6.8 3.6
+      L28.2 10.8 Q33.3 12.6 28.5 15
+      L20.3 18.7 Q18.9 19.4 18.3 20.9
+      L14.9 30.1 Q13 35 11.2 30 Z"/>
   </svg>
 </div>
 <script src="indicator.js"></script>

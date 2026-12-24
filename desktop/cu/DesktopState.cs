@@ -2,7 +2,7 @@
 public static partial class PiWindow {
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access,bool inherit,int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
+    [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
     [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token,int type,IntPtr data,int size,out int needed);
     [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
     [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid,uint index);
@@ -28,11 +28,13 @@ public static partial class PiWindow {
     }
     // TokenIntegrityLevel, read with QUERY_LIMITED_INFORMATION and TOKEN_QUERY.
     // Never infer the privilege level from a title, executable name or SendInput.
+    public const int TokenAccessDenied=-2;
     public static int Integrity(int pid){
         var process=OpenProcess(0x1000,false,pid);
         IntPtr token=IntPtr.Zero,data=IntPtr.Zero;
         try{
-            if(process==IntPtr.Zero || !OpenProcessToken(process,8,out token))return -1;
+            if(process==IntPtr.Zero)return -1;
+            if(!OpenProcessToken(process,8,out token))return Marshal.GetLastWin32Error()==5?TokenAccessDenied:-1;
             int size;
             GetTokenInformation(token,25,IntPtr.Zero,0,out size);
             if(size<1 || size>4096)return -1;

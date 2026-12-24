@@ -4,14 +4,23 @@
 <title>Pi · 电脑操作</title>
 <style>
 *{box-sizing:border-box}
-body{display:flex;align-items:center;gap:6px;margin:0;padding:0 12px;height:100vh;background:#20232a;color:#fff;font:13px "Microsoft YaHei UI",sans-serif;user-select:none}
-div{flex:1;min-width:0;-webkit-app-region:drag}
-small{display:block;line-height:14px;max-height:28px;overflow:hidden;color:#c0c5d2;margin-top:2px}
-button{font:inherit;cursor:pointer;border:none;border-radius:7px;padding:7px 10px;background:#363c48;color:#fff}
-button:disabled{opacity:.43;cursor:default}
-button:enabled:hover{filter:brightness(1.22)}
-#resume{background:#266d59}#stop{background:#973f42}
+body{margin:0;padding:4px}
+main{display:flex;align-items:center;gap:10px;padding:0 12px;height:60px;background:#fff;
+  border:1px solid #c9def6;border-radius:12px;box-shadow:0 2px 4px #002e6326;
+  font:13px/18px "Microsoft YaHei UI",sans-serif;color:#142d49;user-select:none}
+.mark{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:#e8f3ff}
+.mark::before{content:"";width:4px;height:11px;border-inline:3px solid #0673d4}
+div{flex:1;min-width:0}
+small{display:block;color:#546a82;font-size:12px;line-height:16px;text-wrap:pretty}
+button{display:flex;align-items:center;gap:6px;flex:none;cursor:pointer;border:none;border-radius:8px;
+  padding:7px 12px;background:#066ed1;color:white;font:inherit;font-weight:600}
+button::before{content:"";border-block:5px solid transparent;border-left:7px solid currentColor}
+button:hover{background:#005dbb}
+button:active{background:#004d9a}
+button:disabled{opacity:.55;cursor:default}
 </style>
-<div><strong id="label">Pi 正在操作电脑</strong><small id="budget"></small><small id="hint">动鼠标或按键可暂停</small></div>
-<button id="pause">暂停</button><button id="resume" disabled>继续</button><button id="stop">停止</button>
-</html>
+<body><main>
+<span class="mark" aria-hidden="true"></span>
+<div role="status"><strong>请接管电脑</strong><small id="hint"></small></div>
+<button id="resume" disabled>继续</button>
+</main></body></html>

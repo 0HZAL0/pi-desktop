@@ -44,7 +44,26 @@ function alignInsets(scale){
 watchPixelRatio(alignInsets)
 const attachmentUI=createAttachments()
 const assistantUI=createAssistantPicker()
+let cuClock
+function showComputerProgress(budget){
+  clearInterval(cuClock)
+  const row=by('cu-progress')
+  row.hidden=!budget
+  if(!budget)return
+  by('cu-pause').hidden=budget.paused
+  const deadline=Date.now()+budget.secondsRemaining*1000
+  function refresh(){
+    const left=Math.max(0,Math.ceil((deadline-Date.now())/1000))
+    const clock=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+    const state=budget.paused?'已暂停':budget.batchStep?'批量 '+budget.batchStep:'操作电脑'
+    row.querySelector('span').textContent=state+' · 剩余 '+budget.remaining+' 步 · '+clock
+  }
+  refresh()
+  cuClock=setInterval(refresh,1000)
+}
+by('cu-pause').onclick=()=>call('cuPause').catch(fail)
 function update(){
+  if(!busy&&!by('cu-progress').hidden)showComputerProgress(null)
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   article.classList.toggle('generating',busy)
   const resume=pausedPoint&&!busy&&!input.value&&!files.length&&!slashMenu.tags.length
@@ -57,7 +76,7 @@ function update(){
     by('send').dataset.glyph=glyph
     by('send').replaceChildren(icon(glyph))
   }
-  by('send').ariaLabel=stopping?'停止生成 Esc':resume?'继续上次任务':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
+  by('send').ariaLabel=stopping?(by('cu-progress').hidden?'停止生成 Esc':'停止生成'):resume?'继续上次任务':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('add').disabled=!ready||submitting
   by('attachments').inert=by('slash-tags').inert=submitting
   by('attachment-count').disabled=submitting
@@ -2145,6 +2164,16 @@ window.pi.listen(async e=>{
   if(e.type==='cu-lock')return by('cu-status')?.updateComputerLock?.(e.id)
   if(e.type==='attachment-settled')return attachmentUI.recover(e.id,e.failed)
   if(e.chatId&&e.chatId!==chat?.id)return
+  if(e.type==='cu-progress'){
+    showComputerProgress(e.budget)
+    if(busy&&slashMenu.mode()!=='btw')by('send').ariaLabel=e.budget?'停止生成':'停止生成 Esc'
+    return
+  }
+  if(e.type==='cu-takeover'){
+    try{await remindersUI.play({tone:'system',volume:e.volume})}
+    catch(error){console.warn('无法播放系统接管提示音',error)}
+    return
+  }
   if(e.type==='cu-state'&&status){status.textContent=e.message;return}
   if(e.type==='cu-retry'&&status){status.textContent='模型连接中断，正在重试当前请求，保留已完成的操作…';return}
   // Tools and retries may move the live node or reset stream in their handlers.
@@ -2508,7 +2537,7 @@ onComposer('keydown',e=>{
 document.onkeydown=e=>{
   if(e.isComposing||e.keyCode===229||slashMenu.composing)return
   if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#changes-menu:popover-open,#attachment-menu:popover-open,#workspace-menu:popover-open')||by('popconfirm')||by('session-menu'))return
-  if(e.key==='Escape'&&busy)call('abort')
+  if(e.key==='Escape'&&busy&&!e.repeat)call('abort','escape')
   if(e.ctrlKey&&e.key.toLowerCase()==='f'&&ready){e.preventDefault();return navigation.directory()}
   if(e.ctrlKey&&e.key===','){e.preventDefault();return settings()}
   const target={n:'new',k:'search',b:'hide'}[e.key.toLowerCase()]

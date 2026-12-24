@@ -230,6 +230,8 @@ main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2)
 #greeting-mark{width:1.16em;height:1.16em}
 #box{border-radius:var(--radius-panel);background:var(--composer-bg);border:1px solid var(--line);box-shadow:var(--composer-shadow);padding:var(--s2)}
 #box:focus-within{box-shadow:var(--composer-focus-shadow);border-color:color-mix(in srgb,var(--line),var(--ink) 10%)}
+#cu-progress{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 var(--s1) var(--s1);font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+#cu-pause{flex:none;padding:3px 8px;font-size:12px;color:var(--accent)}
 textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:16px;line-height:24px;width:100%;min-height:56px;max-height:26vh;padding:var(--s1) var(--s2)}
 #input,#file-refs{
   --limit:26vh;padding:var(--s1);min-height:calc(1lh + 2 * var(--s1));

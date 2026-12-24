@@ -145,7 +145,7 @@ const pluginStore=(()=>{
             admin.disabled=item.active||s.mode===1||s.level!=='full'||!s.adminAvailable
             adminHint.textContent=s.level!=='full'?'仅完全访问可使用管理员应用。':
               !s.adminAvailable?'当前版本缺少 Windows x64 管理员辅助程序。':
-              '检测到管理员窗口时，需手动确认 Windows 提权及目标应用。仅授权所选窗口和同进程所属弹窗。动鼠标或按键可随时接管。'
+              '检测到管理员窗口时，需手动确认 Windows 提权及目标应用。仅授权所选窗口和同进程所属弹窗。在聊天框点「暂停」，双击Esc 可停止。'
             scope.textContent=['普通聊天','查阅模式','编程模式'][s.mode]+' · 电脑操作权限'
             hint.textContent=(s.locked?'跟随当前会话权限。':'仅对此模式生效。')+cuHints[s.level]
           }
