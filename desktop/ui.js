@@ -124,7 +124,7 @@ function dialog(title,rows,placeholder=''){
       if(typeof item==='function'){item(list);continue}
       const [ico,label,desc,fn]=item
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageAccount,managePortable,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageAccount,managePortable,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup,pluginStore.open].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageAccount)b.querySelector('em').id='account-summary'
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
@@ -813,6 +813,7 @@ function settings(){
     group('会话与工具'),
     !chat.mode?['messages-square','会话管理','查看助手会话和归档',projectSettings]:['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
     ['blocks','工作工具','联网、技能、资料、模型、任务与同步',studio.open],
+    ['puzzle','插件市场','按需安装、启用和更新插件',pluginStore.open],
     ['bookmark','我的收藏','跨会话搜索标签并跳转到原消息',personal.favorites],
     group('数据与更新'),
     ['trash-2','回收站','还原、永久删除和自动清理',trashSettings],
@@ -2138,6 +2139,9 @@ async function finish(checkThreshold=true){
   finally{if(owner===chat.id&&!opening){busy=false;navigation.recover();memorySuggestions.scan();update();insights.refresh(checkThreshold);syncHistory()}}
 }
 window.pi.listen(async e=>{
+  if(e.type==='cu-step')return computerStep(e)
+  if(e.type==='plugin-state'||e.type==='plugin-progress')return pluginStore.receive(e)
+  if(e.type==='cu-lock')return by('cu-status')?.updateComputerLock?.(e.id)
   if(e.type==='attachment-settled')return attachmentUI.recover(e.id,e.failed)
   if(e.chatId&&e.chatId!==chat?.id)return
   // Tools and retries may move the live node or reset stream in their handlers.
@@ -2514,6 +2518,12 @@ async function init(){
     remindersUI.sync(await call('reminderSettings'))
     showUpdateStatus(await call('updateStatus'))
     info=await call('info')
+    by('computer-tool').onclick=()=>{
+      if(!ready)return
+      settings()
+      void openComputerUse(()=>modal.close())
+    }
+    call('pluginList',false).then(state=>pluginStore.receive({type:'plugin-state',state})).catch(()=>{})
     await personal.init()
     if(info.portable)document.title='Pi Desktop Portable'
     showAccount({name:info.user,avatar:info.avatar})

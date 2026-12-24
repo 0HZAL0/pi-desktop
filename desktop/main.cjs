@@ -93,6 +93,38 @@ const updater=createUpdater({
 function broadcast(event,except){
   for(const win of windows.keys())if(win!==except&&!win.isDestroyed())win.webContents.send('pi-event',event)
 }
+let activeComputerUse
+let market
+const computerId='computer-use'
+function pluginMarket(){
+  if(!market){
+    const root=portable?.data||data
+    fs.mkdirSync(root,{recursive:true})
+    market=require('./plugin-market.cjs').createMarket({root,version:appVersion,
+      execPath:path.join(appDir,'node_modules','node-win-'+process.arch,'bin','node.exe'),
+      source:require('./plugin-source.cjs')(appDir,sourceBuild),
+      active:id=>id===computerId&&!!activeComputerUse,
+      request:(url,options)=>net.fetch(url,options),notify:event=>broadcast(event)})
+  }
+  return market
+}
+function beginComputerUse(owner){
+  if(activeComputerUse)throw Error('其他窗口正在使用 Computer Use')
+  const controller=new AbortController()
+  const id=require('node:crypto').randomUUID()
+  activeComputerUse={owner,controller,id}
+  broadcast({type:'cu-lock',id},owner)
+  market?.changed()
+  return controller
+}
+function finishComputerUse(controller){
+  if(activeComputerUse?.controller!==controller)return
+  const {owner}=activeComputerUse
+  activeComputerUse=undefined
+  broadcast({type:'cu-lock',id:null},owner)
+  try{market?.sweep(computerId)}catch{}
+  market?.changed()
+}
 let signals
 const windowsSignals=()=>signals??=require('./windows-signals.cjs')()
 const toneFile=path.join(data,'reminder-audio')
@@ -289,6 +321,7 @@ function createRuntime(win,initialId,deliver){
     }).finally(()=>clearTimeout(timer))
   }
   function stop(reason='Pi 已断开'){
+    cuJob?.abort()
     sideJob?.abort()
     edits.cancel()
     settled()
@@ -788,9 +821,142 @@ function createRuntime(win,initialId,deliver){
   const {internal:resources,...resourceActions}=require('./studio.cjs').studio({library,save,owner:()=>current,test,root,storage:safeStorage,
       documents:kind=>pick(win,kind,{start:app.getPath('documents'),attachmentLimit:()=>({mb:16,bytes:16777216})}),
       pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
-  let syncPlan,sideJob
+  let syncPlan,sideJob,cuJob,cuOwnerId
+  const cuRoot=()=>pluginMarket().open(computerId)
   const actions={
     ...resourceActions,
+    async pluginList(refresh){
+      const store=pluginMarket()
+      if(refresh===true||(!store.snapshot().published&&refresh!==false))return store.refresh()
+      return store.snapshot()
+    },
+    async pluginAction({id,op}){
+      const store=pluginMarket()
+      await store.act(id,op,async({name,item,signal})=>{
+        if(win.isDestroyed()||signal.aborted)return false
+        const remove=op==='uninstall'
+        const {response}=await require('electron').dialog.showMessageBox(win,{
+          type:'question',title:'插件市场',defaultId:0,cancelId:0,
+          buttons:remove?['取消','卸载并保留资料','卸载并清除资料']:['取消',op==='rollback'?'回退':'继续安装'],
+          message:remove?'卸载 '+(id===computerId?'Computer Use':name)+'？':
+            (op==='rollback'?'回退到 ':'安装 ')+name+' '+item.version+'？',
+          detail:remove?'清除资料将移除插件专用设置和浏览器登录状态。日常浏览器、聊天和项目文件不受影响。':
+            [store.snapshot().source,item.publisher,item.permissions.join('、'),
+              '插件将在独立进程中运行。每次操作前仍需授权。'].join('\n')
+        })
+        return !signal.aborted&&!win.isDestroyed()&&(remove&&response===2?'clear':response===1)
+      })
+      return store.snapshot()
+    },
+    async cuOptions(){
+      if(!pluginMarket().enabled(computerId))return null
+      let helpers=[]
+      if(activeModel?.provider?.startsWith('desktop-')){
+        const [custom]=await providers.runtime(activeModel.provider)
+        helpers=(custom?.config?.models||[]).filter(m=>m.api==='openai-completions'&&m.input?.includes('image')&&m.id!==activeModel?.id).map(m=>m.id)
+      }
+      return {helpers,scenarios:require('./cu/host.cjs').scenarios,readOnly:mode()===1||mode()===2&&edits.policy(current)==='read',
+        otherJob:activeComputerUse?.owner===win?null:activeComputerUse?.id}
+    },
+    cuStop(id){
+      if(!id)cuJob?.abort()
+      else if(activeComputerUse?.id===id)activeComputerUse.controller.abort()
+    },
+    async cuProfile({operation}){
+      if(!['open','reset'].includes(operation)||cuJob||writingId||sideJob||compressing)
+        throw Error('请等待当前任务完成')
+      const job=cuJob=beginComputerUse(win)
+      const reset=operation==='reset'
+      try{
+        const dir=await cuRoot()
+        job.signal.throwIfAborted()
+        const {response}=await require('electron').dialog.showMessageBox(win,{
+          type:'question',title:'Computer Use',buttons:['取消',reset?'清除专用资料':'打开专用窗口'],defaultId:0,cancelId:0,
+          message:reset?'清除本机专用浏览器资料？':'打开 Computer Use 专用浏览器？',
+          detail:reset?'专用窗口中的登录状态、历史记录及网站数据将永久移除。日常浏览器资料不受影响。':
+            '请自行输入网址和登录。此时模型未连接。完成后关闭专用窗口。网站资料保留在本机，下次读取网页需重新授权。'
+        })
+        if(response!==1)return false
+        job.signal.throwIfAborted()
+        const task=await require('./cu/host.cjs').startWorker({dir,mode:'observe',
+          execPath:path.join(appDir,'node_modules','node-win-'+process.arch,'bin','node.exe'),
+          scenario:{profileAction:operation,profileRoot:pluginMarket().dataRoot(computerId)},signal:AbortSignal.any([job.signal,AbortSignal.timeout(900000)])})
+        await task.close()
+        return true
+      }catch(e){
+        if(job.signal.aborted)throw Error('已停止专用浏览器操作')
+        throw Error(counters.sanitize(e.message).slice(0,180))
+      }finally{finishComputerUse(job);cuJob=undefined}
+    },
+    async cuRun({name,mode:grant,prompt,id,url,second,helper}){
+      const owner=current,target=activeModel,cu=require('./cu/host.cjs')
+      let hideIndicator
+      if(!Object.hasOwn(cu.scenarios,name)||!['observe','task','confirm'].includes(grant)||
+        typeof prompt!=='string'||!prompt.trim()||prompt.length>1500)throw Error('请检查任务和授权范围')
+      if(!owner||owner.id!==id||stale||!target||!target.provider.startsWith('desktop-'))
+        throw Error('请先在会话中选择已配置的 OpenAI 兼容对话模型')
+      if(cuJob||writingId||sideJob||compressing)throw Error('请等待当前任务完成')
+      const job=cuJob=beginComputerUse(win)
+      cuOwnerId=owner.id
+      const validate=()=>{
+        job.signal.throwIfAborted()
+        if(win.isDestroyed()||stale||current!==owner||activeModel!==target||
+          grant!=='observe'&&(mode()===1||mode()===2&&edits.policy(owner)==='read'))
+          throw Error('当前目标或权限已变化')
+      }
+      const approve=async(message,detail)=>{
+        validate()
+        const {response}=await require('electron').dialog.showMessageBox(win,{
+          type:'question',buttons:['取消','允许'],defaultId:0,cancelId:0,title:'Computer Use',message,detail
+        })
+        validate()
+        return response===1
+      }
+      try{
+        const dir=await cuRoot()
+        validate()
+        const [custom]=await providers.runtime(target.provider)
+        const config=custom?.config,m=config?.models.find(m=>m.id===target.id)
+        if(m?.api!=='openai-completions')throw Error('Computer Use 仅支持 OpenAI 兼容的 Chat Completions 模型')
+        const s=cu.resolveScenario(name,url,second)
+        const visual=helper&&config.models.find(m=>m.id===helper&&m.api==='openai-completions'&&m.input?.includes('image'))
+        if(helper&&(!visual||s.perception!=='image'||helper===target.id))throw Error('辅助视觉模型未获授权或不支持图像')
+        const scope=[s.url,s.second,s.frameUrl,s.editor&&'临时写字板',s.excel&&
+          (s.table?'独立 Excel 工作簿 A1:B2。将保存并重开临时副本核对，结束后删除副本。':'独立 Excel 测试工作簿 A1')].filter(Boolean)
+        if(s.notepad)scope.push('只操作新建的临时记事本文档。写入时保存并回读临时文件，结束时关闭并清理。')
+        if(s.electron)scope.push('新建独立的 VS Code 窗口，只读取随任务创建的测试资料。')
+        if(s.editShape)scope.push('同意后先在临时画布中创建一个测试矩形。模型只能修改轮廓颜色和平移矩形。')
+        if(s.persistent)scope.push('使用本机专用浏览器的登录状态，将把此页正文前 3200 字符发送给模型。请确认网页内容可供该模型读取。')
+        if(visual)scope.push('截图与任务会发给 '+visual.id+' · '+new URL(config.baseUrl).origin+'。会话模型只收到任务和辅助观察文字。两个模型分别计费。')
+        if(!await approve('允许本次任务使用 '+s.title+'？',[...scope,
+          '权限 · '+({observe:'仅观察',task:'本次任务内操作指定测试控件',confirm:'每步操作前询问'})[grant],
+          '模型 · '+target.id+' · '+new URL(config.baseUrl).origin,
+          '将发送任务和'+(s.perception==='image'?'指定网页的视口或局部截图，最多四次':s.perception==='ocr'?'本机 OCR 的文字与边界':'目标文字')+'，可能产生费用。'+
+            ((s.editor||s.excel&&!s.table)?'测试文档结束时关闭且不保存。':''),
+          '连按两次 Esc 可停止。',prompt].join('\n')))throw Error('已取消')
+        hideIndicator=await require('./cu/indicator.cjs').showIndicator({
+          owner:win,job,model:m.name||target.id,observe:grant==='observe'
+        })
+        validate()
+        const result=await cu.run({name,url:s.url,second:s.second,mode:grant,prompt,dir,signal:job.signal,
+          onStop:hideIndicator,onPointer:hideIndicator.pointer,
+          profileRoot:s.persistent?pluginMarket().dataRoot(computerId):undefined,
+          execPath:path.join(appDir,'node_modules','node-win-'+process.arch,'bin','node.exe'),
+          model:{model:target.id,baseUrl:config.baseUrl,key:config.apiKey,vision:m.input.includes('image')},
+          helper:visual?{model:visual.id,baseUrl:config.baseUrl,key:config.apiKey,vision:true}:null,
+          onUsage:(usage,modelId=target.id)=>{
+            try{ledger.record(owner,{model:modelId,provider:target.provider,usage,timestamp:Date.now()},{},'computer_use')}
+            catch{send({type:'meter-error'})}
+          },
+          progress:event=>send({type:'cu-step',...event}),
+          approve:({label,text,action})=>approve('允许'+({fill:'填写',click:'点击',drag:'绘制'})[action]+'？',[label,text].join('\n'))})
+        validate()
+        return {text:result.answer,notice:result.notice,readback:result.readback,calls:result.calls,requests:result.requests}
+      }catch(e){
+        if(job.signal.aborted)throw Error('已停止，已发出的操作请手动核对')
+        throw Error(counters.sanitize(e.message).slice(0,240))
+      }finally{hideIndicator?.();finishComputerUse(job);cuJob=cuOwnerId=undefined}
+    },
     cancelSide(id){if(current?.id===id)sideJob?.abort()},
     async sideRequest({id,kind,message,images,attachments}){
       const owner=current,target=activeModel
@@ -854,7 +1020,7 @@ function createRuntime(win,initialId,deliver){
         titles.cancel()
         await require('./portable/eject.cjs').prepare({
           portable,save,session:require('electron').session.defaultSession,eject:options?.eject===true,
-          busy:()=>backups.locked()||workflows.busy()||[...windows.values()].some(r=>r.busy())
+          busy:()=>backups.locked()||workflows.busy()||market?.working()||[...windows.values()].some(r=>r.busy())
         })
         setImmediate(()=>app.quit())
       }
@@ -1298,6 +1464,7 @@ function createRuntime(win,initialId,deliver){
     cancelUpdate:updater.cancel,
     updateReleases:()=>{if(!test)return shell.openExternal(releases+'/latest')},
     installUpdate(){
+      if(market?.working())throw Error('请等待插件管理操作结束')
       if([...windows.values()].some(r=>r.busy()))throw Error('请先等待所有窗口中的回复生成完毕')
       if(updater.apply(true))setImmediate(()=>app.quit())
     },
@@ -1474,6 +1641,7 @@ function createRuntime(win,initialId,deliver){
       return journal.stop(writingId,rpc)
     },
     model:async({provider,id},remember=true)=>{
+      cuJob?.abort()
       if(writingId||compressing)throw Error("请等待本轮完成后切换模型")
       if(test&&provider!=='fixture')throw Error('Local test only')
       const choice=modelInfo({provider,id})
@@ -1668,6 +1836,7 @@ function createRuntime(win,initialId,deliver){
     }
   }
   return {actions,stop,mode,onBackground:()=>{
+      cuJob?.abort()
       if(confirmation)send({type:'context-deferred',hard:confirmation.hard})
       decideContext()
     },id:()=>current?.id,compacting:()=>compressing,
@@ -1677,9 +1846,10 @@ function createRuntime(win,initialId,deliver){
       return {chat:current,info:info(),model:activeModel,models:available,messages,
         running:writingId?{liveText:streaming?liveText:'',liveId,retryWait:retry?.wait,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
     },
-    busy:()=>benchBusy||!!writingId||compressing,writing:id=>writingId===id||compressing&&current?.id===id,
+    busy:()=>benchBusy||!!writingId||!!cuJob||compressing,
+    writing:id=>writingId===id||compressing&&current?.id===id||cuOwnerId===id,
     reset(){stop();stale=true;activeModel=null},
-    invalidate(id){if(current?.id===id)stale=true},
+    invalidate(id){if(current?.id===id){cuJob?.abort();stale=true}},
     uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
 }
 if(!portable&&!app.requestSingleInstanceLock())app.quit()
@@ -1690,7 +1860,7 @@ else {
     if(win?.isVisible())win.focus()
   })
   // A close can still be cancelled while the draft warning is on screen.
-  app.once('will-quit',()=>{titles.cancel();reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
+  app.once('will-quit',()=>{market?.stop();titles.cancel();reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
   const startup=app.whenReady().then(async()=>{
     if(sourceBuild&&!test&&process.platform==='win32'){
       try{
@@ -1724,7 +1894,7 @@ else {
       const runtime=windows.get(win)
       if(!runtime||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return
       if(!Object.hasOwn(runtime.actions,action))return
-      if(backups.locked()&&!['backup','copy','theme','info','history','abort','updateStatus','reminderSettings'].includes(action))
+      if(backups.locked()&&!['backup','copy','theme','info','history','abort','cuStop','updateStatus','reminderSettings'].includes(action))
         throw Error('正在处理备份，请稍后再试')
       if(runtime.mode()===0&&(['folder','move','associate','chooseProjectFolder'].includes(action)||action.endsWith('Project')||
         action==='remove'&&arg?.kind==='project'))throw Error('聊天模式不使用项目')

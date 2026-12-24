@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'">
+<title>Pi · Computer Use</title>
+<style>
+  :root{font:500 14px/20px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
+    color:white;user-select:none;pointer-events:none;overflow:hidden}
+  body{margin:0}
+  body::before{content:"";position:fixed;inset:0;box-sizing:border-box;
+    --depth:clamp(36px,6vmin,82px);
+    --fade:#0782ff 0px,#0782ff 2px,#0782ff9e 5px,#0782ff52 17%,#0782ff23 40%,#0782ff09 73%,#0782ff00 100%;
+    background:linear-gradient(to bottom,var(--fade)) top / 100% var(--depth) no-repeat,
+      linear-gradient(to top,var(--fade)) bottom / 100% var(--depth) no-repeat,
+      linear-gradient(to right,var(--fade)) left / var(--depth) 100% no-repeat,
+      linear-gradient(to left,var(--fade)) right / var(--depth) 100% no-repeat}
+  #pointer{position:fixed;left:0;top:0;width:0;height:0;z-index:2;
+    transition:transform 165ms cubic-bezier(.18,.68,.28,1);will-change:transform}
+  #pointer svg{position:absolute;left:-4px;top:-4px;width:34px;height:40px;
+    filter:drop-shadow(0 1px 2px #00337099) drop-shadow(0 0 6px #087bffbd);
+    transform-origin:4px 4px;scale:.88;transition:transform .09s}
+  #pointer::before{content:"";position:absolute;inset:-35px;border-radius:50%;
+    background:radial-gradient(circle,#0785ff65,#0785ff25 44%,#0785ff00 72%)}
+  #pointer.drag svg{transform:scale(.87)}
+  #pointer.drag{transition:transform 28ms linear}
+  #pointer.pulse::after{content:"";position:absolute;inset:-15px;border:2px solid #0080ff;
+    border-radius:50%;box-shadow:0 0 0 1px #fff9;animation:hit .45s ease-out both}
+  @keyframes hit{from{transform:scale(.25);opacity:1}to{transform:scale(1.35);opacity:0}}
+  @media(prefers-reduced-motion:reduce){
+    #pointer,#pointer.drag,#pointer svg{transition:none}
+    #pointer.pulse::after{animation:none}
+  }
+  aside{position:fixed;top:clamp(12px,3.8vh,38px);left:50%;transform:translateX(-50%);
+    display:flex;align-items:center;width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;
+    padding:9px 15px;gap:10px;white-space:nowrap;border-radius:8px;
+    background:linear-gradient(#087be0,#0067c8);border:1px solid #a1d8ffad;
+    box-shadow:0 2px 6px #0022612e,0 0 12px #2c99ff46,inset 0 1px #ffffff16}
+  aside>span{min-width:0;display:flex;gap:.35em}
+  #action{flex:none}
+  bdi{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+  small{flex:none;display:flex;align-items:center;gap:10px;font:inherit;font-size:13px;color:#f2f9ff}
+  small::before{content:"";height:3px;width:3px;background:#ffffffb3;border-radius:50%}
+  @media(max-width:440px){
+    aside{gap:6px;padding:6px 9px;font-size:12px}
+    small{gap:6px;font-size:12px}
+  }
+</style>
+</head>
+<body>
+<aside role="status"><span><bdi id="model"></bdi><span id="action"></span></span><small>双按 Esc 停止</small></aside>
+<div id="pointer" hidden aria-hidden="true">
+  <svg viewBox="0 0 34 40" fill="#0678f7" stroke="white" stroke-width="2.3" stroke-linejoin="round">
+    <path d="M3.8 6.1 C3.7 3.9 5.1 3.2 6.9 4.5
+      L28.2 20.2 C30.2 21.7 29.8 23.5 27.3 23.8
+      L20.5 24.6 Q18.8 24.8 19.6 26.4
+      L23.6 34 Q24.5 35.8 22.7 36.7
+      L20.3 37.9 Q18.5 38.8 17.6 37
+      L13.6 29.3 Q12.8 27.7 11.5 29
+      L7.3 33.3 C5.7 34.9 4.4 34.2 4.3 31.9 Z"/>
+  </svg>
+</div>
+<script src="indicator.js"></script>
+</body>
+</html>

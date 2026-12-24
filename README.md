@@ -52,6 +52,8 @@ ARM64 安装版已核对归档内容与原生模块架构，尚未在 ARM64 真�
 
 ## 安装与启动
 
+当前源码版可在「设置 → 会话与工具 → 插件市场」按需安装 Computer Use。插件试用限 Windows x64，支持范围和本地目录准备见[插件市场使用说明](docs/plugin-market.md)。已发布的 2.0.5 安装包不含此功能。
+
 在 Windows「设置 → 系统 → 系统信息」中查看「系统类型」。基于 x64 的处理器选择 `Pi-Desktop-Setup-x64.exe`，基于 ARM 的 64 位处理器选择 `Pi-Desktop-Setup-arm64.exe`。已有 x64 版的 ARM 设备需要手动下载安装 ARM64 版才能切换架构。
 
 按安装向导完成安装，然后从开始菜单打开 Pi Desktop。安装包已内置 Node.js、Electron 和 Pi Coding Agent。编程模式运行 Bash 命令需要可用的 Bash 环境，推荐安装 [Git for Windows](https://git-scm.com/download/win)。

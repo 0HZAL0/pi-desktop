@@ -20,10 +20,18 @@ $bitmap=AwaitResult $decoder.GetSoftwareBitmapAsync() ([Windows.Graphics.Imaging
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 $result=AwaitResult ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-[Console]::Write($result.Text)
+`
+const words=`
+$words = foreach ($line in $result.Lines) {
+  foreach ($word in $line.Words) {
+    $r = $word.BoundingRect
+    @{text=$word.Text;x=$r.X;y=$r.Y;width=$r.Width;height=$r.Height}
+  }
+}
+[Console]::Write((ConvertTo-Json -Compress -InputObject @($words)))
 `
 let running=false
-module.exports=async data=>{
+async function recognize(data,boxes,signal){
   if(running)throw Error('请等待当前识别完成')
   if(typeof data!=='string'||data.length>16000000||!/^[a-zA-Z0-9+/]+={0,2}$/.test(data))throw Error('请缩小图片后重试')
   const image=Buffer.from(data,'base64')
@@ -32,8 +40,9 @@ module.exports=async data=>{
   try{
     return await new Promise((resolve,reject)=>{
       const exe=require('node:path').join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
-      const p=require('node:child_process').execFile(exe,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-        {timeout:20000,maxBuffer:1024*1024,windowsHide:true},(err,out)=>{
+      const cmd=script+(boxes?words:'[Console]::Write($result.Text)')
+      const p=require('node:child_process').execFile(exe,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(cmd,'utf16le').toString('base64')],
+        {timeout:20000,maxBuffer:1024*1024,windowsHide:true,signal},(err,out)=>{
           if(err)reject(Error('本机 OCR 不可用，请检查 Windows 语言包与 PowerShell 权限'))
           else if(!out.trim())reject(Error('没有识别到文字，请换一页或更清晰的图片'))
           else resolve(out.trim())
@@ -43,3 +52,5 @@ module.exports=async data=>{
     })
   }finally{running=false}
 }
+module.exports=data=>recognize(data,false)
+module.exports.words=async(data,signal)=>JSON.parse(await recognize(data,true,signal))

@@ -1,0 +1,11 @@
+{
+  "name": "pi-desktop-computer-use",
+  "version": "0.1.4",
+  "private": true,
+  "description": "Pi Desktop Computer Use 独立插件",
+  "dependencies": {
+    "@trycua/cua-driver": "0.85.0",
+    "playwright-core": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}

@@ -1,0 +1,180 @@
+// Temporary Electron profile only. No external provider or real desktop tools.
+const {app,dialog}=require('electron')
+const {setTimeout:delay}=require('node:timers/promises')
+const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict')
+if(!process.argv.includes('--smoke'))throw Error('Requires --smoke')
+const smoke=require('../desktop/smoke.cjs')
+const crypto=require('node:crypto')
+const {build}=require('./pack-cu.cjs')
+const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519')
+const feed=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pi-market-preview-'))
+const publish=v=>build(feed,v,bytes=>crypto.sign(null,bytes,privateKey))
+const source=require.resolve('../desktop/plugin-source.cjs')
+require(source)
+require.cache[source].exports=()=>({local:feed,keys:[publicKey],label:'本机开发目录'})
+const initial=publish('0.1.3')
+const pools=require('../desktop/runs.cjs')
+const createPool=pools.createPool
+const windows=[]
+pools.createPool=(factory,config)=>{
+  const pool=createPool(factory,config)
+  windows.push({pool,config})
+  return pool
+}
+async function checkSessionLock(js,wait){
+  const {pool,config}=windows[0]
+  const {actions}=pool
+  await actions.saveProvider({protocol:'gpt',name:'CU local',url:'http://127.0.0.1:12345/v1',models:[{id:'cu-local'}]})
+  const item=actions.providers().items.find(p=>p.name==='CU local')
+  config.library.lastModelByMode[2]={id:'cu-local',provider:'desktop-'+item.id}
+  await wait('ready&&!opening&&!providersChanged')
+  await js('openChat(null,2)')
+  const chat=await js('chat')
+  assert.equal(await js('model.id'),'cu-local')
+  config.library.chats.push({...chat,title:'CU 临时权限测试'})
+  const {id}=chat
+  await actions.newWindow(id)
+  const other=windows[1].pool
+  for(let i=0;i<150&&!other.foreground(id);i++)await delay(100)
+  assert.equal(other.foreground(id),true)
+  const change=value=>other.actions.permissions({id,value})
+  assert.equal(await change('edit'),'edit')
+  const previous=dialog.showMessageBox
+  let checked=false
+  dialog.showMessageBox=async(win,options)=>{
+    if(options.title!=='Computer Use')return previous(win,options)
+    assert.equal(pool.writing(id),true)
+    assert.equal(pool.writing('unrelated'),false)
+    await assert.rejects(async()=>change('read'),/空闲/)
+    checked=true
+    return {response:0}
+  }
+  try{
+    await assert.rejects(actions.cuRun({id,name:'editor',mode:'task',prompt:'临时测试'}),/已取消/)
+    assert.ok(checked)
+    assert.equal(pool.writing(id),false)
+    assert.equal(await change('read'),'read')
+    console.log('PASS CU two-window permission lock')
+  }finally{dialog.showMessageBox=previous}
+}
+app.once('will-quit',()=>fs.rmSync(feed,{recursive:true,force:true,maxRetries:2}))
+const original=dialog.showMessageBox
+dialog.showMessageBox=async(win,options)=>options?.title==='插件市场'?{response:1}:original(win,options)
+smoke.check=async win=>{
+  const js=s=>win.webContents.executeJavaScript(s)
+  const wait=async expr=>{
+    for(let n=0;n<150;n++){
+      if(await js('!!('+expr+')'))return
+      await delay(100)
+    }
+    throw Error('等待失败 '+expr+' '+await js("by('list').innerText.slice(0,330)"))
+  }
+  const select=op=>"document.querySelector('[data-operation="+op+"]')"
+  const click=async op=>{await wait(select(op)+'?.getClientRects().length && !'+select(op)+'.disabled');await js(select(op)+'.click()')}
+  const tab=key=>js("document.querySelector('.plugin-store .segments [value="+key+"]').click()")
+  const layout=async()=>{
+    await delay(180)
+    assert.equal(await js("by('list').scrollWidth>by('list').clientWidth+2"),false)
+  }
+  try{
+    await initial
+    for(let n=0;n<220&&!await js('typeof ready!=="undefined"&&ready&&!busy&&!opening');n++)await delay(60)
+    await js('settings()')
+    await delay(350)
+    const out=process.env.PI_TEST_OUTPUT||path.resolve('dist','cu-ui')
+    fs.mkdirSync(out,{recursive:true})
+    await js("Array.from(by('list').querySelectorAll('button')).find(b=>b.innerText.includes('插件市场')).click()")
+    await wait(select('install'))
+    assert.equal(await js("modal.open && !!document.querySelector('.plugin-card').getClientRects().length"),true)
+    await delay(400)
+    fs.writeFileSync(path.join(out,'market.png'),(await win.webContents.capturePage()).toPNG())
+    await tab('installed')
+    assert.match(await js("by('list').innerText"),/还没有安装插件/)
+    await tab('updates')
+    assert.match(await js("by('list').innerText"),/没有可用更新/)
+    await tab('all')
+    await js("document.querySelector('.plugin-detail').open=true")
+    const originalZoom=win.webContents.getZoomFactor()
+    const [w,h]=win.getSize()
+    win.setSize(760,630)
+    await js('theme(true)')
+    await js("document.body.classList.remove('motion');document.querySelector('.plugin-description').textContent='长任务名称LongLabel'.repeat(35)")
+    for(const factor of [1,1.25,1.5,2]){
+      win.webContents.setZoomFactor(factor)
+      await layout()
+    }
+    await js(select('install')+'.focus()')
+    const update=p=>js("pluginStore.receive({type:'plugin-progress',id:'computer-use',progress:{phase:'下载中',percent:"+p+"}})")
+    await update(5)
+    assert.equal(await js('document.activeElement.dataset.operation'),'cancel')
+    const scroll=await js("by('list').scrollTop")
+    await update(45)
+    assert.equal(await js("by('list').scrollTop"),scroll)
+    assert.equal(await js("document.querySelector('.plugin-download progress').value"),45)
+    await js("(async()=>pluginStore.receive({type:'plugin-state',state:await call('pluginList',false)}))()")
+    assert.equal(await js('document.activeElement.dataset.operation'),'install')
+    win.webContents.setZoomFactor(originalZoom)
+    win.setSize(w,h)
+    await js('theme(false)')
+    await js("document.body.classList.add('motion')")
+    await js("document.querySelector('.plugin-detail').open=false")
+    assert.equal(await js("by('computer-tool').hidden"),true)
+    assert.equal(await js("by('list').scrollWidth>by('list').clientWidth+2"),false)
+    await click('install')
+    await wait(select('enable'))
+    assert.equal(await js("by('computer-tool').hidden"),true)
+    await click('enable')
+    await wait(select('run'))
+    assert.equal(await js("by('computer-tool').hidden"),false)
+    await click('run')
+    await wait("by('heading').textContent==='Computer Use'")
+    assert.equal(await js("by('heading').textContent"),'Computer Use')
+    assert.equal(await js("by('list').querySelectorAll('.cu-lab select:not([hidden])').length"),2)
+    await js("by('cu-status').updateComputerLock('temporary-owner')")
+    assert.equal(await js("document.querySelector('.cu-lab .primary').disabled"),true)
+    await js("by('cu-status').updateComputerLock(null)")
+    assert.equal(await js("document.querySelector('.cu-lab .primary').disabled"),false)
+    await js("(()=>{const s=document.querySelector('.cu-lab select');s.value='pair';s.onchange()})()")
+    assert.equal(await js("document.querySelectorAll('.cu-lab input[type=url]:not([hidden])').length"),2)
+    await js("(()=>{const s=document.querySelector('.cu-lab select');s.value='saved';s.onchange()})()")
+    assert.equal(await js("document.querySelector('.cu-profile').hidden"),false)
+    assert.equal(await js("document.querySelectorAll('.cu-lab select:not([hidden])')[1].disabled"),true)
+    assert.equal(await js("by('list').scrollWidth>by('list').clientWidth+2"),false)
+    await js("(()=>{const s=document.querySelector('.cu-lab select');s.value='excel';s.onchange()})()")
+    assert.equal(await js("document.querySelector('.cu-profile').hidden"),true)
+    assert.match(await js("document.querySelector('.cu-lab textarea').value"),/A1/)
+    assert.equal(await js("by('list').scrollWidth>by('list').clientWidth+2"),false)
+    await delay(400)
+    fs.writeFileSync(path.join(out,'cu.png'),(await win.webContents.capturePage()).toPNG())
+    await js("by('back').click()")
+    assert.equal(await js("by('heading').textContent"),'插件市场')
+    await publish('0.1.4')
+    await js("document.querySelector('.plugin-source button').click()")
+    await wait(select('install'))
+    await tab('updates')
+    assert.match(await js(select('install')+'.innerText'),/0\.1\.4/)
+    await click('install')
+    await wait("document.querySelector('.plugin-empty')")
+    await tab('installed')
+    await wait(select('rollback'))
+    assert.match(await js(select('rollback')+'.innerText'),/0\.1\.3/)
+    await click('rollback')
+    await wait(select('install'))
+    await js("modal.close()")
+    await delay(300)
+    await js("by('computer-tool').click()")
+    await wait("modal.open&&by('heading').textContent==='Computer Use'")
+    await js("by('back').click()")
+    await wait("!modal.open")
+    await checkSessionLock(js,wait)
+    await js("settings();Array.from(by('list').querySelectorAll('button')).find(b=>b.innerText.includes('插件市场')).click()")
+    await click('disable')
+    await wait(select('enable'))
+    assert.equal(await js("by('computer-tool').hidden"),true)
+    await click('uninstall')
+    await wait(select('install'))
+    console.log('PASS Computer Use settings')
+    app.exit(0)
+  }catch(e){console.error(e.stack);app.exit(1)}
+}
+require('../desktop/main.cjs')
