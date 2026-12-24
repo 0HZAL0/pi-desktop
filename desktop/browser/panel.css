@@ -1,0 +1,29 @@
+#web-toggle{gap:4px;font-size:12px;white-space:nowrap}
+#web-toggle.attention{color:var(--accent);background:var(--hover)}
+#pi-browser{display:flex;flex:0 0 min(49vw,900px);flex-direction:column;background:var(--card);border-left:1px solid var(--line);min-width:0;font-size:13px;overflow:hidden}
+#pi-browser[hidden],#pi-browser [hidden]{display:none!important}
+#pi-browser.wb-full{position:fixed;inset:0;z-index:1000}
+#pi-browser .wb-row{display:flex;align-items:center;gap:3px;padding:4px 8px;flex:none;flex-wrap:wrap}
+#pi-browser button{padding:6px 8px;white-space:nowrap}
+#pi-browser button:disabled{opacity:.45}
+#pi-browser .wb-top{padding-right:145px;min-height:42px;-webkit-app-region:drag}
+.wb-top b{margin-right:auto}
+#pi-browser .wb-tabs{background:var(--side);flex-wrap:nowrap;overflow:auto}
+#pi-browser .wb-tabs button{display:block;flex:none;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.wb-tabs [aria-selected=true]{background:var(--card);box-shadow:0 1px 3px #0001}
+.wb-nav input{flex:1;min-width:80px;padding:7px 12px;background:var(--side);border-radius:14px;user-select:text}
+.wb-controls{border-block:1px solid var(--line);color:var(--soft)}
+.wb-controls span{margin-right:auto}
+.wb-controls button[data-op=give],.wb-controls button[data-op=take]{background:#2871e8;color:white}
+.wb-screen{position:relative;display:grid;place-items:center;flex:1;min-height:0;background:var(--side)}
+.wb-picture{position:absolute;pointer-events:none}
+.wb-picture img{width:100%;height:100%;display:block}
+.wb-pointer{position:absolute;width:19px;height:23px;transition:left .05s linear,top .05s linear;filter:drop-shadow(0 1px 2px #1237)}
+.wb-pointer:before{content:"";position:absolute;inset:0;background:#297aff;clip-path:polygon(0 0,96% 56%,53% 61%,29% 100%)}
+.wb-pointer.press:after{content:"";position:absolute;inset:-15px 4px 8px -15px;background:#297aff44;border:2px solid #297aff;border-radius:50%}
+.wb-note{position:absolute;outline:2px solid #297aff;background:#297aff20;color:white;text-shadow:0 1px 3px #000}
+.wb-settings{overflow:auto;padding:18px;color:var(--soft);white-space:pre-line;overflow-wrap:anywhere;user-select:text}
+.wb-settings button{background:var(--side);color:var(--ink);margin-bottom:8px}
+.wb-replay{position:relative;background:var(--side);aspect-ratio:3/2;border-radius:8px;padding:8px;overflow:hidden}
+.wb-replay .wb-pointer{transition:all .4s ease}
+.wb-error{padding:6px 12px;color:var(--accent);overflow-wrap:anywhere}
