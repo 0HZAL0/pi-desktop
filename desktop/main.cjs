@@ -234,6 +234,24 @@ function copyHistory(entry,id,folder){
 }
 function createRuntime(win,initialId,deliver){
   const browser=require('./browser/host.cjs').host(win)
+  browser.models=()=>available.map(m=>({key:m.provider+'/'+m.id,vision:m.input?.includes('image')}))
+  browser.planner=(id,settings)=>{
+    const owner=current
+    if(!owner||owner.id!==id||![0,2].includes(mode())||!activeModel||stale)throw Error('请先选择会话与模型')
+    const model=key=>key?available.find(m=>m.provider+'/'+m.id===key):activeModel
+    const targets=[model(settings.model),model(settings.vision||settings.model)]
+    const env=environment(owner)
+    return async(message,image,signal)=>{
+      const target=targets[image?1:0]
+      if(!target||current!==owner||stale)throw Error('会话已切换或模型不可用')
+      const {budget,headers}=generationFor(target)
+      const custom=target.provider.startsWith('desktop-')?(await providers.runtime(target.provider))[0]:null
+      if(!custom&&target.provider.startsWith('desktop-'))throw Error('模型不可用')
+      return require('./side-request.cjs').run({kind:'browser',message,images:image?[{type:'image',mimeType:'image/png',data:image}]:[],
+        history:[],model:target,budget,headers,custom,env,test,signal,
+        record:metrics=>{try{ledger.record(owner,metrics,{},'browser')}catch{send({type:'meter-error'})}}})
+    }
+  }
   let benchBusy=false
   let liveText='',failed=false,queue={steering:[],followUp:[]},editingQueue=false
   const journal=require('./queue.cjs').journal(library,save,id=>id===writingId&&!cancelled)

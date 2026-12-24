@@ -2430,6 +2430,7 @@ async function submit(replay,extra=[],instruction){
   const draftId=chat&&personal.key(chat)
   const draft=input.value
   const originalTags=slashMenu.tags
+  if(!replay&&window.piAsk?.staleReference())return note('引用的网页已关闭或发生变化，请移除后重新引用')
   const web=!replay&&window.piAsk?.prepare()
   if(web?.ids.length)extra=[...extra,...web.parts]
   if(!replay&&extra.length+files.length>32)return note('网页标注和附件合计最多 32 项')

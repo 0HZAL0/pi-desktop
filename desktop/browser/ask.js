@@ -56,7 +56,7 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
         pictures.append(el('small','',label),image)
       }
       const r=n.result
-      result.textContent=n.reason||JSON.stringify({原样:n.data.styles,目标:n.data.diff,修改前:n.data.rect,修改后:r?.after,检查:r?.checks,源码候选:n.data.sources},null,2)
+      result.textContent=n.reason||JSON.stringify(n.reference?n.data:{原样:n.data.styles,目标:n.data.diff,修改前:n.data.rect,修改后:r?.after,检查:r?.checks,源码候选:n.data.sources},null,2)
       title.textContent='#'+n.no+' · '+n.status
     }
     const controls=el('div','ask-actions')
@@ -64,7 +64,7 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
       const b=el('button','',label);b.onclick=fn;controls.append(b);return b
     }
     add('关闭',()=>d.close())
-    add('重新核实',async()=>{await verify(n,false);refresh()}).disabled=n.status==='处理中'
+    if(!n.reference)add('重新核实',async()=>{await verify(n,false);refresh()}).disabled=n.status==='处理中'
     add('验收完成',()=>{n.status='已完成';draw();d.close()}).disabled=n.status==='处理中'
     add(n.status==='待处理'?'保存':'继续追问',()=>{n.comment=text.value.trim()||n.comment;n.status='待处理';draw();d.close()}).disabled=n.status==='处理中'
     d.append(title,text,pictures,result,controls);document.body.append(d)
@@ -284,5 +284,13 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
       if(n?.owner===e.owner)result(n,e.result)
     }
   })
-  return {toggle,exit,prepare,pending,start,settle,draw,get active(){return !!active}}
+  function addReference(entry,owner){
+    if(!entry||chat?.id!==owner||pending().length>=10)throw Error('请检查当前对话，最多添加 10 条网页引用')
+    entries.set(entry.id,{...entry,reference:true,no:++sequence,owner,status:'待处理'})
+    draw()
+  }
+  function staleReference(){
+    return pending().some(n=>n.identity&&!window.piWebIdentity?.(n.tab,n.identity))
+  }
+  return {staleReference,addReference,toggle,exit,prepare,pending,start,settle,draw,get active(){return !!active}}
 }

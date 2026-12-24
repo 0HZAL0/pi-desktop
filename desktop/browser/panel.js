@@ -9,7 +9,7 @@
     </div>
     <div class="wb-row wb-nav">
       <div class="wb-group"><button data-op="back"></button><button data-op="forward"></button><button data-op="refresh"></button></div>
-      <label class="wb-address"><input aria-label="网址" placeholder="输入网址，按 Enter 访问" spellcheck="false"></label>
+      <label class="wb-address"><input aria-label="网址" placeholder="搜索或输入网址" spellcheck="false"></label>
       <button data-op="ask"></button><button data-op="give"></button><button data-op="settings"></button>
     </div>
     <div class="wb-row wb-controls"><span></span>
@@ -20,8 +20,8 @@
       <div class="wb-pointer" hidden></div><div class="wb-note" hidden></div></div></div>
     <div class="wb-settings" hidden>
       <div class="wb-row"><button data-op="enabled"></button><button data-op="sound"></button></div>
-      <p>网站默认无权限。仅在手动浏览时询问位置、摄像头、麦克风和通知权限。下载需逐次确认。</p>
-      <h4>当前会话 Cookie</h4><div class="wb-domains"></div><button data-op="erase">清除此会话的网站数据</button>
+      <p>网站默认无权限。仅在手动浏览时询问位置、摄像头、麦克风和通知权限。下载按站点规则处理。</p>
+      <div class="wb-library"></div><h4>当前会话 Cookie</h4><div class="wb-domains"></div><button data-op="erase">清除此会话的网站数据</button>
       <h4>只读回放</h4><button data-op="play">播放操作轨迹</button>
       <div class="wb-replay" hidden><span></span><div class="wb-pointer" hidden></div></div>
       <h4>下载</h4><div class="wb-downloads"></div>
@@ -53,6 +53,7 @@
   const ask=window.piAsk=window.createBrowserAsk({panel,screen,current:()=>tab,error})
   button('ask').dataset.tip='询问 Pi · Ctrl+Shift+.'
   const call=(op,extra={})=>window.pi.call('browser',{op,...extra}).catch(error)
+  const library=window.webLibrary({panel,call,url,ask,error,current:()=>tab,state:()=>state,layout})
   function layout(){
     const r=screen.getBoundingClientRect()
     const blocked=document.querySelector('dialog[open],:popover-open')
@@ -94,7 +95,7 @@
       img.hidden=true;img.removeAttribute('src');$('.wb-error').hidden=true
       url.value=tab.url
     }
-    const signature=JSON.stringify(s.tabs.map(t=>[t.id,t.title,t.attention,t.id===s.selected]))
+    const signature=JSON.stringify(s.tabs.map(t=>[t.id,t.title,t.pinned,t.attention,t.id===s.selected]))
     if(signature!==lastTabs){
       lastTabs=signature
       const row=$('.wb-tabs');row.replaceChildren()
@@ -102,7 +103,15 @@
         const b=document.createElement('button'),x=document.createElement('button')
         const group=document.createElement('div'),label=document.createElement('span')
         group.className='wb-tab'
-        label.textContent=t.title||'新标签'
+        label.textContent=(t.pinned?'◆ ':'')+(t.title||'新标签')
+        group.draggable=true
+        group.ondragstart=e=>e.dataTransfer.setData('application/x-pi-tab',t.id)
+        group.ondragover=e=>e.preventDefault()
+        group.ondrop=e=>{
+          e.preventDefault()
+          const id=e.dataTransfer.getData('application/x-pi-tab')
+          if(id&&id!==t.id)call('move',{id,before:t.id})
+        }
         b.append(icon(t.persistent?'globe':'hat-glasses'),label)
         group.classList.toggle('attention',!!t.attention)
         b.dataset.op='show';b.dataset.id=t.id;b.dataset.tip=t.title||'新标签'
@@ -120,7 +129,7 @@
     button('forward').disabled||=!tab.forward
     button('refresh').disabled||=!tab.url
     button('settings').setAttribute('aria-pressed',String(!settings.hidden))
-    $('.wb-controls span').textContent=(tab.persistent?'持久':'临时')+' · '+tab.status
+    $('.wb-controls span').textContent=(tab.persistent?'持久':'临时')+' · '+tab.status+(tab.recording?' · 录制中':'')
     button('pause').hidden=button('take').hidden=tab.manual
     button('pause').textContent=tab.paused?'继续':'暂停'
     button('ask').disabled=!tab.url||!!tab.busy||!settings.hidden||![0,2].includes(chat?.mode)
@@ -141,8 +150,8 @@
       Object.assign(note.style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'})
       note.textContent=label
     }
-    $('.wb-history').textContent=s.history.join('\n')||'无'
-    $('.wb-downloads').textContent=s.downloads.map(x=>x.name+' · '+x.status).join('\n')||'无'
+    library.update(s)
+    if(!settings.hidden&&previous?.id!==tab.id)void library.show()
     layout()
   }
   window.pi.listen(e=>{if(e.type==='browser-state')render(e)})
@@ -153,7 +162,7 @@
   url.onkeydown=e=>{
     if(e.key==='Escape')url.blur()
     if(e.key==='Enter'){
-      const value=url.value.trim()
+      const value=library.destination(url.value.trim())
       if(value){url.blur();call('go',{url:/^https?:\/\//i.test(value)?value:/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(value)?'http://'+value:'https://'+value})}
     }
   }
@@ -194,7 +203,10 @@
       button('settings').setAttribute('aria-pressed',String(!settings.hidden))
       screen.hidden=!settings.hidden
       layout()
-      if(!settings.hidden)$('.wb-domains').textContent=(await call('cookies'))?.join(' · ')||'无'
+      if(!settings.hidden){
+        await library.show()
+        $('.wb-domains').textContent=(await call('cookies'))?.join(' · ')||'无'
+      }
       return
     }
     if(['new','temp','show','hide','take','give','close'].includes(op)){settings.hidden=true;screen.hidden=false}

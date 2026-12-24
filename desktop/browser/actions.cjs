@@ -31,26 +31,51 @@ async function ready(t,text){
   }
   throw Error('页面尚未就绪，请检查当前状态')
 }
-async function observe(t){
-  const prefix=randomUUID(),epoch=t.epoch
+async function observe(t,a={}){
+  const prefix=t.prefix||randomUUID(),epoch=t.epoch
   const state=await t.eval('observe',{prefix})
   t.guard()
   if(epoch!==t.epoch)throw Error('页面已更新，请重新观察')
   t.prefix=prefix
   t.frame=null
   t.uncertain=false
+  if(state.text)state.text=clean(state.text)
+  if(state.title)state.title=clean(state.title)
+  for(const e of state.elements||[]){
+    e.label=clean(e.label)
+    if(e.options)e.options=e.options.map(clean)
+  }
+  const previous=t.previous
+  t.previous=new Map((state.elements||[]).map(e=>[e.ref,JSON.stringify(e)]))
+  if(a.delta&&previous){
+    state.removed=[...previous.keys()].filter(k=>!t.previous.has(k))
+    state.elements=state.elements.filter(e=>t.previous.get(e.ref)!==previous.get(e.ref))
+    if(t.lastText===state.text)delete state.text
+  }
+  if(state.text)t.lastText=state.text
   return {...state,origin:safe(t.view.webContents.getURL()),tab:t.id}
 }
-async function shot(t){
+async function shot(t,a={}){
   const size=await t.eval('view'),epoch=t.epoch
   t.guard()
-  const {data}=await t.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false})
+  await t.eval('capture')
+  let clip
+  if(a.full){
+    const {cssContentSize:s}=await t.command('Page.getLayoutMetrics')
+    clip={x:0,y:0,width:s.width,height:s.height,scale:1}
+  }else if(a.width)clip={x:size.scrollX+(a.x||0),y:size.scrollY+(a.y||0),width:a.width,height:a.height,scale:1}
+  if(clip&&!(clip.width>0&&clip.height>0&&clip.width*clip.height<=16000000))throw Error('请缩小截图区域')
+  const {data}=await t.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:!!clip,clip})
   if(data.length>8000000||epoch!==t.epoch)throw Error('画面过大或页面已变化')
-  await t.eval('check')
+  await t.eval('capture')
   const [width,height]=[16,20].map(i=>Buffer.from(data.slice(0,32),'base64').readUInt32BE(i))
+  const hash=require('node:crypto').createHash('sha256').update(data).digest('hex')
+  const unchanged=t.hash===hash
+  t.hash=hash
+  if(clip)return {image:a.delta&&unchanged?undefined:data,unchanged,width,height}
   t.frame={ref:randomUUID(),width,height,size,at:Date.now()}
   t.prefix=null
-  return {image:data,ref:t.frame.ref,width,height}
+  return {image:a.delta&&unchanged?undefined:data,unchanged,ref:t.frame.ref,width,height}
 }
 async function point(t,a,x,y){
   const f=t.frame
@@ -67,8 +92,10 @@ async function mouse(t,a,emit){
     t.guard()
     if(epoch!==t.epoch)throw Error('目标页面变化')
   }
+  const right=a.action==='right_click'
+  let count=1
   const send=(type,p,down)=>t.command('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,
-    button:type==='mouseMoved'&&!down?'none':'left',buttons:down?1:0,clickCount:type==='mouseMoved'?0:1})
+    button:type==='mouseMoved'&&!down?'none':right?'right':'left',buttons:down?(right?2:1):0,clickCount:type==='mouseMoved'?0:count})
   async function move(from,to,down){
     for(let i=1;i<=8;i++){
       check()
@@ -84,6 +111,15 @@ async function mouse(t,a,emit){
   const final=await t.eval('locate',start)
   check()
   if(Math.hypot(final.x-pos.x,final.y-pos.y)>2)throw Error('目标移动，请重新观察')
+  if(a.action==='hover')return
+  if(a.action==='double_click'){
+    await send('mousePressed',pos,true);await send('mouseReleased',pos,false)
+    await sleep(50)
+    const next=await t.eval('locate',start)
+    check()
+    if(Math.hypot(next.x-pos.x,next.y-pos.y)>2)throw Error('目标移动')
+    count=2
+  }
   t.cursor.down=true
   emit()
   let last=pos
@@ -127,9 +163,13 @@ async function perform(t,a,emit){
     t.checkpoint={origin:safe(t.restore),changed:false}
     return observe(t)
   }
-  if(action==='wait')await ready(t,a.text)
-  if(action==='observe'||action==='wait')return observe(t)
-  if(action==='screenshot')return shot(t)
+  if(action==='wait')await (a.until?require('./interactions.cjs').wait(t,a):ready(t,a.text))
+  if(action==='observe'||action==='wait')return observe(t,a)
+  if(action==='screenshot')return shot(t,a)
+  if(t.extra){
+    const result=await t.extra(a)
+    if(result)return result
+  }
   if(action==='viewport'){
     await t.eval('check')
     t.guard()
@@ -153,7 +193,7 @@ async function perform(t,a,emit){
   }
   if(action==='scroll'){
     if(t.uncertain)throw Error('请先核实上次操作结果')
-    await t.eval('scroll',{y:a.y??600})
+    await t.eval('scroll',{ref:a.ref,x:a.x,y:a.y??600})
     await sleep(120)
     return observe(t)
   }
@@ -163,12 +203,19 @@ async function perform(t,a,emit){
   t.uncertain=true
   if(t.checkpoint)t.checkpoint.changed=true
   let verification
-  if(['click','drag'].includes(action))await mouse(t,a,emit)
+  if(action==='check'){
+    const desired=a.checked!==false
+    if((await t.eval('checkState',a)).checked!==desired)await mouse(t,a,emit)
+    verification={matched:(await t.eval('checkState',a)).checked===desired}
+  }else if(['focus','highlight','reveal'].includes(action))verification=await t.eval(action,a)
+  else if(['key','type'].includes(action))await require('./interactions.cjs').keyboard(t,a)
+  else if(['click','drag','hover','double_click','right_click'].includes(action))await mouse(t,a,emit)
   else if(['fill','select'].includes(action)&&typeof a.text==='string')verification=await t.eval(action,{ref:a.ref,text:a.text})
   else throw Error('缺少有效操作参数')
-  t.frame=t.prefix=null
+  if(verification?.text)verification.text=clean(verification.text)
+  t.frame=null
   await sleep(220)
   await ready(t)
   return {...await observe(t),verification}
 }
-module.exports={perform,address,safe,load}
+module.exports={perform,address,safe,load,shot}
