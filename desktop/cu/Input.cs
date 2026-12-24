@@ -5,6 +5,54 @@ public static partial class PiWindow {
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,int command);
     [DllImport("user32.dll")] static extern uint SendInput(uint count,Input[] keys,int size);
     static AutomationElement expectedFocus;
+    static Item observedFocus;
+    // Only retain a focus snapshot that was actually in the authorized tree.
+    // The focused element of a different foreground app is never described.
+    static void RememberFocus(){
+        observedFocus=null;
+        if(GetForegroundWindow()!=hwnd)return;
+        try{
+            var element=AutomationElement.FocusedElement;
+            if(element!=null&&Under(element,root)&&GetForegroundWindow()==hwnd)
+                observedFocus=Describe(element);
+        }catch(ElementNotAvailableException){}
+    }
+    static void CheckObservedFocus(AutomationElement focused){
+        var old=observedFocus;
+        if(old==null)return;
+        if(focused==null||!Automation.Compare(old.node,focused))throw new InvalidOperationException("焦点已离开观察到的控件，未发送输入");
+        var current=Describe(focused);
+        if(current==null||current.role!=old.role||current.id!=old.id||current.name!=old.name||
+           current.state!=old.state||current.value!=old.value)
+            throw new InvalidOperationException("控件或内容已变化，未发送输入");
+    }
+    // An explicit Ctrl+A in a known native editor can use its own text
+    // selection provider. Only absence of support allows keyboard fallback.
+    static object SelectEditorText(){
+        var old=observedFocus;
+        if(!AllowTransfer||AdminScope||Dialog||old==null||(old.role!="Edit"&&old.role!="Document"))
+            return new {unsupported=true};
+        Verify(old);
+        var node=old.node;
+        var c=node.Current;
+        if(!c.IsEnabled||c.IsOffscreen)throw new InvalidOperationException("控件或内容已变化，未发送输入");
+        if(c.ProcessId!=owner||
+            !System.Text.RegularExpressions.Regex.IsMatch(c.ClassName??"","^(Edit|RichEdit[0-9]*[AW]?(?:D2D)?)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase))return new {unsupported=true};
+        CheckObservedFocus(node);
+        var pattern=Pattern(node,TextPattern.Pattern) as TextPattern;
+        if(pattern==null||pattern.SupportedTextSelection==SupportedTextSelection.None)return new {unsupported=true};
+        if(GetForegroundWindow()==hwnd)CheckObservedFocus(AutomationElement.FocusedElement);
+        var range=pattern.DocumentRange;
+        Verify(old);
+        BeforeControl();
+        range.Select();
+        var selection=pattern.GetSelection();
+        if(selection.Length!=1||!range.Compare(selection[0]))
+            throw new InvalidOperationException("编辑器未确认全选结果，请核对，禁止重放");
+        query="";
+        return Observe(null,true);
+    }
     [StructLayout(LayoutKind.Sequential)] struct Input {
         public uint type;
         public Union packet;
@@ -32,25 +80,27 @@ public static partial class PiWindow {
         foreach(var code in new int[]{1,2,4,16,17,18,27,91,92})
             if(GetAsyncKeyState(code)<0)throw new InvalidOperationException("用户正在使用键鼠，已停止输入");
     }
-    static void GuardInput(){
+    static void GuardInput(bool keyboard=false){
         Check();
         if(GetForegroundWindow()!=hwnd)throw new InvalidOperationException("焦点不在目标窗口，已停止输入");
         EnsureIdle();
         var focused=AutomationElement.FocusedElement;
         if(focused==null || focused.Current.IsPassword)throw new InvalidOperationException("无法核实输入焦点或检测到密码框");
         Verify(new Item {node=focused});
+        if(keyboard)CheckObservedFocus(focused);
         if(expectedFocus!=null && !Under(focused,expectedFocus))
             throw new InvalidOperationException("焦点已离开指定控件，未发送输入");
         if(GetForegroundWindow()!=hwnd)throw new InvalidOperationException("焦点变化，已停止输入");
     }
     static void Dispatch(List<Input> keys,uint? expectedCopy=null){
-        GuardInput();
+        GuardInput(keys.Count>0&&keys[0].type==1);
         if(expectedCopy.HasValue && GetClipboardSequenceNumber()!=expectedCopy.Value)
             throw new InvalidOperationException("剪贴板已变更，未粘贴，请重新复制");
+        if(GetForegroundWindow()!=hwnd)throw new InvalidOperationException("焦点变化，已停止输入");
         SendBatch(keys);
     }
     static void SendBatch(List<Input> keys){
-        ReadyForInput();
+        BeforePhysical();
         var batch=keys.ToArray();
         int size=Marshal.SizeOf(typeof(Input));
         int sent=(int)SendInput((uint)batch.Length,batch,size);
@@ -156,13 +206,13 @@ public static partial class PiWindow {
         var name=ReadControl(button).Replace("&","").ToLowerInvariant();
         if(!(save?(name.StartsWith("保存")||name.StartsWith("save")):(name.StartsWith("打开")||name.StartsWith("open"))))
             throw new InvalidOperationException("文件对话框操作不匹配");
-        ReadyForInput();
+        BeforePhysical();
         SendMessage(input,12,IntPtr.Zero,file);
         Thread.Sleep(180);
         if(!OwnedDialog(dialog)||!IsChild(dialog,input)||!IsChild(dialog,button)||ReadControl(input)!=file||
             !IsWindowEnabled(button)||System.IO.File.Exists(file)==save)
             throw new InvalidOperationException("文件目标已变更，未确认");
-        ReadyForInput();
+        BeforePhysical();
         PostMessage(button,245,IntPtr.Zero,IntPtr.Zero);
         for(int n=0;n<55 && (!IsWindowEnabled(hwnd)||GetForegroundWindow()!=hwnd);n++)Thread.Sleep(100);
         if(!IsWindowEnabled(hwnd)||GetForegroundWindow()!=hwnd)
@@ -172,9 +222,10 @@ public static partial class PiWindow {
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,int flags);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    class ObstructedException : Exception {}
     static Input Move(int x,int y){
         if(GetAncestor(WindowFromPoint(((long)y<<32)|(uint)x),2)!=hwnd)
-            throw new InvalidOperationException("鼠标路径被其他窗口遮挡");
+            throw new ObstructedException();
         return AbsoluteMove(x,y);
     }
     static Input AbsoluteMove(int x,int y){
@@ -183,7 +234,7 @@ public static partial class PiWindow {
         return new Input {packet=new Union {mouse=new Mouse {x=dx,y=dy,flags=0xC041}}};
     }
     static void FocusWindow(){
-        ReadyForInput();
+        BeforePhysical();
         if(GetForegroundWindow()!=hwnd){
             SetForegroundWindow(hwnd);
             for(int n=0;n<12 && GetForegroundWindow()!=hwnd;n++)Thread.Sleep(60);
@@ -202,7 +253,7 @@ public static partial class PiWindow {
                 batch.Add(new Input {packet=new Union {mouse=new Mouse {flags=2}}});
                 for(int i=1;i<=24;i++)batch.Add(Move(a[0]+(a[2]-a[0])*i/24,a[1]+(a[3]-a[1])*i/24));
                 batch.Add(new Input {packet=new Union {mouse=new Mouse {flags=4}}});
-            }else if(a[4]>=3 && a[4]<=5 && AdminScope){
+            }else if(a[4]>=3 && a[4]<=5 && (AdminScope||AllowTransfer)){
                 for(int i=0;i<(a[4]==4?2:1);i++){
                     batch.Add(new Input {packet=new Union {mouse=new Mouse {flags=a[4]==5?8u:2u}}});
                     batch.Add(new Input {packet=new Union {mouse=new Mouse {flags=a[4]==5?16u:4u}}});
@@ -212,6 +263,9 @@ public static partial class PiWindow {
             }else throw new InvalidOperationException("鼠标操作超出范围");
             Dispatch(batch);
             return new {dispatched=true};
+        }catch(ObstructedException){
+            // Move builds a batch in memory. Nothing has reached SendInput.
+            return new {dispatched=false,obstructed=true};
         }finally{SetThreadDpiAwarenessContext(dpi);}
     }
     static object InputAction(string action,string text){

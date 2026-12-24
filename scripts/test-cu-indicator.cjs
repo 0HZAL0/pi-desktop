@@ -162,6 +162,14 @@ async function check(){
     active.close.paused(false)
     assert.ok(!bar.isVisible()&&!active.job.signal.aborted)
     assert.equal(await action(),'在操控电脑')
+    for(const [state,label] of Object.entries({observe:'正在观察',background:'正在后台操作',thinking:'正在思考',
+      foreground:'正在操控鼠标和键盘',waiting:'正在等待你操作完成',assist:'需要人工协助'})){
+      active.close.activity(state)
+      assert.equal(await action(),label)
+    }
+    active.close.activity('paused')
+    active.close.paused(true)
+    assert.equal(await action(),'已暂停')
     controls(true,'已手动暂停',true)
     assert.equal(await hint(),'已手动暂停')
     assert.equal(tones,1)

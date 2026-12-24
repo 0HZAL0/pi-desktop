@@ -12,7 +12,7 @@ public static partial class PiWindow {
     static readonly List<Input> releases=new List<Input>();
     static volatile bool ending;
     static object SurfaceInfo(){
-        RequireForeground();
+        ReadyForInput();
         var dpi=PhysicalPixels();
         try{
             Box client;
@@ -25,8 +25,8 @@ public static partial class PiWindow {
             var bounds=monitor.data.bounds;
             var p=Cursor();
             var cursorInside=p.x>=origin.x&&p.y>=origin.y&&p.x<origin.x+client.Width&&p.y<origin.y+client.Height;
-            RequireForeground();
-            return new {focused=true,dpi=GetDpiForWindow(hwnd),cursorInside=cursorInside,
+            Check();
+            return new {focused=GetForegroundWindow()==hwnd,dpi=GetDpiForWindow(hwnd),cursorInside=cursorInside,
                 clientWidth=client.Width,clientHeight=client.Height,
                 coversDisplay=origin.x<=bounds.left&&origin.y<=bounds.top&&
                     origin.x+client.Width>=bounds.right&&origin.y+client.Height>=bounds.bottom};
@@ -67,7 +67,7 @@ public static partial class PiWindow {
         ReleasePressed();
     }
     static void RequireForeground(){
-        ReadyForInput();
+        BeforePhysical(true);
         int actual;
         if(ending||Dialog||GetForegroundWindow()!=hwnd||IsIconic(hwnd)||!IsWindowEnabled(hwnd)||
            !IsWindowVisible(hwnd)||GetWindowThreadProcessId(hwnd,out actual)==0||actual!=owner)

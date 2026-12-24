@@ -10,7 +10,7 @@ async function show({signal,resume,stop,notify}){
     const width=Math.min(344,area.width),height=68
     // Match the top offset and height of desktop-agent/indicator.html.
     const top=Math.max(12,Math.min(38,area.height*.038))
-    const bottom=top+(area.width<=440?34:40)
+    const bottom=top+(area.width<=540?34:40)
     return {width,height,x:area.x+Math.round((area.width-width)/2),y:area.y+Math.round(bottom)+6}
   }
   const bar=new BrowserWindow({...bounds(),title:'Pi · 电脑操作',show:false,frame:false,resizable:false,

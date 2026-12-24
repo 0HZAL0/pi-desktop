@@ -12,7 +12,9 @@ public static partial class PiWindow {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h,int what,StringBuilder result,int size,out int needed);
     static EventWaitHandle pausedEvent;
     public static void Watch(string name){
-        if(!String.IsNullOrEmpty(name))pausedEvent=EventWaitHandle.OpenExisting(name,System.Security.AccessControl.EventWaitHandleRights.Synchronize);
+        if(String.IsNullOrEmpty(name))return;
+        pausedEvent=EventWaitHandle.OpenExisting(name,System.Security.AccessControl.EventWaitHandleRights.Synchronize);
+        MonitorActivity();
     }
     static void ReadyForInput(){
         if(pausedEvent!=null && pausedEvent.WaitOne(0))throw new InvalidOperationException("用户已接管，输入已暂停");

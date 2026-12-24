@@ -9,6 +9,46 @@ const {setTimeout:delay}=require('node:timers/promises')
 const admin=require('./admin.cjs')
 const web=require('./web.cjs')
 const motion=require('./motion.cjs')
+const {plan,waitForIdle}=require('./coordination.cjs')
+let activity
+function indicate(state){
+  if(state===activity)return
+  activity=state
+  send({type:'activity',state})
+}
+async function quiet(){
+  return waitForIdle({guard:guardDispatch,read:()=>native({action:'activity'}),
+    waiting:()=>indicate('waiting')})
+}
+// A background action can still conflict with the user editing this very window.
+async function prepare(state){
+  guardDispatch()
+  let waited=false
+  if(state==='gesture'){
+    if(!watcher.focused(selected.windowId)){
+      await prepare('foreground')
+      await route(selected,{action:'focus'})
+    }
+    return
+  }
+  if(state==='obstructed'){
+    indicate('waiting')
+    await delay(550)
+    await prepare('foreground')
+    return
+  }
+  if(state==='foreground'||state==='background'&&watcher.focused(selected.windowId)){
+    waited=await quiet()
+    if(waited)deadline()
+    if(waited||state==='foreground'){
+      const next=await probe()
+      if(next.minimized||changed(next))throw Error('窗口绑定已变化')
+    }
+  }
+  guardDispatch()
+  indicate(state)
+  return waited
+}
 const {nativeRequest}=require('./window-request.cjs')
 let pendingMotion
 let managed
@@ -37,7 +77,7 @@ const script=String.raw`
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
-$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Layout.cs','Browser.cs','Motion.cs'){
+$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Activity.cs','Layout.cs','Browser.cs','Motion.cs'){
   [IO.File]::ReadAllText([IO.Path]::Combine($env:PI_WINDOW_SOURCE,$file))
 }
 Add-Type -TypeDefinition ($sources -join [Environment]::NewLine) -ReferencedAssemblies @(
@@ -49,7 +89,9 @@ Add-Type -TypeDefinition ($sources -join [Environment]::NewLine) -ReferencedAsse
 while ($null -ne ($line=[Console]::ReadLine())) {
   try {
     $r=ConvertFrom-Json -InputObject $line
-    if($r.action -eq 'displays'){
+    if($r.action -eq 'activity'){
+      $result=@{wait=[PiWindow]::IdleDelay()}
+    }elseif($r.action -eq 'displays'){
       $result=[PiWindow]::Displays()
     }elseif($r.action -eq 'probe'){
       $result=[PiWindow]::Probe($r.handle,$r.pid)
@@ -112,7 +154,6 @@ function pauseChanged(paused,reason,manual){
   send({type:'paused',paused,reason,manual})
 }
 async function ready(){
-  watcher.pump()
   if(resumeQueued){
     resumeQueued=false
     watcher.resume()
@@ -122,7 +163,6 @@ async function ready(){
 function guardDispatch(){
   if(closed)throw Error('电脑操作已停止')
   lifetime.signal.throwIfAborted()
-  watcher.pump()
   if(watcher.paused||refresh)throw Error('已暂停，需要重新观察')
 }
 async function list(){
@@ -133,8 +173,11 @@ async function list(){
     bridges.clear()
   }
   const {windows}=await driver.listWindows({onScreenOnly:!full})
-  rows=windows.filter(w=>w.pid&&w.pid!==process.ppid&&w.title&&
-    (w.isOnScreen&&!w.minimized||full&&w.minimized&&w.onCurrentSpace!==false))
+  // Full access may include a covered window on the current desktop.
+  // Never treat a hidden window from a different desktop as a candidate.
+  rows=windows.filter(w=>w.pid&&w.pid!==process.ppid&&w.title&&!w.kind&&w.onCurrentSpace!==false&&
+    (w.isOnScreen&&!w.minimized||full&&(w.minimized||
+      w.onCurrentSpace===true&&w.bounds?.width>0&&w.bounds?.height>0&&watcher.visible(w.windowId))))
   const result=rows.map(({appName:app,pid,title,windowId,minimized},index)=>({app,pid,title,index,handle:String(windowId),minimized:!!minimized}))
   for(const w of result){
     if(!full||w.app?.toLowerCase()!=='applicationframehost.exe')continue
@@ -159,16 +202,16 @@ async function probe(){
 }
 async function authorize(){
   if(!root.elevated)return
-  watcher.pump()
   await ready()
   const key=[root.pid,root.windowId,root.birth].join('/')
   if(!bridges.has(key)){
     deadline(120000)
     send({type:'status',message:root.integrity===admin.tokenAccessDenied?'Windows 拒绝读取窗口权限，需授权管理员辅助程序核实。请核对应用路径':
       '检测到管理员窗口，请在 Windows 中确认授权并核对应用路径'})
+    indicate('assist')
     try{bridges.set(key,await admin.connect(root,watcher.name,lifetime.signal,minutes))}
     catch(e){throw Object.assign(e,{denied:true})}
-    finally{deadline()}
+    finally{deadline();indicate('observe')}
     send({type:'status',message:'已授权此管理员窗口，随时可以接管'})
   }
   root.bridge=bridges.get(key)
@@ -180,10 +223,13 @@ function target(state){
 async function route(w,input){
   guardDispatch()
   const args=nativeRequest(w,input,scope.popup)
-  const result=w.elevated?w.bridge.call(args):native(args)
-  if(input.action!=='motion')return result
-  pendingMotion=result
-  try{return await result}finally{pendingMotion=undefined}
+  const tracking=input.action==='motion'&&!input.text.startsWith('0,')||input.action==='drop_file'||input.action==='pointerInput'
+  const stopTracking=tracking?watcher.track(point=>send({type:'pointer',point})):null
+  try{
+    const result=w.elevated?w.bridge.call(args):native(args)
+    if(input.action==='motion')pendingMotion=result
+    return await result
+  }finally{stopTracking?.();pendingMotion=undefined}
 }
 function describe(state){
   if(state.updatedTitle!==undefined){
@@ -191,7 +237,7 @@ function describe(state){
     if(!scope.popup)scope.parentTitle=scope.title
     state={...state.view,updatedTitle:state.updatedTitle}
   }
-  if(state.point)send({type:'pointer',point:state.point})
+  if(state.point&&activity==='background')send({type:'pointer',point:state.point})
   delete state.point
   return {...state,privilege:root.elevated?'administrator':'standard',popup:scope.popup,
     activeTitle:scope.title,rootTitle:scope.parentTitle}
@@ -201,6 +247,7 @@ function changed(next){
   if(next.title!==scope.title||next.parentTitle!==scope.parentTitle)return 'title'
 }
 async function rebind(next,transition,uncertain=false){
+  indicate('observe')
   visual.invalidate()
   target(next)
   refresh=false
@@ -213,11 +260,6 @@ async function dispatch(input){
   const observe=motion.observations.includes(input.action)
   if(gesture||observe){
     if(scope.popup)return {items:[],error:'请先处理弹窗，持续操作只允许在主窗口使用',dispatched:false}
-    if(!watcher.focused(selected.windowId)){
-      visual.invalidate()
-      return {items:[],error:'请先用 window focus 将目标切到前台，再用 screen_probe 检查画面',dispatched:false}
-    }
-    watcher.pin(selected.windowId)
     guardDispatch()
     if(gesture)return visual.gesture(selected,input)
     if(input.action==='screen_probe'){
@@ -226,7 +268,6 @@ async function dispatch(input){
     }
     return visual.watch(selected,input)
   }
-  watcher.pin()
   if(input.action==='screenshot')return visual.screenshot(selected,input.region,input.incremental)
   if(require('./vision.cjs').actions.includes(input.action)||input.action==='drop_file'&&input.x!==undefined)
     return visual.act(selected,input)
@@ -246,7 +287,20 @@ async function run(input){
   if(!full&&!['list','bind','observe','click','fill','scroll'].includes(input.action))
     throw Error('仅完全访问允许此操作')
   await ready()
-  if(['list','bind','restore'].includes(input.action)||web.actions.includes(input.action))watcher.pin()
+  indicate('observe')
+  if(input.action==='launch_ready'){
+    if(refresh){refresh=false;return {ready:false}}
+    try{
+      await quiet()
+      indicate('foreground')
+      return {ready:true}
+    }catch(e){
+      if(!e.occupied&&!watcher.paused&&!refresh)throw e
+      if(e.occupied)watcher.pause('请在方便启动应用时点继续')
+      await ready()
+      return {ready:false}
+    }
+  }
   if(web.actions.includes(input.action)){
     if(!full)throw Error('网页操作仅限完全访问')
     visual.invalidate()
@@ -260,8 +314,8 @@ async function run(input){
       return {error:'接管后旧引用已失效，请重新 web_observe',dispatched:false,items:[]}
     }
     if(!managed)managed=web.session(require(path.resolve('node_modules/playwright-core')).chromium,guardDispatch)
+    indicate(plan(input))
     const result=await managed.run(input)
-    watcher.pump()
     if(refresh||closed){
       await ready()
       refresh=false
@@ -285,14 +339,17 @@ async function run(input){
   }
   if(!root)throw Error('没有已授权窗口')
   let attempted=false
-  const write=!['bind','observe','screenshot','tabs','page',...motion.observations].includes(input.action)&&!(input.action==='window'&&input.operation==='info')
+  const write=plan(input)!=='observe'
+  let retryRead=false,deferred=false
   for(let attempt=0;attempt<3;attempt++){
     const start=epoch
     try{
-      const next=await probe()
-      if(next.minimized&&!binding&&(refresh||input.action!=='window')){
+      indicate('observe')
+      let next=await probe()
+      if(next.minimized&&(refresh||attempt||input.action!=='restore'&&input.action!=='window')){
         visual.invalidate()
         refresh=false
+        if(!scope){await authorize();target(next)}
         return describe({items:[],transition:'minimized',uncertain:attempted&&write,dispatched:attempted&&write?null:false})
       }
       if(!scope){
@@ -300,36 +357,92 @@ async function run(input){
         target(next)
       }
       const transition=refresh?'resumed':changed(next)
-      if(transition||attempt)return await rebind(next,transition||'refreshed',attempted&&write)
+      if(transition||attempt&&!retryRead&&!deferred)return await rebind(next,transition||'refreshed',attempted&&write)
+      retryRead=false
+      let mode=plan(input,selected.elevated)
+      if(full&&!scope.popup&&!selected.elevated&&input.action==='hotkey'&&input.text==='17+65')
+        mode='background'
+      if(write&&(deferred||mode==='foreground'||watcher.focused(selected.windowId))){
+        // Await in this tool call, before consuming a ref, acquiring focus or
+        // sending any input. Never retry a dispatched write from this block.
+        const waited=await quiet()
+        if(waited){
+          deadline()
+          indicate('observe')
+          next=await probe()
+          if(changed(next)||next.minimized&&input.action!=='restore'&&input.action!=='window'){
+            if(next.minimized)return describe({transition:'minimized',items:[],dispatched:false})
+            return await rebind(next,changed(next))
+          }
+        }
+      }
       guardDispatch()
+      indicate(mode)
       attempted=true
-      const state=await dispatch(input)
+      let state
+      if(mode==='background'&&input.action==='hotkey'){
+        visual.invalidate()
+        state=await route(selected,{action:'select_editor_text'})
+        if(state.unsupported){
+          attempted=false
+          await prepare('foreground')
+          attempted=true
+          state=undefined
+        }
+      }
+      state??=await dispatch(input)
       guardDispatch()
+      if(state.deferred&&state.dispatched===false){
+        attempted=false
+        if(deferred||attempt>0)return await rebind(await probe(),'refreshed')
+        deferred=true
+        continue
+      }
       const result=describe(state)
+      indicate('observe')
       // Some apps open an owned dialog without disabling the owner.
       if(write&&input.action!=='drop_file'){
         const after=await probe()
         const change=changed(after)
-        if(change)return await rebind(after,change,true)
+        if(change)return await rebind(after,change,state.dispatched!==false)
       }
       return result
     }catch(e){
+      deferred=false
       if(attempt===2||e.denied||closed||/未能确认释放/.test(e.message))throw e
       if(watcher.paused||start!==epoch){
         await ready()
         continue
       }
-      // A held button or modifier can change the meaning of simulated input.
-      // Rebind on the next pass without replaying a possibly partial action.
-      if(scope&&/用户正在使用键鼠|鼠标正在使用|目标按键已被占用|鼠标未到达起点/.test(e.message)){
-        await delay(180)
-        continue
-      }
-      if(/持续操作目标失焦|持续操作期间目标窗口|鼠标路径离开目标|未能将目标窗口切到前台|鼠标路径被其他窗口遮挡/.test(e.message)){
-        watcher.pause('请将目标窗口置于前台，完成后点继续')
+      if(e.occupied){
+        watcher.pause('请在方便让出键鼠时点继续')
         await ready()
         continue
       }
+      if(!write&&e.captureFailed&&attempt===0){
+        visual.invalidate()
+        retryRead=true
+        await delay(250)
+        continue
+      }
+      // If input may have started, recover by reading only. A foreground
+      // change never authorizes a second press, click, paste or submit.
+      if(scope&&/用户正在使用键鼠|鼠标正在使用|目标按键已被占用|鼠标未到达起点|持续操作目标失焦|持续操作期间目标窗口|鼠标路径离开目标|未能将目标窗口切到前台|鼠标路径被其他窗口遮挡|焦点不在|焦点变化|焦点已离开|输入后焦点|焦点未落在|遮挡|同时露出/.test(e.message)){
+        indicate('waiting')
+        await delay(350)
+        try{await quiet()}catch(waitError){
+          if(waitError.occupied)watcher.pause('请在方便让出键鼠时点继续')
+          else if(!watcher.paused&&!refresh)throw waitError
+          await ready()
+        }
+        if(!refresh&&(/同时露出|仍被遮挡/.test(e.message)||
+            /未能将目标窗口切到前台|遮挡/.test(e.message)&&!watcher.focused(selected.windowId))){
+          watcher.pause('请露出目标窗口和操作区域，完成后点继续')
+          await ready()
+        }
+        continue
+      }
+      if(write&&attempted&&(e.captureFailed||/驱动未确认操作结果|编辑器未确认全选结果/.test(e.message)))continue
       if(/敏感窗口|其他进程的对话框|安全桌面|可操作的用户桌面/.test(e.message)){
         watcher.pause('请处理弹窗，完成后点继续')
         await ready()
@@ -337,7 +450,7 @@ async function run(input){
       }
       // Only retry a read. Never replay input, even after a successful rebind.
       if(!scope||/授权|权限|辅助进程|未确认完整输入/.test(e.message))throw e
-      if(/控件或内容已变化|引用已过期|窗口绑定已变化/.test(e.message))attempted=false
+      if(/控件或内容已变化|引用已过期/.test(e.message))attempted=false
       await delay(180*(attempt+1))
       if(!refresh&&!/控件或内容已变化|引用已过期|ElementNotAvailable|窗口绑定已变化|窗口已关闭、被对话框阻挡/.test(e.message)){
         let after
@@ -365,7 +478,7 @@ process.on('message',async({type,id,input,scenario})=>{
       minutes=[15,30].includes(scenario?.minutes)?scenario.minutes:5
       adminPolicy=full&&['ask','turn'].includes(scenario.admin)?scenario.admin:'off'
       visual=require('./vision.cjs').vision(c,driver,require(path.resolve('node_modules/pngjs')).PNG,send,
-        w=>route(w,{action:'visual'}),route,guardDispatch)
+        (w,point,query)=>route(w,{action:'visual',query}),route,guardDispatch,prepare)
       send({type:'ready'})
     }catch{send({type:'failed',error:'无法启动窗口驱动或人工接管保护，请检查插件或其他电脑操作任务'})}
   }
@@ -387,6 +500,8 @@ process.on('message',async({type,id,input,scenario})=>{
   catch(e){send({type:'result',id,error:e.message,terminal:true})}
   finally{
     deadline(0)
+    // The chat session knows when OCR, a batch or a local wait is finished.
+    activity=undefined
     busy=false
     if(resumeQueued){resumeQueued=false;watcher.resume()}
   }

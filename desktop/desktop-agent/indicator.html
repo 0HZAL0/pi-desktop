@@ -37,6 +37,8 @@
   #pointer.dock::before{inset:-40px;opacity:.65}
   #pointer.drag svg{transform:scale(.87)}
   #pointer.drag{transition:transform 28ms linear}
+  body[data-activity="background"] #pointer:not(.dock) svg{opacity:.72}
+  body[data-activity="foreground"] #pointer:not(.dock){transition:none}
   #pointer.pulse::after{content:"";position:absolute;inset:-15px;border:2px solid #0080ff;
     border-radius:50%;box-shadow:0 0 0 1px #fff9;animation:hit .45s ease-out both}
   @keyframes hit{from{transform:scale(.25);opacity:1}to{transform:scale(1.35);opacity:0}}
@@ -54,7 +56,7 @@
   bdi{font-weight:600;overflow:hidden;text-overflow:ellipsis}
   small{flex:none;display:flex;align-items:center;gap:10px;font:inherit;font-size:13px;color:#f2f9ff}
   small::before{content:"";height:3px;width:3px;background:#ffffffb3;border-radius:50%}
-  @media(max-width:440px){
+  @media(max-width:540px){
     aside{gap:6px;padding:6px 9px;font-size:12px}
     small{gap:6px;font-size:12px}
   }

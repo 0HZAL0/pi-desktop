@@ -107,7 +107,7 @@ function session(chromium,guard){
   }
   async function open(url){
     if(pages.size>=8)throw Error('标签数已达上限')
-    if(!instance)instance=await chromium.launch({channel:'msedge',headless:false,chromiumSandbox:true,
+    if(!instance)instance=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true,
       env:Object.fromEntries(['SystemRoot','WINDIR','TEMP','TMP','PATH','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramFiles(x86)']
         .filter(k=>process.env[k]).map(k=>[k,process.env[k]]))})
     guard()
@@ -201,7 +201,7 @@ function session(chromium,guard){
         trusted(tab)
         invalidate()
         dispatched=true
-        await tab.page.bringToFront()
+        // Select the Playwright page without activating a desktop window.
         active=tab
       }else if(action==='web_screenshot'){
         const tab=active,page=await checkPage(tab),url=page.url()

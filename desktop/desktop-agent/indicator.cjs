@@ -26,7 +26,19 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
   if(owner.isDestroyed())throw Error('任务窗口已关闭')
   const contents=owner.webContents
   const surfaces=new Map()
-  let closed=false,paused=false
+  let closed=false,paused=false,activity,dockTimer
+  close.activity=state=>{
+    if(closed||activity===state)return
+    const wasBackground=activity==='background'
+    activity=state
+    for(const {win} of surfaces.values()){
+      if(!win.isDestroyed())win.webContents.send('cu-activity',state)
+    }
+    // The background cursor annotates a target. Return it to the banner
+    // when waiting, thinking, or handing control back to the user.
+    if(wasBackground&&state==='observe')dockTimer=setTimeout(()=>pointer(null),460)
+    else if(!dockTimer||!['observe','thinking'].includes(state))pointer(null)
+  }
   close.paused=value=>{
     if(closed||value===paused)return
     paused=value
@@ -35,6 +47,8 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
     }
   }
   function pointer(point){
+    clearTimeout(dockTimer)
+    dockTimer=undefined
     if(closed)return
     try{
       const found=locate(screen,point)
@@ -49,6 +63,7 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
   function close(){
     if(closed)return
     closed=true
+    clearTimeout(dockTimer)
     signal.removeEventListener('abort',close)
     owner.removeListener('closed',stop)
     contents.removeListener('render-process-gone',stop)
@@ -82,6 +97,7 @@ async function showIndicator({owner,job,model,observe,front=false},electron=requ
     const query={model:modelLabel(model),observe:observe?'1':'0',...(front?{front:'1'}:{})}
     entry.ready=win.loadFile(path.join(__dirname,'indicator.html'),{query}).then(()=>{
       if(!current())return
+      if(activity)win.webContents.send('cu-activity',activity)
       if(paused)win.webContents.send('cu-paused',true)
       win.showInactive()
       if(!win.isVisible())throw Error('提示层不可见')

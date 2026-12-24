@@ -40,13 +40,12 @@ public static partial class PiWindow {
         if(!AllowTransfer || !refs.TryGetValue(key,out item) || !item.actions.Contains("pick_file"))
             throw new InvalidOperationException("请选择刚观察到的文件项");
         refs.Clear();
-        FocusWindow();
         Verify(item);
         if(!FileRow(item.node) || item.node.Current.Name!=item.name || item.node.Current.AutomationId!=item.id)
             throw new InvalidOperationException("文件项已变化，请重新观察");
         var selection=(SelectionItemPattern)Pattern(item.node,SelectionItemPattern.Pattern);
         if(!SingleSelection(selection,item.node)){
-            ReadyForInput();
+            BeforeControl();
             selection.Select();
         }
         Thread.Sleep(180);
@@ -120,7 +119,7 @@ public static partial class PiWindow {
             // Activate the source before testing the final hit targets. Never
             // drag into an obscuring window or attempt an Alt+Tab mid-gesture.
             if(GetForegroundWindow()!=src.handle){
-                ReadyForInput();
+                BeforePhysical();
                 SetForegroundWindow(src.handle);
                 for(int i=0;i<12 && GetForegroundWindow()!=src.handle;i++)Thread.Sleep(60);
             }

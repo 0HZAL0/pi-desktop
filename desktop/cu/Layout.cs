@@ -93,7 +93,7 @@ public static partial class PiWindow {
     static bool ShowState(string operation){
         int mode=operation=="minimize"?7:operation=="maximize"?3:9;
         Check(true);
-        ReadyForInput();
+        BeforePhysical();
         if(!ShowWindowAsync(hwnd,mode))return false;
         for(int n=0;n<25;n++){
             Thread.Sleep(60);
@@ -149,7 +149,7 @@ public static partial class PiWindow {
             CheckPermission();
             var latest=Screens();
             if(index>=latest.Count||latest[index].Key!=screen.Key)return LayoutResult(false,false);
-            ReadyForInput();
+            BeforePhysical();
             // Keep z-order and activation unchanged. Let the owning UI thread
             // process WM_DPICHANGED and any application minimum size constraints.
             if(!SetWindowPos(hwnd,IntPtr.Zero,left,top,w,height,0x4214))return LayoutResult(true,false);

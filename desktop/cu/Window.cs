@@ -132,6 +132,7 @@ public static partial class PiWindow {
         }
         Check();
         ReadyForInput();
+        RememberFocus();
         return new { items=rows,truncated=incomplete || queue.Count>0 || visited>=500,dispatched=sent,point=point };
     }
     static void Verify(Item old) {
@@ -150,6 +151,13 @@ public static partial class PiWindow {
         ReadyForInput();
         if(action!="bind" && action!="restore" && (hwnd.ToInt64()!=handle || owner!=pid || caption!=title))
             throw new InvalidOperationException("窗口绑定已变化，请重新观察");
+        // A physical event can arrive after the worker's last idle poll. Only
+        // this preflight (before consuming any ref or changing focus) is retryable.
+        bool keyboard=action=="hotkey" || action=="type_text" || action=="open_file" || action=="save_file" ||
+            action=="copy" || action=="cut" || action=="paste" || action=="paste_plain";
+        bool direct=action=="click" || action=="fill" || action=="scroll" || action=="tab_switch" || action=="pick_file";
+        if((keyboard||action=="focus_control"||direct&&GetForegroundWindow()==hwnd)&&IdleDelay()>0)
+            return new {deferred=true,dispatched=false};
         if(action=="bind" || action=="restore" || action=="focus_control" || action=="click" ||
            action=="pointerInput" || action=="pick_file" || action=="drop_file")expectedFocus=null;
         if(action=="bind" || action=="restore"){
@@ -166,8 +174,8 @@ public static partial class PiWindow {
                    !IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd))
                     throw new InvalidOperationException("还原前窗口身份已变化");
                 if(IsIconic(hwnd)){
-                    ReadyForInput();
-                    ShowWindowAsync(hwnd,9);
+                    BeforePhysical();
+                    ShowWindowAsync(hwnd,4);
                     for(int i=0;i<25&&IsIconic(hwnd);i++)Thread.Sleep(80);
                     Thread.Sleep(350);
                 }
@@ -177,21 +185,25 @@ public static partial class PiWindow {
         Check(action=="window");
         CheckPermission();
         if(action!="tab_switch")browserTabs.Clear();
+        if(action=="window"||action=="tabs"||action=="tab_switch"||action=="pick_file"||action=="drop_file"||
+           action=="motion"||action=="pointerInput"||action=="focus_control")observedFocus=null;
         if(action=="tabs"||action=="tab_switch"||action=="page")return BrowserTree(action,key,search);
         if(action=="window"&&(AllowTransfer||AdminScope))return Arrange(text,search);
+        if(action=="select_editor_text")return SelectEditorText();
         if(action=="pick_file")return PickFile(key);
         if(action=="drop_file")return DropFile(search,key,text);
-        if(action=="hotkey" || action=="type_text" || action=="open_file" || action=="save_file" ||
-           action=="copy" || action=="cut" || action=="paste" || action=="paste_plain")
-            return InputAction(action,text);
+        if(keyboard)return InputAction(action,text);
         if(action=="focus"){FocusWindow();return new {valid=true};}
         if(action=="surface"&&(AllowTransfer||AdminScope))return SurfaceInfo();
         if(action=="motion")return Motion(text);
         if(action=="pointerInput")return PointerAction(text);
         if(action=="visual"){
+            refs.Clear();
             var secret=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsPasswordProperty,true));
             if(secret!=null)throw new InvalidOperationException("窗口含密码控件，已停止截图和坐标操作");
             Check();
+            if(search=="clicked")expectedFocus=null;
+            if(search=="clicked"||search=="snapshot")RememberFocus();
             return new { valid=true };
         }
         if(action=="restore" || action=="bind" || action=="observe"){
@@ -211,11 +223,11 @@ public static partial class PiWindow {
         if(!rect.IsEmpty && rect.Width>0 && rect.Height>0)
             point=new {x=rect.X+rect.Width/2,y=rect.Y+rect.Height/2,phase=(action=="scroll"||action=="focus_control")?"move":action};
         Verify(item);
-        ReadyForInput();
+        BeforeControl();
         if(action=="focus_control"){
             FocusWindow();
             Verify(item);
-            ReadyForInput();
+            BeforePhysical();
             item.node.SetFocus();
             Thread.Sleep(90);
             GuardInput();

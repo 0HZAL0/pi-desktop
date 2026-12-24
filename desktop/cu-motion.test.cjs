@@ -5,7 +5,7 @@ const {vision}=require('./cu/vision.cjs')
 const {createSession}=require('./cu/chat.cjs')
 const {validateBatch}=require('./cu/sequence.cjs')
 
-test('接管监听只监测持续操作的前台窗口，手动暂停仍可恢复',()=>{
+test('前台切换不触发接管，手动暂停仍可恢复',()=>{
   const {watch}=require('./cu/takeover.cjs')
   const changes=[]
   let foreground=42
@@ -20,21 +20,14 @@ test('接管监听只监测持续操作的前台窗口，手动暂停仍可恢�
   }})}
   const watcher=watch((paused,reason)=>changes.push({paused,reason}),ffi)
   try{
-    watcher.pump()
-    watcher.pin(42)
-    watcher.pump()
+    assert.ok(watcher.focused(42))
     assert.deepEqual(changes,[])
     watcher.pause('已手动暂停')
     watcher.resume()
     foreground=43
-    watcher.pump()
+    assert.ok(!watcher.focused(42)&&watcher.focused(43))
     assert.equal(watcher.paused,false)
-    watcher.pin(43)
-    foreground=44
-    watcher.pump()
-    assert.match(changes.at(-1).reason,/失焦/)
-    watcher.resume()
-    assert.deepEqual(changes.map(c=>c.paused),[true,false,true,false])
+    assert.deepEqual(changes.map(c=>c.paused),[true,false])
   }finally{watcher.dispose()}
 })
 

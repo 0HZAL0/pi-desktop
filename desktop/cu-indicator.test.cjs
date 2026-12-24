@@ -21,6 +21,7 @@ function setup(load=async()=>{}){
       this.webContents=new EventEmitter()
       this.webContents.setWindowOpenHandler=()=>{}
       this.webContents.send=(key,value)=>{
+        if(key==='cu-activity')this.activity=value
         if(key==='cu-paused')this.paused=value
         if(key==='cu-pointer')this.point=value
       }
@@ -46,6 +47,9 @@ test('CU 提示层随显示器热插拔、负坐标和缩放变化更新，释�
   assert.equal(first.opts.skipTaskbar,true)
   assert.deepEqual(first.query,{model:'Pi 测试',observe:'1'})
   const other={id:5,bounds:{x:-1600,y:-120,width:1600,height:900}}
+  close.activity('waiting')
+  assert.equal(first.activity,'waiting')
+  close.activity('assist')
   close.paused(true)
   assert.equal(first.paused,true)
   screen.displays.push(other)
@@ -53,6 +57,7 @@ test('CU 提示层随显示器热插拔、负坐标和缩放变化更新，释�
   await tick()
   assert.equal(created[1].isVisible(),true)
   assert.equal(created[1].paused,true)
+  assert.equal(created[1].activity,'assist')
   close.paused(false)
   assert.ok(created.every(w=>w.paused===false))
   close.pointer({x:-150,y:150,phase:'move'})

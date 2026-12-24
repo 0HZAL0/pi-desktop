@@ -10,7 +10,7 @@ function build(){
   const source=path.join(work,'PiWindow.cs')
   const imports=['System.IO','System.IO.Pipes','System.Diagnostics','System.Security.AccessControl','System.Security.Principal',
     'System.Text.RegularExpressions','System.Web.Script.Serialization'].map(n=>'using '+n+';').join('\n')
-  const sources=['Window','Input','DragFile','DesktopState','Layout','Browser','Motion','Admin'].map(name=>fs.readFileSync(path.join(root,name+'.cs'),'utf8'))
+  const sources=['Window','Input','DragFile','DesktopState','Activity','Layout','Browser','Motion','Admin'].map(name=>fs.readFileSync(path.join(root,name+'.cs'),'utf8'))
   try{
     fs.mkdirSync(path.dirname(out),{recursive:true})
     fs.writeFileSync(source,'\uFEFF'+imports+'\n'+sources.join('\n'))

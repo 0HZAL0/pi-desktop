@@ -36,6 +36,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(hide)return
     hide=await show({owner:win,job,model:recipient,observe:level==='read'})
     check()
+    hide.activity?.('observe')
     hide.paused?.(!!waiting)
     progress()
   }
@@ -59,6 +60,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       release?.()
       waiting=release=undefined
     }
+    hide?.activity?.(paused?(manual?'paused':'assist'):'observe')
     hide?.paused?.(paused)
     controls?.(paused,paused?reason:'',manual)
     progress()
@@ -70,7 +72,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   }
   async function promptUser(showDialog){
     await untilResumed()
-    return showDialog()
+    hide?.activity?.('assist')
+    try{return await showDialog()}finally{if(!waiting)hide?.activity?.('observe')}
   }
   const dragIntent=/(?:拖动|拖放|拖拽|拖入|拖到|拖进|拖至|拖给|拖往|\bdrag\b|\bdrop\b)/i.test(instruction)&&
     !/(?:不要|禁止|不许|别)(?:再|自动)?拖|(?:don't|do not|never) (?:drag|drop)/i.test(instruction)
@@ -113,6 +116,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     reading=new AbortController()
     const signal=AbortSignal.any([job.signal,reading.signal])
     try{
+      hide?.activity?.('observe')
       status(via==='ocr'?'正在本机识别窗口文字':'辅助视觉模型正在读取截图')
       const info=via==='ocr'?await perception.localWords(image,shot,signal,recognize):
         await describeImage({image,shot,question,signal})
@@ -133,6 +137,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     await untilResumed()
     const result=await task.run({...input,target:'window'})
     check()
+    if(result.uncertain)recovering=true
     if(result.transition)throw Object.assign(Error('需要重新观察'),{refresh:result})
     if(!['list','displays'].includes(input.action)&&selected){
       if(result.rootTitle!==undefined)selected.title=result.rootTitle
@@ -151,11 +156,12 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       const dir=await open()
       check()
       task=await start({dir,execPath,scenario:{live:true,full:level==='full',admin:level==='full'?admin:'off',minutes:limits.minutes},mode:'confirm',signal:job.signal,
-        onPointer:point=>hide?.pointer(point),onStop:stop,onPause,onStatus:status})
+        onPointer:point=>{if(!waiting)hide?.pointer(point)},onStop:stop,onPause,onStatus:status,
+        onActivity:state=>{if(!waiting)hide?.activity?.(state)}})
       check()
       if(panel)controls=await panel({signal:job.signal,resume:()=>task.resume(),stop})
       check()
-      progress()
+      await indicate()
     }
   }
   async function lookup(query,startOnly=false){
@@ -209,10 +215,15 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       const pending={items:[],error:'本轮已尝试启动该应用，暂未定位到唯一窗口',
         hint:'稍后用 switch 和同一应用名重新查找窗口，本轮不会重复启动。'}
       if(launched.has(id))return {...pending,launched:false,dispatched:false}
-      launched.add(id)
       await indicate()
       check()
       await untilResumed()
+      if(task.beforeLaunch&&!(await task.beforeLaunch()).ready)
+        return {items:[],error:'接管期间取消了启动，请重新核对目标',dispatched:false}
+      check()
+      if(waiting||afterPause)return {items:[],error:'请先核对目标，尚未启动',dispatched:false}
+      launched.add(id)
+      hide.activity?.('foreground')
       choice=await locate(key,job.signal,()=>call({action:'list'}))
       check()
       if(!choice)return {...pending,launched:true,dispatched:true}
@@ -303,6 +314,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(busy)throw Error('请等待上一步返回后再操作')
     busy=true
     try{
+      if(!waiting)hide?.activity?.('observe')
       if(request.action==='task_status')return JSON.stringify({...budget(),paused:!!waiting,window:activeTitle})
       if(request.action!=='batch')return await runOne(request)
       if(level!=='full')return JSON.stringify({error:'批量操作仅限完全访问'})
@@ -325,7 +337,12 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       },()=>stopped||afterPause||!!waiting||startPause!==pauseCount)
       status(result.stoppedAt?'批量操作停在第 '+result.stoppedAt+' 步':'批量操作结束，正在核对结果')
       return JSON.stringify({...result,budget:budget()})
-    }finally{busy=false;batchStep=undefined;progress()}
+    }finally{
+      busy=false
+      batchStep=undefined
+      if(!waiting)hide?.activity?.('thinking')
+      progress()
+    }
   }
   async function runOne(step){
     let {action,query='',ref,sourceRef,text,x,y,x2,y2,keys,path,direction,amount=1,region='window',space='pixel'}=step
@@ -498,7 +515,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           record(signature)
           dispatched=true
         }
-        status(gesture?'正在执行前台持续操作 · '+durationMs+' 毫秒':action==='screen_probe'?'正在检查窗口画面':'正在本机连续观察窗口')
+        status(gesture?'正在准备前台持续操作 · '+durationMs+' 毫秒':action==='screen_probe'?'正在检查窗口画面':'正在本机连续观察窗口')
         frame=undefined
         view={items:[]}
         const result=await call(request)
@@ -545,7 +562,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         view={items:[]}
         frame=null
         const shot=await call(coordinate?{action,x,y,x2,y2,ref,sourceRef,direction,amount,incremental}:{action:'screenshot',region,incremental})
-        if(shot.retry){
+        if(shot.retry&&!shot.dispatched&&!shot.uncertain){
           if(newSignature)sent.delete(newSignature)
           dispatched=false
           if(captures>=limits.images)return JSON.stringify({error:'截图已失效，未派发操作。本轮截图已达上限'})

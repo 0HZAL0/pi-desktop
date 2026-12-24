@@ -41,10 +41,10 @@ function changes(old,shot){
   const w=Math.min(width,x1+25)-x,h=Math.min(height,y1+25)-y
   if(w*h<=width*height*0.65)return {baseRef:old.ref,x,y,width:w,height:h}
 }
-function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
+function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{},prepare=async()=>{}){
   const session='pi-cu-'+randomUUID()
   let frame
-  async function capture(w,region){
+  async function capture(w,region,focus){
     await validate(w)
     const {pid,windowId}=w
     let s
@@ -65,12 +65,12 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     const height=region==='window'?pixels.height:Math.ceil(pixels.height/2)
     const left=region.endsWith('right')?pixels.width-width:0
     const top=region.startsWith('bottom')?pixels.height-height:0
-    await validate(w)
+    await validate(w,undefined,focus)
     return {pixels,bounds,width,height,left,top,region,pid,windowId,ref:randomUUID().slice(0,12)}
   }
-  async function screenshot(w,region='window',incremental=false,previous=frame){
+  async function screenshot(w,region='window',incremental=false,previous=frame,focus='snapshot'){
     frame=null
-    const shot=await capture(w,region)
+    const shot=await capture(w,region,focus)
     return publish(shot,incremental,previous)
   }
   function publish(shot,incremental,previous){
@@ -109,6 +109,7 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     if(!old||old.pid!==w.pid||old.windowId!==w.windowId||input.ref!==old.ref)
       return blocked('请先读取目标画面，使用最新 ref')
     const plan=motion.gesture(input,old)
+    await prepare('gesture')
     let fresh
     try{fresh=await capture(w,old.region)}catch(e){
       if(!e.captureFailed)throw e
@@ -138,15 +139,18 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     const changePercent=motion.difference(motion.sample(fresh),end)
     return {...outcome,changePercent,...publish(after,input.incremental,old)}
   }
-  async function act(w,{action,x,y,x2,y2,direction,amount=1,ref,sourceRef,incremental}){
+  async function act(w,input,foreground=false,rechecked=false){
+    const {action,x,y,x2,y2,direction,amount=1,ref,sourceRef,incremental}=input
     const old=frame
     frame=null
-    if(!old||old.windowId!==w.windowId||old.ref!==ref||(!actions.includes(action)&&action!=='drop_file'))
+    if(!old||old.pid!==w.pid||old.windowId!==w.windowId||old.ref!==ref||(!actions.includes(action)&&action!=='drop_file'))
       return {retry:true,error:'截图已失效，请重新截图'}
     const p=point(old,x,y)
     const end=action==='drag'?point(old,x2,y2):p
-    const pointer=action==='drag'||action==='scroll_at'||w.elevated===true
-    if(pointer)await interact(w,{action:'focus'})
+    const wheel=action==='scroll_at'
+    const pointer=foreground||action==='drag'||wheel&&!driver.scroll||w.elevated===true
+    if(pointer&&!foreground)await prepare('foreground')
+    if(pointer&&!rechecked)await interact(w,{action:'focus'})
     let fresh=await capture(w,old.region)
     const stationary=()=>JSON.stringify(fresh.bounds)===JSON.stringify(old.bounds)
     const unchanged=()=>sameArea(old.pixels,fresh.pixels,p.x,p.y)&&sameArea(old.pixels,fresh.pixels,end.x,end.y)
@@ -173,22 +177,49 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
       const axis=action==='drag'?0:action==='scroll_at'?(['up','down'].includes(direction)?1:2):
         ({click_at:3,double_click_at:4,right_click_at:5})[action]
       const ticks=['left','down'].includes(direction)?-amount:amount
-      send({type:'pointer',point:{...physical,phase:axis?'move':'down'}})
-      await interact(w,{action:'pointerInput',text:[physical.x,physical.y,dest.x,dest.y,axis,ticks].map(Math.round).join(',')})
-      send({type:'pointer',point:{...dest,phase:axis?'move':'up'}})
+      const outcome=await interact(w,{action:'pointerInput',text:[physical.x,physical.y,dest.x,dest.y,axis,ticks].map(Math.round).join(',')})
+      if(outcome?.obstructed&&outcome.dispatched===false){
+        if(rechecked)throw Error('鼠标路径仍被遮挡')
+        await prepare('obstructed')
+        beforeClick()
+        frame=old
+        return act(w,input,true,true)
+      }
+      if(!outcome?.dispatched)throw Error('驱动未确认操作结果，请检查窗口，不要重放')
       await delay(500)
-      return {dispatched:true,...await screenshot(w,old.region,incremental,old)}
+      return {dispatched:true,...await screenshot(w,old.region,incremental,old,wheel?'snapshot':'clicked')}
     }
-    send({type:'pointer',point:{...physical,phase:'click'}})
-    // The pinned Windows driver consumes pixels in its latest window capture,
-    // not global screen pixels or Electron DIPs. Never fall back to global input.
+    // Driver coordinates are in the latest window image, not screen DIPs.
+    // Refusal is distinct from an unverified, partial or timed-out delivery.
+    if(await prepare('background')){
+      fresh=await capture(w,old.region)
+      if(!stationary()||!unchanged())return {retry:true,region:old.region,error:'等待期间操作区域已变化，未执行'}
+    }
     beforeClick()
-    const result=await driver.click(c.ClickInput.new({session,target:c.ActionTarget.Window.new({pid,windowId}),
-      position:c.ClickPosition.Coordinates.new(p),deliveryMode:c.InputDeliveryMode.Background,
-      count:action==='double_click_at'?2:1,button:action==='right_click_at'?c.ClickButton.Right:c.ClickButton.Left}))
-    if(result.error||result.isError)throw Error('驱动未确认点击结果，请检查窗口，不要重放')
+    const options={session,target:c.ActionTarget.Window.new({pid,windowId}),deliveryMode:c.InputDeliveryMode.Background}
+    let result
+    try{
+      result=wheel?await driver.scroll(c.ScrollInput.new({...options,...p,by:c.ScrollBy.Line,amount:BigInt(amount),
+        direction:c.ScrollDirection[direction[0].toUpperCase()+direction.slice(1)]})):
+        await driver.click(c.ClickInput.new({...options,position:c.ClickPosition.Coordinates.new(p),
+          count:action==='double_click_at'?2:1,button:action==='right_click_at'?c.ClickButton.Right:c.ClickButton.Left}))
+    }catch{throw Error('驱动未确认操作结果，请检查窗口，不要重放')}
+    if(!result)throw Error('驱动未确认操作结果，请检查窗口，不要重放')
+    const outcome=wheel?result.action:result
+    const refused=outcome&&c.ActionEffect&&outcome.effect===c.ActionEffect.Refused
+    if(refused&&outcome.error?.code==='background_unavailable'||
+       wheel&&!outcome&&result.isError&&result.errorCode==='background_unavailable'){
+      await prepare('foreground')
+      beforeClick()
+      frame=old
+      return act(w,input,true)
+    }
+    if(refused||outcome?.error||result.isError)throw Error('驱动未确认操作结果，请检查窗口，不要重放')
+    send({type:'pointer',point:{...physical,phase:wheel?'move':'click'}})
+    const uncertain=!!result.degraded||!!outcome&&!!c.ActionEffect&&outcome.effect!==c.ActionEffect.Confirmed
     await delay(350)
-    return {dispatched:true,...await screenshot(w,old.region,incremental,old)}
+    return {dispatched:true,...uncertain?{uncertain:true,hint:'驱动未确认效果，请核对新画面，不要重放'}:{},
+      ...await screenshot(w,old.region,incremental,old,wheel?'snapshot':'clicked')}
   }
   return {screenshot,act,gesture,watch,invalidate(){frame=null}}
 }

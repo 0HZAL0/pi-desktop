@@ -21,7 +21,7 @@ function resolveScenario(name,url,second){
   return scope
 }
 
-async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onPointer,onPause,onStatus}){
+async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onPointer,onPause,onStatus,onActivity}){
   signal.throwIfAborted()
   const env=Object.fromEntries(['SystemRoot','PATH','TEMP','TMP','ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA','USERPROFILE','APPDATA']
     .filter(k=>process.env[k]).map(k=>[k,process.env[k]]))
@@ -55,6 +55,7 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
       if(combined.aborted)return
       const {type,id,error,info,result}=message
       if(type==='ready')resolve()
+      else if(type==='activity')onActivity?.(message.state)
       else if(type==='pointer')onPointer?.(message.point)
       else if(type==='paused')onPause?.(message.paused,message.reason,message.manual)
       else if(type==='status')onStatus?.(message.message)
@@ -96,7 +97,9 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
       'open_file','save_file','hotkey','type_text','focus_control','pick_file','drop_file','copy','cut','paste','paste_plain'].includes(input.action)})
     send({type:'call',id,input})
   }))
-  return {signal:combined,targets,close,pause:()=>send({type:'pause'}),resume:()=>send({type:'resume'}),
+  return {signal:combined,targets,close,
+    beforeLaunch:()=>invoke({target:'window',action:'launch_ready'}),
+    pause:()=>send({type:'pause'}),resume:()=>send({type:'resume'}),
     get uncertain(){return uncertain},run(input){
     combined.throwIfAborted()
     if(!targets.has(input.target))throw Error('未授权目标')

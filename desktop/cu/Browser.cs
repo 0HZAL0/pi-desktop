@@ -17,7 +17,7 @@ public static partial class PiWindow {
             for(var parent=TreeWalker.ControlViewWalker.GetParent(tab);parent!=null&&!Automation.Compare(parent,root);parent=TreeWalker.ControlViewWalker.GetParent(parent))
                 if(parent.Current.ControlType==ControlType.Document)throw new InvalidOperationException("标签引用已过期");
             expectedFocus=null;
-            ReadyForInput();
+            BeforeControl();
             selection.Select();
             for(int i=0;i<15&&!selection.Current.IsSelected;i++)Thread.Sleep(60);
             if(!selection.Current.IsSelected)throw new InvalidOperationException("标签切换结果待核对");

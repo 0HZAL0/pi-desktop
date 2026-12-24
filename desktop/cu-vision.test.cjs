@@ -95,7 +95,7 @@ test('裁剪坐标加回偏移，禁止负数、小数和溢出',()=>{
   for(const [x,y] of [[60,0],[0,30],[-1,2],[2,1.1]])assert.throws(()=>point(frame,x,y),/整数/)
 })
 
-function fixture(){
+function fixture(config={}){
   const identity={new:v=>v},state={moved:0,shade:0,clicks:[],bad:false}
   const c={GetWindowStateInput:identity,ClickInput:identity,ActionTarget:{Window:identity},
     ClickPosition:{Coordinates:identity},InputDeliveryMode:{Background:'background'},ClickButton:{Right:'right',Left:'left'}}
@@ -108,14 +108,60 @@ function fixture(){
       screenshotFrameValid:!state.bad,screenshotWidth:120,screenshotHeight:80,images:[{mimeType:'image/png',dataBase64:'AAAA'}]}),
     click:async input=>{state.clicks.push(input);return {}}
   }
+  if(config.scroll){
+    Object.assign(c,{ScrollInput:identity,ScrollBy:{Line:'line'},ScrollDirection:{Down:'down'}})
+    driver.scroll=config.scroll
+  }
+  if(config.click)driver.click=config.click
+  if(config.scroll||config.click)c.ActionEffect={Confirmed:0,Partial:1,Unverifiable:2,SuspectedNoop:3,Refused:4}
   state.inputs=[]
   return {...vision(c,driver,PNG,()=>{},async()=>{},async(target,input)=>{
     const args=nativeRequest(target,input,false)
     state.inputs.push([args.action,args.text])
     state.lastRequest=args
-    return {dispatched:true}
-  }),state}
+    return config.interact?.(args)||{dispatched:true}
+  },undefined,config.prepare),state}
 }
+test('滚动走后台窗口通道，使用原窗口图像中的位置',async()=>{
+  const calls=[]
+  const f=fixture({scroll:async input=>{calls.push(input);return {isError:false,action:{effect:0}}}})
+  const {ref}=await f.screenshot(w,'bottom_right')
+  const shot=await f.act(w,{action:'scroll_at',x:3,y:4,amount:6,direction:'down',ref})
+  assert.ok(shot.dispatched&&!shot.uncertain)
+  assert.equal(calls[0].deliveryMode,'background')
+  assert.equal(calls[0].amount,6n)
+  assert.equal(calls[0].x,63)
+  assert.equal(calls[0].y,44)
+  assert.deepEqual(f.state.inputs,[])
+})
+test('仅明确拒绝后台时切到前台，遮挡时复核一次且不重复激活',async()=>{
+  let attempts=0
+  const states=[]
+  const f=fixture({click:async()=>({effect:4,error:{code:'background_unavailable'}}),
+    prepare:async state=>{states.push(state)},
+    interact:({action})=>action==='pointerInput'&&++attempts===1?{dispatched:false,obstructed:true}:undefined})
+  const {ref}=await f.screenshot(w)
+  const shot=await f.act(w,{action:'click_at',ref,x:3,y:4})
+  assert.equal(shot.dispatched,true)
+  assert.deepEqual(states,['background','foreground','obstructed'])
+  assert.deepEqual(f.state.inputs.map(([action])=>action),['focus','pointerInput','pointerInput'])
+})
+test('后台部分执行、结果待核对或抛出超时都不能重发前台点击',async()=>{
+  for(const effect of [1,2,3,'timeout']){
+    let clicks=0
+    const f=fixture({click:async()=>{
+      clicks++
+      if(effect==='timeout')throw Error('timeout')
+      return {effect}
+    }})
+    const {ref}=await f.screenshot(w)
+    const action=f.act(w,{action:'click_at',ref,x:4,y:4})
+    if(effect==='timeout')await assert.rejects(action,/不要重放/)
+    else assert.equal((await action).uncertain,true)
+    assert.equal(clicks,1)
+    assert.deepEqual(f.state.inputs,[])
+  }
+})
 test('坐标和控件拖放都在原生请求中保留源文件引用与各自的目标',async()=>{
   const f=fixture()
   const {ref}=await f.screenshot(w,'bottom_right')
