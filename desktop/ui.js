@@ -618,6 +618,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     await window.piAsk?.exit()
     ;({chat,models,model,info}=result)
     window.piAsk?.draw()
+    window.piWebChatChanged?.()
     busy=!!result.running
     assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
@@ -2425,7 +2426,7 @@ async function dispatchDraft(){
     '请检查当前项目及已有开发规范，生成或补充项目根目录的 AGENTS.md，保留已有约定。\n'+draft.trim():null)
 }
 async function submit(replay,extra=[],instruction){
-  if(busy)return call('abort')
+  if(busy)return replay?.webReport?undefined:call('abort')
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
   const draftId=chat&&personal.key(chat)
   const draft=input.value
@@ -2478,7 +2479,7 @@ async function submit(replay,extra=[],instruction){
     if(!replay){attachmentUI.remember(owner,input.value,selected,originalTags);input.value='';files=[];slashMenu.restore();attachments()}
     bottom()
     motion.reveal(question,first?16:7,first?240:165)
-    request={message,images,title,attachmentBytes,attachmentLayout,owner,annotationIds:replay?.annotationIds??web?.ids}
+    request={message,images,title,attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>!f.unit||f.chosen?.size===f.rows?.length).map(f=>f.path).filter(Boolean),annotationIds:replay?.annotationIds??web?.ids}
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)

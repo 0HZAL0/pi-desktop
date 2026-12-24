@@ -10,14 +10,17 @@
     <div class="wb-row wb-nav">
       <div class="wb-group"><button data-op="back"></button><button data-op="forward"></button><button data-op="refresh"></button></div>
       <label class="wb-address"><input aria-label="网址" placeholder="搜索或输入网址" spellcheck="false"></label>
-      <button data-op="ask"></button><button data-op="give"></button><button data-op="settings"></button>
+      <button data-op="ask"></button><button data-op="give"></button><button data-op="jobs"></button><button data-op="settings"></button>
     </div>
+    <div class="wb-bookmarks" hidden></div>
+    <div class="wb-modal" hidden></div>
     <div class="wb-row wb-controls"><span></span>
-      <button data-op="pause">暂停</button><button data-op="take">接管</button>
+      <button data-op="login-again">重新登录</button><button data-op="pause">暂停</button><button data-op="take">接管</button>
       <button data-op="stop">停止</button></div>
     <div class="wb-error" role="alert" hidden></div>
     <div class="wb-screen"><button class="wb-empty" data-op="address">输入网址开始浏览</button><div class="wb-picture"><img alt="网页实时预览" hidden>
       <div class="wb-pointer" hidden></div><div class="wb-note" hidden></div></div></div>
+    <div class="wb-center wb-library" hidden></div>
     <div class="wb-settings" hidden>
       <div class="wb-row"><button data-op="enabled"></button><button data-op="sound"></button></div>
       <p>网站默认无权限。仅在手动浏览时询问位置、摄像头、麦克风和通知权限。下载按站点规则处理。</p>
@@ -30,7 +33,7 @@
   document.body.append(panel)
   const $=s=>panel.querySelector(s),button=op=>$('[data-op="'+op+'"]')
   const screen=$('.wb-screen'),settings=$('.wb-settings'),url=$('input'),pic=$('.wb-picture'),img=$('img')
-  const glyphs={ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏'],hide:['panel-right-close','隐藏浏览器'],
+  const glyphs={jobs:['list-checks','任务中心'],ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏'],hide:['panel-right-close','隐藏浏览器'],
     back:['arrow-left','后退'],forward:['arrow-right','前进'],refresh:['rotate-cw','刷新'],settings:['ellipsis','浏览器设置'],give:['sparkles','交给模型']}
   function glyph(op,name,label){
     const b=button(op)
@@ -54,10 +57,11 @@
   button('ask').dataset.tip='询问 Pi · Ctrl+Shift+.'
   const call=(op,extra={})=>window.pi.call('browser',{op,...extra}).catch(error)
   const library=window.webLibrary({panel,call,url,ask,error,current:()=>tab,state:()=>state,layout})
+  const center=window.browserCenter({panel,call,ask,error,current:()=>tab,state:()=>state,layout})
   function layout(){
     const r=screen.getBoundingClientRect()
     const blocked=document.querySelector('dialog[open],:popover-open')
-    const rect=(!tab?.manual||tab?.url)&&!panel.hidden&&settings.hidden&&r.width&&r.height&&!blocked?
+    const rect=(!tab?.manual||tab?.url)&&!panel.hidden&&settings.hidden&&center.hidden()&&r.width&&r.height&&!blocked?
       {x:Math.round(r.left),y:Math.round(r.top),width:Math.round(r.width),height:Math.round(r.height)}:null
     if(lastBounds!==JSON.stringify(rect)){lastBounds=JSON.stringify(rect);call('bounds',{rect})}
     if(img.naturalWidth){
@@ -70,7 +74,7 @@
   document.addEventListener('toggle',layout,true)
   img.onload=layout
   async function frame(){
-    if(ask.active||fetching||panel.hidden||!settings.hidden||!tab||tab.manual||tab.crashed)return
+    if(!center.hidden()||ask.active||fetching||panel.hidden||!settings.hidden||!tab||tab.manual||tab.crashed)return
     fetching=true
     const id=tab.id,src=await call('frame',{id})
     if(src&&id===tab?.id&&!tab.manual){img.src=src;img.hidden=false}
@@ -88,6 +92,7 @@
     toggle.classList.toggle('attention',!!active?.attention)
     if(ask.active&&(!s.visible||previous?.id!==tab?.id))void ask.exit()
     panel.hidden=!s.visible
+    center.update(s)
     if(!tab||panel.hidden){lastTabs=null;layout();return}
     if(tab.id!==previous?.id||tab.manual!==previous.manual){
       $('.wb-replay').hidden=true
@@ -130,6 +135,7 @@
     button('refresh').disabled||=!tab.url
     button('settings').setAttribute('aria-pressed',String(!settings.hidden))
     $('.wb-controls span').textContent=(tab.persistent?'持久':'临时')+' · '+tab.status+(tab.recording?' · 录制中':'')
+    button('login-again').hidden=!tab.attention||!tab.manual
     button('pause').hidden=button('take').hidden=tab.manual
     button('pause').textContent=tab.paused?'继续':'暂停'
     button('ask').disabled=!tab.url||!!tab.busy||!settings.hidden||![0,2].includes(chat?.mode)
@@ -171,6 +177,8 @@
     if(!b)return
     const {op,id}=b.dataset
     if(!op)return
+    if(op==='jobs'){if(ask.active)await ask.exit();return center.open('任务')}
+    if(!center.hidden())center.close()
     if(op==='ask')return ask.toggle()
     if(ask.active)await ask.exit()
     $('.wb-error').hidden=true
@@ -204,6 +212,7 @@
       screen.hidden=!settings.hidden
       layout()
       if(!settings.hidden){
+        center.menu()
         await library.show()
         $('.wb-domains').textContent=(await call('cookies'))?.join(' · ')||'无'
       }

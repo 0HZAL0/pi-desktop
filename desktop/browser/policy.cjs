@@ -18,17 +18,92 @@ function policy(win,slot){
   const data={rules:{},bookmarks:[],history:[],sessions:[],limit:3,engine:'bing',retention:16,...saved}
   const save=()=>{fs.writeFileSync(file+'.tmp',JSON.stringify(data),{mode:0o600});fs.renameSync(file+'.tmp',file)}
   const grants=new Map()
+  data.defaults??={};data.audit??=[];data.expires??={}
+  const keyFor=(t,type,url)=>[t.persistent?t.profile:'private',safe(url),type].join(' ')
+  const prompts=new Map(),asking=new Map()
+  function identity(owner,name,url){
+    const id=require('node:crypto').randomUUID()
+    return new Promise(resolve=>{
+      const timer=setTimeout(()=>answer(id,'deny'),90000)
+      prompts.set(id,scope=>{clearTimeout(timer);prompts.delete(id);resolve(scope==='chat')})
+      win.webContents.send('pi-event',{type:'web-consent',id,origin:safe(url),label:'使用登录身份',identity:true,
+        detail:'允许此聊天使用「'+name+'」的登录状态？'})
+    })
+  }
+  function answer(id,scope){
+    const resolve=prompts.get(id)
+    if(resolve)resolve(scope)
+  }
+  async function ask(t,type,url,detail='',force=false){
+    if(!t.owner||t.manual||t.job?.running)return check(t,type,url,detail,force)
+    const key=keyFor(t,type,url),owner=t.owner,version=t.version
+    if(level(t,type,url)==='deny')throw Error('已拒绝站点权限')
+    if(!force&&(level(t,type,url)==='allow'||grants.has(owner+' '+key)||t.once?.has(key)))return
+    const code=t.id+' '+key+' '+detail
+    if(!force&&asking.has(code))return asking.get(code)
+    const id=require('node:crypto').randomUUID(),origin=safe(address(url))
+    const result=new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>answer(id,'deny'),90000)
+      prompts.set(id,scope=>{
+        clearTimeout(timer);prompts.delete(id);asking.delete(code)
+        if(!['once','chat','always'].includes(scope)||t.version!==version||t.owner!==owner||t.manual||t.view.webContents.isDestroyed())return reject(Error('未授权或页面已变化'))
+        try{
+          approve(t,{url:origin,type,detail,force},scope)
+          check(t,type,url,detail,force)
+          resolve()
+        }catch(e){reject(e)}
+      })
+      win.webContents.send('pi-event',{type:'web-consent',id,origin,label:types[type],detail,force})
+    })
+    if(!force)asking.set(code,result)
+    return result
+  }
+  win.once('closed',()=>{for(const id of prompts.keys())answer(id,'deny')})
+  function level(t,type,url){
+    const key=keyFor(t,type,url)
+    const generic=safe(url)+' '+type
+    if(data.expires[generic]&&data.expires[generic]<Date.now()){delete data.rules[generic];delete data.expires[generic]}
+    if(data.expires[key]&&data.expires[key]<Date.now()){delete data.rules[key];delete data.expires[key]}
+    return data.rules[key]||data.rules[safe(url)+' '+type]||data.defaults[type]||(type==='read'?'allow':'ask')
+  }
+  function approve(t,p,scope){
+    const key=keyFor(t,p.type,p.url)
+    if(level(t,p.type,p.url)==='deny')throw Error('已拒绝此权限')
+    if(p.force||scope==='once')t.ticket={key,detail:p.detail,until:Date.now()+120000}
+    else if(scope==='chat')grants.set(t.owner+' '+key,true)
+    else rule(p.url,p.type,'allow',t.persistent?t.profile:'private',scope==='hour'?Date.now()+3600000:0)
+    data.audit.unshift({key,time:Date.now(),scope});data.audit.splice(150);save()
+  }
+  function admin(a){
+    if(a.cmd==='rule')rule(a.url,a.type,a.value,a.profile,a.until)
+    if(a.cmd==='default'&&Object.hasOwn(types,a.type)&&['deny','allow','ask'].includes(a.value))data.defaults[a.type]=a.value
+    if(a.cmd==='reset'){data.defaults={};data.rules={};data.expires={};grants.clear()}
+    if(a.cmd==='remove'){delete data.rules[a.key];delete data.expires[a.key]}
+    if(a.cmd==='revoke')grants.delete(a.key)
+    if(a.cmd==='list')return {grants:[...grants.keys()],audit:data.audit}
+    save()
+  }
   function check(t,type,url,detail='',force=false){
-    const origin=safe(address(url)),key=origin+' '+type,owner=t.owner||'manual'
+    const origin=safe(address(url)),key=keyFor(t,type,url),owner=t.owner||'manual'
     const scope=owner+' '+key
-    const level=data.rules[key]||(['read'].includes(type)?'allow':'ask')
-    if(level==='deny')throw Error('站点已拒绝'+types[type])
-    const approved=level==='allow'||grants.has(scope)||t.once?.has(key)
+    const value=level(t,type,url)
+    if(value==='deny')throw Error('站点已拒绝'+types[type])
+    const approved=value==='allow'||grants.has(scope)||t.once?.has(key)
     if(approved&&!force)return
+    if(t.ticket?.key===key&&t.ticket.until>Date.now()&&(!force||t.ticket.detail===detail)){
+      t.ticket=null
+      ;(t.once??=new Set()).add(key)
+      return
+    }
+    if(t.job?.running){
+      t.job.permission??={url:origin,type,detail:detail.slice(0,2000),force}
+      throw Object.assign(Error('等待授权 · '+types[type]),{beforeDispatch:true})
+    }
     const confirmOnly=force&&approved
     const response=dialog.showMessageBoxSync(win,{message:origin+' 请求'+types[type],detail:detail||'仅授权该站点与端口。网页内容可能发送给模型。',
       buttons:confirmOnly?['取消','仅这次']:['取消','仅这次',...(t.owner?['当前对话','长期允许']:['长期允许'])],defaultId:0,cancelId:0})
     if(!response)throw Error('用户未授权'+types[type])
+    data.audit.unshift({key,time:Date.now(),scope:response});data.audit.splice(150);save()
     if(confirmOnly)return
     if(response===1)(t.once??=new Set()).add(key)
     else if(t.owner&&response===2)grants.set(scope,true)
@@ -46,19 +121,20 @@ function policy(win,slot){
     if(t.view.webContents.isDestroyed())throw Error('已关闭')
     if(main&&t.manual)t.once=new Set()
     const local=ips.some(internal)
-    if(local&&(main||u.origin!==t.localOrigin||data.rules[u.origin+' private']==='deny'))
-      check(t,'private',u.href,'来自 '+(safe(t.view.webContents.getURL())||'新标签')+' 的内网请求')
-    check(t,'read',u.href)
+    if(local&&(main||u.origin!==t.localOrigin||level(t,'private',u.href)==='deny'))
+      await ask(t,'private',u.href,'来自 '+(safe(t.view.webContents.getURL())||'新标签')+' 的内网请求')
+    await ask(t,'read',u.href)
     if(!t.manual&&!['GET','HEAD','OPTIONS'].includes(d.method)){
-      check(t,'write',u.href)
+      await ask(t,'write',u.href)
       if(d.uploadData?.some(x=>x.file)||t.fileOrigin&&t.fileOrigin!==u.origin)
-        check(t,'upload',u.href,'确认文件发送到此目标站点',t.fileOrigin!==u.origin)
+        await ask(t,'upload',u.href,'确认文件发送到此目标站点',t.fileOrigin!==u.origin)
     }
     if(main)t.localOrigin=local?u.origin:null
   }
-  function rule(url,type,value){
+  function rule(url,type,value,profile,until){
     if(!Object.hasOwn(types,type)||!['deny','allow','ask'].includes(value))throw Error('规则无效')
-    const key=safe(address(url))+' '+type
+    const key=(profile?profile+' ':'')+safe(address(url))+' '+type
+    data.expires[key]=until||0
     data.rules[key]=value
     for(const k of grants.keys())if(k.endsWith(' '+key))grants.delete(k)
     save()
@@ -66,11 +142,20 @@ function policy(win,slot){
   async function upload(t,a){
     const wc=t.view.webContents,url=wc.getURL(),epoch=t.epoch
     const drop=a.action==='drop_files'
-    const info=await t.eval(drop?'locate':'file',{ref:a.ref})
-    const {filePaths}=await dialog.showOpenDialog(win,{title:'仅选择允许发送给 '+safe(url)+' 的任务附件或产物',properties:['openFile',...(drop||info.multiple?['multiSelections']:[])]})
+    let info,custom=false
+    try{info=await t.eval(drop?'locate':'file',{ref:a.ref})}catch(e){
+      if(drop||t.child)throw e
+      await t.eval('locate',{ref:a.ref})
+      info={multiple:false};custom=true
+    }
+    const selected=a.refs?.length?a.refs.map(ref=>t.files.resolve(t.owner,ref,t.job?.id)):null
+    if(!selected&&t.job?.running)throw Object.assign(Error('请在文件中心添加授权文件'),{beforeDispatch:true})
+    const filePaths=selected?selected.map(x=>x.file):(await dialog.showOpenDialog(win,{title:'选择发送给 '+safe(url)+' 的文件',properties:['openFile',...(drop||info.multiple?['multiSelections']:[])]})).filePaths
+    if(!drop&&!info.multiple&&filePaths.length>1)throw Error('控件不支持多个文件')
     t.guard()
     if(!filePaths.length||filePaths.length>10||filePaths.some(f=>!fs.lstatSync(f).isFile()))throw Error('请选择 1–10 个普通文件')
-    check(t,'upload',url,filePaths.join('\n'),true)
+    await ask(t,'upload',url,'共 '+filePaths.length+' 个文件\n'+filePaths.map(f=>path.basename(f)+' · '+fs.statSync(f).size+' 字节').join('\n'),true)
+    if(selected)for(const x of selected)t.files.resolve(t.owner,x.ref,t.job?.id)
     t.guard()
     if(epoch!==t.epoch||url!==wc.getURL())throw Error('目标已变化')
     t.fileOrigin=safe(url)
@@ -82,6 +167,23 @@ function policy(win,slot){
         if(epoch!==t.epoch)throw Error('页面已变化')
         await t.command('Input.dispatchDragEvent',{type,...pos,data:{items:[],files:filePaths,dragOperationsMask:1}})
       }
+    }else if(custom){
+      t.expectFile=true;t.chooser=null
+      try{
+        await require('./actions.cjs').mouse(t,{action:'click',ref:a.ref},()=>{})
+        for(let i=0;i<20&&!t.chooser;i++)await require('./page.cjs').sleep(100)
+        t.guard()
+        if(!t.chooser||wc.getURL()!==url||epoch!==t.epoch)throw Error('未找到当前站点的文件选择框')
+        const {node}=await t.command('DOM.describeNode',{backendNodeId:t.chooser})
+        const {frameTree}=await t.command('Page.getFrameTree')
+        const {root}=await t.command('DOM.getDocument',{depth:0})
+        const {nodeIds}=await t.command('DOM.querySelectorAll',{nodeId:root.nodeId,selector:'input[type=file]'})
+        let match=false
+        for(const nodeId of nodeIds.slice(0,40))if((await t.command('DOM.describeNode',{nodeId})).node.backendNodeId===node.backendNodeId)match=true
+        t.guard()
+        if(!match||epoch!==t.epoch||safe(frameTree.frame.url)!==safe(url))throw Error('文件控件不属于当前页面')
+        await t.command('DOM.setFileInputFiles',{backendNodeId:t.chooser,files:filePaths})
+      }finally{t.expectFile=false;t.chooser=null}
     }else{
       await t.eval('file',{ref:a.ref})
       const {result}=await t.command('Runtime.evaluate',{contextId:t.context,expression:'globalThis.refs.get('+JSON.stringify(a.ref)+').e'})
@@ -89,6 +191,10 @@ function policy(win,slot){
       if(!result.objectId||epoch!==t.epoch)throw Error('文件控件已失效')
       try{await t.command('DOM.setFileInputFiles',{objectId:result.objectId,files:filePaths})}
       finally{await t.command('Runtime.releaseObject',{objectId:result.objectId}).catch(()=>{})}
+    }
+    if(!drop&&!custom&&epoch===t.epoch&&wc.getURL()===url){
+      const confirmed=await t.eval('file',{ref:a.ref})
+      if(confirmed.count===filePaths.length)return {selected:filePaths.length,verification:{matched:true},origin:safe(url),checkServerResult:true}
     }
     return {dispatched:filePaths.length,origin:safe(url)}
   }
@@ -107,6 +213,6 @@ function policy(win,slot){
       child.once('spawn',()=>{child.unref();resolve()})
     })
   }
-  return {save,check,rule,filter,data,types,upload,external}
+  return {save,check,ask,answer,identity,approve,grants,admin,level,rule,filter,data,types,upload,external}
 }
 module.exports={policy,internal}

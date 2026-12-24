@@ -23,6 +23,7 @@ async function load(t,url){
 async function ready(t,text){
   for(let i=0;i<60;i++){
     t.guard()
+    if(t.dialog)return
     if(!t.view.webContents.isLoadingMainFrame()){
       const r=await t.eval('read')
       if(r.ready!=='loading'&&(!text||r.text?.includes(text)))return
@@ -32,6 +33,7 @@ async function ready(t,text){
   throw Error('页面尚未就绪，请检查当前状态')
 }
 async function observe(t,a={}){
+  if(t.dialog)return {dialog:t.dialog}
   const prefix=t.prefix||randomUUID(),epoch=t.epoch
   const state=await t.eval('observe',{prefix})
   t.guard()
@@ -53,21 +55,27 @@ async function observe(t,a={}){
     if(t.lastText===state.text)delete state.text
   }
   if(state.text)t.lastText=state.text
-  return {...state,origin:safe(t.view.webContents.getURL()),tab:t.id}
+  return {...state,networkSeq:t.seq||0,origin:safe(t.view.webContents.getURL()),tab:t.id}
 }
 async function shot(t,a={}){
   const size=await t.eval('view'),epoch=t.epoch
   t.guard()
-  await t.eval('capture')
+  const before=await t.eval('capture')
   let clip
   if(a.full){
     const {cssContentSize:s}=await t.command('Page.getLayoutMetrics')
     clip={x:0,y:0,width:s.width,height:s.height,scale:1}
   }else if(a.width)clip={x:size.scrollX+(a.x||0),y:size.scrollY+(a.y||0),width:a.width,height:a.height,scale:1}
   if(clip&&!(clip.width>0&&clip.height>0&&clip.width*clip.height<=16000000))throw Error('请缩小截图区域')
-  const {data}=await t.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:!!clip,clip})
+  let {data}=await t.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:!!clip,clip})
   if(data.length>8000000||epoch!==t.epoch)throw Error('画面过大或页面已变化')
-  await t.eval('capture')
+  const after=await t.eval('capture')
+  if(JSON.stringify(before)!==JSON.stringify(after))throw Error('敏感区域已变化，请重新观察')
+  if(after.masks?.length){
+    if(clip)throw Error('存在受保护区域，仅支持脱敏视口截图')
+    const img=require('electron').nativeImage.createFromBuffer(Buffer.from(data,'base64'))
+    data=require('./surface.cjs').mask(img,after).toPNG().toString('base64')
+  }
   const [width,height]=[16,20].map(i=>Buffer.from(data.slice(0,32),'base64').readUInt32BE(i))
   const hash=require('node:crypto').createHash('sha256').update(data).digest('hex')
   const unchanged=t.hash===hash
@@ -75,7 +83,8 @@ async function shot(t,a={}){
   if(clip)return {image:a.delta&&unchanged?undefined:data,unchanged,width,height}
   t.frame={ref:randomUUID(),width,height,size,at:Date.now()}
   t.prefix=null
-  return {image:a.delta&&unchanged?undefined:data,unchanged,ref:t.frame.ref,width,height}
+  const diff=require('./surface.cjs').delta(t,data,width,height,a.delta)
+  return {image:a.delta&&unchanged||diff?.unchanged?undefined:data,unchanged,ref:t.frame.ref,width,height,...diff}
 }
 async function point(t,a,x,y){
   const f=t.frame
@@ -94,7 +103,7 @@ async function mouse(t,a,emit){
   }
   const right=a.action==='right_click'
   let count=1
-  const send=(type,p,down)=>t.command('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,
+  const send=async(type,p,down)=>t.command('Input.dispatchMouseEvent',{type,...(t.child?await t.translate(p):{x:p.x,y:p.y}),
     button:type==='mouseMoved'&&!down?'none':right?'right':'left',buttons:down?(right?2:1):0,clickCount:type==='mouseMoved'?0:count})
   async function move(from,to,down){
     for(let i=1;i<=8;i++){
@@ -135,6 +144,11 @@ async function mouse(t,a,emit){
 }
 async function perform(t,a,emit){
   const wc=t.view.webContents,action=a.action
+  if(t.surface){
+    if(['frame','frames'].includes(action))await t.connect()
+    const r=await t.surface(a)
+    if(r)return r
+  }
   if(action==='history')return {records:t.records.map(({snapshot,...r},index)=>({...r,index}))}
   if(action==='replay'){
     const r=t.records[a.index]
@@ -153,10 +167,14 @@ async function perform(t,a,emit){
     // Explicit GET only. Never resubmit a previous form via reload().
     try{await load(t,url)}
     catch(e){
+      if(t.job?.permission){t.uncertain=false;throw e}
       if(!/ERR_(NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|CONNECTION_REFUSED)/.test(e.message))throw e
       // Only failures before a connection was made can be retried safely.
       await sleep(500)
-      await load(t,url)
+      try{await load(t,url)}catch(error){
+        if(/ERR_(NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|CONNECTION_REFUSED)/.test(error.message))t.uncertain=false
+        throw error
+      }
     }
     await ready(t)
     t.restore=wc.getURL()
@@ -166,6 +184,7 @@ async function perform(t,a,emit){
   if(action==='wait')await (a.until?require('./interactions.cjs').wait(t,a):ready(t,a.text))
   if(action==='observe'||action==='wait')return observe(t,a)
   if(action==='screenshot')return shot(t,a)
+  if(t.dev){const result=await t.dev(a);if(result)return result}
   if(t.extra){
     const result=await t.extra(a)
     if(result)return result
@@ -181,7 +200,7 @@ async function perform(t,a,emit){
     return shot(t)
   }
   if(action==='accessibility'){
-    await t.eval('check')
+    if((await t.eval('capture')).masks.length)throw Error('存在受保护区域，请使用 DOM 观察')
     t.guard()
     const {nodes}=await t.command('Accessibility.getFullAXTree')
     return {tree:nodes.filter(n=>!n.ignored&&n.name?.value).slice(0,160).map(n=>[n.role.value,clean(n.name.value).slice(0,120)])}
@@ -218,4 +237,4 @@ async function perform(t,a,emit){
   await ready(t)
   return {...await observe(t),verification}
 }
-module.exports={perform,address,safe,load,shot}
+module.exports={perform,address,safe,load,shot,mouse}

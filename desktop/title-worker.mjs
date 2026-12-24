@@ -18,7 +18,7 @@ async function complete(){
   if(test&&(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:')))return ''
   const required=model.reasoning&&!rules.canTurnOff(model)
   const timestamp=Date.now()
-  const signal=AbortSignal.timeout(side?120000:25000)
+  const signal=AbortSignal.timeout(side?.browser?600000:side?120000:25000)
   const tools=side?.attachments?.length?[attachments.readerSpec((await import('typebox')).Type)]:undefined
   const history=[]
   const generate=(prompt,onPayload)=>runtime.completeSimple(model,{
@@ -41,7 +41,7 @@ async function complete(){
     // A later tool turn can fail or be cancelled by terminating this worker.
     if(side)parentPort.postMessage({type:'usage',metrics})
     if(!tools||result.stopReason!=='toolUse')return {
-      metrics:side?undefined:metrics,error:side?result.errorMessage:undefined,
+      metrics:side?undefined:metrics,error:side?result.errorMessage:undefined,retryAfter:side?.browser?result.retryAfter:undefined,
       text:result.stopReason==='stop'&&!result.errorMessage?
         result.content.filter(x=>x.type==='text').map(x=>x.text).join(''):''}
     const calls=result.content.filter(p=>p.type==='toolCall')
@@ -56,4 +56,4 @@ async function complete(){
     }
   }
 }
-parentPort.postMessage(await complete().catch(e=>workerData.side?{error:e.message}:''))
+parentPort.postMessage(await complete().catch(e=>workerData.side?{error:e.message,retryAfter:e.retryAfter||e.headers?.get?.('retry-after')}:''))

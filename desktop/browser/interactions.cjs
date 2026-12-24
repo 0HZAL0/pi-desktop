@@ -1,22 +1,35 @@
 const {sleep}=require('./page.cjs')
+function matches(row,a,after){
+  return row.seq>after&&row.status&&(!a.status||row.status===a.status)&&(!a.text||(row.origin+row.path).includes(a.text))
+}
 async function wait(t,a){
+  const end=Date.now()+Math.max(100,Math.min(a.timeout||12000,120000)),after=a.after??t.beforeSeq??t.seq??0
   let last,since=0
-  for(let i=0;i<65;i++){
+  while(Date.now()<end){
     t.guard()
-    if(a.until==='response'){
-      if(t.network?.some(n=>n.status&&n.origin.includes(a.text)&&n.time>=Date.now()-15000))return
-    }else if(a.until==='url'){
-      if(t.view.webContents.getURL().includes(a.text))return
+    const wc=t.view.webContents,k=a.until
+    if(k==='response'){
+      if(t.network?.some(n=>matches(n,a,after)))return
+    }else if(k==='idle'){
+      if(!t.inflight?.()&&Date.now()-(t.activity||0)>500)return
+    }else if(k==='loaded'){if(!wc.isLoading())return}
+    else if(k==='popup'){if(t.popup||t.lastPopup)return}
+    else if(k==='url'){
+      const parts=String(a.text).split('*')
+      let start=0
+      if(parts.every(part=>{const i=wc.getURL().indexOf(part,start);start=i+part.length;return i>=0}))return
+    }else if(k==='download'){
+      return t.files.run({...a,tab:t.id,action:'wait_for_download',after:t.beforeTime,timeout:end-Date.now()},{owner:t.owner,job:t.job?.id,valid:()=>!t.cancelled()})
     }else{
       const r=await t.eval('condition',{text:a.text||''})
-      if(a.until==='visible'&&r.found||a.until==='hidden'&&!r.found)return
-      if(a.until==='stable'){
+      if(({visible:r.found,hidden:!r.found,enabled:r.enabled,clickable:r.clickable,text:r.text,no_text:!r.text,spinner:!r.spinner})[k]===true)return
+      if(k==='stable'){
         const key=JSON.stringify(r.layout)
         if(key!==last){last=key;since=Date.now()}
         if(Date.now()-since>=600)return
       }
     }
-    await sleep(160)
+    await sleep(180)
   }
   throw Error('等待条件超时')
 }
@@ -27,6 +40,7 @@ async function keyboard(t,a){
   const codes={Enter:13,Escape:27,Tab:9,Backspace:8,Delete:46,Home:36,End:35,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,PageUp:33,PageDown:34,Space:32}
   const modifiers=parts.reduce((m,k)=>m|({Ctrl:2,Shift:8}[k]||16),0)
   if(!typing&&(modifiers>10||!(Object.hasOwn(codes,key)||/^[a-z0-9]$/i.test(key))||modifiers&2&&!/^(a|z|y|ArrowLeft|ArrowRight|Home|End)$/i.test(key)))throw Error('不支持该快捷键')
+  if(!typing&&key==='Enter'&&(await t.eval('submitRisk',{ref:a.ref})).sensitive)throw Error('表单提交需用户接管')
   const epoch=t.epoch
   await t.eval(typing?'typing':'focus',{ref:a.ref})
   const args={key:key==='Space'?' ':key,modifiers,windowsVirtualKeyCode:codes[key]||key.toUpperCase().charCodeAt(0)}
@@ -41,4 +55,4 @@ async function keyboard(t,a){
     }
   }
 }
-module.exports={wait,keyboard}
+module.exports={wait,keyboard,matches}

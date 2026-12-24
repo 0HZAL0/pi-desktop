@@ -3,34 +3,53 @@ const fs=require('node:fs'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
 const {safe,address,shot}=require('./actions.cjs')
 const {clean}=require('./page.cjs')
-function library({win,tabs,policy,emit,downloads}){
+function library({win,tabs,policy,emit,downloads,files,delivery}){
   const {data,save}=policy
   const transfers=new Map(),closed=[],frames=[]
   let bytes=0
+  files.cancel=id=>transfers.get(id)?.cancel()
   function download(event,item,t){
     try{
       if(!t||t.view.webContents.isDestroyed())throw Error()
       const url=address(item.getURL())
       const name=path.basename(item.getFilename()).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[. ]+$/,'')||'download'
+      if(/\.(exe|com|bat|cmd|ps1|vbs|scr|lnk|msi|dll|reg|hta|url|js|jar|iso|cpl|pif|wsf|application|chm|scf|sct|docm|xlsm)$/i.test(name)||/[\u202a-\u202e]/.test(name))throw Error('危险文件')
       policy.check(t,'download',url,name+' · '+item.getMimeType())
       const dir=data.directory||app.getPath('downloads')
       const {name:stem,ext}=path.parse(name)
       let target=path.join(dir,name),i=0
       while(fs.existsSync(target)||[...transfers.values()].some(x=>x.getSavePath()===target))
         target=path.join(dir,stem+' ('+(++i)+')'+ext)
+      if(data.saveAs){
+        if(!t.manual)throw Error('请接管选择保存位置')
+        target=dialog.showSaveDialogSync(win,{defaultPath:target})
+        if(!target||fs.existsSync(target))throw Error('未选择新文件')
+      }
       item.setSavePath(target)
-      const entry={id:randomUUID(),name:path.basename(target),status:'下载中',total:item.getTotalBytes(),received:0}
+      const entry={id:randomUUID(),time:Date.now(),origin:safe(url),owner:t.owner,tab:t.id,job:t.job?.id,name:path.basename(target),status:'下载中',total:item.getTotalBytes(),received:0}
+      files.urls.set(entry.id,url)
       downloads.unshift(entry)
       transfers.set(entry.id,item)
       item.on('updated',()=>{entry.received=item.getReceivedBytes();emit()})
       item.once('done',(_,status)=>{
         transfers.delete(entry.id)
         entry.status=status==='completed'?'已保存':'已取消或失败'
-        if(status==='completed')entry.file=target
+        if(status==='completed'){
+          entry.file=target
+          try{entry.ref=files.register(entry.owner,target,'下载',entry.job)}catch{}
+        }else entry.error=status
         emit()
       })
       emit()
-    }catch{event.preventDefault()}
+    }catch(e){
+      if(t){
+        const id=randomUUID()
+        downloads.unshift({id,owner:t.owner,tab:t.id,job:t.job?.id,time:Date.now(),origin:safe(item.getURL()),name:'下载',status:'已阻止',error:clean(e.message)})
+        if(e.beforeDispatch)files.urls.set(id,item.getURL())
+        emit()
+      }
+      event.preventDefault()
+    }
   }
   function checkpoint(){
     data.sessions=[...tabs.values()].filter(t=>t.persistent&&!t.view.webContents.isDestroyed()&&/^https?:/.test(t.view.webContents.getURL())).map(t=>({
@@ -41,17 +60,20 @@ function library({win,tabs,policy,emit,downloads}){
     while(bytes>data.retention*1024*1024||frames.length>250)bytes-=frames.shift().src.length
   }
   async function record(t,action){
-    if(!t.recording||t.manual||t.capturing||!t.connected||!t.guard||t.cancelled())return
+    if(!t.recording||t.manual||t.child||t.dialog||t.capturing||!t.connected||!t.guard||t.cancelled())return
+    if(action==='录像'&&t.recording!=='continuous')return
     t.capturing=true
     const epoch=t.epoch
     try{
-      await t.eval('capture')
+      const before=await t.eval('capture')
       const img=await t.view.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})
-      await t.eval('capture')
+      const after=await t.eval('capture')
+      if(JSON.stringify(before)!==JSON.stringify(after))return
       if(img.isEmpty()||t.manual||!t.recording||t.epoch!==epoch||t.cancelled())return
-      const src='data:image/jpeg;base64,'+img.resize({width:800}).toJPEG(68).toString('base64')
+      const src='data:image/jpeg;base64,'+require('./surface.cjs').mask(img,after).resize({width:800}).toJPEG(68).toString('base64')
       if(action==='录像'&&frames.at(-1)?.src===src)return
-      frames.push({tab:t.id,time:Date.now(),action,origin:safe(t.view.webContents.getURL()),src})
+      const frame={tab:t.id,owner:t.owner,job:t.job?.id,time:Date.now(),action,origin:safe(t.view.webContents.getURL()),src}
+      frames.push(frame);delivery.keep(frame)
       bytes+=src.length;trim()
     }catch{}finally{t.capturing=false}
   }
@@ -108,11 +130,14 @@ function library({win,tabs,policy,emit,downloads}){
       case 'external':await policy.external(t,a.target);break
       case 'bookmark':{
         const link=address(url).split(/[?#]/)[0]
-        data.bookmarks=data.bookmarks.includes(link)?data.bookmarks.filter(x=>x!==link):[link,...data.bookmarks].slice(0,200)
+        if(a.folder)data.folders[link]=String(a.folder).slice(0,50)
+        data.bookmarks=data.bookmarks.includes(link)&&!a.add?data.bookmarks.filter(x=>x!==link):[link,...data.bookmarks.filter(x=>x!==link)].slice(0,200)
         break
       }
       case 'clear-category':
         if(a.key==='history'||a.key==='bookmarks')data[a.key].length=0
+        if(a.key==='history')data.dates=[]
+        if(a.key==='bookmarks')data.folders={}
         if(a.key==='downloads')for(let i=downloads.length-1;i>=0;i--)if(!transfers.has(downloads[i].id))downloads.splice(i,1)
         if(a.key==='timeline'){discard(t.id);t.records=[]}
         break
@@ -132,9 +157,10 @@ function library({win,tabs,policy,emit,downloads}){
         break
       }
       case 'record':
-        if(!t.recording&&dialog.showMessageBoxSync(win,{message:'记录此标签的后台画面？',detail:'可能含私人内容。仅保存在当前窗口内存，接管时停止。',buttons:['取消','开始'],cancelId:0,defaultId:0})!==1)break
-        t.recording=!t.recording;break
-      case 'timeline':return frames.filter(f=>f.tab===t.id)
+        if(!owner||t.owner!==owner||t.manual)throw Error('请先将标签交给当前对话')
+        if(!t.recording&&dialog.showMessageBoxSync(win,{message:'记录此标签的后台画面？',detail:'可能含私人内容。'+(data.keepFilm?'将在本机加密保存。':'仅保存在当前窗口内存。')+'接管时暂停，交还后恢复。',buttons:['取消','开始'],cancelId:0,defaultId:0})!==1)break
+        t.recording=t.recording?false:a.kind==='continuous'?'continuous':'key';break
+      case 'timeline':return frames.filter(f=>f.tab===t.id&&f.owner===owner)
       case 'report':{
         const {filePath}=await dialog.showSaveDialog(win,{defaultPath:'browser-report.json'})
         if(filePath)await fs.promises.writeFile(filePath,JSON.stringify({records:t.records,errors:t.errors,checkpoint:t.checkpoint},null,2),{flag:'wx'})
@@ -143,6 +169,6 @@ function library({win,tabs,policy,emit,downloads}){
     }
     save();emit()
   }
-  return {download,record,discard,checkpoint,closed,ui}
+  return {download,record,discard,checkpoint,closed,ui,frames}
 }
 module.exports={library}

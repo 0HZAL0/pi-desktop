@@ -134,55 +134,12 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     }
     button(basic,'恢复关闭的标签',()=>shortcut('restore'))
     if(r.restore)button(basic,'恢复上次会话',()=>shortcut('session'))
-    const identity=make(basic,'input');identity.placeholder='输入持久身份名'
-    button(basic,'打开身份',()=>{hideSettings();return call('identity',{name:identity.value})})
-    const permissions=section('站点权限与数据')
-    if(origin){
-      for(const [type,label] of Object.entries(types))
-        choice(permissions,label,[['ask','询问'],['allow','允许'],['deny','拒绝']],s.rules[origin+' '+type]||(type==='read'?'allow':'ask'),value=>call('policy',{id:t.id,type,value}))
-      button(permissions,'清除此站数据',()=>call('site-clear',{id:t.id}))
-    }
-    button(permissions,'选择下载目录',()=>call('directory'))
-    make(permissions,'p',s.directory||'系统下载目录')
-    const agent=section('独立浏览器任务')
-    for(const [key,label] of [['model','浏览器模型'],['vision','视觉模型']])
-      config(agent,label,key,[['',key==='vision'?'跟随浏览器模型':'跟随聊天'],...models.filter(x=>key==='model'||x.vision).map(x=>[x.key,x.key])])
-    config(agent,'并行上限','limit',[1,2,3,4].map(n=>[n,n]))
-    const task=make(agent,'textarea');task.placeholder='从当前网址启动独立任务'
-    button(agent,'后台执行',async()=>{await call('start-job',{url:t.url,text:task.value});await show()})
-    button(agent,'刷新任务',show)
-    for(const job of tasks){
-      make(agent,'p',job.status+' · '+job.steps+' 步 '+(job.summary||''))
-      if(job.status==='待复核')button(agent,'重新观察并继续',()=>call('resume-job',{id:job.tab}))
-      button(agent,'查看标签',()=>{hideSettings();return call('show',{id:job.tab})})
-      button(agent,'添加结果与证据',()=>ask.addReference({id:crypto.randomUUID(),tab:job.tab,data:{name:'浏览器任务',job},comment:'请参考浏览器任务结果。'},chat.id))
-    }
-    for(const checkpoint of s.jobs.filter(x=>!tasks.some(j=>j.id===x.id)).slice(0,5)){
-      make(agent,'p',checkpoint.origin+' · '+checkpoint.status+' · '+checkpoint.steps+' 步')
-      if(!checkpoint.review)button(agent,'用上方任务重新观察站点',()=>call('start-job',{ref:checkpoint.id,text:task.value}))
-      else make(agent,'small','可能已产生修改，请手动核实')
-    }
-    const timeline=section('录像与任务报告')
-    config(timeline,'录像空间（MB）','retention',[4,8,16,32,64].map(n=>[n,n]))
-    button(timeline,t.recording?'停止录像':'录制后台标签',()=>shortcut('record'))
-    button(timeline,'导出报告',()=>call('report'))
-    button(timeline,'查看时间线',async()=>{
-      const frames=await call('timeline')
-      if(!frames?.length){make(timeline,'p','暂无画面');return}
-      const label=make(timeline,'p'),img=make(timeline,'img'),slider=make(timeline,'input')
-      slider.type='range';slider.min=0;slider.max=frames.length-1;slider.value=0
-      slider.oninput=()=>{
-        const f=frames[slider.value];img.src=f.src
-        label.textContent=new Date(f.time).toLocaleTimeString()+' · '+f.action+' · '+f.origin
-      }
-      slider.oninput()
-      button(timeline,'播放',async()=>{
-        slider.value=0
-        for(let i=0;i<frames.length&&slider.isConnected&&!settings.hidden;i++){
-          slider.value=i;slider.oninput();await new Promise(resolve=>setTimeout(resolve,700))
-        }
-      })
-    })
+    const folder=make(basic,'input');folder.placeholder='收藏文件夹'
+    button(basic,'添加到文件夹',async()=>{await call('bookmark',{folder:folder.value,add:true});await show()})
+    button(basic,'站点证书',async()=>make(basic,'pre',JSON.stringify(await call('tls'),null,2)))
+    button(basic,'清除此站数据',()=>call('site-clear',{id:t.id}))
+    button(basic,'下载目录',()=>call('directory'))
+    make(basic,'p',s.directory||'系统下载目录')
     const history=section('搜索、收藏与历史')
     config(history,'搜索引擎','engine',[['bing','必应'],['google','Google'],['baidu','百度']])
     for(const [key,label] of Object.entries({history:'历史',bookmarks:'收藏',downloads:'下载记录',timeline:'录像和轨迹'}))
@@ -199,6 +156,16 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
       }
     }
     filter.oninput()
+    for(const folder of new Set(s.bookmarks.map(x=>s.folders[x]).filter(Boolean))){
+      const group=make(history,'details');make(group,'summary','收藏 · '+folder)
+      for(const link of s.bookmarks.filter(x=>s.folders[x]===folder))
+        button(group,link,async()=>{hideSettings();await call('new',{persistent:true});await call('go',{url:link})})
+    }
+    for(const name of new Set(s.dates.map(x=>new Date(x.time).toLocaleDateString()))){
+      const group=make(history,'details');make(group,'summary',name)
+      for(const row of s.dates.filter(x=>new Date(x.time).toLocaleDateString()===name))
+        button(group,row.url,async()=>{hideSettings();await call('new',{persistent:true});await call('go',{url:row.url})})
+    }
   }
   return {update,show,destination}
 }

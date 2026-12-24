@@ -14,19 +14,24 @@ function host(win){
   const tabs=new Map(),profiles=new Map(),calls=new Map(),stopped=new Set()
   let staging,selected,attached,bounds,sound=true,enabled=true,visible=false
   const policy=require('./policy.cjs').policy(win,slot)
+  enabled=policy.data.enabled!==false
+  const external=require('./external.cjs').bridge(win,policy)
   const history=policy.data.history,downloads=[],writers=new Set()
   const restore=policy.data.sessions.slice()
-  let jobs,closing=false
+  let jobs,closing=false,started=false
   const emit=()=>{
     if(win.isDestroyed())return
-    win.webContents.send('pi-event',{type:'browser-state',selected,enabled,sound,visible,history,downloads,engine:policy.data.engine,bookmarks:policy.data.bookmarks,
+    win.webContents.send('pi-event',{type:'browser-state',selected,enabled,sound,visible,history,downloads,engine:policy.data.engine,bar:policy.data.bar,bookmarks:policy.data.bookmarks,
       tabs:[...tabs.values()].map(t=>({id:t.id,url:t.view.webContents.getURL(),title:t.view.webContents.getTitle().slice(0,70),
         back:t.view.webContents.navigationHistory.canGoBack(),forward:t.view.webContents.navigationHistory.canGoForward(),
-        epoch:t.epoch,pinned:t.pinned,recording:t.recording,job:t.job?.status,persistent:t.persistent,status:t.status,manual:t.manual,paused:t.paused,owner:!!t.owner,attention:t.attention,
+        dialog:t.dialog,profile:t.profile,capable:t.capable,epoch:t.epoch,pinned:t.pinned,recording:t.recording,job:t.job?.status,persistent:t.persistent,status:t.status,manual:t.manual,paused:t.paused,owner:!!t.owner,attention:t.attention,
         cursor:t.cursor,note:t.note,busy:t.busy,crashed:t.crashed}))})
   }
-  const library=require('./library.cjs').library({win,tabs,policy,emit,downloads})
-  const timer=setInterval(()=>{for(const t of tabs.values())if(t.recording&&!t.paused)void library.record(t,'录像')},1000)
+  const files=require('./files.cjs').registry(win,downloads,tabs)
+  const people=require('./state.cjs').identities({policy,slot,win,tabs,profileFor,create})
+  const delivery=require('./delivery.cjs').create(win,policy.data,slot)
+  const library=require('./library.cjs').library({win,tabs,policy,emit,downloads,files,delivery})
+  const timer=setInterval(()=>{for(const t of tabs.values())if(t.recording&&!t.paused&&Date.now()-(t.lastFrame||0)>=1000/policy.data.fps-10){t.lastFrame=Date.now();void library.record(t,'录像')}},125)
   const annotations=require('./annotations.cjs').create(sync)
   function sync(){
     const t=tabs.get(selected)
@@ -55,7 +60,10 @@ function host(win){
   function take(t,reason){
     t.version++
     if(t.busy&&!t.view.webContents.isDestroyed())t.view.webContents.stop()
-    t.manual=true;t.recording=false;t.once?.clear()
+    if(t.job?.running)t.job.controller?.abort('等待交还')
+    else if(t.job?.status==='排队中')t.job.status='等待交还'
+    t.cleanup?.();t.clearDev?.()
+    t.manual=true;t.resumeRecord=t.recording||t.resumeRecord;t.recording=false;t.once?.clear()
     t.prefix=t.frame=t.cursor=null
     t.status=reason||'手动浏览'
     if(reason&&!t.attention&&sound)shell.beep()
@@ -65,7 +73,7 @@ function host(win){
   }
   function close(t){
     t.version++
-    jobs.stop(t)
+    if(!closing)jobs.stop(t)
     library.discard(t.id)
     if(!closing&&t.persistent&&!t.view.webContents.isDestroyed()&&/^https?:/.test(t.view.webContents.getURL())){
       library.closed.push({url:t.view.webContents.getURL().split(/[?#]/)[0],profile:t.profile})
@@ -73,7 +81,7 @@ function host(win){
     }
     tabs.delete(t.id)
     if(!closing)library.checkpoint()
-    if(selected===t.id)selected=[...tabs.keys()].at(-1)
+    if(selected===t.id)selected=tabs.has(t.authParent)?t.authParent:[...tabs.keys()].at(-1)
     if(!tabs.size)visible=false
     sync()
     if(staging&&!staging.isDestroyed()&&staging.contentView.children.includes(t.view))staging.contentView.removeChildView(t.view)
@@ -121,7 +129,7 @@ function host(win){
     const key=profile||(persistent?'persist:pi-web-'+slot:'pi-web-'+randomUUID())
     const ses=profileFor(key)
     const view=new WebContentsView({webPreferences:{session:ses,nodeIntegration:false,contextIsolation:true,sandbox:true,
-      webSecurity:true,disableDialogs:true,webviewTag:false,backgroundThrottling:false,navigateOnDragDrop:false,autoplayPolicy:'document-user-activation-required'}})
+      webSecurity:true,disableDialogs:false,safeDialogs:true,webviewTag:false,backgroundThrottling:false,navigateOnDragDrop:false,autoplayPolicy:'document-user-activation-required'}})
     const wc=view.webContents
     park(view)
     wc.setAudioMuted(true)
@@ -133,8 +141,10 @@ function host(win){
     })
     const t={id:randomUUID(),view,session:ses,profile:key,owner,persistent,manual:!owner,epoch:0,version:0,
       status:owner?'后台就绪':'手动浏览',errors:[],records:[]}
+    t.files=files;t.policy=policy
     tabs.set(t.id,t)
     attach(t,take)
+    require('./surface.cjs').install(t,emit)
     require('./inspector.cjs').install(t,policy,win)
     wc.on('before-input-event',(e,k)=>{
       if(attached!==view||k.type!=='keyDown'||!k.control||k.isAutoRepeat)return
@@ -145,6 +155,7 @@ function host(win){
     wc.setWindowOpenHandler(({url})=>{
       if(t.manual&&attached===view&&tabs.size<20&&/^https?:/.test(url)){
         const child=create(null,persistent,key)
+        if(t.attention)child.authParent=t.id
         selected=child.id
         sync()
         void child.view.webContents.loadURL(url).catch(()=>{})
@@ -160,13 +171,22 @@ function host(win){
         win.webContents.send('pi-event',{type:'ask-cancel',id:t.id})
         sync()
       }
-      if(main){if(!inPlace){t.resetAnalysis();t.fileOrigin=null;t.popup=t.lastPopup=null}t.epoch++;t.prefix=t.frame=t.note=t.context=null;t.crashed=false}
+      if(main){if(!inPlace){t.child=t.screen=null;t.resetAnalysis();t.fileOrigin=null;t.popup=t.lastPopup=null}t.epoch++;t.prefix=t.frame=t.note=t.context=null;t.crashed=false}
     })
     wc.on('did-navigate',(_,url)=>{
       if(persistent&&/^https?:/.test(url)){
-        history.unshift(url.split(/[?#]/)[0]);history.splice(200);library.checkpoint()
+        const link=require('./state.cjs').locator(url).split('?')[0]
+        policy.data.dates.unshift({profile:t.profile,time:Date.now(),url:link});policy.data.dates.splice(200)
+        history.unshift(link);history.splice(200);library.checkpoint()
       }
       emit()
+    })
+    wc.on('did-finish-load',async()=>{
+      if(!t.manual||!t.attention||wc.isDestroyed())return
+      try{
+        const clear=await wc.executeJavaScriptInIsolatedWorld(776,[{code:"!document.querySelector('input[type=password],input[autocomplete=one-time-code],iframe[src*=captcha]')"}])
+        if(clear&&t.manual&&t.attention){t.status='页面已更新，请检查后交还';emit()}
+      }catch{}
     })
     wc.on('page-title-updated',emit)
     wc.on('render-process-gone',()=>{t.crashed=true;t.version++;t.status='页面崩溃';sync()})
@@ -177,16 +197,23 @@ function host(win){
     if(!t||t.owner!==owner)throw Error('该标签未授权给当前对话')
     return t
   }
+  async function route(t,a,ctx,emit){
+    if(files.operations.includes(a.action))return files.run(a,{...ctx,job:t.job?.id})
+    if(a.action==='new_tab')return execute(create(ctx.owner,t.persistent,t.profile),{action:'open',url:address(a.url)},ctx)
+    return perform(t,a,emit)
+  }
   async function execute(t,a,ctx){
     if(t.picking||t.manual||t.busy||t.paused)throw Error('标签正在使用或已暂停，请等待用户交还')
-    if(t.job?.running&&ctx.run!==t.job.id)throw Error('独立任务运行中')
+    if(t.job&&!['已完成','已取消'].includes(t.job.status)&&ctx.run!==t.job.id)throw Error('标签由独立任务占用，请先停止或接管')
     const version=t.version
     t.cancelled=()=>!enabled||!ctx.valid()||stopped.has(ctx.run)||version!==t.version||!tabs.has(t.id)
     t.guard=()=>{if(t.cancelled())throw Error('操作已中止')}
     t.guard()
     if(a.action==='open')t.requested=address(a.url)
-    t.once=new Set()
-    const write=['click','double_click','right_click','drag','fill','select','check','key','type','hover','focus','highlight','reveal','scroll','attach_files','drop_files','invoke'].includes(a.action)
+    t.mode=ctx.mode;t.once=new Set()
+    t.folder=ctx.mode===2?ctx.folder:null
+    if(t.persistent&&!people.lookup(t.profile)?.allowed)throw Error('身份未授权模型')
+    const write=['click','double_click','right_click','drag','fill','select','check','key','type','hover','focus','highlight','reveal','scroll','answer_dialog','attach_files','drop_files','invoke'].includes(a.action)
     if(write&&writers.has(t.profile))throw Error('同一身份正在操作，请稍后重新观察')
     if(write)writers.add(t.profile)
     t.busy=true;t.run=ctx.run;t.status=labels[a.action]||'检查页面'
@@ -201,13 +228,18 @@ function host(win){
       }
       const url=t.view.webContents.getURL()
       if(/^https?:/.test(url)){
-        policy.check(t,'read',url)
-        if(write)policy.check(t,'write',url)
-        if(['inspect','diagnostics'].includes(a.action))policy.check(t,'debug',url)
-        if(a.action==='viewport')policy.check(t,'simulate',url)
+        await policy.ask(t,'read',url)
+        if(write)await policy.ask(t,'write',url)
+        if(['inspect','diagnostics'].includes(a.action))await policy.ask(t,'debug',url)
+        if(a.action==='viewport')await policy.ask(t,'simulate',url)
       }
       t.guard()
-      const result=await perform(t,a,emit)
+      if(write&&t.child)await policy.ask(t,'write',t.child.origin)
+      t.guard()
+      if(t.view.webContents.getURL()!==url)throw Error('授权期间网页已变化')
+      if(write||['open','navigate','reload'].includes(a.action)){t.beforeSeq=t.seq||0;t.beforeTime=Date.now()}
+      const result=await route(t,a,ctx,emit)
+      if(t.job?.permission)throw Object.assign(Error('等待授权'),{beforeDispatch:false})
       t.guard()
       if(a.action!=='history'&&a.action!=='replay'){
         t.records.push({action:a.action,time:Date.now(),origin:safe(t.view.webContents.getURL()),
@@ -220,7 +252,7 @@ function host(win){
         t.lastPopup=t.popup;t.popup=null
       }
       await library.record(t,a.action)
-      t.status='已完成'
+      t.status=t.dialog?'等待处理网页对话框':'已完成'
       return result
     }catch(e){
       if(!t.cancelled()){
@@ -229,6 +261,7 @@ function host(win){
         await library.record(t,'失败 · '+a.action)
       }
       if(!t.cancelled())t.status=t.uncertain?'需核实结果':'操作中断'
+      if(e.beforeDispatch)throw e
       throw Error((t.uncertain?'结果未确认，禁止重发。':'')+(t.manual?t.status:clean(e.message).slice(0,180)))
     }finally{
       if(write)writers.delete(t.profile)
@@ -254,8 +287,24 @@ function host(win){
       return {...result,image:image?.split(',')[1]}
     }
     const mine=[...tabs.values()].filter(t=>t.owner===ctx.owner)
-    if(a.action==='tasks')return {tasks:jobs.list(ctx.owner)}
-    if(a.action==='agent')return jobs.start(ctx.owner,address(a.url),a.text)
+    if(a.action.startsWith('external_')){
+      const result=await external.run(a,ctx)
+      if(a.action!=='external_import')return result
+      a={action:'open',url:result.url,identity:'private'}
+    }
+    if(a.action==='wait_tasks')return jobs.wait(ctx,a)
+    if(a.action==='stop_task'){jobs.control(ctx.owner,{cmd:'cancel',ref:a.ref});return {stopped:true}}
+    if(files.operations.includes(a.action))return files.run(a,ctx)
+    if(a.action==='tasks'){const tasks=jobs.list(ctx.owner);jobs.ack(ctx.owner,tasks.map(x=>x.id));return {tasks}}
+    if(a.action==='agent'){
+      if(policy.data.strategy==='direct')throw Error('用户设置为主模型直接执行')
+      return jobs.start(ctx,a)
+    }
+    if(a.action==='strategy')return {strategy:policy.data.strategy,identities:policy.data.people.filter(p=>p.allowed),limit:policy.data.limit}
+    if(a.action==='open'&&policy.data.strategy==='agent'){
+      if(!a.text)throw Error('已启用独立智能体，请用 agent 并填写完整任务目标')
+      return jobs.start(ctx,a)
+    }
     if(a.action==='popup'){
       const parent=owned(a.tab,ctx.owner)
       if(parent.manual||parent.paused||parent.busy||parent.picking)throw Error('原标签已暂停或被接管')
@@ -264,13 +313,15 @@ function host(win){
       const child=create(ctx.owner,parent.persistent,parent.profile)
       return execute(child,{action:'open',url},ctx)
     }
-    if(a.action==='tabs')return {tabs:mine.map(t=>({tab:t.id,status:t.status,title:clean(t.view.webContents.getTitle()).slice(0,100),path:clean(t.view.webContents.getURL().split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/,'')),origin:safe(t.view.webContents.getURL()),checkpoint:t.checkpoint}))}
+    if(a.action==='tabs')return {tabs:mine.map(t=>t.manual?{tab:t.id,status:t.status,manual:true}:{tab:t.id,status:t.status,title:clean(t.view.webContents.getTitle()).slice(0,100),path:clean(t.view.webContents.getURL().split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/,'')),origin:safe(t.view.webContents.getURL()),checkpoint:t.checkpoint})}
     if(a.action==='open_many'){
+      if(policy.data.strategy==='agent')throw Error('请按站点启动独立任务')
       const urls=[...new Set(a.urls.map(address))]
       if(!urls.length||urls.length>policy.data.limit||tabs.size+urls.length>20)throw Error('并行页面数超限')
-      const profile=mine.find(x=>!x.manual&&!x.persistent)?.profile||'pi-web-'+randomUUID()
+      const profile=mine.find(x=>!x.manual&&!x.persistent&&!x.job)?.profile||'pi-web-'+randomUUID()
       return {pages:await Promise.all(urls.map(async url=>{
-        const t=create(ctx.owner,false,profile)
+        const selectedProfile=await people.resolve(ctx.owner,a,url)
+        const t=create(ctx.owner,selectedProfile.persistent,selectedProfile.profile||profile)
         try{
           const r=await execute(t,{action:'open',url},ctx)
           return {tab:t.id,origin:r.origin,title:r.title,text:r.text?.slice(0,2000)}
@@ -291,7 +342,9 @@ function host(win){
       const pending=mine.find(x=>x.uncertain&&x.requested===address(a.url))
       if(pending)throw Error('已有结果不明的标签，请先用 tabs 核实 '+pending.id)
       address(a.url)
-      t=create(ctx.owner,false,mine.find(x=>!x.persistent&&!x.manual)?.profile)
+      const identity=await people.resolve(ctx.owner,a,a.url)
+      if(!ctx.valid()||!enabled)throw Error('任务已停止')
+      t=create(ctx.owner,identity.persistent,identity.profile||(!a.identity&&mine.find(x=>!x.persistent&&!x.manual&&!x.job)?.profile||undefined))
     }else t=owned(a.tab||(mine.length===1?mine[0].id:null),ctx.owner)
     if(t.picking)throw Error('用户正在标注，请等待')
     if(a.show&&!visible&&!t.manual){
@@ -309,34 +362,100 @@ function host(win){
     }
     return {tab:t.id,...await execute(t,a,ctx)}
   }
-  async function ui(a,owner,mode,folder){
+  async function ui(a,owner,mode,folder,ctx={models:[]}){
     const t=tabs.get(a.id||selected)
     if(t&&a.op==='pick-start'){
+      if(t.job?.running)throw Error('请先暂停独立任务')
       if(t.owner&&t.owner!==owner)throw Error('该标签属于其他对话')
       policy.check(t,'read',t.view.webContents.getURL())
     }
+    if(a.op==='login-again'&&t?.manual&&t.attention){
+      await t.view.webContents.loadURL(address(t.restore||t.requested||t.view.webContents.getURL()));return
+    }
     if(a.op==='pick-end'){if(t)await annotations.end(t);return}
-    if(a.op.startsWith('pick-'))return annotations.ui(t,a,{owner,mode,folder})
+    if(a.op!=='pick-files'&&a.op.startsWith('pick-'))return annotations.ui(t,a,{owner,mode,folder})
     if(a.op==='verify-note')return annotations.verify(a.ref,owner,!!a.refresh)
     if(a.op==='drop-note'){
       if(annotations.records.get(a.ref)?.owner===owner)annotations.records.delete(a.ref)
       return
     }
     if(t?.picking&&a.op==='frame')return null
-    if(a.op==='resume-job'){
-      if(!enabled||!owner||t?.owner!==owner||t.manual||t.uncertain)throw Error('请先接管并核实结果后交还')
-      jobs.resume(t);return
+    if(a.op==='dialog-answer'&&t?.dialog)return t.answer(a,true)
+    if(a.op==='preferences'){
+      const {jobs:stored,...settings}=policy.data
+      return {settings:{...settings,jobs:stored.filter(j=>j.owner===owner).map(({sealed,...x})=>({...x,available:!!sealed}))},types:policy.types,
+        models:ctx.models,tasks:owner?jobs.list(owner):[],restore:restore.length}
     }
-    if(a.op==='preferences')return {settings:{...policy.data,jobs:policy.data.jobs.filter(j=>j.owner===owner)},types:policy.types,models:api.models?.()||[],tasks:jobs.list(owner),restore:restore.length}
+    if(a.op==='retry-download'&&owner)return files.run({action:'download_retry',ref:a.ref},{owner,valid:()=>true})
+    if(a.op==='companion'){
+      const r=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']})
+      if(!r.canceled){
+        const path=require('node:path'),fs=require('node:fs/promises')
+        const dir=path.join(r.filePaths[0],'pi-browser-'+randomUUID().slice(0,6))
+        await fs.mkdir(dir)
+        for(const name of ['manifest.json','pair.html','pair.js','worker.js'])await fs.copyFile(path.join(__dirname,'companion',name),path.join(dir,name))
+        shell.showItemInFolder(path.join(dir,'manifest.json'))
+      }
+      return
+    }
+    if(a.op==='bridge')return external.ui(owner,a)
+    if(a.op==='consent')return policy.answer(a.ref,a.scope)
+    if(a.op==='tls'&&t){
+      const wc=t.view.webContents
+      if(t.busy||t.picking||!wc.getURL().startsWith('https:'))throw Error('当前网页暂时无法读取证书')
+      const own=!wc.debugger.isAttached()
+      if(own)wc.debugger.attach('1.3')
+      try{
+        const {tableNames}=await wc.debugger.sendCommand('Network.getCertificate',{origin:safe(wc.getURL())})
+        const cert=new (require('node:crypto').X509Certificate)(Buffer.from(tableNames[0],'base64'))
+        return {subject:cert.subject,issuer:cert.issuer,from:cert.validFrom,to:cert.validTo}
+      }finally{if(own&&wc.debugger.isAttached())wc.debugger.detach()}
+    }
+    if(a.op==='archive'&&a.remove&&dialog.showMessageBoxSync(win,{message:'删除本聊天已保存的录像？',buttons:['取消','删除'],cancelId:0,defaultId:0})!==1)return
+    if(a.op==='archive')return delivery.archived(owner,!!a.remove)
+    if(a.op==='video'&&owner)return !!await delivery.save('webm',a.bytes)
+    if(a.op==='deliver'&&owner){
+      const job=jobs.list(owner).find(x=>x.id===a.ref)
+      const page=tabs.get(job?.tab||a.id)
+      if(!job&&page?.owner!==owner)throw Error('未授权此任务')
+      const frames=library.frames.filter(f=>f.owner===owner&&(job?f.job===job.id:f.tab===a.id))
+      const report=delivery.report(job,page?.records||[],frames,a.format)
+      if(a.chat)return report
+      const file=await delivery.save(a.format,report)
+      if(file)return files.register(owner,file,'导出',job?.id)
+      return
+    }
+    if(a.op==='dev'&&owner){
+      if(!t||t.owner!==owner||!['performance','console','network','diagnostics','body','layout_source','profile_cpu','trace','assets','responsive','comparison','webmcp','thumbnail','export_assets','manifest','simulate'].includes(a.action))throw Error('请先将标签交给当前聊天')
+      return execute(t,a,{owner,mode,folder,run:'ui-'+randomUUID(),valid:()=>t.owner===owner})
+    }
+    if(a.op==='center'&&!owner)return {tasks:[],files:[],other:[]}
+    if(a.op==='center')return {tasks:jobs.list(owner),files:files.list(owner),other:jobs.list().filter(x=>x.owner!==owner).map(({owner,status,title})=>({owner,status,title}))}
+    if(a.op==='recover-safe'&&(!enabled||!owner||policy.data.recovery!=='safe'))return
+    if(a.op==='recover-safe'&&owner&&policy.data.recovery==='safe'){
+      for(const row of [...policy.data.jobs])if(row.owner===owner&&row.sealed&&!row.review&&!jobs.all.has(row.id)&&['执行中','思考中','排队中'].includes(row.status)){
+        const old=require('./state.cjs').unseal(row.sealed)
+        if(old?.identity==='private'&&!old.changed&&!old.evidence.some(x=>require('./scheduler.cjs').mutations.includes(x.action)))await jobs.restore(ctx,row.id)
+      }
+      return
+    }
+    if(a.op==='claim')return owner&&a.owner===owner?jobs.claim(owner):[]
+    if(a.op==='pick-files'&&owner)return files.pick(owner)
+    if(a.op==='job'&&owner)return jobs.control(owner,a)
+    if(a.op==='access'){
+      if(a.cmd==='reset'&&dialog.showMessageBoxSync(win,{message:'重置所有浏览器站点权限？',buttons:['取消','重置'],cancelId:0,defaultId:0})!==1)return
+      if(a.cmd!=='list')for(const x of tabs.values()){x.once?.clear();x.ticket=null}
+      return policy.admin(a)
+    }
+    if(a.op==='people'){const result=await people.manage(a);jobs.pump();emit();return result}
     if(a.op==='start-job'){
       if(!enabled||!owner)throw Error('浏览器不可用')
-      if(a.ref)return jobs.restore(owner,a.ref,a.text)
-      return jobs.start(owner,address(a.url),a.text)
+      return a.ref?jobs.restore(ctx,a.ref):jobs.start(ctx,a)
     }
     switch(a.op){
       case 'identity':{
-        if(!/^[\p{L}\d_-]{1,24}$/u.test(a.name))throw Error('请使用简短身份名')
-        selected=create(null,true,'persist:pi-web-'+slot+'-'+a.name).id;visible=true;break
+        if(!people.lookup(a.person))throw Error('身份不可用')
+        selected=create(null,true,a.person).id;visible=true;break
       }
       case 'duplicate':case 'restore':case 'session':{
         if(a.op==='duplicate'&&!t.manual)throw Error('请先接管标签')
@@ -358,12 +477,16 @@ function host(win){
         for(const x of array.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)))tabs.set(x.id,x)
         library.checkpoint();break
       }
-      case 'new':selected=create(null,!!a.persistent).id;visible=true;break
-      case 'show':visible=true;selected=t?.id||[...tabs.keys()].at(-1)||create(null,true).id;break
+      case 'new':selected=create(null,!!a.persistent,a.persistent?policy.data.primary:undefined).id;visible=true;break
+      case 'show':visible=true;selected=t?.id||[...tabs.keys()].at(-1)||create(null,true,policy.data.primary).id;break
       case 'hide':visible=false;break
       case 'bounds':bounds=a.rect;break
       case 'sound':sound=!sound;break
-      case 'enabled':enabled=!enabled;if(!enabled)for(const x of tabs.values())if(x.owner)take(x);break
+      case 'enabled':
+        enabled=!enabled;policy.data.enabled=enabled;policy.save()
+        if(!enabled){external.stop();for(const x of tabs.values())if(x.owner)take(x)}
+        else jobs.pump()
+        break
       case 'clear':history.length=0;policy.save();return library.ui(t,{op:'clear-category',key:'downloads'},owner)
       case 'records':return t?.records||[]
       case 'cookies':{
@@ -392,10 +515,11 @@ function host(win){
       case 'take':if(t)take(t);break
       case 'stop':
         if(t){
-          jobs.stop(t);take(t);t.owner=null;t.status='已停止'
+          jobs.stop(t);take(t);t.owner=null;t.job=null;t.ticket=null;t.status='已停止'
         }
         break
       case 'pause':
+        if(t?.job&&!t.manual){jobs.control(t.owner,{ref:t.job.id,cmd:t.paused?'resume':'pause'});break}
         if(t&&!t.manual){t.version++;if(t.busy)t.view.webContents.stop();t.paused=!t.paused;t.status=t.paused?'已暂停':'后台就绪';if(!t.paused)jobs.resume(t)}
         break
       case 'give':
@@ -404,7 +528,10 @@ function host(win){
             throw Error('同一会话已交给其他对话，请新建临时标签')
           if(dialog.showMessageBoxSync(win,{message:'允许当前对话读取和操作此标签？',detail:'网页内容和截图可能发送给模型。请先完成登录并离开敏感页面。',buttons:['取消','交给模型'],defaultId:0,cancelId:0})!==1)break
           if(!t.owner){t.records=[];t.errors=[];t.checkpoint=t.restore=t.popup=t.lastPopup=null;t.resetAnalysis()}
-          t.uncertain=false;t.owner=owner;t.manual=t.paused=t.attention=false;t.version++;t.status='后台就绪';jobs.resume(t)
+          if(t.persistent&&!people.lookup(t.profile)?.allowed)throw Error('请先在身份中心允许模型使用此身份')
+          if(t.job?.pending)throw Error('请在任务中心核实未确认操作')
+          if(t.resumeRecord&&t.owner===owner)t.recording=t.resumeRecord
+          t.resumeRecord=null;t.child=null;t.uncertain=false;t.owner=owner;t.manual=t.paused=t.attention=false;t.version++;t.status='后台就绪';jobs.resume(t)
         }else throw Error('请在原对话内交还标签，并检查浏览器设置')
         break
       case 'go':case 'back':case 'forward':case 'refresh':
@@ -417,12 +544,25 @@ function host(win){
           if(a.op==='refresh')wc.reload()
         }
         break
-      case 'state':break
+      case 'state':
+        if(!started&&policy.data.startup){
+          started=true
+          for(const row of restore.splice(0,12)){
+            if(row.review||!people.lookup(row.profile))continue
+            const page=create(null,true,row.profile);selected??=page.id
+            void page.view.webContents.loadURL(address(row.url)).catch(()=>{})
+          }
+        }
+        break
       default:return library.ui(t,a,owner)
     }
     sync()
   }
-  const api={ui,async request(a,ctx){
+  const api={ui,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
+    jobs.forget(owner);files.forget(owner);external.forget(owner);void delivery.archived(owner,true)
+    for(const t of [...tabs.values()])if(t.owner===owner)close(t)
+    for(const grants of [people.grants,policy.grants])for(const key of grants.keys())if(key.startsWith(owner+' '))grants.delete(key)
+  },async request(a,ctx){
     const {image,...result}=await run(a,ctx)
     return {text:JSON.stringify(result),image}
   },end(id){
@@ -430,10 +570,11 @@ function host(win){
     stopped.delete(id)
     for(const t of tabs.values())if(t.run===id){t.version++;t.run=null}
   }}
-  jobs=require('./jobs.cjs').jobs({execute,create,emit,policy,api,tabs,enabled:()=>enabled})
+  jobs=require('./jobs.cjs').jobs({execute,create,emit,policy,api,tabs,people,win,take,files,enabled:()=>enabled})
   hosts.set(win,api)
   win.once('closed',()=>{
     closing=true;clearInterval(timer)
+    try{jobs.shutdown()}catch{}
     for(const t of [...tabs.values()])close(t)
     for(const ses of profiles.values())ses.releaseBrowser()
     if(staging&&!staging.isDestroyed())staging.destroy()
@@ -441,4 +582,4 @@ function host(win){
   })
   return api
 }
-module.exports={host}
+module.exports={host,forget:(win,id)=>hosts.get(win)?.forget(id)}

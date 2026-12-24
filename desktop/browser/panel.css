@@ -70,3 +70,26 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 .wb-mentions button{display:inline-flex;padding:8px 12px;background:var(--side);margin:10px 6px 0 0}
 .wb-find input{flex:1}
 .wb-find{padding-block:5px}
+
+.wb-center{flex:1;overflow:auto;min-height:0;user-select:text;overflow-wrap:anywhere;color:var(--soft)}
+.wb-sections,.wb-bookmarks{display:flex;align-items:center;gap:4px;overflow:auto;scrollbar-width:thin;padding:6px;flex:none}
+.wb-sections{flex-wrap:wrap;position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+#pi-browser .wb-sections button{margin:0;color:var(--soft);background:transparent}
+#pi-browser .wb-sections button[aria-pressed=true],#pi-browser .wb-sections button:hover{background:var(--selected);color:var(--ink)}
+.wb-section{padding:0 16px 18px}
+.wb-section section{padding:14px 6px;border-bottom:1px solid var(--line)}
+.wb-section h4{font-size:14px;line-height:1.55;margin:0 0 8px;color:var(--ink)}
+.wb-section :is(small,p){display:block;font-size:12px;line-height:1.65;margin:6px 0}
+#pi-browser .wb-section button,.wb-modal button{background:var(--message-bg);border-radius:var(--radius-control);padding:7px 10px;color:var(--ink);margin:4px 5px 2px 0}
+#pi-browser .wb-section button:hover{background:var(--selected)}
+.wb-center :is(canvas,progress){width:100%;margin-top:8px;accent-color:var(--accent)}
+.wb-center input:not([type=checkbox],[type=range],[type=color]){min-width:0;margin:3px 4px 3px 0}
+.wb-center pre,.wb-mentions pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto;font-size:12px;padding:8px;background:var(--side)}
+.wb-modal{padding:8px 16px;background:var(--side);overflow:auto;max-height:32vh}
+.wb-comparison{position:relative}
+.wb-comparison i{position:absolute;border:2px solid #fc7a28;background:#fc7a281a}
+.wb-waterfall{height:5px;border-radius:4px;min-width:2px;background:var(--accent)}
+@container (max-width:570px){#pi-browser .wb-nav [data-op=ask],#pi-browser .wb-nav [data-op=give]{font-size:0;gap:0;padding:7px}}
+.wb-toast{position:fixed;right:20px;bottom:22px;z-index:1100;padding:12px 18px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--side);color:var(--ink);box-shadow:0 6px 24px #0002}
+.wb-request{left:16px;right:auto;max-width:min(400px,45vw);overflow-wrap:anywhere;white-space:pre-wrap;max-height:55vh;overflow:auto}
+.wb-request button{display:inline-flex;padding:6px 10px;background:var(--message-bg);margin-right:5px}

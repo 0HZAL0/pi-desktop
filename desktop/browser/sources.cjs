@@ -37,3 +37,39 @@ async function candidates(folder,item){
   return matches.sort((a,b)=>b.score-a.score).slice(0,5)
 }
 module.exports={candidates}
+
+// Resolve only already present, uniquely named project maps. Never fetch a URL
+// or use a path supplied by a document as a local filesystem path.
+async function mapFrames(folder,logs){
+  const frames=logs.flatMap(row=>row.stack||[]).filter(f=>f.path&&Number.isInteger(f.line)).slice(0,40)
+  if(!folder||!frames.length)return logs
+  const files=new Map(),wanted=new Set(frames.map(f=>path.posix.basename(f.path)+'.map'))
+  const queue=[''],start=Date.now()
+  let count=0,total=0
+  while(queue.length&&count<1200&&Date.now()-start<800){
+    const rel=queue.shift()
+    for(const entry of await fs.readdir(path.join(folder,rel),{withFileTypes:true}).catch(()=>[])){
+      if(entry.isSymbolicLink()||entry.name.startsWith('.')||entry.name==='node_modules')continue
+      if(++count>1200)break
+      const child=path.join(rel,entry.name)
+      if(entry.isDirectory()&&queue.length<100)queue.push(child)
+      if(entry.isFile()&&wanted.has(entry.name))files.set(entry.name,files.has(entry.name)?null:child)
+    }
+  }
+  if(queue.length||count>1200)return logs
+  for(const [name,rel] of files){
+    if(!rel)continue
+    try{
+      const file=path.join(folder,rel),stat=await fs.lstat(file)
+      if(!stat.isFile()||stat.size>1500000||(total+=stat.size)>5000000)continue
+      const map=new (require('node:module').SourceMap)(JSON.parse(await fs.readFile(file,'utf8')))
+      for(const f of frames){
+        if(path.posix.basename(f.path)+'.map'!==name)continue
+        const src=map.findEntry(f.line-1,f.column-1)
+        if(src?.originalSource)f.candidate={map:rel,file:src.originalSource.split(/[?#]/)[0].slice(-150),line:src.originalLine+1,column:src.originalColumn+1}
+      }
+    }catch{}
+  }
+  return logs
+}
+module.exports.mapFrames=mapFrames

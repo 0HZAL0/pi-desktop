@@ -1,0 +1,82 @@
+const http=require('node:http')
+const {randomUUID}=require('node:crypto')
+const {address,safe}=require('./actions.cjs')
+const {clean}=require('./page.cjs')
+function bridge(win,policy){
+  let server,owner,token,origin,last=0,port,listed=[]
+  const pending=new Map(),approved=new Map()
+  function stop(){
+    for(const x of pending.values())x.reject(Error('连接已撤销'))
+    pending.clear();approved.clear();listed=[]
+    server?.close();server?.closeAllConnections();server=token=origin=owner=null;last=0
+  }
+  async function begin(id){
+    if(!id)throw Error('请先打开聊天')
+    stop();owner=id;token=randomUUID()
+    server=http.createServer((req,res)=>{
+      const source=req.headers.origin||''
+      if(!/^chrome-extension:\/\/[a-p]{32}$/.test(source)||origin&&source!==origin||req.method!=='POST'||req.url!='/pi'||req.headers['x-pi-pair']!==token){
+        res.writeHead(403);res.end();return
+      }
+      origin=source
+      let raw=''
+      req.on('data',x=>{raw+=x;if(raw.length>150000)req.destroy()})
+      req.on('end',()=>{
+        try{
+          if(origin!==source||token!==req.headers['x-pi-pair'])throw Error()
+          const {tabs,reply}=JSON.parse(raw)
+          listed=tabs.slice(0,200).filter(x=>/^https?:/.test(x.url)).map(x=>({id:String(x.id),url:address(x.url),title:clean(x.title).slice(0,100),granted:x.granted===true}))
+          for(const [id,url] of approved)if(!listed.some(x=>x.id===id&&x.url===url&&x.granted))approved.delete(id)
+          last=Date.now()
+          if(reply&&pending.has(reply.id)){
+            const x=pending.get(reply.id);pending.delete(reply.id)
+            if(!approved.has(x.cmd.tab)||reply.error)x.reject(Error('标签变化、敏感页面或未获授权，请复核'))
+            else x.resolve({untrusted:clean(JSON.stringify(reply.data)).slice(0,12000)})
+          }
+          const x=[...pending.values()].find(x=>!x.sent&&x.valid()&&approved.get(x.cmd.tab)===x.cmd.url)
+          if(x)x.sent=true
+          res.end(JSON.stringify(x?.cmd||{}))
+        }catch{res.writeHead(400);res.end()}
+      })
+    })
+    await new Promise((ok,no)=>server.once('error',no).listen(0,'127.0.0.1',ok))
+    port=server.address().port
+    return port+' '+token
+  }
+  function ui(id,a){
+    if(a.cmd==='pair')return begin(id)
+    if(a.cmd==='stop'){stop();return}
+    if(!id||owner!==id)return []
+    const x=listed.find(x=>x.id===a.tab)
+    if(a.cmd==='grant'&&x?.granted&&x.url===a.url)approved.set(x.id,x.url)
+    if(a.cmd==='revoke')approved.delete(a.tab)
+    return listed.map(x=>({...x,allowed:approved.get(x.id)===x.url}))
+  }
+  async function run(a,ctx){
+    if(ctx.owner!==owner||!server||Date.now()-last>6000)throw Error('请先在外部浏览器中心连接并授权')
+    if(a.action==='external_tabs')return {tabs:listed.filter(x=>approved.get(x.id)===x.url).map(x=>({tab:x.id,title:x.title,origin:safe(x.url)}))}
+    const url=approved.get(a.tab)
+    if(!url)throw Error('此标签未授权')
+    if(!['external_read','external_action','external_import'].includes(a.action))throw Error('不支持的外部操作')
+    const write=a.action==='external_action'
+    const t={owner,persistent:true,profile:'external',id:'external-'+a.tab,view:{webContents:win.webContents}}
+    await policy.ask(t,'external',url)
+    await policy.ask(t,'read',url)
+    if(!ctx.valid()||approved.get(a.tab)!==url||ctx.owner!==owner)throw Error('授权已变化')
+    if(a.action==='external_import')return {url}
+    if(write){
+      if(!['click','fill'].includes(a.text))throw Error('仅支持点击和填写')
+      await policy.ask(t,'write',url,'外部标签 · '+a.text,true)
+      if(!ctx.valid()||approved.get(a.tab)!==url||ctx.owner!==owner)throw Error('标签授权已变化')
+    }
+    const id=randomUUID()
+    return new Promise((resolve,reject)=>{
+      const cmd={id,tab:a.tab,url,op:write?a.text:'read',ref:a.ref,value:a.value}
+      const timer=setTimeout(()=>{pending.delete(id);reject(Error('外部操作结果不明，请勿重发'))},8000)
+      pending.set(id,{cmd,valid:ctx.valid,resolve:x=>{clearTimeout(timer);resolve(x)},reject:e=>{clearTimeout(timer);reject(e)}})
+    })
+  }
+  win.once('closed',stop)
+  return {ui,run,stop,forget:id=>{if(id===owner)stop()}}
+}
+module.exports={bridge}
