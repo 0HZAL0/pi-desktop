@@ -24,21 +24,48 @@ test('目录不接受命令、网络路径、卸载器、安装器或伪造的�
   assert.equal(apps.eligible(list[0]),false)
   await assert.rejects(launch.start(list[0],new AbortController().signal),/应用不可用/)
 })
-function mock({instruction='查找并打开样例编辑器',level='full',windows=[],verified=windows}={}){
+function mock({instruction='查找并打开样例编辑器',level='full',windows=[],verified=windows,inventory=list,memory={}}={}){
   const calls=[]
-  const session=createSession({level,instruction,model:{id:'unit'},open:async()=>'',valid:()=>true,
+  const session=createSession({level,instruction,memory,model:{id:'unit'},open:async()=>'',valid:()=>true,
     begin:()=>new AbortController(),end(){}},{
     start:async({signal})=>({signal,close:async()=>{},run:async input=>{
       calls.push(input.action)
       return input.action==='list'?windows:{items:[]}
     }}),
-    registry:{discover:async()=>{calls.push('lookup');return list},search:apps.search,eligible:()=>true,verified:async()=>verified},
+    registry:{discover:async()=>{calls.push('lookup');return inventory},search:apps.search,eligible:()=>true,verified:async()=>verified},
     locate:async item=>{calls.push('launch '+item.name);return {app:item.app,index:0,pid:1,title:item.name,handle:'1'}},
     show:async()=>()=>{},pick:async()=>{calls.push('pick')}
   })
   return {...session,calls}
 }
 const find={action:'find_apps',query:'样例编辑器'}
+test('唯一模糊结果只供展示，不绑定运行中的 WordPad，也不接受模型补全的名称',async()=>{
+  const inventory=apps.entries([{name:'WordPad',exe:'D:\\Tools\\WordPad.exe',startMenu:true}])
+  const windows=[{app:'WordPad.exe',pid:24,handle:'41',title:'other.rtf - WordPad',index:0}]
+  for(const query of ['Word','WordPad']){
+    const s=mock({instruction:'查看已打开的 Word',windows,inventory})
+    try{
+      const result=JSON.parse(await s.run({action:'search_start',query:'Word'}))
+      assert.deepEqual(result.apps,['WordPad'])
+      await assert.rejects(s.run({action:'select',query}),/取消/)
+      assert.deepEqual(s.calls,['lookup','list','pick'])
+    }finally{s.stop()}
+  }
+})
+test('模糊搜索不能授权启动程序或复用之前匹配的窗口',async()=>{
+  const inventory=apps.entries([item])
+  const previous={app:'SampleEdit.exe',pid:24,handle:'41',title:'SampleEdit',index:0}
+  for(const windows of [[],[previous]]){
+    const s=mock({instruction:'查找并打开 Sample',windows,inventory,memory:{window:previous}})
+    try{
+      await s.run({action:'find_apps',query:'Sample'})
+      const selection=s.run({action:'select',query:'Sample'})
+      if(windows.length)await assert.rejects(selection,/取消/)
+      else assert.match(await selection,/部分名称/)
+      assert.ok(!s.calls.some(a=>a==='bind'||a.startsWith('launch')))
+    }finally{s.stop()}
+  }
+})
 test('开始菜单搜索过滤仅在注册表出现的应用，搜索时不启动',async()=>{
   const s=mock({instruction:'查找样例'})
   try{

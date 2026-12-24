@@ -98,6 +98,16 @@ let market
 const computerId='computer-use'
 const cuPolicy=require('./cu/chat.cjs')
 const cuRevisions=[0,0,0]
+function clearPluginSettings(id){
+  if(id!==computerId)return
+  const previous={}
+  for(const key of ['cuChatLevel','cuCodeLevel','cuChatAdmin','cuCodeAdmin']){
+    if(!Object.hasOwn(library,key))continue
+    previous[key]=library[key]
+    delete library[key]
+  }
+  try{save()}catch(e){Object.assign(library,previous);throw e}
+}
 function pluginMarket(){
   if(!market){
     const root=portable?.data||data
@@ -105,7 +115,7 @@ function pluginMarket(){
     market=require('./plugin-market.cjs').createMarket({root,version:appVersion,
       execPath:path.join(appDir,'node_modules','node-win-'+process.arch,'bin','node.exe'),
       source:require('./plugin-source.cjs')(appDir,sourceBuild),
-      active:id=>id===computerId&&!!activeComputerUse,
+      active:id=>id===computerId&&!!activeComputerUse,clearSettings:clearPluginSettings,
       request:(url,options)=>net.fetch(url,options),notify:event=>broadcast(event)})
   }
   return market
@@ -900,7 +910,8 @@ function createRuntime(win,initialId,deliver){
     },
     async pluginAction({id,op}){
       const store=pluginMarket()
-      if(id===computerId&&op!=='cancel'){cuRevisions[0]++;cuRevisions[2]++;cuMemory={}}
+      const trackAccess=id===computerId&&op!=='cancel'
+      const wasEnabled=trackAccess&&store.enabled(id)
       await store.act(id,op,async({name,item,signal})=>{
         if(win.isDestroyed()||signal.aborted)return false
         const remove=op==='uninstall'
@@ -915,6 +926,14 @@ function createRuntime(win,initialId,deliver){
         })
         return !signal.aborted&&!win.isDestroyed()&&(remove&&response===2?'clear':response===1)
       })
+      // Updates preserve the existing grant. A cancelled prompt or failed
+      // install must not invalidate a live session in another window.
+      if(trackAccess&&wasEnabled!==store.enabled(id)){
+        cuRevisions[0]++
+        cuRevisions[2]++
+        cuMemory={}
+        broadcast({type:'cu-settings'},win)
+      }
       return store.snapshot()
     },
     async cuOptions(){

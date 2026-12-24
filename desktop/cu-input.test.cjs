@@ -25,6 +25,24 @@ test('拒绝命令、系统目录、网络路径、路径穿越和伪造文件�
   for(const file of ['C:\\Windows\\x.txt','D:\\app.exe','D:\\foo\\..\\x.txt','\\\\server\\a.txt','D:\\x:abc.txt','D:\\NUL.txt','C:\\x.txt /arg','D:\\a\\Startup\\x.txt','https://site.invalid/x.txt'])
     assert.throws(()=>fileName(file))
 })
+test('模型遗漏另存路径时请求选择目标，只有明确原地保存才允许 Ctrl+S',async()=>{
+  const save={action:'save_file'}
+  for(const instruction of ['保存一份副本到 D:/backup.txt','按 Ctrl+Shift+S','保存当前文件为副本',
+    'Save a copy of the current file','save as report.txt','保存到新文件','保存当前文档，路径为 D:/new.txt','保存']){
+    let asked=false
+    await assert.rejects(prepare(save,instruction,async saving=>{
+      assert.equal(saving,true)
+      asked=true
+      return null
+    }),/取消/)
+    assert.ok(asked,instruction)
+  }
+  for(const instruction of ['按 Ctrl+S','保存当前文档','原地保存','save the current file']){
+    assert.equal(await prepare(save,instruction,()=>assert.fail('原地保存不应弹出选择器')),'')
+  }
+  await assert.rejects(prepare({action:'save_as'},'保存当前文档',async()=>null),/取消/)
+  await assert.rejects(prepare(save,'不要按 Ctrl+S'),/明确要求/)
+})
 test('文件路径必须来自本轮原文或本机选择器，另存为不可覆盖',{skip:process.platform!=='win32'},async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cu-file-'))
   const from=path.join(dir,'old.txt'),to=path.join(dir,'new.txt')

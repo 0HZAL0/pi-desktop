@@ -56,6 +56,13 @@ async function discover(signal){
   return list
 }
 const matches=(a,s)=>[...a.labels].some(label=>contains(s,label))
+// Discovery can suggest a partial name. Only the original user instruction
+// can authorize a particular installed app, even after a Start menu search.
+function explicit(item,instruction,query){
+  if(!item.labels?.size)return false
+  const hint=normalize(query)
+  return matches(item,normalize(instruction))&&(!hint||item.labels.has(hint)||normalize(item.app)===hint)
+}
 function search(list,instruction,query){
   const text=normalize(instruction),hint=normalize(query)
   if(!text||/[\\/:"]/.test(hint))return []
@@ -86,4 +93,4 @@ async function verified(item,windows,signal){
   const valid=result.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line))
   return windows.filter(w=>valid.some(p=>(w.childPid||w.pid)===p.pid&&normalize(p.exe)===normalize(item.exe)))
 }
-module.exports={discover,entries,search,eligible,activate,verified}
+module.exports={discover,entries,search,explicit,eligible,activate,verified}

@@ -55,7 +55,7 @@ async function handshake(dir,item,execPath,signal){
     await done
   }
 }
-function createMarket({root,version,arch=process.arch,source,execPath=process.execPath,
+function createMarket({root,version,arch=process.arch,source,execPath=process.execPath,clearSettings=()=>{},
   request=fetch,notify=()=>{},active=()=>false,probe=handshake,approve=async()=>false}){
   const plugins=folder(root,'plugins'),cache=folder(root,'plugin-cache')
   const cached=path.join(cache,'market.json')
@@ -170,11 +170,14 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
   }
   async function open(id){
     if(!enabled(id))throw Error('请先安装并启用插件')
+    const pinned=active(id)
     const {current}=record(id)
     const dir=path.join(plugins,id,current.version)
     try{await validate(dir,current)}
     catch{throw Error('插件文件校验失败，请回退或重新安装')}
-    if(!enabled(id)||record(id).current.version!==current.version)throw Error('插件状态已改变')
+    // An active task pins its validated directory. sweep() leaves it in
+    // place even if an update completes while validate() is still running.
+    if(!enabled(id)||(!(pinned&&active(id))&&record(id).current.version!==current.version))throw Error('插件状态已改变')
     return dir
   }
   function sweep(id){
@@ -238,6 +241,9 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
             if(!owned(location,id))throw Error('无法确认插件资料归属')
             removeOwned(data,location)
           }
+          // Host preferences can exist without a plugin-data directory.
+          // Persist their removal before committing the uninstall.
+          clearSettings(id)
         }
         const tomb=path.join(plugins,'.removed-'+crypto.randomUUID())
         fs.renameSync(dest,tomb)

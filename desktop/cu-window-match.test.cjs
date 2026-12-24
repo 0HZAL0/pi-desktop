@@ -1,6 +1,6 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
-const {resolveWindow}=require('./cu/window-match.cjs')
+const {resolveWindow,withoutSource}=require('./cu/window-match.cjs')
 const {createSession}=require('./cu/chat.cjs')
 const note={app:'Notepad.exe',title:'alpha.txt - 记事本',handle:'11',pid:1,index:0}
 const second={...note,title:'beta.txt - 记事本',handle:'12',index:1}
@@ -23,6 +23,37 @@ test('多窗口不按顺序猜测，不对错误文件降级匹配',()=>{
   assert.equal(resolveWindow(list,'从记事本复制到写字板').choose,true)
   assert.equal(resolveWindow(list,'从记事本复制到写字板','写字板').window,word)
   assert.equal(resolveWindow([note,word],'请读取记事本','写字板').choose,true)
+})
+test('拖放只排除选中的源文件，目标文档必须匹配，包括路径和同名后缀',async()=>{
+  const targetOnly='把已选文件拖到 Word 的 beta.docx'
+  assert.equal(withoutSource(targetOnly,'beta.docx'),targetOnly)
+  assert.equal(withoutSource('往 beta.docx 中拖入 a.docx','a.docx').trim(),'往 beta.docx 中拖入')
+  const explorer={app:'explorer.exe',title:'Downloads',handle:'21',pid:4,index:0}
+  const alpha={app:'WINWORD.EXE',title:'alpha.docx - Word',handle:'22',pid:5,index:1}
+  const beta={...alpha,title:'beta.docx - Word',handle:'23',index:2}
+  for(const file of ['a.png','a.docx','alpha.docx'])for(const found of [false,true]){
+    const windows=found?[explorer,alpha,beta]:[explorer,alpha]
+    const binds=[]
+    const session=createSession({level:'full',instruction:'将资源管理器中的 '+file+' 拖到 Word 已打开的 D:/Reports/beta.docx 中',
+      model:{id:'unit'},valid:()=>true,open:async()=>'',begin:()=>new AbortController(),end(){}},{
+      start:async({signal})=>({signal,close:async()=>{},async run(input){
+        if(input.action==='list')return windows
+        if(input.action==='pick_file')return {file,sourceRef:'source'}
+        binds.push(input.index)
+        return {items:[{ref:'file',actions:['pick_file']}]}
+      }}),
+      registry:{discover:async()=>[],search:()=>[],eligible:()=>true},
+      show:async()=>()=>{},pick:async()=>undefined,locate:async()=>assert.fail('不能打开空白文档')
+    })
+    try{
+      await session.run({action:'select',query:'资源管理器'})
+      await session.run({action:'pick_file',ref:'file'})
+      const target=session.run({action:'switch',query:'Word'})
+      if(found)assert.equal(JSON.parse(await target).window,beta.title)
+      else await assert.rejects(target,/取消/)
+      assert.deepEqual(binds,found?[0,2]:[0])
+    }finally{session.stop()}
+  }
 })
 test('完整会话只在完全访问模式自动绑定，切换应用时不沿用旧窗口',async()=>{
   for(const level of ['read','ask','turn','full']){

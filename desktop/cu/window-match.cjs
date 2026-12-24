@@ -25,7 +25,20 @@ function names(app){
   const direct=['code','et','applicationframehost','electron'].includes(key)?[key+'.exe']:[key]
   return direct.concat(Object.hasOwn(aliases,key)?aliases[key]:[])
 }
-function resolveWindow(windows,instruction,query=''){
+const fileExt=/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)\b/iu
+function withoutSource(text,file){
+  if(!file)return text
+  const escaped=file.replace(/[.*+?^$()|[\]\\{}]/g,'\\$&')
+  // Remove a single source name, never a suffix of a different document.
+  const match=new RegExp('(?<![a-z0-9_.+-])'+escaped+'(?![a-z0-9_.+-])','iu').exec(text)
+  if(!match)return text
+  const before=text.slice(0,match.index)
+  // If the only occurrence is on the destination side, keep the constraint.
+  const targetFirst=/(?:向|往|在|到).+(?:中|里|内)\s*拖(?:入|放|进)\s*$/u.test(before)
+  if(!targetFirst&&/拖(?:动|拽|放)?(?:到|至|进|入|给|往)|\b(?:drag|drop)\b.*\b(?:to|into|onto)\b/iu.test(before))return text
+  return before+' '+text.slice(match.index+match[0].length)
+}
+function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={}){
   const text=normalize(instruction),hint=normalize(query)
   if(!text)return {}
   const named=windows.filter(w=>names(w.app).some(x=>contains(text,x)))
@@ -42,9 +55,10 @@ function resolveWindow(windows,instruction,query=''){
   }
   if(hint&&!requested.length&&(!text.includes(hint)||!candidates.some(w=>normalize(w.title).includes(hint))))return {choose:true}
   // An explicit file name must not silently fall back to a different document.
-  const fileExt=/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)\b/u
   if(fileExt.test(text)){
     candidates=candidates.filter(w=>{
+      // In Explorer the source is a list item, not the window caption.
+      if(dragSourceWindow&&stem(w.app)==='explorer')return true
       const doc=normalize(w.title).split(/\s+[-–—|]\s+/)[0].replace(/^\*/,'').trim()
       return fileExt.test(doc)&&contains(text,doc)
     })
@@ -60,4 +74,4 @@ function resolveWindow(windows,instruction,query=''){
   })
   return exact.length===1?{window:exact[0]}:{choose:true}
 }
-module.exports={resolveWindow,names,contains,normalize}
+module.exports={resolveWindow,names,contains,normalize,fileExt,withoutSource}

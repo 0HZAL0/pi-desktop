@@ -179,7 +179,8 @@ test('M04 更新时固定活动版本，拒绝新权限，错误握手与磁盘�
 test('M05 保留与清除插件资料，重装后默认停用，其他插件与个人文件独立',async t=>{
   const {put,start,root}=setup(t)
   put(await build(),await build('1.0.0','example'))
-  const m=start()
+  const cleared=[]
+  const m=start({clearSettings:key=>cleared.push(key)})
   await install(m)
   const personal=path.join(root,'library.json')
   fs.writeFileSync(personal,'personal')
@@ -190,14 +191,31 @@ test('M05 保留与清除插件资料，重装后默认停用，其他插件与�
   await m.act(id,'uninstall',async()=>false)
   assert.equal(m.enabled(id),true)
   await m.act(id,'uninstall')
+  assert.deepEqual(cleared,[])
   assert.equal(m.enabled(id),false)
   assert.equal(fs.readFileSync(account,'utf8'),'sample')
   await install(m)
   assert.equal(fs.readFileSync(account,'utf8'),'sample')
   await m.act(id,'uninstall',async()=>'clear')
+  assert.deepEqual(cleared,[id])
   assert.equal(fs.existsSync(account),false)
   assert.equal(fs.readFileSync(personal,'utf8'),'personal')
   assert.equal(path.basename(await m.open('example')),'1.0.0')
+})
+test('没有插件目录资料时仍清除主程序权限，写入失败可重新卸载',async t=>{
+  const {put,start}=setup(t)
+  put(await build())
+  let count=0
+  const m=start({clearSettings:key=>{
+    assert.equal(key,id)
+    if(++count===1)throw Error('权限写入失败')
+  }})
+  await install(m)
+  await assert.rejects(m.act(id,'uninstall',async()=>'clear'),/权限写入失败/)
+  assert.equal(m.enabled(id),true)
+  await m.act(id,'uninstall',async()=>'clear')
+  assert.equal(count,2)
+  assert.equal(row(m).installed,false)
 })
 test('正式配置忽略开发密钥，开发模式刷新后可验证新目录',async t=>{
   const {root,start}=setup(t)

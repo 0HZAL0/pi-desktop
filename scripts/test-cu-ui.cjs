@@ -70,7 +70,38 @@ async function checkSessionLock(js,wait){
 }
 app.once('will-quit',()=>fs.rmSync(feed,{recursive:true,force:true,maxRetries:2}))
 const original=dialog.showMessageBox
-dialog.showMessageBox=async(win,options)=>options?.title==='插件市场'?{response:1}:original(win,options)
+let marketResponse=1
+dialog.showMessageBox=async(win,options)=>options?.title==='插件市场'?{response:marketResponse}:original(win,options)
+const toggle=op=>windows[0].pool.actions.pluginAction({id:'computer-use',op})
+async function checkPermissionCleanup(){
+  const {config,pool}=windows[0]
+  const saved={cuChatLevel:'full',cuCodeLevel:'full',cuChatAdmin:'turn',cuCodeAdmin:'ask'}
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'library.json'),'utf8'))
+  Object.assign(config.library,saved)
+  config.save()
+  try{
+    marketResponse=0
+    await toggle('uninstall')
+    for(const [key,value] of Object.entries(saved))assert.equal(config.library[key],value)
+    marketResponse=1
+    await toggle('uninstall')
+    for(const [key,value] of Object.entries(saved))assert.equal(disk()[key],value)
+    await toggle('install')
+    marketResponse=2
+    await toggle('uninstall')
+    const stored=disk()
+    for(const key of Object.keys(saved)){
+      assert.equal(Object.hasOwn(config.library,key),false)
+      assert.equal(Object.hasOwn(stored,key),false)
+    }
+    marketResponse=1
+    await toggle('install')
+    await toggle('enable')
+    const settings=await pool.actions.computerSettings()
+    assert.equal(settings.configured,'ask')
+    assert.equal(settings.admin,'off')
+  }finally{marketResponse=1}
+}
 smoke.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
   const wait=async expr=>{
@@ -193,6 +224,8 @@ smoke.check=async win=>{
     await click('disable')
     await wait(select('enable'))
     assert.equal(await js("by('computer-tool').hidden"),true)
+    await checkPermissionCleanup()
+    await wait(select('disable'))
     await click('uninstall')
     await wait(select('install'))
     console.log('PASS Computer Use settings')
@@ -204,10 +237,24 @@ require('../desktop/main.cjs')
 async function checkComputerChat(js,wait){
   const host=require('../desktop/cu/host.cjs'),original=host.startWorker
   const calls=[],wire=[]
-  host.startWorker=async({signal})=>({signal,close:async()=>{},async run(input){
+  host.startWorker=async({signal,dir})=>({signal,close:async()=>{},async run(input){
     calls.push(input.action)
     if(input.action==='list')return [{index:0,title:'LocalOnly',app:'Fixture',pid:101},{index:1,title:'Chosen',app:'Demo',pid:102}]
     assert.equal(input.index,1)
+    // The preceding rollback leaves 0.1.4 available. Neither cancelling
+    // nor accepting the update may invalidate this pending tool response.
+    assert.equal(path.basename(dir),'0.1.3')
+    try{
+      for(const response of [0,1]){
+        marketResponse=response
+        const state=await toggle('install')
+        const item=state.items.find(i=>i.id==='computer-use')
+        assert.equal(item.version,response?'0.1.4':'0.1.3')
+        assert.equal(item.active,true)
+        assert.equal(signal.aborted,false)
+        assert.ok(fs.existsSync(path.join(dir,'worker.mjs')))
+      }
+    }finally{marketResponse=1}
     return {items:[{name:'FromFixture'}]}
   }})
   smoke.onRequest=(body,res)=>{
@@ -240,7 +287,6 @@ async function checkComputerChat(js,wait){
     assert.doesNotMatch(JSON.stringify(wire),/LocalOnly/)
     await wait("!busy&&article.innerText.includes('CU_DONE')")
     console.log('PASS chat -> computer_use -> local chooser -> chat')
-    const toggle=op=>windows[0].pool.actions.pluginAction({id:'computer-use',op})
     await toggle('disable')
     await js("input.value='普通聊天';void submit()")
     await wait('!busy')

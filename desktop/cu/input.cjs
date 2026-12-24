@@ -16,6 +16,14 @@ function authorized(file,instruction){
   const index=value.indexOf(target)
   return index>=0&&!/[a-z0-9_\\:]/i.test(value[index-1]||'')&&!/[.a-z0-9_\\-]/i.test(value[index+target.length]||'')
 }
+function inPlaceRequested(instruction){
+  // Only explicit current-document saves may map to Ctrl+S. A missing path
+  // (including a model dropping the destination) otherwise opens the picker.
+  const text=instruction.normalize('NFKC')
+  if(/(?:保存|\bsave\b|ctrl\s*\+\s*s\b)[\s\S]*(?:[a-z]:[\\/]|一份|新路径|新名称)/i.test(text))return false
+  if(/另存|副本|备份|新文件|保留原|不(?:要)?覆盖|保存\s*(?:到|为|至)|ctrl\s*\+\s*shift\s*\+\s*s\b|\bsave\s+(?:as|to|into)\b|\b(?:copy|backup)\b|(?:don't|do not|never) overwrite/i.test(text))return false
+  return /(?:原地保存|保存(?:当前|这个|原)(?:文件|文档|工作簿|表格)|\bsave (?:in place|(?:the )?(?:current|original) (?:document|file|workbook))\b|ctrl\s*\+\s*s\b)(?=\s*(?:$|[，,。.;；！!]|然后|并|后))/i.test(text)
+}
 async function prepare({action,text,keys,path:requested},instruction,choose){
   if(action==='hotkey')return shortcut(keys||text)
   if(clipboard.includes(action)){
@@ -34,11 +42,10 @@ async function prepare({action,text,keys,path:requested},instruction,choose){
     return text
   }
   const save=action==='save_file'||action==='save_as'
-  if(save&&(!/(?:另存|保存|\bsave\b|ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i.test(instruction)||/(?:不要|禁止|别|不许|无需)(?:自动|直接)?(?:另存|保存)|(?:do not|don't|never) save/i.test(instruction)))throw Error('请用户明确要求保存当前文档')
-  // Missing a destination must not turn a save-as request into Ctrl+S.
-  if(action==='save_file'&&!requested&&!/(?:另存|保存(?:到|为|至)|新文件|保留原|不(?:要)?覆盖|save (?:as|to)|copy of|do not overwrite)/i.test(instruction)){
-    return ''
-  }
+  if(save&&(!/(?:另存|保存|\bsave\b|ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i.test(instruction)||
+    /(?:不要|禁止|别|不许|无需)(?:自动|直接)?(?:另存|保存|按\s*ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)|(?:do not|don't|never) (?:save|press ctrl\s*\+\s*(?:shift\s*\+\s*)?s\b)/i.test(instruction)))
+    throw Error('请用户明确要求保存当前文档')
+  if(action==='save_file'&&!requested&&inPlaceRequested(instruction))return ''
   let file=requested?fileName(requested.replaceAll('/','\\')):''
   if(!file||!authorized(file,instruction)){
     file=await choose(save)

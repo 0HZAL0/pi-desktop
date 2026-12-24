@@ -1,6 +1,6 @@
 const {choose}=require('./choose.cjs')
 const {showIndicator}=require('./indicator.cjs')
-const {resolveWindow}=require('./window-match.cjs')
+const {resolveWindow,fileExt,withoutSource,names,normalize}=require('./window-match.cjs')
 const launch=require('./launch.cjs')
 const apps=require('./apps.cjs')
 const visual=require('./vision.cjs')
@@ -47,7 +47,6 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   }
   const dragIntent=/(?:拖动|拖放|拖拽|拖入|拖到|拖进|拖至|拖给|拖往|\bdrag\b|\bdrop\b)/i.test(instruction)&&
     !/(?:不要|禁止|不许|别)(?:再|自动)?拖|(?:don't|do not|never) (?:drag|drop)/i.test(instruction)
-  const searches=new Map()
   function stop(keep=false){
     if(stopped)return
     if(keep!==true)delete memory.window
@@ -100,42 +99,42 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   async function lookup(query,startOnly=false){
     inventory??=await registry.discover(job.signal)
     check()
-    const results=registry.search(startOnly?inventory.filter(a=>a.startMenu):inventory,instruction,query).filter(registry.eligible)
-    if(results.length===1)searches.set(results[0].name,results[0])
-    return results
+    return registry.search(startOnly?inventory.filter(a=>a.startMenu):inventory,instruction,query).filter(registry.eligible)
   }
   async function select(query,fresh,requirePrevious=false){
     await initialize()
     selected=view=frame=activeTitle=privilege=undefined
     const windows=await call({action:'list'})
     const prev=memory.window
-    const matches=!query.trim()||prev&&[prev.app,prev.title].some(s=>s.toLowerCase().includes(query.trim().toLowerCase()))
+    const hint=normalize(query)
+    const matches=!hint||prev&&[normalize(prev.app),normalize(prev.title),...names(prev.app)].includes(hint)
     const same=!fresh&&matches&&prev?.handle&&windows.find(w=>w.handle===prev.handle&&w.pid===prev.pid&&
       w.childPid===prev.childPid&&w.app===prev.app&&w.title===prev.title)
     // New files in an explicit open/save request are not current window captions.
-    let scope=/(?:打开|另存|open|save as)/i.test(instruction)?instruction.replace(/[a-z]:[\\/][^"“”\r\n，。；]*?\.(?:txt|md|csv|tsv|log|json|rtf|docx|xlsx|pptx|pdf|png|bmp|jpe?g|webp|odt|ods|odp)\b/gi,' '):instruction
-    // A dragged file is a list item, not the caption of the file manager.
-    // On a cross-app switch a previously bound source document must not
-    // constrain the *destination* caption. Preserve other document names.
-    if(dragIntent&&query.trim())scope=scope.replace(/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)\b/giu,' ')
+    let scope=!dragIntent&&/(?:打开|另存|open|save as)/i.test(instruction)?instruction.replace(/[a-z]:[\\/][^"“”\r\n，。；]*?\.(?:txt|md|csv|tsv|log|json|rtf|docx|xlsx|pptx|pdf|png|bmp|jpe?g|webp|odt|ods|odp)\b/gi,' '):instruction
+    if(dragSource)scope=withoutSource(scope,dragSource.file)
     else if(clipboard&&fresh&&query.trim()){
       const doc=clipboard.title.split(/\s+[-–—|]\s+/)[0].replace(/^\*/,'').trim()
       if(/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)$/iu.test(doc))scope=scope.replaceAll(doc,' ')
     }
-    const match=level==='full'?resolveWindow(windows,scope,query):{}
+    const match=level==='full'?resolveWindow(windows,scope,query,{dragSourceWindow:dragIntent&&!dragSource}):{}
     if(requirePrevious&&(!same||match.window!==same))throw Error('未能唯一核实上轮目标，未发送输入，请重新选择窗口')
-    let choice=match.window||(!match.choose&&same)
-    let key=!choice&&level==='full'&&launch.requested(scope,query,windows)
-    if(!choice&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
-      const results=searches.has(query)?[searches.get(query)]:await lookup(query)
-      if(results.length===1){
+    const needsDocument=dragIntent&&fileExt.test(scope)
+    let choice=match.window||(!match.choose&&!needsDocument&&same)
+    let key=!choice&&!needsDocument&&level==='full'&&launch.requested(scope,query,windows)
+    if(!choice&&!needsDocument&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
+      const results=await lookup(query)
+      if(results.length===1&&apps.explicit(results[0],instruction,query)){
         const item=results[0]
         const running=windows.filter(w=>w.app?.toLowerCase()===item.app.toLowerCase())
         if(running.length){
           key=undefined
           const verified=await registry.verified(item,running,job.signal)
-          if(verified.length===1&&!/\.(?:txt|rtf|csv|docx?|xlsx?|pptx?|pdf|md)\b/iu.test(scope))choice=verified[0]
+          if(verified.length===1&&!fileExt.test(scope))choice=verified[0]
         }else if(launch.permitted(scope,query))key=item
+      }else if(results.length===1){
+        key=undefined
+        if(!windows.length)return {items:[],error:'只有部分名称匹配，请让用户明确应用全名',apps:[results[0].name]}
       }else if(results.length>1){
         return {items:[],error:'存在多个安装项，请让用户明确目标',apps:results.slice(0,6).map(a=>a.name)}
       }
@@ -221,7 +220,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         await initialize()
         const hits=await lookup(query,action==='search_start')
         return JSON.stringify({apps:hits.slice(0,6).map(a=>a.name),more:hits.length>6,
-          hint:'仅列出用户本轮提及的匹配项。唯一匹配时用 select 或 switch 打开。'})
+          hint:'部分名称匹配仅供参考。用户已明确应用名或别名时才可自动选窗或启动，否则请用户确认目标。'})
       }
       if(action==='focus_control'){
         if(level!=='full')throw Error('聚焦控件仅限完全访问')
