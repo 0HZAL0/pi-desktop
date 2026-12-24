@@ -79,7 +79,8 @@ dialog.showMessageBox=async(win,options)=>options?.title==='插件市场'?{respo
 const toggle=op=>windows[0].pool.actions.pluginAction({id:'computer-use',op})
 async function checkPermissionCleanup(){
   const {config,pool}=windows[0]
-  const saved={cuChatLevel:'full',cuCodeLevel:'full',cuChatAdmin:'turn',cuCodeAdmin:'ask',cuChatDuration:'extended',cuCodeDuration:'long'}
+  const saved={cuChatLevel:'full',cuCodeLevel:'full',cuChatAdmin:'turn',cuCodeAdmin:'ask',cuChatDuration:'extended',cuCodeDuration:'long',
+    cuChatVision:{mode:'ocr'},cuCodeVision:{mode:'controls'}}
   const disk=()=>JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'library.json'),'utf8'))
   Object.assign(config.library,saved)
   config.save()
@@ -89,7 +90,7 @@ async function checkPermissionCleanup(){
     for(const [key,value] of Object.entries(saved))assert.equal(config.library[key],value)
     marketResponse=1
     await toggle('uninstall')
-    for(const [key,value] of Object.entries(saved))assert.equal(disk()[key],value)
+    for(const [key,value] of Object.entries(saved))assert.deepEqual(disk()[key],value)
     await toggle('install')
     marketResponse=2
     await toggle('uninstall')
@@ -105,6 +106,7 @@ async function checkPermissionCleanup(){
     assert.equal(settings.configured,'ask')
     assert.equal(settings.admin,'off')
     assert.equal(settings.duration,'standard')
+    assert.equal(settings.vision.mode,'auto')
   }finally{marketResponse=1}
 }
 smoke.check=async win=>{

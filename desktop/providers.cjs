@@ -196,6 +196,13 @@ function createProviders(dir,storage,fetch,catalog){
       }
       return {ids,imported,secrets,skipped,commit:()=>write(items)}
     },
+    visionModels:()=>read().filter(p=>p.enabled&&p.protocol==='gpt').flatMap(p=>{
+      const provider='desktop-'+p.id
+      return p.models.filter(m=>m.images&&apiFor(p,m)==='openai-completions').map(m=>({
+        provider,model:m.id,key:require('./cu/perception.cjs').key(provider,m.id,p.baseUrl),
+        label:p.name+' · '+m.id+' · '+new URL(p.baseUrl).origin
+      }))
+    }),
     list:()=>read().map(({secret,baseUrl,...item})=>({...item,hasKey:!!secret,
       models:item.models.map(m=>({...m,supportedLevels:supportedLevels(m,item.protocol)}))})),
     discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),

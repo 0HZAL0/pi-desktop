@@ -92,7 +92,7 @@ async function startWorker({dir,execPath,scenario,mode,signal,approve,onStop,onP
   if(scenario.excel)targets.set('excel',{})
   const invoke=protectTransfer(scenario,input=>new Promise((resolve,reject)=>{
     const id=randomUUID()
-    pending.set(id,{resolve,reject,mutation:input.action==='window'&&input.operation!=='info'||['fill','drag','click','scroll','scroll_at','restore','click_at','right_click_at','double_click_at',
+    pending.set(id,{resolve,reject,mutation:input.action==='window'&&input.operation!=='info'||['tab_switch',...require('./web.cjs').writes,'fill','drag','click','scroll','scroll_at','restore','click_at','right_click_at','double_click_at',
       'open_file','save_file','hotkey','type_text','focus_control','pick_file','drop_file','copy','cut','paste','paste_plain'].includes(input.action)})
     send({type:'call',id,input})
   }))

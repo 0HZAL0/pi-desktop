@@ -1,0 +1,72 @@
+// Existing browser windows: traverse browser chrome separately from the
+// website. In-page ARIA tabs must never be treated as browser tabs.
+public static partial class PiWindow {
+    static readonly Dictionary<string,Item> browserTabs=new Dictionary<string,Item>();
+    static object BrowserTree(string action,string key,string filter){
+        if(!AllowTransfer||AdminScope||Dialog)throw new InvalidOperationException("需要普通权限的浏览器主窗口");
+        if(action=="tab_switch"){
+            Item saved;
+            if(!browserTabs.TryGetValue(key??"",out saved))throw new InvalidOperationException("标签引用已过期");
+            browserTabs.Clear();
+            refs.Clear();
+            Verify(saved);
+            var tab=saved.node;
+            var selection=Pattern(tab,SelectionItemPattern.Pattern) as SelectionItemPattern;
+            if(selection==null || !tab.Current.IsEnabled || tab.Current.Name!=saved.name || tab.Current.ControlType!=ControlType.TabItem)
+                throw new InvalidOperationException("标签引用已过期");
+            for(var parent=TreeWalker.ControlViewWalker.GetParent(tab);parent!=null&&!Automation.Compare(parent,root);parent=TreeWalker.ControlViewWalker.GetParent(parent))
+                if(parent.Current.ControlType==ControlType.Document)throw new InvalidOperationException("标签引用已过期");
+            expectedFocus=null;
+            ReadyForInput();
+            selection.Select();
+            for(int i=0;i<15&&!selection.Current.IsSelected;i++)Thread.Sleep(60);
+            if(!selection.Current.IsSelected)throw new InvalidOperationException("标签切换结果待核对");
+            Thread.Sleep(180);
+            ReadyForInput();
+            title=Caption(hwnd);
+            Check();
+            CheckPermission();
+            return new {updatedTitle=title,view=new {items=new object[0],dispatched=true,hint="已选中标签，请用 page 重新读取网页"}};
+        }
+        refs.Clear();
+        browserTabs.Clear();
+        var walker=TreeWalker.ControlViewWalker;
+        var pending=new Queue<AutomationElement>();
+        var documents=new List<AutomationElement>();
+        var tabs=new List<object>();
+        pending.Enqueue(root);
+        int visited=0;
+        while(pending.Count>0&&visited++<700){
+            var node=pending.Dequeue();
+            try{
+                var c=node.Current;
+                if(c.IsPassword)continue;
+                if(c.ControlType==ControlType.Document){
+                    if(!c.IsOffscreen&&!c.BoundingRectangle.IsEmpty)documents.Add(node);
+                    continue;
+                }
+                if(c.ControlType==ControlType.TabItem){
+                    if(action!="tabs"||tabs.Count>=80||!c.IsEnabled)continue;
+                    var selection=Pattern(node,SelectionItemPattern.Pattern) as SelectionItemPattern;
+                    if(selection==null)continue;
+                    string token=Guid.NewGuid().ToString("N").Substring(0,12);
+                    browserTabs[token]=new Item{node=node,name=c.Name};
+                    tabs.Add(new {@ref=token,role="TabItem",name=Clip(c.Name,160),selected=selection.Current.IsSelected,actions=new string[]{"tab_switch"}});
+                    continue;
+                }
+                for(var child=walker.GetFirstChild(node);child!=null&&pending.Count+visited<701;child=walker.GetNextSibling(child))
+                    pending.Enqueue(child);
+            }catch(ElementNotAvailableException){}
+        }
+        Check();
+        ReadyForInput();
+        if(action=="tabs")return new {items=tabs,truncated=tabs.Count>=80||visited>=700,
+            hint=tabs.Count==0?"浏览器未暴露标签栏，请改用窗口观察或截图":"使用 tab_switch 加当前标签 ref 切换"};
+        if(documents.Count!=1)return new {items=new object[0],error="无法唯一识别活动网页，请用窗口观察或截图"};
+        var document=documents[0];
+        if(document.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsPasswordProperty,true))!=null)
+            throw new InvalidOperationException("敏感窗口需要用户手动处理，已暂停");
+        query=filter??"";
+        return Observe(null,false,document);
+    }
+}

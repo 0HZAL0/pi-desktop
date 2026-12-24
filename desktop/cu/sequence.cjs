@@ -81,18 +81,19 @@ async function waitFor({condition='stable',query='',timeoutMs=10000},read,signal
     if(attempts&&now()-start>=timeoutMs)break
     view=await read(['text','gone','control'].includes(condition)?query.trim():'')
     signal.throwIfAborted()
+    if(view.error)return {...view,matched:false,condition}
     const time=now()
     attempts++
     const rows=view.items||[]
     let matched=false
     if(condition==='title')matched=includes(view.activeTitle)
     else if(condition==='control')matched=rows.some(i=>i.ref&&i.actions?.length&&[i.name,i.id].some(includes))
-    else if(condition==='text')matched=rows.some(i=>[i.name,i.id,i.value].some(includes))
+    else if(condition==='text')matched=includes(view.text)||rows.some(i=>[i.name,i.id,i.value].some(includes))
     else{
-      const fingerprint=JSON.stringify([view.activeTitle,view.popup,rows.map(({ref,...item})=>item)])
+      const fingerprint=JSON.stringify([view.activeTitle,view.popup,view.text,rows.map(({ref,...item})=>item)])
       if(last!==fingerprint)unchangedSince=time
       last=fingerprint
-      matched=time-unchangedSince>=450&&!view.truncated&&(condition==='gone'?rows.length===0:rows.length>0)
+      matched=time-unchangedSince>=450&&!view.truncated&&(condition==='gone'?rows.length===0&&!view.text:rows.length>0||!!view.text)
     }
     const elapsedMs=Math.round(time-start)
     if(elapsedMs>=timeoutMs)break

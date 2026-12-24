@@ -104,13 +104,13 @@ public static partial class PiWindow {
         return item;
     }
     static string query="";
-    static object Observe(object point, bool sent) {
+    static object Observe(object point, bool sent,AutomationElement start=null) {
         if(sent)CheckPermission();
         refs.Clear();
         var rows=new List<object>();
         var queue=new Queue<AutomationElement>();
         var walker=TreeWalker.ControlViewWalker;
-        queue.Enqueue(root);
+        queue.Enqueue(start??root);
         int visited=0,chars=0;
         bool incomplete=false;
         while(queue.Count>0 && visited++<500 && rows.Count<100 && chars<10000){
@@ -176,6 +176,8 @@ public static partial class PiWindow {
         }
         Check(action=="window");
         CheckPermission();
+        if(action!="tab_switch")browserTabs.Clear();
+        if(action=="tabs"||action=="tab_switch"||action=="page")return BrowserTree(action,key,search);
         if(action=="window"&&(AllowTransfer||AdminScope))return Arrange(text,search);
         if(action=="pick_file")return PickFile(key);
         if(action=="drop_file")return DropFile(search,key,text);

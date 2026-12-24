@@ -4,6 +4,8 @@ const {resolveWindow,fileExt,withoutSource,names,normalize}=require('./window-ma
 const launch=require('./launch.cjs')
 const apps=require('./apps.cjs')
 const visual=require('./vision.cjs')
+const perception=require('./perception.cjs')
+const browser=require('./web.cjs')
 const input=require('./input.cjs')
 const sequence=require('./sequence.cjs')
 const fs=require('node:fs')
@@ -14,9 +16,12 @@ function policy(level,project){
   if(project==='full'||project==='read')return project
   return levels.includes(level)?level:'ask'
 }
-function createSession({win,valid,model,open,execPath,begin,end,level='ask',admin='off',duration='standard',panel,status=()=>{},memory={},instruction=''},
-  {pick=choose,start=require('./host.cjs').startWorker,show=showIndicator,locate=launch.locate,registry=apps,confirm=options=>require('electron').dialog.showMessageBox(win,options)}={}){
+function createSession({win,valid,model,open,execPath,begin,end,level='ask',admin='off',duration='standard',vision,describeImage,panel,status=()=>{},memory={},instruction=''},
+  {pick=choose,start=require('./host.cjs').startWorker,show=showIndicator,locate=launch.locate,registry=apps,recognize,
+    confirm=options=>require('electron').dialog.showMessageBox(win,options)}={}){
   const limits=sequence.profiles[sequence.profile(duration)]
+  const settings=perception.preference(vision)
+  let reading,webView
   let job,task,hide,timer,selected,view,busy=false,stopped=false,remaining=limits.actions
   let deadline,batchStep,pauseCount=0
   function budget(){
@@ -36,6 +41,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   function onPause(paused,reason){
     if(stopped)return
     if(paused){
+      reading?.abort()
+      webView=undefined
       pauseCount++
       displays.clear()
       afterPause=true
@@ -83,6 +90,37 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       throw Error('本轮电脑操作已停止，请勿重试')
     }
   }
+  async function present(result,via,question,web=false){
+    const {image,...shot}=result
+    const context=web?{browser:'managed'}:{app:selected.app,window:activeTitle??selected.title}
+    if(!image&&!shot.delta?.unchanged)throw Error('未获得目标截图')
+    captures++
+    const metadata={...context,...shot,via}
+    if(via==='image'){
+      if(!web)frame=metadata
+      if(shot.delta)metadata.hint=shot.delta.unchanged?'画面未变化，沿用上图，使用新 ref。':
+        '图片是差异区域，原图像素坐标为局部坐标加 delta.x、delta.y。使用新 ref，无法确认时请求 fullFrame。'
+      const text=JSON.stringify(metadata)
+      return image?{text,image}:text
+    }
+    reading=new AbortController()
+    const signal=AbortSignal.any([job.signal,reading.signal])
+    try{
+      status(via==='ocr'?'正在本机识别窗口文字':'辅助视觉模型正在读取截图')
+      const info=via==='ocr'?await perception.localWords(image,shot,signal,recognize):
+        await describeImage({image,shot,question,signal})
+      signal.throwIfAborted()
+      check()
+      if(!web)frame=metadata
+      return JSON.stringify({...metadata,...info,hint:[shot.hint,info.hint].filter(Boolean).join(' ')})
+    }catch{
+      check()
+      frame=undefined
+      return JSON.stringify({...context,dispatched:!!shot.dispatched,
+        error:signal.aborted?'接管期间已丢弃视觉结果':via==='ocr'?'本机 OCR 不可用，请检查 Windows 语言包或使用控件观察':'视觉辅助请求失败，请检查已授权的模型与接口',
+        hint:shot.dispatched?'上一步已派发，禁止重放，请重新观察。':'未向主模型发送图片。'})
+    }finally{reading=undefined}
+  }
   async function call(input){
     await untilResumed()
     const result=await task.run({...input,target:'window'})
@@ -119,6 +157,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   }
   async function select(query,fresh,requirePrevious=false){
     await initialize()
+    webView=undefined
     selected=view=frame=activeTitle=privilege=undefined
     const windows=await call({action:'list'})
     const prev=memory.window
@@ -182,6 +221,57 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     memory.window=choice
     return {...result,launched:!!key,restored:!!restore}
   }
+  async function managed(step){
+    const {action,ref,text,query=''}=step
+    const fail=error=>JSON.stringify({error,dispatched:false})
+    if(level!=='full')return fail('受管网页仅限完全访问模式')
+    let url,file
+    if(action==='web_open'){
+      try{url=browser.requested(step.url,instruction)}catch{return fail('请在本轮提供完整 HTTPS 地址，不含凭据、端口、查询参数和片段')}
+    }else if(!task)return fail('请先 web_open 用户提供的地址')
+    if(action==='web_screenshot'&&(settings.mode==='controls'||captures>=limits.images))return fail('当前设置或截图额度不允许截图')
+    const item=webView?.items?.find(i=>i.ref===ref&&i.actions.includes(action))
+    if(['web_click','web_fill','web_select','web_download','web_upload'].includes(action)&&!item)
+      return fail('请先 web_observe，使用最新页面元素的 ref 和允许的操作')
+    if(action==='web_select'&&!item.options?.includes(text))return fail('请使用 options 中的完整选项文字')
+    if(action==='web_scroll'&&(!webView?.tab||!['up','down'].includes(step.direction)))return fail('请先 web_observe，滚动方向填 up 或 down')
+    if(action==='web_fill'&&(typeof text!=='string'||text.length>1500||/[\x00-\x1f]/.test(text)))return fail('请提供单行普通文字')
+    if(action==='web_wait'){
+      try{sequence.validateWait(step)}catch(e){return fail(e.message)}
+    }
+    const signature=JSON.stringify([action,url||webView?.tab,item?.id,item?.name,item?.role,text,step.direction,action==='web_switch'?ref:null])
+    if(browser.writes.includes(action)&&recovering&&sent.has(signature))return fail('恢复时发现重复网页动作，请先核对结果')
+    await initialize()
+    if(!hide)hide=await show({owner:win,job,model:recipient,observe:false})
+    check()
+    const download=action==='web_download'
+    if(action==='web_upload'||download){
+      if(!(download?/下载|\bdownload\b/i:/上传|\bupload\b/i).test(instruction)||
+        /(?:不要|禁止|不许|别|无需)(?:自动|再)?(?:上传|下载)|(?:don't|do not|never) (?:upload|download)/i.test(instruction))
+        return fail('需要用户明确要求上传或下载')
+      const origin=webView.origin
+      file=await promptUser(async()=>{
+        const dialog=require('electron').dialog
+        if(download)return (await dialog.showSaveDialog(win,{title:'选择保存位置 · '+origin+' · 限新文档或图片'})).filePath
+        return (await dialog.showOpenDialog(win,{title:'选择交给 '+origin+' 的文件，网页可能立即上传',properties:['openFile']})).filePaths[0]
+      })
+      if(!file||afterPause)return fail('未确认文件传递，本轮未派发此动作')
+      try{browser.checkedFile(file,download)}catch(e){return fail(e.message)}
+    }
+    selected=view=frame=activeTitle=privilege=dragSource=clipboard=undefined
+    delete memory.window
+    const firstAttempt=!sent.has(signature)
+    if(browser.writes.includes(action))sent.add(signature)
+    const result=action==='web_wait'?
+      await sequence.waitFor(step,q=>call({action:'web_observe',query:q}),job.signal):
+      await call({action,url,ref,query,text,file,tab:webView?.tab,direction:step.direction})
+    if(result.uncertain)recovering=true
+    if(firstAttempt&&result.error&&result.dispatched===false)sent.delete(signature)
+    if(action==='web_screenshot'&&!result.error)
+      return present(result,perception.route(settings,model,false),query,true)
+    if(action!=='web_tabs')webView=result
+    return JSON.stringify(result)
+  }
   function dropSignature(){
     return JSON.stringify(['drop_file',dragSource.handle,dragSource.file,selected.handle])
   }
@@ -239,9 +329,9 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     }
     // No window has been authorized or touched. Allow the model to request
     // a fresh selection, never replay the proposed action or reuse an old ref.
-    const resumeInput=!selected&&level==='full'&&memory.window&&(action==='screenshot'||input.actions.includes(action))&&
+    const resumeInput=!selected&&level==='full'&&memory.window&&(['screenshot','ocr'].includes(action)||input.actions.includes(action))&&
       /继续|刚才|上一步|同一窗口|continue|same window/i.test(instruction)&&resolveWindow([memory.window],instruction).window
-    if(!selected&&!resumeInput&&!['select','switch','find_apps','search_start','displays'].includes(action)&&!(action==='observe'&&memory.window))
+    if(!selected&&!resumeInput&&!browser.actions.includes(action)&&!['select','switch','find_apps','search_start','displays'].includes(action)&&!(action==='observe'&&memory.window))
       throw Error('本轮尚未选窗，未执行任何操作。请调用 select 重新选窗授权，再使用新返回的控件引用。')
     let dispatched=false,newSignature
     function record(signature){
@@ -259,6 +349,10 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         afterPause=false
       }
       if(resumeInput)view=await select('',false,true)
+      if(browser.actions.includes(action)){
+        dispatched=browser.writes.includes(action)
+        return await managed(step)
+      }
       if(batchStep&&view?.popup&&!['select','switch','observe','wait'].includes(action))
         return JSON.stringify({error:'当前为弹窗，请先核实其用途，未派发操作',popup:true,dispatched:false})
       if(action==='displays'){
@@ -271,6 +365,21 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       }
       if(selected?.minimized&&!['window','select','switch','find_apps','search_start'].includes(action))
         return JSON.stringify({error:'目标已最小化，请先用 window restore 还原'})
+      if(['tabs','tab_switch','page'].includes(action)){
+        if(level!=='full'||!browser.browser(selected.app)||view?.popup||privilege==='administrator')
+          return JSON.stringify({error:'请在完全访问下选择普通权限的浏览器主窗口'})
+        frame=undefined
+        if(action==='tab_switch'){
+          const tab=view?.items?.find(i=>i.ref===ref&&i.actions.includes(action))
+          if(!tab)return JSON.stringify({error:'请先用 tabs 获取当前浏览器的标签引用'})
+          const signature=JSON.stringify([selected.handle,action,tab.name])
+          if(recovering&&sent.has(signature))return JSON.stringify({error:'先调用 tabs 核实当前标签，避免重复切换'})
+          record(signature)
+          dispatched=true
+        }
+        view=await call({action,query,ref})
+        return JSON.stringify({app:selected.app,window:activeTitle??selected.title,...view})
+      }
       if(action==='window'){
         if(level!=='full')return JSON.stringify({error:'窗口管理仅限完全访问'})
         try{sequence.validateLayout(step)}catch(e){return JSON.stringify({error:e.message,dispatched:false})}
@@ -350,9 +459,11 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         }
       }
       const coordinate=visual.actions.includes(action)||action==='drop_file'
-      if(action==='screenshot'||coordinate){
+      if(action==='screenshot'||action==='ocr'||coordinate){
         if(level!=='full')throw Error('截图及坐标操作仅限完全访问模式')
-        if(!model.input?.includes('image'))return JSON.stringify({error:'当前模型没有图片输入能力，请使用控件操作或切换视觉模型'})
+        const via=coordinate&&frame?frame.via:perception.route(settings,model,action==='ocr')
+        if(via==='disabled')return JSON.stringify({error:'仅控件模式已禁止截图、OCR 和坐标操作'})
+        const incremental=settings.incremental&&step.fullFrame!==true&&via==='image'&&frame?.via==='image'
         if(!['window','top_left','top_right','bottom_left','bottom_right'].includes(region))throw Error('截图区域无效')
         if(captures>=limits.images&&action!=='drop_file')throw Error('本轮截图已达上限')
         if(coordinate){
@@ -378,29 +489,23 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         }
         view={items:[]}
         frame=null
-        const {image,...shot}=await call(coordinate?{action,x,y,x2,y2,ref,sourceRef,direction,amount}:{action,region})
+        const shot=await call(coordinate?{action,x,y,x2,y2,ref,sourceRef,direction,amount,incremental}:{action:'screenshot',region,incremental})
         if(shot.retry){
           if(newSignature)sent.delete(newSignature)
           dispatched=false
           if(captures>=limits.images)return JSON.stringify({error:'截图已失效，未派发操作。本轮截图已达上限'})
           // The worker did not dispatch any input. Return a new frame in the
           // same turn so the model can locate the target again.
-          const {image:replacement,...next}=await call({action:'screenshot',region:shot.region||region})
-          if(!replacement)throw Error('未获得新截图')
-          frame=next
-          captures++
-          return {text:JSON.stringify({app:selected.app,window:activeTitle??selected.title,...next,dispatched:false,
-            hint:'画面已变，未执行操作。请根据此新图重新定位并使用新的 ref。'}),image:replacement}
+          const next=await call({action:'screenshot',region:shot.region||region})
+          return await present({...next,dispatched:false,retry:true,
+            hint:'画面已变，未执行操作。请根据此新图重新定位并使用新的 ref。'},via,query)
         }
         if(action==='drop_file'){
           if(!shot.dispatched)throw Error('未确认文件拖放')
           sent.add(dropSignature())
           return finishDrop()
         }
-        if(!image)throw Error('未获得目标截图')
-        frame=shot
-        captures++
-        return {text:JSON.stringify({app:selected.app,window:activeTitle??selected.title,...shot}),image}
+        return await present(shot,via,query)
       }
       frame=null
       if(input.actions.includes(action)){

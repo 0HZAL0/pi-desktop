@@ -106,6 +106,10 @@ const pluginStore=(()=>{
             ['long','长任务 · 30 分钟 / 240 步 / 48 张截图']
           ],'standard')
           duration.disabled=true
+          const vision=formSelect('视觉模式')
+          const transmission=formSelect('连续截图',[['delta','优先发送变化区域'],['full','每次发送完整截图']],'delta')
+          const visionHint=el('p','plugin-description')
+          vision.disabled=transmission.disabled=true
           admin.disabled=true
           const scope=el('strong','','电脑操作权限')
           const forget=button('unlink','解除当前窗口绑定',async()=>{
@@ -115,7 +119,8 @@ const pluginStore=(()=>{
           level.disabled=true
           box.append(scope,level,hint,el('strong','','管理员应用'),admin,adminHint,
             el('strong','','单轮电脑操作上限'),duration,
-            el('p','plugin-description','批量操作逐步计数，等待和暂停计入时长。长任务可能增加模型费用。'),forget)
+            el('p','plugin-description','批量操作逐步计数，等待和暂停计入时长。长任务可能增加模型费用。'),
+            el('strong','','视觉模式'),vision,visionHint,el('strong','','连续截图'),transmission,forget)
           const render=s=>{
             forget.hidden=!s.bound
             forget.disabled=item.active
@@ -123,6 +128,19 @@ const pluginStore=(()=>{
             level.value=s.level
             duration.value=s.duration||'standard'
             duration.disabled=item.active||s.mode===1
+            const settings=s.vision||{mode:'auto'}
+            const options=[['auto','自动 · 优先控件'],['controls','仅控件 · 禁止截图'],['vision','优先截图'],['ocr','本机 OCR · 只发送文字和位置']]
+            for(const m of s.visionModels||[])options.push(['helper:'+m.key,'视觉辅助 · '+m.label])
+            const choice=settings.mode==='helper'?'helper:'+settings.helper:settings.mode
+            if(!options.some(([key])=>key===choice))options.push([choice,'辅助模型已不可用，请重新选择'])
+            vision.setItems(options,choice)
+            vision.disabled=item.active||s.level!=='full'
+            transmission.value=settings.incremental===false?'full':'delta'
+            transmission.disabled=vision.disabled||!['auto','vision'].includes(settings.mode)
+            visionHint.textContent=vision.disabled?'截图及视觉操作需要完全访问。':
+              settings.mode==='helper'?'截图发给已授权的辅助模型，主模型只接收观察文字。请求分别计费。':
+              settings.mode==='controls'?'本轮不允许截图、OCR 和坐标操作。':
+              '主模型不支持图片时使用 Windows OCR。增量截图只用于主模型直接看图。可在提供商设置中添加支持图片的 Chat Completions 模型作为助手。'
             admin.value=s.admin||'off'
             admin.disabled=item.active||s.mode===1||s.level!=='full'||!s.adminAvailable
             adminHint.textContent=s.level!=='full'?'仅完全访问可使用管理员应用。':
@@ -133,6 +151,12 @@ const pluginStore=(()=>{
           }
           const loadLevel=()=>call('computerSettings').then(render).catch(e=>{hint.textContent=providerError(e)})
           void loadLevel()
+          vision.onchange=transmission.onchange=async()=>{
+            const [mode,helper]=vision.value.split(':')
+            vision.disabled=transmission.disabled=true
+            try{render(await call('setComputerVision',{mode,helper,incremental:transmission.value==='delta'}))}
+            catch(e){await loadLevel();message.textContent=providerError(e)}
+          }
           duration.onchange=async()=>{
             const value=duration.value
             duration.disabled=true

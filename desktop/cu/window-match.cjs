@@ -5,6 +5,7 @@ const aliases={
   calculatorapp:['计算器','calculator','calc'],calculator:['计算器','calc'],
   excel:['微软表格','microsoft excel'],winword:['word','microsoft word'],powerpnt:['powerpoint','ppt'],
   chrome:['谷歌浏览器','google chrome'],msedge:['edge','微软浏览器','microsoft edge'],
+  brave:['brave browser'],vivaldi:['vivaldi browser'],opera:['opera browser'],chromium:['chromium browser'],
   firefox:['火狐','火狐浏览器'],code:['vscode','vs code','visual studio code'],
   weixin:['微信','wechat'],wechat:['微信','weixin'],dingtalk:['钉钉'],
   feishu:['飞书','lark'],explorer:['文件资源管理器','资源管理器','file explorer'],
@@ -42,6 +43,12 @@ function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={})
   const text=normalize(instruction),hint=normalize(query)
   if(!text)return {}
   const named=windows.filter(w=>names(w.app).some(x=>contains(text,x)))
+  if(!named.length&&['浏览器','browser',''].includes(hint)&&/(?:浏览器|\bbrowser\b)/i.test(text)&&
+     !Object.keys(aliases).some(app=>names(app).some(x=>contains(text,x)))){
+    const browsers=windows.filter(w=>require('./web.cjs').browser(w.app))
+    if(browsers.length===1)return {window:browsers[0]}
+    return {choose:true}
+  }
   const requested=named.filter(w=>names(w.app).some(x=>contains(hint,x)))
   let candidates=requested.length?requested:named
   if(!candidates.length){

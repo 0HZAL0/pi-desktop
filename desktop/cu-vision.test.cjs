@@ -29,7 +29,7 @@ function session(level,windows,image=true){
         return {items:[]}
       }}
     },
-    show:async()=>()=>{},pick:async()=>windows[0],
+    show:async()=>()=>{},pick:async()=>windows[0],recognize:async()=>[{text:'正文',x:4,y:8,width:20,height:10}],
     locate:async key=>{calls.push({action:'launch',key});return w}
   })
   return {...chat,calls}
@@ -59,8 +59,14 @@ test('视觉能力按模型启用，归一坐标映射到当前帧，过期和�
   const plain=session('full',[w],false)
   try{
     await plain.run(select)
-    assert.match(await plain.run({action:'screenshot'}),/图片输入/)
-    assert.equal(plain.calls.length,2)
+    const result=JSON.parse(await plain.run({action:'screenshot'}))
+    assert.equal(result.via,'ocr')
+    assert.equal(result.image,undefined)
+    assert.equal(result.words[0].cx,14)
+    const next=JSON.parse(await plain.run({action:'click_at',ref:result.ref,x:14,y:13}))
+    assert.equal(next.via,'ocr')
+    assert.equal(next.image,undefined)
+    assert.equal(plain.calls.length,4)
   }finally{plain.stop()}
   const s=session('full',[w])
   try{
@@ -102,6 +108,32 @@ function fixture(){
   state.inputs=[]
   return {...vision(c,driver,PNG,()=>{},async()=>{},async(_,action,data)=>state.inputs.push([action,data])),state}
 }
+test('相同画面仅更新引用，换区、窗口移动和强制刷新均返回完整区域',async()=>{
+  const f=fixture()
+  const first=await f.screenshot(w)
+  const second=await f.screenshot(w,'window',true)
+  assert.deepEqual(second.delta,{baseRef:first.ref,unchanged:true})
+  assert.notEqual(second.ref,first.ref)
+  assert.equal(second.image,undefined)
+  assert.ok((await f.screenshot(w,'window',false)).image)
+  assert.ok((await f.screenshot(w,'bottom_right',true)).image)
+  f.state.moved=30
+  assert.ok((await f.screenshot(w,'bottom_right',true)).image)
+})
+test('变化框使用原区域相对坐标，不包含区域外像素，禁止跨进程或窗口复用',()=>{
+  const {changes}=require('./cu/vision.cjs')
+  const create=()=>({ref:'base',windowId:7n,pid:4,region:'bottom_right',left:100,top:60,width:100,height:60,
+    bounds:{x:0,y:0,width:200,height:120},pixels:{width:200,height:120,data:Buffer.alloc(200*120*4)}})
+  const a=create(),b=create()
+  b.pixels.data[0]=81
+  assert.equal(changes(a,b).unchanged,true)
+  b.pixels.data[(90*200+150)*4]=12
+  assert.deepEqual(changes(a,b),{baseRef:'base',x:26,y:6,width:49,height:49})
+  assert.equal(changes(a,{...b,pid:8}),undefined)
+  assert.equal(changes(a,{...b,windowId:3n}),undefined)
+  b.pixels.data.fill(255)
+  assert.equal(changes(a,b),undefined)
+})
 test('局部图拖拽换算两个端点与滚动方向，移动后不向新位置发送输入',async()=>{
   const f=fixture()
   const shot=await f.screenshot(w,'bottom_right')

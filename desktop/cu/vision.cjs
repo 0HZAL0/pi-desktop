@@ -19,6 +19,27 @@ function point(frame,x,y){
   return {x:x+frame.left,y:y+frame.top}
 }
 const actions=['click_at','double_click_at','right_click_at','drag','scroll_at']
+// A patch is always expressed in the previous region's pixel grid. Retain
+// full pixels locally for hit testing, even when no image is sent.
+function changes(old,shot){
+  if(!old||old.pid!==shot.pid||old.windowId!==shot.windowId||old.region!==shot.region||old.width!==shot.width||
+    old.height!==shot.height||old.pixels.width!==shot.pixels.width||old.pixels.height!==shot.pixels.height||
+    JSON.stringify(old.bounds)!==JSON.stringify(shot.bounds))return
+  const {width,height,left,top,pixels}=shot
+  let x0=width,y0=height,x1=-1,y1=-1
+  const a=old.pixels.data,b=pixels.data
+  for(let y=0;y<height;y++){
+    let i=((y+top)*pixels.width+left)*4
+    for(let x=0;x<width;x++,i+=4){
+      if(a[i]===b[i]&&a[i+1]===b[i+1]&&a[i+2]===b[i+2]&&a[i+3]===b[i+3])continue
+      x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=y
+    }
+  }
+  if(x1<0)return {baseRef:old.ref,unchanged:true}
+  const x=Math.max(0,x0-24),y=Math.max(0,y0-24)
+  const w=Math.min(width,x1+25)-x,h=Math.min(height,y1+25)-y
+  if(w*h<=width*height*0.65)return {baseRef:old.ref,x,y,width:w,height:h}
+}
 function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
   const session='pi-cu-'+randomUUID()
   let frame
@@ -39,20 +60,24 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
     const left=region.endsWith('right')?pixels.width-width:0
     const top=region.startsWith('bottom')?pixels.height-height:0
     await validate(w)
-    return {pixels,bounds,width,height,left,top,region,windowId,ref:randomUUID().slice(0,12)}
+    return {pixels,bounds,width,height,left,top,region,pid,windowId,ref:randomUUID().slice(0,12)}
   }
-  async function screenshot(w,region='window'){
+  async function screenshot(w,region='window',incremental=false,previous=frame){
     frame=null
     const shot=await capture(w,region)
     const {pixels,width,height,left,top,ref}=shot
-    const crop=new PNG({width,height})
-    PNG.bitblt(pixels,crop,left,top,width,height,0,0)
+    const delta=incremental?changes(previous,shot):undefined
+    const result={width,height,region,ref,...delta?{delta}:{}}
+    if(delta?.unchanged){frame=shot;return result}
+    const cw=delta?.width??width,ch=delta?.height??height
+    const crop=new PNG({width:cw,height:ch})
+    PNG.bitblt(pixels,crop,left+(delta?.x||0),top+(delta?.y||0),cw,ch,0,0)
     const data=PNG.sync.write(crop).toString('base64')
     if(data.length>6*1024*1024)throw Error('截图过大，请选择局部区域')
     frame=shot
-    return {width,height,region,ref,image:data}
+    return {...result,image:data}
   }
-  async function act(w,{action,x,y,x2,y2,direction,amount=1,ref,sourceRef}){
+  async function act(w,{action,x,y,x2,y2,direction,amount=1,ref,sourceRef,incremental}){
     const old=frame
     frame=null
     if(!old||old.windowId!==w.windowId||old.ref!==ref||(!actions.includes(action)&&action!=='drop_file'))
@@ -91,7 +116,7 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
       await interact(w,'pointerInput',[physical.x,physical.y,dest.x,dest.y,axis,ticks].map(Math.round).join(','))
       send({type:'pointer',point:{...dest,phase:axis?'move':'up'}})
       await delay(500)
-      return {dispatched:true,...await screenshot(w,old.region)}
+      return {dispatched:true,...await screenshot(w,old.region,incremental,old)}
     }
     send({type:'pointer',point:{...physical,phase:'click'}})
     // The pinned Windows driver consumes pixels in its latest window capture,
@@ -102,8 +127,8 @@ function vision(c,driver,PNG,send,validate,interact,beforeClick=()=>{}){
       count:action==='double_click_at'?2:1,button:action==='right_click_at'?c.ClickButton.Right:c.ClickButton.Left}))
     if(result.error||result.isError)throw Error('驱动未确认点击结果，请检查窗口，不要重放')
     await delay(350)
-    return {dispatched:true,...await screenshot(w,old.region)}
+    return {dispatched:true,...await screenshot(w,old.region,incremental,old)}
   }
   return {screenshot,act,invalidate(){frame=null}}
 }
-module.exports={vision,point,sameArea,actions}
+module.exports={vision,point,sameArea,changes,actions}

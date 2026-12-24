@@ -7,19 +7,22 @@ const guard=require(path.resolve('guard.cjs'))
 const send=data=>{if(process.connected)process.send(data,()=>{})}
 const {setTimeout:delay}=require('node:timers/promises')
 const admin=require('./admin.cjs')
+const web=require('./web.cjs')
+let managed
 const {validateLayout}=require('./sequence.cjs')
 let minutes,displayKeys=new Map()
 let watcher,root,scope,adminPolicy,timeout,wake,epoch=0,refresh=false,resumeQueued=false
 const lifetime=new AbortController()
 const bridges=new Map()
 let driver,unlock,helper,lines,rows,selected,busy=false,closed=false,visual,full
-function close(){
+async function close(){
   if(closed)return
   closed=true
   watcher?.dispose()
   lifetime.abort()
   for(const bridge of bridges.values())bridge.close()
   helper?.kill()
+  if(managed)await Promise.race([managed.close().catch(()=>{}),delay(2500)])
   unlock?.()
   process.exit()
 }
@@ -28,7 +31,7 @@ const script=String.raw`
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
-$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Layout.cs'){
+$sources=foreach($file in 'Window.cs','Input.cs','DragFile.cs','DesktopState.cs','Layout.cs','Browser.cs'){
   [IO.File]::ReadAllText([IO.Path]::Combine($env:PI_WINDOW_SOURCE,$file))
 }
 Add-Type -TypeDefinition ($sources -join [Environment]::NewLine) -ReferencedAssemblies @(
@@ -91,6 +94,7 @@ function pauseChanged(paused,reason){
   if(paused){
     epoch++
     displayKeys.clear()
+    managed?.invalidate()
     refresh=true
     visual?.invalidate()
     deadline(0)
@@ -110,6 +114,7 @@ async function ready(){
   if(watcher.paused)await new Promise(resolve=>{wake=resolve})
 }
 function guardDispatch(){
+  lifetime.signal.throwIfAborted()
   watcher.pump()
   if(watcher.paused||refresh)throw Error('已暂停，需要重新观察')
 }
@@ -198,10 +203,13 @@ async function rebind(next,transition,uncertain=false){
   return describe({...state,transition,uncertain,dispatched:uncertain?null:false})
 }
 async function dispatch(input){
-  if(input.action==='screenshot')return visual.screenshot(selected,input.region)
+  if(input.action==='screenshot')return visual.screenshot(selected,input.region,input.incremental)
   if(require('./vision.cjs').actions.includes(input.action)||input.action==='drop_file'&&input.x!==undefined)
     return visual.act(selected,input)
   visual.invalidate()
+  if(['tabs','tab_switch','page'].includes(input.action)&&
+     (selected.elevated||scope.popup||!web.browser(root.appName)))
+    return {items:[],error:'请先选中普通权限的浏览器主窗口',dispatched:false}
   if(input.action==='window'){
     validateLayout(input)
     const {operation,display=0,x=-1,y=-1,width=-1,height=-1}=input
@@ -214,7 +222,30 @@ async function run(input){
   if(!full&&!['list','bind','observe','click','fill','scroll'].includes(input.action))
     throw Error('仅完全访问允许此操作')
   await ready()
-  if(input.action==='list')return list()
+  if(web.actions.includes(input.action)){
+    if(!full)throw Error('网页操作仅限完全访问')
+    visual.invalidate()
+    selected=root=scope=rows=undefined
+    if(adminPolicy!=='turn'){
+      for(const bridge of bridges.values())bridge.close()
+      bridges.clear()
+    }
+    if(refresh){
+      refresh=false
+      return {error:'接管后旧引用已失效，请重新 web_observe',dispatched:false,items:[]}
+    }
+    if(!managed)managed=web.session(require(path.resolve('node_modules/playwright-core')).chromium,guardDispatch)
+    const result=await managed.run(input)
+    watcher.pump()
+    if(refresh||closed){
+      await ready()
+      refresh=false
+      managed.invalidate()
+      return {error:'用户已接管，请重新观察，不要重放',uncertain:!!result.dispatched,items:[]}
+    }
+    return result
+  }
+  if(input.action==='list'){managed?.invalidate();return list()}
   if(input.action==='displays'){
     const {displays}=await native({action:'displays'})
     displayKeys=new Map(displays.map(d=>[d.display,d.key]))
@@ -230,7 +261,7 @@ async function run(input){
   }
   if(!root)throw Error('没有已授权窗口')
   let attempted=false
-  const write=!['bind','observe','screenshot'].includes(input.action)&&!(input.action==='window'&&input.operation==='info')
+  const write=!['bind','observe','screenshot','tabs','page'].includes(input.action)&&!(input.action==='window'&&input.operation==='info')
   for(let attempt=0;attempt<3;attempt++){
     const start=epoch
     try{
