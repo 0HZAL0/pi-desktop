@@ -1,0 +1,4 @@
+{
+  "payload": "{\"published\":1798083722850,\"expires\":1800675722850,\"items\":[{\"id\":\"computer-use\",\"version\":\"0.1.4\",\"api\":1,\"arch\":\"x64\",\"name\":\"Computer Use\",\"publisher\":\"Pi Desktop\",\"minApp\":\"2.0.5\",\"maxApp\":\"2.99.99\",\"description\":\"查看网页、核对两个标签页，在独立的 Windows 测试文档中整理资料。\",\"permissions\":[\"读取指定网页\",\"网页截图与本机 OCR\",\"操作指定测试窗口\",\"保存专用浏览器资料\"],\"changes\":\"显示蓝色操作指针，核对网页来源和跨应用写入结果，画布撤销后不再返回旧结果。\",\"file\":\"computer-use-0.1.4-x64.piplug\",\"sha256\":\"e5fc2f575bc4defdae7a776a30e2b49e4010838a71b23bd08221413a8ed2c3a8\",\"size\":14598324,\"indexHash\":\"d22000120821df15145cb4fe4baa0fda9a67e30245cc562646fb02a3ac5d89ee\"}]}",
+  "signature": "nTexl93/iHO0P5oO3h3yk2p0DGUpWzWS70LuFRfWT7risfmt4iV6eFKeMqQQ59XqxDza4W0HxrjKa8QdF6hPAg=="
+}
