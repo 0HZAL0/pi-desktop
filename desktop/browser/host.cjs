@@ -22,13 +22,14 @@ function host(win){
         persistent:t.persistent,status:t.status,manual:t.manual,paused:t.paused,owner:!!t.owner,attention:t.attention,
         cursor:t.cursor,note:t.note,busy:t.busy,crashed:t.crashed}))})
   }
+  const annotations=require('./annotations.cjs').create(sync)
   function sync(){
     const t=tabs.get(selected)
-    const next=visible&&bounds&&t?.manual&&!t.busy&&!t.crashed?t.view:null
+    const next=visible&&bounds&&t?.manual&&!t.picking&&!t.busy&&!t.crashed?t.view:null
     if(win.isDestroyed())return
     if(attached&&attached!==next){
       win.contentView.removeChildView(attached)
-      if([...tabs.values()].some(x=>x.view===attached))park(attached)
+      if([...tabs.values()].some(x=>x.view===attached))park(attached,true)
     }
     if(next){
       if(next!==attached){
@@ -41,10 +42,10 @@ function host(win){
     emit()
   }
   // Keep detached tabs on a non-activating native surface for Chromium compositing.
-  function park(view){
+  function park(view,keep=false){
     staging??=new BaseWindow({show:false,focusable:false,skipTaskbar:true,width:1200,height:800})
     staging.contentView.addChildView(view)
-    view.setBounds({x:0,y:0,width:1200,height:800})
+    if(!keep)view.setBounds({x:0,y:0,width:1200,height:800})
   }
   function take(t,reason){
     t.version++
@@ -127,6 +128,12 @@ function host(win){
     const wc=view.webContents
     park(view)
     wc.setAudioMuted(true)
+    wc.on('before-input-event',(event,key)=>{
+      if(key.type==='keyDown'&&key.control&&key.shift&&key.code==='Period'&&attached===view){
+        event.preventDefault()
+        if(!key.isAutoRepeat)win.webContents.send('pi-event',{type:'ask-browser'})
+      }
+    })
     const t={id:randomUUID(),view,session:ses,profile:key,owner,persistent,manual:!owner,epoch:0,version:0,
       status:owner?'后台就绪':'手动浏览',errors:[],records:[]}
     tabs.set(t.id,t)
@@ -145,6 +152,11 @@ function host(win){
       if(!/^https?:/.test(url))e.preventDefault()
     })
     wc.on('did-start-navigation',(_,url,inPlace,main)=>{
+      if(main&&t.picking){
+        t.picking=t.pick=null
+        win.webContents.send('pi-event',{type:'ask-cancel',id:t.id})
+        sync()
+      }
       if(main){t.epoch++;t.prefix=t.frame=t.note=t.context=null;t.crashed=false}
     })
     wc.on('did-navigate',(_,url)=>{
@@ -163,7 +175,7 @@ function host(win){
     return t
   }
   async function execute(t,a,ctx){
-    if(t.manual||t.busy||t.paused)throw Error('标签正在使用或已暂停，请等待用户交还')
+    if(t.picking||t.manual||t.busy||t.paused)throw Error('标签正在使用或已暂停，请等待用户交还')
     const version=t.version
     t.cancelled=()=>!enabled||!ctx.valid()||stopped.has(ctx.run)||version!==t.version||!tabs.has(t.id)
     t.guard=()=>{if(t.cancelled())throw Error('操作已中止')}
@@ -208,6 +220,12 @@ function host(win){
     const key=ctx.run+':'+ctx.call
     if(calls.has(key))throw Error('请求已处理，请重新观察，禁止重复派发')
     calls.set(key,ctx.run)
+    if(a.action==='verify_annotation'){
+      if(!ctx.ids?.includes(a.ref))throw Error('仅可核实本轮已发送的标注')
+      const {image,...result}=await annotations.verify(a.ref,ctx.owner)
+      if(ctx.valid())win.webContents.send('pi-event',{type:'ask-result',owner:ctx.owner,result:{...result,image}})
+      return {...result,image:image?.split(',')[1]}
+    }
     const mine=[...tabs.values()].filter(t=>t.owner===ctx.owner)
     if(a.action==='tabs')return {tabs:mine.map(t=>({tab:t.id,status:t.status,origin:safe(t.view.webContents.getURL()),checkpoint:t.checkpoint}))}
     if(a.action==='open_many'){
@@ -236,6 +254,7 @@ function host(win){
       address(a.url)
       t=create(ctx.owner,false,mine.find(x=>!x.persistent&&!x.manual)?.profile)
     }else t=owned(a.tab||(mine.length===1?mine[0].id:null),ctx.owner)
+    if(t.picking)throw Error('用户正在标注，请等待')
     if(a.show&&!visible&&!t.manual){
       selected=t.id;visible=true;sync()
       if(a.action==='open'){
@@ -251,8 +270,16 @@ function host(win){
     }
     return {tab:t.id,...await execute(t,a,ctx)}
   }
-  async function ui(a,owner){
+  async function ui(a,owner,mode,folder){
     const t=tabs.get(a.id||selected)
+    if(a.op==='pick-end'){if(t)await annotations.end(t);return}
+    if(a.op.startsWith('pick-'))return annotations.ui(t,a,{owner,mode,folder})
+    if(a.op==='verify-note')return annotations.verify(a.ref,owner,!!a.refresh)
+    if(a.op==='drop-note'){
+      if(annotations.records.get(a.ref)?.owner===owner)annotations.records.delete(a.ref)
+      return
+    }
+    if(t?.picking&&a.op==='frame')return null
     switch(a.op){
       case 'new':selected=create(null,!!a.persistent).id;visible=true;break
       case 'show':visible=true;selected=t?.id||[...tabs.keys()].at(-1)||create(null,true).id;break

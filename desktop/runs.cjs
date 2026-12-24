@@ -86,7 +86,7 @@ function createPool(create,config){
       }
       if(current===r)emit({...event,chatId})
       else if(['done','failure','session-created'].includes(event.type)){
-        if(event.type!=='session-created')emit({type:'attachment-settled',id:chatId,failed:event.type==='failure'||(!event.aborted&&!!(event.failed||event.budgetError))})
+        if(event.type!=='session-created')emit({type:'attachment-settled',id:chatId,aborted:event.aborted,failed:event.type==='failure'||(!event.aborted&&!!(event.failed||event.budgetError))})
         emit({type:'library-changed'})
       }
     })

@@ -10,7 +10,7 @@
     <div class="wb-row wb-nav">
       <div class="wb-group"><button data-op="back"></button><button data-op="forward"></button><button data-op="refresh"></button></div>
       <label class="wb-address"><input aria-label="网址" placeholder="输入网址，按 Enter 访问" spellcheck="false"></label>
-      <button data-op="give"></button><button data-op="settings"></button>
+      <button data-op="ask"></button><button data-op="give"></button><button data-op="settings"></button>
     </div>
     <div class="wb-row wb-controls"><span></span>
       <button data-op="pause">暂停</button><button data-op="take">接管</button>
@@ -30,13 +30,13 @@
   document.body.append(panel)
   const $=s=>panel.querySelector(s),button=op=>$('[data-op="'+op+'"]')
   const screen=$('.wb-screen'),settings=$('.wb-settings'),url=$('input'),pic=$('.wb-picture'),img=$('img')
-  const glyphs={new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏'],hide:['panel-right-close','隐藏浏览器'],
+  const glyphs={ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏'],hide:['panel-right-close','隐藏浏览器'],
     back:['arrow-left','后退'],forward:['arrow-right','前进'],refresh:['rotate-cw','刷新'],settings:['ellipsis','浏览器设置'],give:['sparkles','交给模型']}
   function glyph(op,name,label){
     const b=button(op)
     b.ariaLabel=b.dataset.tip=label
     b.replaceChildren(icon(name))
-    if(op==='give')b.append(document.createTextNode(label))
+    if(op==='give'||op==='ask')b.append(document.createTextNode(label))
   }
   for(const [op,args] of Object.entries(glyphs))glyph(op,...args)
   $('.wb-address').prepend(icon('globe'))
@@ -50,6 +50,8 @@
   $('.wb-tabs').onwheel=e=>{if(e.deltaY){e.currentTarget.scrollLeft+=e.deltaY;e.preventDefault()}}
   let state={},tab,lastBounds,lastTabs,fetching=false
   function error(e){$('.wb-error').hidden=false;$('.wb-error').textContent=e.message.slice(0,180)}
+  const ask=window.piAsk=window.createBrowserAsk({panel,screen,current:()=>tab,error})
+  button('ask').dataset.tip='询问 Pi · Ctrl+Shift+.'
   const call=(op,extra={})=>window.pi.call('browser',{op,...extra}).catch(error)
   function layout(){
     const r=screen.getBoundingClientRect()
@@ -67,7 +69,7 @@
   document.addEventListener('toggle',layout,true)
   img.onload=layout
   async function frame(){
-    if(fetching||panel.hidden||!settings.hidden||!tab||tab.manual||tab.crashed)return
+    if(ask.active||fetching||panel.hidden||!settings.hidden||!tab||tab.manual||tab.crashed)return
     fetching=true
     const id=tab.id,src=await call('frame',{id})
     if(src&&id===tab?.id&&!tab.manual){img.src=src;img.hidden=false}
@@ -83,6 +85,7 @@
     toggle.dataset.tip=active?.status||'内置浏览器'
     toggle.querySelector('span').hidden=!active
     toggle.classList.toggle('attention',!!active?.attention)
+    if(ask.active&&(!s.visible||previous?.id!==tab?.id))void ask.exit()
     panel.hidden=!s.visible
     if(!tab||panel.hidden){lastTabs=null;layout();return}
     if(tab.id!==previous?.id||tab.manual!==previous.manual){
@@ -112,7 +115,7 @@
     if(document.activeElement!==url)displayURL()
     $('.wb-empty').hidden=!!tab.url||!tab.manual
     $('.wb-controls').hidden=!tab.owner
-    for(const el of panel.querySelectorAll('.wb-group button,input'))el.disabled=!tab.manual||tab.busy
+    for(const el of panel.querySelectorAll('.wb-group button,.wb-address input'))el.disabled=!tab.manual||tab.busy
     button('back').disabled||=!tab.back
     button('forward').disabled||=!tab.forward
     button('refresh').disabled||=!tab.url
@@ -120,6 +123,7 @@
     $('.wb-controls span').textContent=(tab.persistent?'持久':'临时')+' · '+tab.status
     button('pause').hidden=button('take').hidden=tab.manual
     button('pause').textContent=tab.paused?'继续':'暂停'
+    button('ask').disabled=!tab.url||!!tab.busy||!settings.hidden||![0,2].includes(chat?.mode)
     button('give').hidden=!tab.manual||!s.enabled||!tab.url
     if(tab.owner!==previous?.owner)glyph('give','sparkles',tab.owner?'交还':'交给模型')
     button('stop').hidden=!tab.owner
@@ -157,6 +161,9 @@
     const b=e.target.closest('button')
     if(!b)return
     const {op,id}=b.dataset
+    if(!op)return
+    if(op==='ask')return ask.toggle()
+    if(ask.active)await ask.exit()
     $('.wb-error').hidden=true
     if(op==='address'){url.focus();return}
     if(op==='full'){
@@ -183,6 +190,7 @@
     if(op==='settings'||op==='erase'){
       if(op==='erase')await call('erase')
       else settings.hidden=!settings.hidden
+      button('ask').disabled=!settings.hidden||!tab?.url||!!tab.busy||![0,2].includes(chat?.mode)
       button('settings').setAttribute('aria-pressed',String(!settings.hidden))
       screen.hidden=!settings.hidden
       layout()

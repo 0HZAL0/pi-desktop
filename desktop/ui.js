@@ -66,10 +66,11 @@ function update(){
   if(!busy&&!by('cu-progress').hidden)showComputerProgress(null)
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   article.classList.toggle('generating',busy)
-  const resume=pausedPoint&&!busy&&!input.value&&!files.length&&!slashMenu.tags.length
+  const hasNotes=!!window.piAsk?.pending().length
+  const resume=pausedPoint&&!hasNotes&&!busy&&!input.value&&!files.length&&!slashMenu.tags.length
   for(const b of document.querySelectorAll('.continue-task'))
     b.disabled=busy||submitting||continuing||!!chat?.unlinked||(!ready&&!b.hasAttribute('data-reconnect'))
-  by('send').disabled=!busy&&(!ready||submitting||continuing||chat?.unlinked||(!resume&&!input.value.trim()&&!files.length&&!slashMenu.optional))
+  by('send').disabled=!busy&&(!ready||submitting||continuing||chat?.unlinked||(!resume&&!hasNotes&&!input.value.trim()&&!files.length&&!slashMenu.optional))
   const stopping=busy&&slashMenu.mode()!=='btw'
   const glyph=stopping?'square':resume?'play':'arrow-up'
   if(by('send').dataset.glyph!==glyph){
@@ -614,7 +615,9 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     output?.cancel()
     live=status=null
     stream=''
+    await window.piAsk?.exit()
     ;({chat,models,model,info}=result)
+    window.piAsk?.draw()
     busy=!!result.running
     assistantUI.sync()
     const returning=document.body.classList.contains('active')&&!chat.title
@@ -2162,7 +2165,7 @@ window.pi.listen(async e=>{
   if(e.type==='cu-settings')return pluginStore.refreshSettings()
   if(e.type==='plugin-state'||e.type==='plugin-progress')return pluginStore.receive(e)
   if(e.type==='cu-lock')return by('cu-status')?.updateComputerLock?.(e.id)
-  if(e.type==='attachment-settled')return attachmentUI.recover(e.id,e.failed)
+  if(e.type==='attachment-settled'){void window.piAsk?.settle(e.id,e.failed||e.aborted);return attachmentUI.recover(e.id,e.failed)}
   if(e.chatId&&e.chatId!==chat?.id)return
   if(e.type==='cu-progress'){
     showComputerProgress(e.budget)
@@ -2251,6 +2254,7 @@ window.pi.listen(async e=>{
   if(e.type==='purged'){personal.purge(e.ids);return}
   if(e.type==='trash-changed'){refreshLibrary();return}
   if(e.type==='failure'){
+    void window.piAsk?.settle(chat.id,true)
     attachmentUI.recover(chat.id,true)
     const issue=chatError(e.error,{local:'PI_ENGINE_EXIT'})
     const inline=busy&&status?.isConnected
@@ -2301,6 +2305,7 @@ window.pi.listen(async e=>{
   }
   if(e.type==='answer-end'&&e.calls?.length&&!stream)live.remove()
   if(e.type==='done'){
+    void window.piAsk?.settle(chat.id,e.aborted||e.failed||e.budgetError)
     attachmentUI.recover(chat.id,!e.aborted&&(e.failed||e.budgetError))
     const owner=chat.id
     await finish(!e.failed&&!e.aborted&&!e.budgetError&&!e.skipThreshold)
@@ -2365,6 +2370,10 @@ async function continueTask(point=pausedPoint){
   finally{continuing=false;update()}
 }
 async function dispatchDraft(){
+  if(window.piAsk?.pending().length){
+    if(busy)return note('请等当前任务结束后再发送网页标注')
+    if(slashMenu.mode()||slashMenu.tags.length)return note('请单独发送网页标注或斜杠指令')
+  }
   const mode=slashMenu.mode(),tags=slashMenu.tags,owner=chat,draft=input.value
   if(!ready||submitting||!owner||slashMenu.guardSend())return
   if(mode==='goal'){
@@ -2376,7 +2385,7 @@ async function dispatchDraft(){
     return navigation.queue()
   }
   if(!mode&&!tags.length&&!owner.goal)return submit()
-  if(!draft.trim()&&!slashMenu.optional&&!files.length)return input.focus()
+  if(!draft.trim()&&!slashMenu.optional&&!files.length&&!window.piAsk?.pending().length)return input.focus()
   if(!model)return by('model').click()
   if(!attachmentUI.validate()||exceedsLimit(attachmentSize(files)))return
   if(mode&&!slashActions.available(mode))return note('当前会话不可使用该指令')
@@ -2421,7 +2430,10 @@ async function submit(replay,extra=[],instruction){
   const draftId=chat&&personal.key(chat)
   const draft=input.value
   const originalTags=slashMenu.tags
-  const raw=replay?.message??instruction??draft.trim()
+  const web=!replay&&window.piAsk?.prepare()
+  if(web?.ids.length)extra=[...extra,...web.parts]
+  if(!replay&&extra.length+files.length>32)return note('网页标注和附件合计最多 32 项')
+  const raw=replay?.message??[instruction??draft.trim(),web?.question].filter(Boolean).join('\n\n')
   if(!ready||(!raw&&!(replay?replay.images.length:files.length)))return
   const attachmentBytes=replay?.attachmentBytes??attachmentSize([...files,...extra])
   if(exceedsLimit(attachmentBytes))return
@@ -2465,12 +2477,14 @@ async function submit(replay,extra=[],instruction){
     if(!replay){attachmentUI.remember(owner,input.value,selected,originalTags);input.value='';files=[];slashMenu.restore();attachments()}
     bottom()
     motion.reveal(question,first?16:7,first?240:165)
-    request={message,images,title,attachmentBytes,attachmentLayout,owner}
+    request={message,images,title,attachmentBytes,attachmentLayout,owner,annotationIds:replay?.annotationIds??web?.ids}
+    if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)
-    if(r?.disposition==='handled'){output?.finish();attachmentUI.recover(owner,false);await finish()}
+    if(r?.disposition==='handled'){void window.piAsk?.settle(owner,false);output?.finish();attachmentUI.recover(owner,false);await finish()}
   }catch(e){
     output?.finish()
+    if(request?.annotationIds?.length)void window.piAsk.settle(owner,true)
     if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];slashMenu.restore(originalTags);attachments()}}
     busy=false;update();syncHistory()
     const reason=providerError(e)
