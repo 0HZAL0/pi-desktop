@@ -32,6 +32,22 @@ test('未确认写入通过检查点传递，保留操作名，丢弃原文与�
   assert.doesNotMatch(JSON.stringify(saved),/private|old/)
   assert.equal(tracker(saved).summary().pending,'fill')
 })
+test('大窗口历史精简旧控件树，保留最近两次观察、写入结果及原始记录',()=>{
+  const view={window:'report.txt',savedBytes:15,dispatched:true,items:Array.from({length:100},(_,i)=>
+    ({name:'field '+i,ref:'old'+i,value:'a'.repeat(100)}))}
+  const entry={role:'toolResult',toolName:'computer_use',content:[{type:'text',text:JSON.stringify(view)}]}
+  const history=Array(8).fill(entry)
+  const projected=compactFrames(history)
+  const old=JSON.parse(projected[0].content[0].text)
+  assert.equal(old.items,undefined)
+  assert.equal(old.savedBytes,15)
+  assert.equal(old.dispatched,true)
+  assert.equal(old.omittedControls,100)
+  assert.match(old.preview,/field 0/)
+  assert.deepEqual(projected.slice(-2),history.slice(-2))
+  assert.equal(JSON.parse(history[0].content[0].text).items.length,100)
+  assert.ok(JSON.stringify(projected).length<JSON.stringify(history).length/2)
+})
 test('历史截图只压缩模型上下文，保留最近增量的底图及其他工具图片',()=>{
   const frame=(delta=false,toolName='computer_use')=>({role:'toolResult',toolName,content:[
     {type:'text',text:JSON.stringify(delta?{delta:{x:2}}:{})},{type:'image',data:'png'}]})

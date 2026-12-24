@@ -136,7 +136,13 @@ async function check(){
     const bar=windows(owner).find(w=>!w.isVisible())
     assert.ok(bar&&!bar.isFocusable())
     const hint=()=>bar.webContents.executeJavaScript("document.getElementById('hint').textContent")
-    const action=()=>layer.webContents.executeJavaScript("document.getElementById('action').textContent")
+    async function action(expected){
+      for(let i=0;;i++){
+        const label=await layer.webContents.executeJavaScript("document.getElementById('action').textContent")
+        if(label===expected||i===50)return label
+        await delay(20)
+      }
+    }
     active.close.paused(true)
     const reason='请处理弹窗，完成后点继续'
     controls(true,reason)
@@ -144,7 +150,7 @@ async function check(){
     await delay(240)
     assert.equal(tones,1)
     assert.equal(await hint(),reason)
-    assert.equal(await action(),'已暂停')
+    assert.equal(await action('已暂停'),'已暂停')
     assert.ok(bar.isVisible()&&!bar.isFocused()&&bar.isAlwaysOnTop())
     const bottom=await layer.webContents.executeJavaScript("document.querySelector('aside').getBoundingClientRect().bottom")
     const rect=bar.getBounds(),area=primary.bounds
@@ -161,11 +167,11 @@ async function check(){
     controls(false,'')
     active.close.paused(false)
     assert.ok(!bar.isVisible()&&!active.job.signal.aborted)
-    assert.equal(await action(),'在操控电脑')
+    assert.equal(await action('在操控电脑'),'在操控电脑')
     for(const [state,label] of Object.entries({observe:'正在观察',background:'正在后台操作',thinking:'正在思考',
       foreground:'正在操控鼠标和键盘',waiting:'正在等待你操作完成',assist:'需要人工协助'})){
       active.close.activity(state)
-      assert.equal(await action(),label)
+      assert.equal(await action(label),label)
     }
     active.close.activity('paused')
     active.close.paused(true)

@@ -70,7 +70,7 @@ exports.setup=async dir=>{
         chunk({role:'assistant',content:text});chunk({},'stop');res.end('data: [DONE]\n\n');return
       }
       chunk({role:'assistant',content:'**Hello**'})
-      if(body.includes('slow')||process.env.PI_REVIEW_VERSION==='1.9'&&body.includes('后台验收'))return
+      if(JSON.stringify(lastRequest.messages.at(-1)?.content||'').includes('slow')||process.env.PI_REVIEW_VERSION==='1.9'&&body.includes('后台验收'))return
       setTimeout(()=>{chunk({content:' Pi'},'stop');res.end('data: [DONE]\n\n')},250)
     })
   })
@@ -217,7 +217,7 @@ exports.check=async win=>{
     await wait("!$('#quick-menu:popover-open') && !quickMenu.offsetHeight")
   }
   async function checkPickerWindow(id,y,wheel=false){
-    if(!await js(`(()=>{
+    await wait(`(()=>{
       const menu=quickMenu.getBoundingClientRect(),track=quickMenu.firstChild
       const rows=Array.from(track.children,row=>row.getBoundingClientRect())
       const visible=rows.filter(r=>r.top>=menu.top&&r.bottom<=menu.bottom)
@@ -236,7 +236,7 @@ exports.check=async win=>{
       return menu.top>=5&&menu.bottom<=innerHeight-5&&
         row.top>=menu.top&&row.bottom<=menu.bottom&&Math.abs(center-row.top-row.height/2)<1&&
         Math.abs(visible.at(-1).bottom-row.height/2-${y})<1
-    })()`))throw Error('Quick picker window or highlight mismatch for '+id)
+    })()`)
   }
   async function quickPick(id,index,cancel=false){
     const [x,y,height]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2),innerHeight]})()`)
@@ -1930,7 +1930,13 @@ exports.check=async win=>{
       await wait("!busy && !!$('.answer button')")
     }
     const originalChat=await js('chat.id')
-    if(instructions().length||lastRequest.tools?.length)throw Error('Non-empty default chat prompt or tools')
+    function chatMatches(persona=''){
+      const expected=[persona,require('./browser/tool.cjs').prompt,
+        '当前网页策略 auto。agent 策略使用 agent 并填写完整任务，direct 策略直接调用网页操作。'].filter(Boolean).join('\n')
+      return instructions().length===1&&instructions()[0]===expected&&
+        lastRequest.tools?.length===1&&lastRequest.tools[0].function.name==='browser_use'
+    }
+    if(!chatMatches())throw Error('Unexpected default chat prompt or tools')
     for(const label of ['创建分支','编辑回答','编辑消息','重新发送','重新生成']){
       await js(`article.querySelector('[aria-label="${label}"]').click()`)
       if(label.startsWith('编辑'))await js(`(()=>{
@@ -1955,14 +1961,14 @@ exports.check=async win=>{
     await wait("by('heading').textContent==='设置'")
     await js("modal.close();input.value='after change';submit()")
     await wait("!busy")
-    if(instructions().length!==1||instructions()[0]!=='chat-only')throw Error('Chat prompt not updated in existing session')
+    if(!chatMatches('chat-only'))throw Error('Chat prompt not updated in existing session')
     await js("settings();manageSystemPrompts()")
     await js("by('prompt-reset').click();by('prompt-save').click()")
     await wait("by('heading').textContent==='设置'")
     if(await js("call('systemPrompts').then(p=>p.entries[1].enabled)"))throw Error('Reset affected another mode')
     await js("modal.close();input.value='after reset';submit()")
     await wait("!busy")
-    if(instructions().length)throw Error('Old chat prompt still present after reset')
+    if(!chatMatches())throw Error('Old chat prompt still present after reset')
     await js("input.value='draft-A';by('assistant').click()")
     await wait("$('#assistant-menu:popover-open') && !$('#assistant svg.lucide-pencil')")
     await wait(`(()=>{
@@ -1985,7 +1991,7 @@ exports.check=async win=>{
     await wait("ready && !assistantUI.switching && assistantUI.current()?.name==='润色' && !input.value && !visibleChats().length")
     await js("input.value='for-editor';submit()")
     await wait("!busy && visibleChats().length===1")
-    if(instructions()[0]!=='editor'||lastRequest.messages.length!==2||lastRequest.tools?.length)throw Error('Assistant isolation')
+    if(!chatMatches('editor')||lastRequest.messages.length!==2)throw Error('Assistant isolation')
     await js("input.value='draft-B'")
     await quickPick('assistant',0,true)
     await wait("assistantUI.current()?.name==='润色' && input.value==='draft-B'")
@@ -2009,7 +2015,7 @@ exports.check=async win=>{
     await wait("!!$('#assistant-menu:popover-open')")
     await js("assistantUI.close();submit()")
     await wait("!busy")
-    if(instructions()[0]!=='changed')throw Error('Stale assistant prompt')
+    if(!chatMatches('changed'))throw Error('Stale assistant prompt')
     await js("call('browser',{op:'new',persistent:false})")
     await wait("!$('#pi-browser').hidden")
     await js("$('#pi-browser [data-op=settings]').click()")

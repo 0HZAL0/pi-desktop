@@ -22,7 +22,7 @@
     "test:cu-live": "node scripts/test-cu-live.cjs --scratch",
     "test:cu-files": "node scripts/test-cu-files.cjs --scratch",
     "test:cu-indicator": "electron scripts/test-cu-indicator.cjs",
-    "test:cu-pointer": "electron scripts/test-cu-pointer.cjs",
+    "test:cu-pointer": "electron scripts/test-cu-pointer.cjs --scratch",
     "plugins:dev": "node scripts/pack-cu.cjs",
     "test:context-ui": "node scripts/test-smoke-pipes.cjs && electron scripts/test-context-tools-ui.cjs --smoke && electron scripts/test-context-continuity-ui.cjs --smoke",
     "test:context-release": "node scripts/test-context-release.cjs",
@@ -52,7 +52,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.0.6",
+  "version": "2.1.0",
   "build": {
     "beforePack": "./scripts/build-cu-admin.cjs",
     "appId": "io.github.0hzal0.pi-desktop",

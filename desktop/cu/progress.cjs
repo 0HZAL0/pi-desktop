@@ -50,11 +50,30 @@ function tracker(previous){
 }
 // Keep complete recent frames and their deltas. Older calls retain their text and audit history.
 function compactFrames(messages){
-  let bases=0,images=0
+  let bases=0,images=0,trees=0,treeBytes=0
   const next=messages.slice()
   for(let i=messages.length-1;i>=0;i--){
-    const m=messages[i]
-    if(m.role!=='toolResult'||m.toolName!=='computer_use'||!Array.isArray(m.content)||!m.content.some(p=>p.type==='image'))continue
+    let m=messages[i]
+    if(m.role!=='toolResult'||m.toolName!=='computer_use'||!Array.isArray(m.content))continue
+    // UIA snapshots can each carry 100 controls. Preserve recent trees, but
+    // keep outcomes and a compact text preview instead of stale action refs.
+    for(const [index,part] of m.content.entries()){
+      if(part.type!=='text'||!part.text?.includes('"items"'))continue
+      let view
+      try{view=JSON.parse(part.text)}catch{continue}
+      if(!Array.isArray(view?.items)||!view.items.length||!view.window)continue
+      treeBytes+=Buffer.byteLength(part.text)
+      if(++trees<=2||treeBytes<=40000||part.text.length<1200)continue
+      const {items,...outcome}=view
+      const preview=items.map(v=>[v?.name,v?.value].filter(Boolean).join(' ')).filter(Boolean).join(' · ').slice(0,1200)
+      const text=JSON.stringify({...outcome,omittedControls:items.length,preview,
+        hint:[view.hint,'早期控件列表已精简，如需操作请重新观察。'].filter(Boolean).join(' ')})
+      if(text.length>=part.text.length)continue
+      const content=m.content.slice()
+      content[index]={...part,text}
+      next[i]=m={...m,content}
+    }
+    if(!m.content.some(p=>p.type==='image'))continue
     if(bases>=2||images>=12){
       next[i]={...m,content:m.content.map(p=>p.type==='image'?{type:'text',text:'早期截图已省略，请勿使用旧坐标。'}:p)}
       continue

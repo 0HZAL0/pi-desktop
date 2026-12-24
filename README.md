@@ -2,19 +2,21 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-## 下载 Pi Desktop v2.0.6
+## 下载 Pi Desktop v2.1.0
 
-> 源码版支持在普通聊天中操作 Windows 软件。启用 Computer Use 并在插件设置中选择「完全访问」后，可以说「通过开始菜单搜索 7-Zip」或「用 VS Code 打开指定文档，按 Ctrl+A 全选」。跨软件复制粘贴、文件拖放、扩展快捷键，管理员窗口授权、人工接管、弹窗恢复，批量动作、智能等待、长任务、窗口管理、多显示器操作，浏览器操作、本机 OCR、独立视觉辅助、增量截图，以及第四阶段的游戏与自绘窗口适配、持续键鼠、相对移动和连续画面观察均待统一测试。管理员应用默认关闭，需单独构建辅助程序并在插件中启用。前台操作会使用真实键鼠，复制会覆盖系统剪贴板，详见[使用范围与授权](docs/plugin-market.md)。下方 v2.0.6 下载尚未包含这些改动。
+Windows x64 可在插件市场安装并启用 Computer Use。在普通聊天或编程模式中点击输入框加号右侧的电脑图标，为当前对话开启电脑操作。右键图标可调整权限和应用规则。两个模式分别记忆设置。
 
-本版新增插件市场。Windows x64 用户可选装 Computer Use，在指定网页和独立测试窗口中使用 AI，操作时显示模型名、渐变边框和指针，连按两次 Esc 可停止。
+> 前台操作会使用真实键鼠，复制会覆盖系统剪贴板。可在聊天中暂停，双击 Esc 停止。管理员应用默认关闭，需要单独授权。详见[使用范围与授权](docs/plugin-market.md)。
+
+内置浏览器支持分屏查看、网页标注和后台任务。用「询问 Pi」选中网页元素并附上问题。网页操作权限与桌面电脑操作分开管理。
 
 | Windows 版本 | 下载 |
 | --- | --- |
-| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-x64.exe) |
-| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-arm64.exe) |
-| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Portable-x64.zip) |
+| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.1.0/Pi-Desktop-Setup-x64.exe) |
+| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.1.0/Pi-Desktop-Setup-arm64.exe) |
+| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.1.0/Pi-Desktop-Portable-x64.zip) |
 
-[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.6) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.1.0) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.1.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
 ARM64 安装版已核对归档内容与原生模块架构，尚未在 ARM64 真机上运行。便携版仅提供 x64。三份下载均未签名，升级前请分别备份配置和聊天记录。便携版请另行备份 Data 和 Workspace。
 
@@ -327,7 +329,7 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 | --- | --- | --- |
 | Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
 | Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
-| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.0.6/Pi-Desktop-Portable-x64.zip` |
+| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.1.0/Pi-Desktop-Portable-x64.zip` |
 
 ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 

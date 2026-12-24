@@ -48,7 +48,7 @@ test('显式文件名不匹配时，完全访问也不能复用记忆窗口或�
       calls.push(input.action)
       return [previous]
     }}),
-    pick:async()=>{calls.push('pick')},
+    show:async()=>()=>{},pick:async()=>{calls.push('pick')},
     registry:{discover:async()=>assert.fail('不应回退到应用搜索')},
     locate:async()=>assert.fail('不应启动空白窗口')
   })

@@ -73,9 +73,9 @@ test('文件路径必须来自本轮原文或本机选择器，另存为不可�
     await assert.rejects(prepare({action:'save_file'},'禁止直接保存',async()=>to),/明确要求/)
   }finally{fs.unlinkSync(from);fs.rmdirSync(dir)}
 })
-function mock(level='full',rejectDrag=false){
+function mock(level='full',rejectDrag=false,instruction='操作 VS Code'){
   const calls=[],memory={},w={app:'Code.exe',pid:10,title:'test',handle:'11',index:0}
-  const chat=createSession({level,instruction:'操作 VS Code',memory,model:{id:'demo',input:['image']},valid:()=>true,
+  const chat=createSession({level,instruction,memory,model:{id:'demo',input:['image']},valid:()=>true,
     open:async()=>'',begin:()=>new AbortController(),end(){}},{
     start:async({signal})=>({signal,close:async()=>{},run:async item=>{
       calls.push(item)
@@ -87,6 +87,19 @@ function mock(level='full',rejectDrag=false){
   })
   return {...chat,calls,memory}
 }
+test('本轮已指定路径，文件快捷键缺参时不弹窗或产生待核对写入',async()=>{
+  const s=mock('full',false,'操作 VS Code，打开 D:/source.txt 另存为 D:/copy.txt')
+  try{
+    await s.run({action:'select'})
+    for(const keys of ['Ctrl+O','Ctrl+Shift+S']){
+      const result=JSON.parse(await s.run({action:'hotkey',keys}))
+      assert.equal(result.dispatched,false)
+      assert.match(result.error,/path/)
+      assert.equal(s.checkpoint().pending,undefined)
+    }
+    assert.deepEqual(s.calls.map(c=>c.action),['list','bind'])
+  }finally{s.stop()}
+})
 test('拖动前目标区域变化时只刷新图像，不重放鼠标动作',async()=>{
   const s=mock('full',true)
   try{

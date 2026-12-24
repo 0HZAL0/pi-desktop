@@ -147,6 +147,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   }
   async function call(input){
     await untilResumed()
+    track.start(input.action)
     const result=await task.run({...input,target:'window'})
     check()
     if(result.uncertain)recovering=true
@@ -391,7 +392,6 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       if(response!==1){stop();throw Error('已取消恢复')}
       verify=undefined
     }
-    track.start(step.action)
     const result=await perform(step)
     const response=track.record(step,result,clean(selected?.app))
     verify=track.summary().pending
@@ -419,6 +419,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       try{mapped=input.parse(keys||text)}catch(e){return JSON.stringify({error:e.message})}
       keys=mapped.chord
       action=mapped.action
+      if(!path&&/[a-z]:[\\/]/i.test(instruction)&&['open_file','save_as'].includes(action))
+        return JSON.stringify({error:'本轮含文件路径，请改用 '+(action==='open_file'?'open_file':'save_file')+' 并用 path 传入用户指定的完整路径',dispatched:false})
       if(action==='switch'&&!query.trim())return JSON.stringify({error:'请用 switch 并指定用户点名的目标窗口，不会盲切前台'})
     }
     // No window has been authorized or touched. Allow the model to request

@@ -41,7 +41,7 @@ test('same window is rebound across turns without copying live refs or per-turn 
         }else{
           await s.run(edit)
           await s.run({...edit,ref:'ref3',text:'2'})
-          assert.equal(s.dialogs.length,level==='ask'?2:level==='turn'?i:0)
+          assert.equal(s.dialogs.length,level==='ask'?2:level==='turn'?2*i:0)
           if(i===1){
             s.recover()
             assert.match(await s.run({...edit,ref:'ref4'}),/resumed/)
@@ -85,6 +85,7 @@ test('a previous-turn edit before selection is never dispatched and permits fres
     assert.deepEqual(s.calls,[])
     await s.run({action:'select'})
     assert.match(await s.run(old),/过期/)
+    assert.equal(s.checkpoint().pending,undefined)
     assert.equal(s.dialogs.length,0)
     assert.deepEqual(s.calls,['list','bind'])
     await s.run({...old,ref:'ref2'})

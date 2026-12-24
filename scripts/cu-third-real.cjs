@@ -58,7 +58,7 @@ async function thirdParty(){
     dialog.showOpenDialog=dialog.showSaveDialog=async()=>{throw Error('未命中测试指定路径')}
     host.startWorker=async opts=>{
       const task=await original(opts)
-      let rows,app,previous
+      let rows,app,previous,editorRefs=new Set()
       return {...task,async run(input){
         const a=input.action
         if(a==='list'){rows=await task.run(input);app=null;return rows}
@@ -73,6 +73,7 @@ async function thirdParty(){
           !(a==='window'&&['focus','info'].includes(input.operation))){
           if(app!=='code')throw Error('禁止操作 7-Zip')
           if(turn===1&&a==='open_file'&&input.text===source&&!files.length)files.push('source')
+          else if(turn===2&&a==='focus_control'&&!typed&&editorRefs.has(input.ref)){}
           else if(turn===2&&a==='hotkey'&&input.text==='17+65'&&!typed){}
           else if(turn===2&&a==='type_text'&&!typed&&/^[ABC]\d{3}\|\d{2,4}\|\d{6}$/.test(input.text))typed=input.text
           else if(turn===2&&a==='save_file'&&input.text===output&&typed&&files.length===1)files.push('report')
@@ -85,11 +86,13 @@ async function thirdParty(){
               scale?Math.round(v*((i%2?shot.height:shot.width)-1)/1000):v)
             if(!inside(x,y)||a!=='scroll_at'&&(!inside(x2,y2)||y<88||y2<88))throw Error('不在编辑区')
             points.push([a,x,y,x2,y2,input.direction,input.amount])
-          }else throw Error('动作超出测试范围')
+          }else throw Error('动作超出测试范围 · '+a)
         }
         console.log('CU',app,a)
         const out=await task.run(input).catch(e=>{console.log('CU error',e.message.slice(0,120));throw e})
         if(out.retry)console.log('CU refresh',out.error)
+        editorRefs=new Set((out.items||[]).filter(item=>item.actions?.includes('focus_control')&&
+          ['Edit','Document'].includes(item.role)&&/source\.txt|SELECT-THIS-LINE|editor content|编辑器内容/i.test([item.name,item.value].join(' '))).map(item=>item.ref))
         actions.push(a)
         if(out.ref&&app==='code'&&(out.image||out.delta?.unchanged)){
           shot=out
@@ -126,7 +129,7 @@ async function thirdParty(){
       const report=fs.existsSync(output)?fs.readFileSync(output,'utf8'):null
       const sourceIntact=fs.readFileSync(source,'utf8')===content
       Object.assign(row,{orders,expected,report,sourceIntact,selection,scrolled,points,bound,actions,files})
-      row.verified=sourceIntact&&!row.picks&&!row.errors.length&&!row.approvals.length&&!row.failure&&
+      row.verified=row.finalText&&sourceIntact&&!row.picks&&!row.errors.length&&!row.approvals.length&&!row.failure&&
         (turn===1?row.calls.includes('search_start')&&bound.includes('seven')&&files.includes('source')&&selection&&scrolled&&row.images>=3&&
           [best.id,String(best.qty*best.price),serial].every(value=>row.reply.includes(value)):report===expected&&actions.includes('hotkey')&&files.includes('report'))
     }}

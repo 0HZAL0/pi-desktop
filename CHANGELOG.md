@@ -1,5 +1,13 @@
 # Pi Desktop 更新日志
 
+## [v2.1.0](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.1.0) · Windows x64 与 ARM64
+
+- Windows x64 可从插件市场安装 Computer Use。点击输入框的电脑图标切换当前会话，右键打开设置。普通聊天和编程模式分别记忆授权，支持按应用限制访问。
+- 可查找并启动软件、还原窗口、读取控件和截图、使用快捷键、拖放文件及跨软件复制粘贴。后台优先使用控件，前台输入可能使用真实键鼠。管理员窗口需单独授权。
+- 长任务根据操作进展检测循环，结果不明的写入需复核。顶部提示条显示运行状态，支持暂停、交还和双击 Esc 停止。
+- 新增内置浏览器、分屏、独立任务和「询问 Pi」网页标注。网站权限单独管理，登录等敏感步骤可由用户接管。
+- 提供 x64 和 ARM64 安装版、x64 便携版及 SHA256SUMS.txt。安装包未签名，升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。
+
 ## [v2.0.6](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.0.6) · Windows x64 与 ARM64
 
 提供 [x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-x64.exe)、[ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Setup-arm64.exe)、[x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/Pi-Desktop-Portable-x64.zip) 和 [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.0.6/SHA256SUMS.txt)。三份文件均未签名。升级前请备份。便携版请保留 Data 和 Workspace，只替换 App 目录。

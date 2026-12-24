@@ -1,4 +1,4 @@
-// Explicit opt-in. The loopback fixture relays unmodified chat bodies to the configured gateway.
+// Isolate the project and restrict the provider tool list to CU in both modes.
 // No fabricated tool calls. Only approve actions against our own disposable WinForms process.
 const {app,dialog,BrowserWindow}=require('electron')
 const {spawn}=require('node:child_process')
@@ -9,6 +9,8 @@ if(!url||!key||!['--smoke','--live','--scratch'].every(f=>process.argv.includes(
 delete process.env.CUSTOM_LLM_API_KEY
 const models=['gpt-6.2-sol','deepseek-v4.1-flash-1214','gemini-4-helium']
 const only=process.argv.find(arg=>arg.startsWith('--model='))?.slice(8)
+const mode=process.argv.includes('--coding')?2:0
+let project
 const third=process.argv.includes('--third-party')
 const visual=third||process.argv.includes('--visual')
 const cross=process.argv.includes('--cross')
@@ -27,18 +29,27 @@ const log=path.resolve('dist','cu-chat-'+crypto.randomUUID()+'.jsonl')
 console.log(log)
 smoke.setup=async dir=>{
   await setup(dir)
+  if(mode===2){project=path.join(dir,'cu-project');fs.mkdirSync(project)}
   const file=path.join(dir,'models.json'),config=JSON.parse(fs.readFileSync(file))
   config.providers.fixture.models.push(...models.map(id=>({id,name:id,input:visual?['text','image']:['text'],contextWindow:65536,maxTokens:4096})))
   fs.writeFileSync(file,JSON.stringify(config))
   fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({retry:{enabled:false}}))
 }
-let row,child,record='',target
+let row,child,record='',target,frames
 const pools=require('../desktop/runs.cjs'),create=pools.createPool
 let pool
-pools.createPool=(...args)=>pool=create(...args)
+pools.createPool=(...args)=>{
+  if(mode===2&&project){
+    const p=args[1].library.projectsByMode[2]
+    if(!p.folders.includes(project))p.folders.push(project)
+    p.projectMeta[project]={title:'CU 测试项目'}
+  }
+  return pool=create(...args)
+}
 smoke.onRequest=async(body,res)=>{
   const current=row
   try{
+    if(body.tools)body.tools=body.tools.filter(t=>t.function.name==='computer_use')
     if(!current||current.model!==body.model||++current.requests>(cross||third?16:9)||body.tools?.some(t=>t.function.name!=='computer_use'))throw Error('unexpected request')
     if(cross)console.log('REQUEST',current.model,current.requests)
     current.exposed=body.tools?.some(t=>t.function.name==='computer_use')||false
@@ -50,8 +61,13 @@ smoke.onRequest=async(body,res)=>{
         try{result=JSON.parse(last.content)}catch{}
         if(result?.error||result?.stoppedAt)console.log('TOOL',String(result.error||result.reason).replaceAll(key,'[redacted]').slice(0,140))
       }
-      const images=body.messages.flatMap(m=>Array.isArray(m.content)?m.content.filter(t=>t.type==='image_url'&&t.image_url?.url?.startsWith('data:image/png;base64,')):[]).length
-      current.images=Math.max(current.images||0,images)
+      // History compaction keeps only two recent base frames in a request.
+      // Verify distinct images actually delivered across the whole turn.
+      for(const m of body.messages)if(Array.isArray(m.content)){
+        for(const part of m.content)if(part.type==='image_url'&&part.image_url?.url?.startsWith('data:image/png;base64,'))
+          frames.add(crypto.createHash('sha256').update(part.image_url.url).digest('hex'))
+      }
+      const images=current.images=frames.size
       console.log('REQUEST',current.model,current.turn,current.requests,images)
     }
     if(process.argv.includes('--interrupt')&&current.turn===2&&!current.injected&&record.includes('Applied 蓝天 426')){
@@ -129,17 +145,20 @@ smoke.check=async win=>{
     await a.pluginList(true)
     for(const op of ['install','enable'])await a.pluginAction({id:'computer-use',op})
     for(const model of models.filter(id=>!only||id===only)){
-      await js('openChat(null,0)')
+      await js('openChat(null,'+mode+','+JSON.stringify(project||null)+')')
       await js('chooseModel(models.find(m=>m.id==='+JSON.stringify(model)+'))')
-      if(await js('model.id')!==model||await js('chat.mode')!==0)throw Error('wrong model or mode')
-      await a.setComputerEnabled({id:await js('chat.id'),on:true})
+      if(await js('model.id')!==model||await js('chat.mode')!==mode||mode===2&&await js('chat.folder')!==project)throw Error('wrong model or mode')
+      await js("by('computer-tool').click()")
+      for(let i=0;i<50&&!(await a.computerSettings()).enabled;i++)await wait(100)
+      if(!(await a.computerSettings()).enabled)throw Error('CU toggle failed')
       if(process.argv.includes('--full')){
-        if(!await js("by('permission').hidden"))throw Error('Unexpected chat permission selector')
+        if(!mode&&!await js("by('permission').hidden"))throw Error('Unexpected chat permission selector')
         if((await a.computerSettings()).level!=='full'){
           await js("computerUI.settings()")
           const pick="document.querySelector('.cu-settings .segments [value=full]')"
           for(let n=0;n<80&&!await js('!!'+pick);n++)await wait(100)
           await js("(()=>{const s="+pick+";s.click()})()")
+          for(let n=0;n<40&&!await js('confirmation.open');n++)await wait(100)
           await js("document.querySelector('#confirm-enter').click()")
           await js("modal.close()")
         }
@@ -155,7 +174,8 @@ smoke.check=async win=>{
       for(const [i,prompt] of (editors?.questions||questions).entries()){
         await editors?.setTurn(i+1)
         const start=Date.now()
-        row={model,turn:i+1,prompt,started:new Date().toISOString(),level:(await a.computerSettings()).level,requests:0,status:[],ids:[],approvals:[],picks:0}
+        frames=new Set()
+        row={mode,model,turn:i+1,prompt,started:new Date().toISOString(),level:(await a.computerSettings()).level,requests:0,status:[],ids:[],approvals:[],picks:0}
         console.log('RUN',model,row.turn)
         await js('input.value='+JSON.stringify(prompt)+';void submit()')
         const seen=new Set()
@@ -178,6 +198,9 @@ smoke.check=async win=>{
           if(typeof args?.params!=='string')return args?.action
           try{return JSON.parse(args.params).action}catch{return 'invalid'}
         })
+        const final=messages.findLast(m=>m.role==='assistant')
+        row.stopReason=final?.stopReason
+        row.finalText=!!final?.content?.some(p=>p.type==='text'&&p.text?.trim())
         row.reply=parts.filter(p=>p.type==='text').map(p=>p.text).join('').slice(-450)
         row.errors=messages.filter(m=>m.role==='toolResult'&&m.tool?.error).map(m=>m.tool.output?.slice(0,150))
         row.events=record.trim().split(/\r?\n/).slice(1)
