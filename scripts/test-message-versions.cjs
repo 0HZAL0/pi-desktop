@@ -1,0 +1,102 @@
+const {app,ipcMain}=require('electron')
+const assert=require('node:assert/strict'),path=require('node:path')
+const {setTimeout:delay}=require('node:timers/promises')
+if(!process.argv.includes('--smoke'))throw Error('仅允许隔离配置和本地模拟模型')
+const smoke=require('../desktop/smoke.cjs')
+const requests=[]
+let rejectNext=false,failNext=false
+const handle=ipcMain.handle.bind(ipcMain)
+ipcMain.handle=(channel,fn)=>handle(channel,(e,action,...args)=>{
+  if(channel==='pi'&&action==='prompt'&&rejectNext){rejectNext=false;throw Error('模拟派发前失败')}
+  return fn(e,action,...args)
+})
+smoke.onRequest=(r,res)=>{
+  requests.push(r)
+  if(!failNext)return
+  failNext=false
+  res.writeHead(401,{'content-type':'application/json'})
+  res.end(JSON.stringify({error:{message:'模拟服务拒绝',code:'invalid_api_key'}}))
+  return true
+}
+smoke.check=async win=>{
+  const wc=win.webContents,js=s=>wc.executeJavaScript(s)
+  wc.on('console-message',e=>{if(e.level==='error')console.log(e.message,e.lineNumber)})
+  const wait=async s=>{
+    for(let i=0;i<200;i++){if(await js(s))return;await delay(60)}
+    throw Error('timeout '+s)
+  }
+  const done=()=>wait("ready&&!busy&&!opening&&!submitting&&!$('.message-editor')")
+  const click=async label=>{await js("article.querySelector('button[aria-label="+label+"]:enabled').click()");await done()}
+  const send=async s=>{await js("input.value="+JSON.stringify(s)+";submit()");await done()}
+  const edit=async (label,text)=>{
+    await js("article.querySelector('button[aria-label="+label+"]').click();{const f=$('.message-editor textarea');f.value="+JSON.stringify(text)+";f.oninput();f.form.requestSubmit()}")
+    await done()
+  }
+  const questions=()=>js("Array.from(article.querySelectorAll('.question'),q=>q.textContent)")
+  try{
+    assert.match(path.basename(app.getPath('userData')),/^pi-test-/)
+    await wait("typeof ready!=='undefined'&&ready&&model?.provider==='fixture'")
+    for(const mode of [0,2]){
+      await js("openChat(null,"+mode+",info.root)")
+      await send('问题甲');await send('问题乙')
+      const owner=await js('chat.id'),size=await js('info.library.chats.length')
+      const count=requests.length
+      const billed=()=>js("call('contextStats',chat.id).then(s=>s.rows.filter(r=>r.kind==='assistant').length)")
+      const prior=await billed()
+      await js("input.value='草稿';input.dispatchEvent(new Event('input'))")
+      await edit('编辑回答','手动回答')
+      assert.equal(requests.length,count)
+      assert.equal(await billed(),prior)
+      assert.ok(await js("call('search','手动回答').then(rows=>rows.some(([id])=>id===chat.id))"))
+      assert.deepEqual(await questions(),['问题甲'])
+      await send('再问')
+      assert.match(JSON.stringify(requests.at(-1)),/手动回答/)
+      await click('上一版回答')
+      assert.deepEqual(await questions(),['问题甲','问题乙'])
+      assert.ok(await js("call('search','手动回答').then(rows=>!rows.some(([id])=>id===chat.id))"))
+      await js("input.value='保留草稿';input.dispatchEvent(new Event('input'));chooseModel(models.find(m=>m.id==='alternate'))")
+      await click('重新生成')
+      assert.equal(await js('input.value'),'保留草稿')
+      assert.equal(requests.at(-1).model,'alternate')
+      if(mode===2)assert.match(JSON.stringify(requests.at(-1).messages),/coding assistant running inside pi/)
+      assert.equal(requests.length,count+2)
+      assert.doesNotMatch(JSON.stringify(requests.at(-1)),/问题乙|手动回答|再问|pi-desktop.message-version/)
+      assert.deepEqual(await questions(),['问题甲'])
+      await click('上一版回答')
+      assert.deepEqual(await questions(),['问题甲','再问'])
+      await js('openChat(chat.id)')
+      assert.deepEqual(await questions(),['问题甲','再问'])
+      await click('上一版回答')
+      await edit('编辑消息','新问题')
+      assert.deepEqual(await questions(),['新问题'])
+      await click('上一版问题')
+      assert.deepEqual(await questions(),['问题甲','问题乙'])
+      await click('重新发送')
+      assert.equal(await js('chat.id'),owner)
+      assert.equal(await js('info.library.chats.length'),size)
+      assert.deepEqual(await questions(),['问题甲'])
+      rejectNext=true
+      await click('重新发送')
+      assert.equal(rejectNext,false)
+      assert.deepEqual(await questions(),['问题甲'])
+      await click('上一版回答')
+      assert.equal(await js("$('.final-answer .version-count').textContent"),'3 / 4')
+      assert.equal(await billed(),prior+4)
+      failNext=true
+      await click('重新生成')
+      assert.equal(failNext,false)
+      assert.ok(await js("!!$('.request-error')"))
+      await click('上一版回答')
+      assert.ok(await js("!!$('.complete-answer')"))
+      await click('创建分支')
+      assert.equal(await js('chat.parentChat'),owner)
+      assert.equal(await js("!!$('.version-count')"),false)
+      console.log('PASS mode',mode,'versions, model, context, drafts, rejection recovery, explicit branch')
+    }
+    app.exit(0)
+  }catch(e){
+    console.error(e,await js("({ready,busy,opening,text:article.innerText.slice(-450),notice:by('notice').innerText})"))
+    app.exit(1)
+  }
+}
+require('../desktop/main.cjs')

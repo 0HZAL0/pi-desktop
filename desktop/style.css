@@ -398,6 +398,11 @@ article>:nth-last-child(1 of .user-actions,.complete-answer).complete-answer>.me
 .message-actions:is(:hover,:has(:focus-visible))>*{opacity:1;pointer-events:auto}
 .message-actions svg{width:16px;height:16px}
 .message-actions button:hover{color:var(--ink)}
+.message-actions .message-versions{display:inline-flex;align-items:center;opacity:1;pointer-events:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.message-versions button{padding-inline:4px}
+.message-versions button:disabled{opacity:.35}
+.message-versions .version-count{font-size:12px;cursor:default}
+.actions-locked .message-versions{pointer-events:none}
 article .progress-answer>:last-child,.final-answer>:has(+.message-actions){margin-bottom:0}
 article .progress-answer:empty{display:none}
 .actions-locked .message-actions button:not(.copy-message){display:none}

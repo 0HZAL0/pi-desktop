@@ -36,6 +36,7 @@ if(isMainThread){
   const {findMostRecentSession,loadEntriesFromFile}=require('../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js')
   const {marked}=require('marked')
   const attachments=require('./attachment-record.cjs')
+  const versions=require('./message-versions.cjs')
   const {join,split}=require('./ux-rules.js')
   const cache=new Map()
   let cachedChars=0
@@ -58,14 +59,16 @@ if(isMainThread){
     // Follow Pi's active branch backwards without opening or rewriting the session.
     const entries=loadEntriesFromFile(file)
     const byId=new Map(entries.map(e=>[e.id,e]))
-    const texts=[]
+    const texts=[],edits=new Map()
     let chars=0
     for(let e=entries.at(-1);e&&byId.delete(e.id);e=byId.get(e.parentId)){
+      if(versions.edited(e)&&!edits.has(e.targetId))edits.set(e.targetId,e.replacement?.content)
       if(e.type!=='message')continue
       const m=e.message
       if(m?.role!=='user'&&m?.role!=='assistant')continue
-      const text=typeof m.content==='string'?m.content:
-        m.content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
+      const content=edits.get(e.id)??m.content
+      const text=typeof content==='string'?content:
+        content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
       if(!text)continue
       const layout=m.role==='user'&&attachments.read(e,byId.get(e.parentId))
       const body=layout?.plain!=null?join(layout.plain,split(text,layout).items):

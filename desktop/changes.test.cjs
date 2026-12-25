@@ -55,6 +55,17 @@ test('pre-execution denial, session grants, revocation and project containment',
   m.cancel()
   await assert.rejects(job)
 })
+test('重试历史写入即使在完全权限下也要单次确认，保留只读限制',async t=>{
+  const {manager:m,chat:c,events}=setup(t)
+  const e={id:'retry',name:'write',input:{path:'sample.md',content:'new'}}
+  m.setPolicy(c,'full')
+  const job=m.authorize(c,e,false,true)
+  assert.equal(events.at(-1).recheck,true)
+  m.answer({id:e.id,choice:'session'})
+  await assert.rejects(job,/未授权/)
+  m.setPolicy(c,'read')
+  await assert.rejects(m.authorize(c,e,false,true),/只读/)
+})
 test('command diff, whole turn conflict precheck and inverse checkpoints',async t=>{
   const {manager:m,chat:c,file}=setup(t)
   const b=file+'.b',d=file+'.d'

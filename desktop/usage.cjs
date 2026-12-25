@@ -103,12 +103,15 @@ function history(messages){
 }
 function entriesFor(data,c){
   const entries=transcript(data,c)
+  const versions=require('./message-versions.cjs'),edits=new Map()
   const map=new Map(entries.filter(e=>e.id).map(e=>[e.id,e]))
   const branch=[]
   let e=entries.at(-1)
   while(e?.id&&map.delete(e.id)){
+    if(versions.edited(e)&&!edits.has(e.targetId))edits.set(e.targetId,e.replacement?.content)
     if(e.type==='message'){
       const m={...e.message,entryId:e.id}
+      if(m.role==='assistant'&&edits.has(e.id))m.content=edits.get(e.id)
       const layout=require('./attachment-record.cjs').read(e,map.get(e.parentId))
       if(layout)m.attachmentLayout=layout
       branch.push(m)
@@ -119,7 +122,9 @@ function entriesFor(data,c){
       ...(e.details?.desktop?.version===1?{entryId:e.id,restorable:true}:{})})
     e=map.get(e.parentId)
   }
-  return branch.reverse()
+  branch.reverse()
+  versions.decorate(entries,branch,c.fallbacks)
+  return branch
 }
 function openUsage(data,library,root,providers,identity=folder=>folder){
   const db=new DatabaseSync(path.join(data,'usage.sqlite'))

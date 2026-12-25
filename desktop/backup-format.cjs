@@ -67,14 +67,18 @@ function readable(data,format){
     const title=chat.title.replace(/[\r\n]+/g,' ')
     chunks.push(html?'<h1>'+esc(title)+'</h1>':(md?'# ':'')+title)
     const byId=new Map(chat.entries.map(e=>[e.id,e]))
-    for(const entry of chat.entries){
+    const versions=require('./message-versions.cjs')
+    const path=chat.entries.some(versions.marker)?versions.pathOf(chat.entries):chat.entries
+    const edits=new Map(path.filter(versions.edited).map(e=>[e.targetId,e.replacement?.content]))
+    for(const entry of path){
       const m=entry.message
       if(!m)continue
       const role=m.role==='assistant'?(assistantName({name:m.modelName,id:m.model})||'助手'):
         ({user:'用户',toolResult:'工具结果'})[m.role]||m.role
       const label=String(role).replace(/[\r\n]+/g,' ')
       chunks.push(html?'<h3>'+esc(label)+'</h3>':md?'### '+esc(label).replace(/[\\*_`\[\]]/g,'\\$&'):label)
-      for(const p of Array.isArray(m.content)?m.content:[{text:m.content}]){
+      const content=edits.get(entry.id)??m.content
+      for(const p of Array.isArray(content)?content:[{text:content}]){
         if(p.type==='image'){
           const src=/^image\/(png|jpeg|webp|gif)$/.test(p.mimeType)?'data:'+p.mimeType+';base64,'+p.data:''
           chunks.push(src&&html?'<img alt="附件" src="'+esc(src).replaceAll('"','&quot;')+'">':src&&md?'![附件]('+src+')':'[图片]')

@@ -160,7 +160,7 @@ function changes({data,library,save,send,storage,identity}){
     for(const id of active.keys())try{finish(id)}catch{send({type:'checkpoint-error'})}
     turn=null
   }
-  async function authorize(c,e,manual=false){
+  async function authorize(c,e,manual=false,recheck=false){
     if(c?.mode!==2||!turn||turn.chat!==c.id)throw Error('会话没有写入权限')
     const level=policy(c),command=e.name==='bash'
     if(level==='read')throw Error('当前会话设为只读，已拒绝修改或命令')
@@ -169,15 +169,15 @@ function changes({data,library,save,send,storage,identity}){
     let file
     if(!command)file=resolve(root,e.input.path)
     const scope=command?'bash':e.name
-    if(!manual&&level!=='full'&&!(level==='edit'&&!command)&&!grants.has(scope)){
+    if(!manual&&(recheck||level!=='full'&&!(level==='edit'&&!command)&&!grants.has(scope))){
       const preview=command?e.input.command:e.name==='write'?e.input.content:JSON.stringify(e.input.edits??{oldText:e.input.oldText,newText:e.input.newText},null,2)
       const answer=await new Promise(resolve=>{
         pending.set(e.id,resolve)
-        send({type:'approval',id:e.id,tool:e.name,folder:root,path:file,preview:sanitize(preview)})
+        send({type:'approval',id:e.id,tool:e.name,folder:root,path:file,preview:sanitize(preview),recheck})
       })
       pending.delete(e.id)
-      if(!['once','session'].includes(answer)||rev!==revision||turn!==item||policy(c)!==level)throw Error('未授权执行')
-      if(answer==='session')grants.add(scope)
+      if(!['once','session'].includes(answer)||recheck&&answer!=='once'||rev!==revision||turn!==item||policy(c)!==level)throw Error('未授权执行')
+      if(answer==='session'&&!recheck)grants.add(scope)
     }
     const lock=key(c)
     if(locks.has(lock))throw Error('该项目正在修改，请稍后再试')

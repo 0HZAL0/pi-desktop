@@ -41,12 +41,14 @@ function parse(text){
 // Omitted replacement bodies may themselves contain attachment bytes. Keep
 // the suppression of the original message on that exact branch.
 // Keep all surviving branch links without rewriting the source session.
-function withoutDerived(entries){
+function withoutDerived(entries,keepAnswerEdits){
   const parents=new Map(),out=[]
   const isExcerpt=require('./context-tools.cjs').excerptCheck(entries)
   for(const e of entries){
     const parent=parents.has(e.parentId)?parents.get(e.parentId):e.parentId
-    if(e.type==='context_edit'&&!isExcerpt(e))
+    if(e.type==='context_edit'&&keepAnswerEdits?.has(e.id))
+      out.push(parent===e.parentId?e:{...e,parentId:parent})
+    else if(e.type==='context_edit'&&!isExcerpt(e))
       out.push({type:e.type,id:e.id,parentId:parent,timestamp:e.timestamp,targetId:e.targetId,replacement:null})
     else if(e.type==='context_edit'||e.type==='compaction'||e.type==='custom'&&e.customType===type)
       parents.set(e.id,parent)

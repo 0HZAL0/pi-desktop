@@ -77,12 +77,13 @@ const changeUI=(()=>{
     const head=el('strong','',resource?'允许本次工具请求？':e.tool==='bash'?'允许运行命令？':e.tool==='edit'?'允许编辑文件？':'允许写入文件？')
     const details=el('div','approval-folder',e.folder)
     const action=el('pre','',e.preview)
+    if(e.recheck)head.textContent='历史操作可能已生效，请核对后再执行'
     const footer=el('div','tool-actions')
     panel.append(head,details)
     if(e.path)panel.append(el('bdi','',e.path))
-    panel.append(action,el('small','',resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    panel.append(action,el('small','',e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
     for(const [value,text] of [['deny','拒绝'],['session','本会话允许'],['once','本次允许']]){
-      if(resource&&value==='session')continue
+      if((resource||e.recheck)&&value==='session')continue
       const b=button(null,text,async()=>{
         for(const n of footer.children)n.disabled=true
         try{await call('approve',{id:e.id,choice:value});panel.remove()}

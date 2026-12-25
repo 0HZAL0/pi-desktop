@@ -1860,9 +1860,50 @@ function locateMessage(query,hit){
   if(hit)note('当前会话中未找到这条消息')
   else bottom()
 }
+async function changeVersion(operation,anchor){
+  if(!ready||busy||opening||submitting||insights.working||chat.unlinked)return
+  const sending=operation.action==='retry'||operation.action==='edit'&&operation.role==='user'
+  if(sending&&!model)return note('请先选择模型')
+  if(sending&&assistantUI.missing())return assistantUI.show()
+  const source=chat
+  const questions=[...article.querySelectorAll('.question')]
+  const index=questions.findLastIndex(q=>q===anchor||anchor&&q.compareDocumentPosition(anchor)&Node.DOCUMENT_POSITION_FOLLOWING)
+  const top=questions[index]?.getBoundingClientRect().top
+  opening=true;ready=false;update()
+  let result
+  try{
+    const request={...operation,id:source.id}
+    result=await call('messageVersion',request)
+    if(result.confirm){
+      if(!await ask('retryTools',source.title)||chat!==source)return
+      result=await call('messageVersion',{...request,confirmed:true})
+    }
+    if(result.chat?.id!==source.id||chat!==source)throw Error('会话已切换')
+    output?.cancel();live=status=null;stream=''
+    ;({chat,model,models,info}=result)
+    note();showModel()
+    render(result.messages,false)
+    const q=article.querySelectorAll('.question')[index]
+    if(q&&top!=null){
+      feed.scrollTop+=q.getBoundingClientRect().top-top
+      motion.reveal(operation.role==='assistant'?q.nextElementSibling?.nextElementSibling||q:q,3,155)
+    }
+    insights.refresh()
+  }catch(e){
+    opening=false
+    await openChat(source.id,source.mode,source.folder,true,false)
+    fail(e)
+    return
+  }finally{opening=false;ready=true;update()}
+  if(result.replay)await submit(result.replay)
+  return result
+}
 async function branchMessage(m,action,text,images,attachmentLayout){
   if(!ready||busy||opening||chat.unlinked)return
-  if((action==='retry'||m.role==='user')&&!model)return note('请先选择模型')
+  if(action==='retry'||action==='edit'){
+    const anchor=[...article.querySelectorAll('[data-entry]')].find(n=>n.dataset.entry===m.entryId)
+    return changeVersion({role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text,images,attachmentLayout},anchor)
+  }
   opening=true;ready=false;update()
   let result
   try{
@@ -1870,11 +1911,6 @@ async function branchMessage(m,action,text,images,attachmentLayout){
   }catch(e){ready=true;fail(e);return}
   finally{opening=false;update()}
   await openChat(result.id,chat.mode,chat.folder,true)
-  if(!ready||chat.id!==result.id)return
-  if(result.replay){
-    if(!model)return note('请先选择模型，再从原会话重试')
-    await submit(result.replay)
-  }
 }
 function editMessage(n,bar,m,text){
   if(!ready||busy||chat.unlinked)return
@@ -1890,7 +1926,7 @@ function editMessage(n,bar,m,text){
   }
   const cancel=button(null,'取消',close),save=button(null,user?'发送':'保存')
   cancel.type='button';save.type='submit';save.classList.add('primary')
-  footer.append(el('span','','将在新分支中'+(user?'发送':'保存')),cancel,save)
+  footer.append(el('span','','原版本会保留'),cancel,save)
   form.append(field,footer)
   const send=user?sentAttachments.editor(m,text,form,field,save):()=>branchMessage(m,'edit',field.value)
   form.onsubmit=e=>{e.preventDefault();if(!save.disabled)send()}
@@ -1958,6 +1994,23 @@ function copyMessage(text,label){
 function messageActions(n,m,text){
   const user=m.role==='user'
   const bar=el('div','message-actions'+(user?' user-actions':''))
+  if(m.entryId)bar.dataset.entry=m.entryId
+  for(const v of m.versions||[]){
+    const pager=el('span','message-versions')
+    const label=v.role==='user'?'问题':'回答'
+    function arrow(step){
+      const b=button(step<0?'chevron-left':'chevron-right','',()=>changeVersion({
+        action:'switch',role:v.role,user:v.user,version:v.version,step
+      },bar))
+      b.disabled=v.at+step<0||v.at+step>=v.count
+      b.ariaLabel=(step<0?'上一版':'下一版')+label
+      return b
+    }
+    const count=el('span','version-count',(v.at+1)+' / '+v.count)
+    count.dataset.tip=[label+'版本',m.model,m.timestamp&&new Date(m.timestamp).toLocaleString()].filter(Boolean).join(' · ')
+    pager.append(arrow(-1),count,arrow(1))
+    bar.append(pager)
+  }
   function add(glyph,label,fn){
     const b=button(glyph,'',fn)
     b.ariaLabel=label;bar.append(b)
@@ -2337,13 +2390,13 @@ async function continueTask(point=pausedPoint){
   if(assistantUI.missing())return assistantUI.show()
   const source=chat
   continuing=true;update()
+  let versionToken
   try{
     if(!point.latest){
       if(!await ask('continueBranch',source.title)||chat!==source||busy||opening)return
-      const branch=await call('messageBranch',{id:source.id,entryId:point.id,action:'continue'})
-      if(chat!==source||busy||opening)return
-      await openChat(branch.id,source.mode,source.folder)
-      if(!ready||chat.id!==branch.id)return
+      const result=await changeVersion({entryId:point.id,action:'continue',confirmed:true})
+      if(!result||!ready||chat.id!==source.id)return
+      versionToken=result.versionToken
     }
     const owner=chat.id
     startStream(assistantUI.current()?.name||assistantName(model))
@@ -2351,11 +2404,16 @@ async function continueTask(point=pausedPoint){
       busy=submitting=true;update();note()
       article.append(live,status)
       insights.start();bottom()
-      await call('prompt',{owner,resumeId:point.id,cuMotion:features.enabled('motion')})
+      await call('prompt',{owner,resumeId:point.id,versionToken,cuMotion:features.enabled('motion')})
     }catch(e){
       output?.cancel()
       live.remove();status.remove()
       busy=false
+      if(versionToken){
+        submitting=false
+        await openChat(owner,chat.mode,chat.folder,true,false)
+        return fail(e)
+      }
       const error=errorDisclosure(chatError(e,{local:'PI_SEND_FAILED'}))
       error.append(continueButton(()=>continueTask({...point,latest:true})))
       note(error)
@@ -2474,6 +2532,7 @@ async function submit(replay,extra=[],instruction){
     motion.reveal(question,first?16:7,first?240:165)
     request={message,images,title,cuMotion:features.enabled('motion'),attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>!f.unit||f.chosen?.size===f.rows?.length).map(f=>f.path).filter(Boolean),annotationIds:replay?.annotationIds??web?.ids}
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
+    if(replay?.versionToken)request.versionToken=replay.versionToken
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)
     if(r?.disposition==='handled'){void window.piAsk?.settle(owner,false);output?.finish();attachmentUI.recover(owner,false);await finish()}
@@ -2482,6 +2541,11 @@ async function submit(replay,extra=[],instruction){
     if(request?.annotationIds?.length)void window.piAsk.settle(owner,true)
     if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];slashMenu.restore(originalTags);attachments()}}
     busy=false;update();syncHistory()
+    if(replay?.versionToken){
+      submitting=false
+      await openChat(owner,chat.mode,chat.folder,true,false)
+      return fail(e)
+    }
     const reason=providerError(e)
     const unsaved=!originalTitle&&!info.library.chats.some(c=>c.id===owner)
     const budgetFailure=/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)

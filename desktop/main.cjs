@@ -188,6 +188,8 @@ const reminders=alerts.reminders({
   }
 })
 const historyBackup=require('./backup-chats.cjs')
+const versions=require('./message-versions.cjs')
+const switchingVersions=new Set()
 const backups=require('./backups.cjs').createBackups({
   library,root,data,portable,storage:safeStorage,version:appVersion,providers,updater,catalog,toneFile,save,
   busy:()=>[...windows.values()].some(r=>r.busy()),
@@ -269,6 +271,13 @@ function createRuntime(win,initialId,deliver){
   let liveText='',failed=false,queue={steering:[],followUp:[]},editingQueue=false
   const journal=require('./queue.cjs').journal(library,save,id=>id===writingId&&!cancelled)
   const external=new Map()
+  let preparedVersion
+  function releaseVersion(){
+    if(preparedVersion){
+      switchingVersions.delete(preparedVersion.chat)
+      preparedVersion=null
+    }
+  }
   let confirmation
   function decideContext(accepted=false){
     if(!confirmation)return
@@ -421,6 +430,7 @@ function createRuntime(win,initialId,deliver){
     }).finally(()=>clearTimeout(timer))
   }
   function stop(reason='Pi 已断开'){
+    releaseVersion()
     cuMemory={}
     cuJob?.abort()
     sideJob?.abort()
@@ -578,6 +588,7 @@ function createRuntime(win,initialId,deliver){
     const {system,automated=false}=state
     const b=generation.budget
     if(state.computerEnabled)b.computer=true
+    if(state.revisit)b.revisit='当前正在重试历史消息，工作区与外部操作没有回滚。先读取当前文件、重新观察窗口和网页，核实之前的执行结果。不要重复已完成的操作，发送、付款、删除、提交等结果不明时先请用户核实。'
     b.webReport=!!state.webReport
     b.webStrategy=browser.strategy()
     const managed=require('./context-policy.cjs').managed({...b,automated})
@@ -599,8 +610,8 @@ function createRuntime(win,initialId,deliver){
     state.paused=b.paused
     state.contextKey=!automated&&b.continuity?require('./context-rollout.cjs').fingerprint(fallback?state.target:activeModel,b):null
     const pendingCost=extra??(limits.estimate(state.message)+(state.images?.length??0)*2048+16)
+    const systemCost=limits.estimate(system||'')+limits.estimate(b.revisit||'')
     function assess(){
-      const systemCost=limits.estimate(system||'')
       if(stats.overhead==null)return limits.assessInput(b,stats.tokens,pendingCost,systemCost)
       const overhead=stats.overhead+(generation.params?limits.estimatePayload(generation.params):0)
       return limits.assessInput(b,Math.max(stats.tokens,(stats.projected??0)+overhead+systemCost),pendingCost,systemCost+overhead)
@@ -610,7 +621,7 @@ function createRuntime(win,initialId,deliver){
     if(result.status==='history'&&!fallback&&require('./context-tools.cjs').enabled(previewPolicy)){
       // Only a fully measured reversible projection can relieve this rejection.
       // Attachment previews have no runId and never arm a later dispatch.
-      const preview=await promptControl('context-preview',{...b,pendingUser,policy:previewPolicy.policy,fixed:pendingCost+limits.estimate(system||''),nativePrompt:system===null,
+      const preview=await promptControl('context-preview',{...b,pendingUser,policy:previewPolicy.policy,fixed:pendingCost+systemCost,nativePrompt:system===null,
         paramsCost:generation.params?limits.estimatePayload(generation.params):0})
       if(preview?.revision===stats.revision&&Number.isSafeInteger(preview.input)&&preview.input>=result.fixed&&
         preview.input<result.input&&preview.input+b.reserve<=b.limit){
@@ -678,6 +689,7 @@ function createRuntime(win,initialId,deliver){
     if(saved.length<=live.length&&saved.every((m,i)=>m.role===live[i].role&&m.timestamp===live[i].timestamp)){
       for(let i=0;i<saved.length;i++){
         live[i].entryId=saved[i].entryId
+        if(saved[i].versions)live[i].versions=saved[i].versions
         if(saved[i].attachmentLayout)live[i].attachmentLayout=saved[i].attachmentLayout
       }
     }
@@ -760,12 +772,15 @@ function createRuntime(win,initialId,deliver){
     const id=c.mode===2&&library.projectsByMode[2].projectMeta[c.folder]?.pythonId
     return portable.environment(id||undefined)
   }
-  function start(chat,custom){
+  function start(chat,custom,preparing){
     stop()
     portable?.check(chat.folder)
     const dir=path.join(data,'sessions',chat.id)
     const saved=fs.existsSync(dir)&&historyBackup.sessionFile(data,chat)
-    if(saved)require('./context-recovery.cjs').parse(fs.readFileSync(saved,'utf8'))
+    if(saved){
+      const entries=require('./context-recovery.cjs').parse(fs.readFileSync(saved,'utf8'))
+      if(!preparing&&![...windows.values()].some(r=>r.writing(chat.id)))versions.recover(saved,entries)
+    }
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
     if(chat.mode!==2)args.push('--no-context-files','--system-prompt','','--append-system-prompt','')
@@ -819,9 +834,15 @@ function createRuntime(win,initialId,deliver){
         const finish=result=>{if(proc===p&&p.connected)p.send({type:'resource-result',id:msg.id,...result},()=>{})}
         if(!valid())return finish({error:'当前任务无权使用浏览器'})
         state.blocked=true
+        if(state.revisit&&['click','fill','select','type','key','check','drag','double_click','right_click','attach_files','drop_files','invoke','answer_dialog'].includes(msg.input?.action)&&
+          !state.observedTabs?.has(msg.input.tab))return finish({error:'历史任务重试，请先执行 observe 或 screenshot 核对结果，再指定返回的 tab 操作'})
         browser.request(msg.input,{...webContext(),valid,owner,ids:state.annotationIds,run:msg.runId,call:msg.call})
           .then(r=>{
             if(!valid())return finish({error:'任务已结束'})
+            if(state.revisit&&['observe','screenshot','accessibility'].includes(msg.input?.action)){
+              const result=JSON.parse(r.text)
+              if(result.tab&&!result.error&&result.ok!==false)(state.observedTabs??=new Set()).add(result.tab)
+            }
             if(state.computerEnabled){
               const result=JSON.parse(r.text)
               if(result.error||result.uncertain||result.ok===false)state.webFailure=true
@@ -845,7 +866,7 @@ function createRuntime(win,initialId,deliver){
           cuMemory={rev:cuRevision(),owner:current.id,model:activeModel,level:state.cuLevel}
         const owner=current,primary=activeModel
         state.computer??=require('./cu/chat.cjs').createSession({
-          memory:cuMemory,previous:state.resume?library.cuPoints?.[current.id]:undefined,level:state.cuLevel,instruction:state.cuInstruction,
+          memory:cuMemory,previous:state.resume&&!state.revisit?library.cuPoints?.[current.id]:undefined,level:state.cuLevel,instruction:state.cuInstruction,
           vision:state.cuVision,describeImage:args=>cuVision.describe({...args,choice:state.cuVision.helper,primary,providers,
             request:(url,options)=>net.fetch(url,options),valid:()=>valid()&&current===owner&&primary===activeModel,
             usage:(target,usage)=>{
@@ -900,7 +921,7 @@ function createRuntime(win,initialId,deliver){
           if(proc===p&&p.connected)p.send({id:msg.id,type:'authorization',prompt:value},()=>{})
         }
         if(!writingId||cancelled)answer('当前没有已授权的任务')
-        else edits.authorize(current,msg).then(answer,e=>answer(e.message))
+        else edits.authorize(current,msg,false,retry?.recheckWrites).then(answer,e=>answer(e.message))
       }
       if(proc===p&&msg?.type==='public-summary'&&writingId){
         summaryStart??=Date.now()
@@ -1007,6 +1028,13 @@ function createRuntime(win,initialId,deliver){
       pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
   let syncPlan,sideJob,cuJob
   const cuRoot=()=>pluginMarket().open(computerId)
+  function checkReplay(replay){
+    const {items}=require('./ux-rules.js').split(replay.message,replay.attachmentLayout)
+    const size=replay.images.reduce((n,p)=>n+Buffer.byteLength(p.data,'base64'),0)+items.reduce((n,f)=>n+Buffer.byteLength(f.body),0)
+    if(size>attachmentLimit().bytes)throw Error('附件超过当前大小限制')
+    if(replay.images.length&&!activeModel.input?.includes('image'))throw Error('当前模型不支持图片')
+    replay.attachmentBytes=size
+  }
   const actions={
     browser:arg=>browser.ui(arg,[0,2].includes(mode())?current?.id:null,mode(),mode()===2&&current?.folder!==root&&!unlinked(current?.folder)?current?.folder:null,webContext()),
     ...resourceActions,
@@ -1670,7 +1698,11 @@ function createRuntime(win,initialId,deliver){
       const stats=await fs.promises.stat(last.folder).catch(()=>null)
       return stats?.isDirectory()?last:{unavailable:true}
     },
-    async open({id,mode,folder,remember=true,resume,slotFolder,assistantId,navigate}){
+    async open({id,mode,folder,remember=true,resume,slotFolder,assistantId,navigate},preparing=false){
+      if(!preparing){
+        releaseVersion()
+        if(switchingVersions.has(id||resume))throw Error('此会话正在切换消息版本，请稍后再试')
+      }
       if(benchBusy)throw Error('工作台正在操作文件')
       if(compressing)throw Error('正在压缩上下文')
       if(id){
@@ -1713,7 +1745,7 @@ function createRuntime(win,initialId,deliver){
       edits.inheritPolicy(current)
       const custom=await providers.runtime()
       activeModel=null
-      start(current,custom)
+      start(current,custom,preparing)
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
       piSessionId=state.sessionId
       await promptControl('compaction-policy',nativeCompact())
@@ -1758,7 +1790,10 @@ function createRuntime(win,initialId,deliver){
       if(portable&&current.mode===2&&!portable.hasBash())warning+=' 内置 Git Bash 缺少文件，仍可读写文件。请从便携版压缩包恢复完整的 App 文件夹。'
       return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
-    async prompt({message,images,title,attachmentBytes=0,attachmentLayout,resumeId,annotationIds,webFiles,webReport,cuMotion},automated=false,onDispatch){
+    async prompt({message,images,title,attachmentBytes=0,attachmentLayout,resumeId,annotationIds,webFiles,webReport,cuMotion,versionToken},automated=false,onDispatch){
+      const version=preparedVersion
+      if(versionToken!==version?.id||version&&version.chat!==current.id||!version&&switchingVersions.has(current.id))
+        throw Error('消息版本已变化，请重新打开会话')
       if(benchBusy)throw Error("工作台正在操作文件")
       if(unlinked(current.folder))throw Error('请先关联项目目录')
       const limit=attachmentLimit()
@@ -1777,6 +1812,7 @@ function createRuntime(win,initialId,deliver){
       edits.begin(current)
       journal.hold(current.id)
       writingId=current.id
+      releaseVersion()
       cancelled=false
       reply=null
       try{
@@ -1795,6 +1831,8 @@ function createRuntime(win,initialId,deliver){
         const state={automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),fallbackAttempted:false,
           target:!automated&&mode()===0&&modelInfo(generation.fallback)}
         if(computerEnabled&&!resume)state.cuInstruction=require('./ux-rules.js').split(message,attachmentLayout).question
+        state.revisit=!!version
+        state.recheckWrites=!!version?.risk
         retry=state
         await preflight(generation,state)
         if(cancelled)throw Error('本轮已停止')
@@ -1966,25 +2004,57 @@ function createRuntime(win,initialId,deliver){
       try{changeChat(entry,{folder,sessionPermission:undefined})}catch(e){fs.unlinkSync(file);throw e}
       if(current?.id===id)stale=true
     },
+    async messageVersion(operation){
+      const {id,action,entryId}=operation
+      const entry=findChat(id)
+      if(current!==entry||stale||unlinked(entry.folder)||benchBusy||journal.busy(id)||switchingVersions.has(id)||
+        [...windows.values()].some(r=>r.writing(id)))throw Error('请等待会话空闲并重新打开后再试')
+      if(action==='continue'&&!continuation.decorate(entry,counters.entriesFor(data,entry)).some(m=>m.resumePoint?.id===entryId&&!m.resumePoint.latest))
+        throw Error('中断记录已变化，请重新打开会话')
+      const file=historyBackup.sessionFile(data,entry)
+      if(!file)throw Error('未找到会话记录')
+      const entries=require('./context-recovery.cjs').parse(fs.readFileSync(file,'utf8'))
+      const {rows,replay,risk}=versions.plan(entries,operation,entry.fallbacks)
+      if((replay||action==='continue')&&!activeModel)throw Error('请先选择模型')
+      if(replay)checkReplay(replay)
+      if(risk&&!operation.confirmed)return {confirm:true}
+      const token=rows[0].id
+      switchingVersions.add(id)
+      try{
+        ledger.ingest(entry)
+        stop()
+        stale=true
+        versions.append(file,entries,rows)
+        for(const [other,r] of windows)if(other!==win)r.invalidate(id)
+        const result=await actions.open({id,remember:false},true)
+        if(replay||action==='continue'){
+          if(!activeModel)throw Error('模型不可用，未发送')
+          preparedVersion={id:token,chat:id,risk}
+          if(replay)replay.versionToken=token
+        }
+        return {...result,replay,versionToken:token}
+      }catch(error){
+        releaseVersion()
+        stale=true
+        throw error
+      }finally{
+        if(!preparedVersion){
+          switchingVersions.delete(id)
+          broadcast({type:'library-changed',reload:id},win)
+        }
+      }
+    },
     branch(id,operation){
       const entry=findChat(id)
-      if([...windows.values()].some(r=>r.writing(id)))throw Error('请等待回复完成后再创建分支')
+      if(switchingVersions.has(id)||[...windows.values()].some(r=>r.writing(id)))throw Error('请等待回复完成后再创建分支')
       let snapshot
+      if(operation&&!['branch','restore-context'].includes(operation.action))throw Error('请使用当前会话的消息操作')
       if(operation){
         if(current?.id!==id||stale||unlinked(entry.folder))throw Error('请重新打开已关联的会话')
-        if(operation.action==='continue'){
-          const rows=continuation.decorate(entry,counters.entriesFor(data,entry))
-          if(!rows.some(m=>m.resumePoint?.id===operation.entryId))throw Error('中断记录已变化，请重新打开会话')
-        }
         snapshot=require('./message-branch.cjs')(historyBackup.transcript(data,entry),operation)
-        if(snapshot.replay){
-          if(!activeModel)throw Error('请先选择模型')
-          const {items}=require('./ux-rules.js').split(snapshot.replay.message,snapshot.replay.attachmentLayout)
-          const size=snapshot.replay.images.reduce((n,p)=>n+Buffer.byteLength(p.data,'base64'),0)+items.reduce((n,f)=>n+Buffer.byteLength(f.body),0)
-          if(size>attachmentLimit().bytes)throw Error('附件超过当前大小限制')
-          if(snapshot.replay.images.length&&!activeModel.input?.includes('image'))throw Error('当前模型不支持图片')
-          snapshot.replay.attachmentBytes=size
-        }
+      }else if(historyBackup.sessionFile(data,entry)){
+        const entries=historyBackup.transcript(data,entry)
+        if(entries.some(versions.marker))snapshot={entries:[entries[0],...versions.pathOf(entries)]}
       }
       const branch={id:randomUUID(),parentChat:id,usageRoot:entry.usageRoot||entry.parentChat||id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         assistantId:entry.assistantId,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,
@@ -2007,7 +2077,7 @@ function createRuntime(win,initialId,deliver){
       }else file=copyHistory(entry,branch.id,branch.folder)
       library.chats.unshift(branch)
       try{save()}catch(e){library.chats.shift();fs.unlinkSync(file);throw e}
-      return snapshot?{id:branch.id,replay:snapshot.replay}:branch.id
+      return operation?{id:branch.id}:branch.id
     },
     messageBranch(operation){
       return actions.branch(operation.id,operation)

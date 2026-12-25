@@ -1943,11 +1943,20 @@ exports.check=async win=>{
         const field=$('.message-editor textarea')
         field.value='edited';field.oninput();field.form.requestSubmit()
       })()`)
-      await wait(`ready && !busy && chat.id!=='${originalChat}' && !!$('.answer button')`)
+      await wait(`ready && !busy && chat.id${label==='创建分支'?'!==':'==='}'${originalChat}' && !!$('.answer button') && article.querySelectorAll('.question').length===1`)
       if(!await js(`article.querySelectorAll('.question').length===1 &&
         $('.question').textContent==='${label==='编辑消息'?'edited':'first'}' &&
         $('.answer p').textContent==='${label==='编辑回答'?'edited':'Hello Pi'}'`))throw Error('Wrong branch for '+label)
-      await js(`openChat('${originalChat}')`)
+      if(label==='创建分支')await js(`openChat('${originalChat}')`)
+      else{
+        const previous=label==='编辑消息'?'上一版问题':'上一版回答'
+        await js(`article.querySelector('[aria-label="${previous}"]').click()`)
+        await wait("ready&&!busy")
+        while(await js("!!$('.message-versions button[aria-label=上一版回答]:enabled')")){
+          await js("$('.message-versions button[aria-label=上一版回答]:enabled').click()")
+          await wait("ready&&!busy")
+        }
+      }
       await wait("ready && article.querySelectorAll('.question').length===2")
     }
     await js("settings();manageSystemPrompts()")

@@ -54,6 +54,10 @@ if(!process.versions.electron){
         await js("addFiles([new File(["+str(fileBody)+"],'真实.txt')]).then(()=>true)")
         await js("submit()")
         await wait("ready&&!busy&&!!$('.sent-file')")
+        await js("$('.final-answer button[aria-label=重新生成]').click()")
+        await wait("ready&&!busy&&$('.version-count')?.textContent==='2 / 2'")
+        await js("$('.message-versions button[aria-label=上一版回答]').click()")
+        await wait("ready&&!busy&&$('.version-count')?.textContent==='1 / 2'")
         await exportBackup(true)
         await exportBackup(false)
       }else{
@@ -62,6 +66,10 @@ if(!process.versions.electron){
         await js("call('backup',{kind:'chat',op:'apply',policy:'skip',token:"+str(token)+"})")
         await wait("ready&&!opening&&info.library.chats.length===1")
         await js("openChat(info.library.chats[0].id)")
+        assert.equal(await js("$('.version-count').textContent"),'1 / 2')
+        await js("$('.message-versions button[aria-label=下一版回答]').click()")
+        await wait("ready&&!busy&&$('.version-count')?.textContent==='2 / 2'")
+        assert.equal(smoke.lastRequest(),undefined)
         assert.equal(await js("$('.question-body')?[...document.querySelectorAll('.question-body')].map(n=>n.textContent).join(''):$('.question').textContent"),question)
         assert.equal(await js("document.querySelectorAll('.sent-file').length"),mode==='import'?1:0)
         if(mode==='import'){

@@ -256,6 +256,12 @@ const insights=(()=>{
       const id=answer.dataset.messageKey
       const r=indexed.get(id)
       const u=r||usageTotals.counts(messages.get(id))
+      const version=answer.querySelector('.version-count')
+      if(version){
+        const m=messages.get(id)
+        version.dataset.tip=['回答版本',m?.model,m?.timestamp&&new Date(m.timestamp).toLocaleString(),
+          showTotal(tokenCount([u]),fmt)+' Token',r?.cost!=null&&money(r.cost)].filter(Boolean).join(' · ')
+      }
       const labels=[]
       if(on('tokens'))labels.push(showTotal(tokenCount([u]),fmt)+' Token')
       if(on('speed'))labels.push(r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s')

@@ -1,13 +1,7 @@
 // Work only on the active path. A session file can also contain abandoned turns.
 function messageBranch(entries,{role,timestamp,entryId,action,text,images:editedImages,attachmentLayout}){
-  const [header,...rows]=entries
-  const byId=new Map(rows.map(e=>[e.id,e]))
-  const path=[]
-  for(let e=rows.at(-1);e;e=byId.get(e.parentId)){
-    if(!byId.delete(e.id)||e.parentId&&!byId.has(e.parentId))throw Error('会话分支结构无效')
-    path.push(e)
-  }
-  path.reverse()
+  const versions=require('./message-versions.cjs')
+  const header=entries[0],path=versions.pathOf(entries)
   if(action==='continue'){
     const index=path.findIndex(e=>e.id===entryId)
     if(index<0)throw Error('找不到中断位置，请重新打开会话')
@@ -21,14 +15,19 @@ function messageBranch(entries,{role,timestamp,entryId,action,text,images:edited
     const source=[header,...path.slice(0,stop+1)]
     recovery.validate(source)
     // Never undo unrelated SDK edits or import removed content into a branch.
-    const isExcerpt=tools.excerptCheck(source)
+    const isExcerpt=tools.excerptCheck(source),keep=new Set()
+    const byId=new Map(source.map(e=>[e.id,e]))
     for(const e of source){
+      if(versions.edited(e)&&byId.get(e.targetId)?.message?.role==='assistant'&&versions.marker(byId.get(e.parentId))){
+        keep.add(e.id)
+        continue
+      }
       if(e.type==='context_edit'&&!isExcerpt(e)||
         e.type==='compaction'&&e.details?.desktop?.version!==1||
         e.type==='custom'&&e.customType===state.type&&e.data?.version!==1)
         throw Error('存在其他类型的历史编辑或摘要，请从原消息创建分支')
     }
-    const restored=recovery.withoutDerived(source)
+    const restored=recovery.withoutDerived(source,keep)
     recovery.validate(restored)
     return {entries:restored}
   }
@@ -48,6 +47,10 @@ function messageBranch(entries,{role,timestamp,entryId,action,text,images:edited
       if(next.role!=='toolResult'||!calls.delete(next.toolCallId))throw Error('工具记录不完整，无法创建分支')
     }
     if(calls.size)throw Error('工具记录不完整，无法创建分支')
+    if(action==='branch'){
+      const latest=path.slice(end).findLast(e=>versions.edited(e)&&e.targetId===target.id)
+      if(latest)path[index]={...target,message:{...message,content:latest.replacement.content}}
+    }
     if(action==='edit'){
       const content=[{type:'text',text},...parts.filter(p=>p.type!=='text'&&p.type!=='thinking')]
       path[index]={...target,message:{...message,content}}

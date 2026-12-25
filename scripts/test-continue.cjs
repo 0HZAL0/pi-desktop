@@ -132,12 +132,15 @@ smoke.check=async win=>{
     await wait("confirmation.open");await js("by('confirm-cancel').click()");await delay(320)
     assert.equal(await js("chat.id"),id)
     await js("$('.continue-task').click()");await wait("confirmation.open");await click("by('confirm-enter')")
-    await wait("chat.parentChat&&ready&&!busy&&!!$('.turn-process+.complete-answer')&&article.querySelectorAll('.complete-answer').length===3")
+    await wait("ready&&!busy&&!!$('.message-versions')&&article.querySelectorAll('.complete-answer').length===3")
+    assert.equal(await js("chat.id"),id)
     assert.equal(await count(),3)
     assert.equal(await js("article.querySelectorAll('.continue-task').length"),1)
+    await js("$('.message-versions button[aria-label=上一版回答]').click()")
+    await wait("ready&&!busy&&article.querySelectorAll('.continue-task').length===2")
     await js("openChat("+JSON.stringify(id)+")")
     assert.equal(await js("article.querySelectorAll('.continue-task').length"),2)
-    console.log('PASS historical continuation, cancellation, branch truncation and original preserved')
+    console.log('PASS historical continuation, cancellation, version selection and original preserved')
     await js("openChat(null,0,info.root)")
     refuse=true
     const prior=requests.length

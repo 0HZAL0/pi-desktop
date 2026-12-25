@@ -135,7 +135,7 @@ module.exports=({js,wait,win,both,close,smoke,enter,root,delay})=>{
     assert.equal(await js("$('.sent-file[open] pre').textContent"),items[0].body)
     await both('embedded')
     await js("[...article.querySelectorAll('.user-actions button[aria-label=重新发送]')].at(-1).click()")
-    await wait("ready&&!busy&&chat.id!=="+str(owner)+"&&article.querySelectorAll('.sent-file').length===2&&!!$('.question .image-thumb')")
+    await wait("ready&&!busy&&chat.id==="+str(owner)+"&&!!$('.message-versions')&&article.querySelectorAll('.sent-file').length===2&&!!$('.question .image-thumb')")
     assert.deepEqual(request(),[expected,1])
     await js("[...article.querySelectorAll('.user-actions .edit-message')].at(-1).click()")
     assert.equal(await js("$('.message-editor textarea').value"),q)
@@ -147,6 +147,8 @@ module.exports=({js,wait,win,both,close,smoke,enter,root,delay})=>{
     await js("$('.edit-file>button:last-child').click();$('.edit-file:has(.sent-image)>button:last-child').click();$('.message-editor').requestSubmit()")
     await wait("ready&&!busy&&!$('.message-editor')&&article.querySelectorAll('.sent-file').length===1")
     assert.deepEqual(request(),[q.slice(0,6)+' @'+csv+' '+q.slice(6),0])
+    await js("$('.user-actions button[aria-label=上一版问题]').click()")
+    await wait("ready&&!busy&&article.querySelectorAll('.sent-file,.sent-image').length===3")
     await js("openChat("+str(owner)+")")
     assert.equal(await js("article.querySelectorAll('.sent-file,.sent-image').length"),3)
     const sample={type:'image',mimeType:'image/png',data:png}

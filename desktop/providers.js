@@ -571,7 +571,8 @@ function editProvider(item){
   const count=by('provider-count'),rows=by('provider-models'),status=panel.querySelector('.provider-status')
   const automatic=providerSwitch('自动排序',!item.manualOrder,on=>{item.manualOrder=!on;render()})
   automatic.dataset.tip='按模型名称自然排序，拖动模型后改为手动排序'
-  count.after(automatic)
+  automatic.id='provider-auto-order'
+  count.parentElement.before(automatic)
   const remove=by('provider-remove'),save=by('provider-save'),api=by('provider-api')
   const enabled=providerSwitch('启用提供商',item.enabled,on=>{enabled.ariaChecked=String(on);item.enabled=on})
   panel.prepend(enabled)
