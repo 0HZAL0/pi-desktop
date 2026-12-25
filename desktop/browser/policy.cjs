@@ -3,6 +3,17 @@ const {app,dialog,shell}=require('electron')
 const {address,safe}=require('./actions.cjs')
 const {isIP}=require('node:net')
 const types={read:'浏览',write:'操作',upload:'上传',download:'下载',private:'内网访问',debug:'开发者诊断',simulate:'模拟设备与网络',export:'导出资源',external:'外部浏览器',mcp:'网页工具'}
+// Presets only replace defaults. Explicit site rules survive switching levels.
+const presets={
+  read:{read:'allow',private:'ask'},
+  ask:{read:'allow'},
+  auto:{read:'allow',write:'allow'},
+  full:{read:'allow',write:'allow',download:'allow',debug:'allow',simulate:'allow',export:'allow'}
+}
+function defaultsFor(name){
+  if(!Object.hasOwn(presets,name))throw Error('未知浏览器权限档位')
+  return Object.fromEntries(Object.keys(types).map(type=>[type,presets[name][type]||(name==='read'?'deny':'ask')]))
+}
 function internal(ip){
   if(isIP(ip)===6){
     if(ip.startsWith('::ffff:'))return true
@@ -61,11 +72,13 @@ function policy(win,slot){
   }
   win.once('closed',()=>{for(const id of prompts.keys())answer(id,'deny')})
   function level(t,type,url){
+    const capped=data.preset==='read'&&!['read','private'].includes(type)
+    if(capped&&!t.manual)return 'deny'
     const key=keyFor(t,type,url)
     const generic=safe(url)+' '+type
     if(data.expires[generic]&&data.expires[generic]<Date.now()){delete data.rules[generic];delete data.expires[generic]}
     if(data.expires[key]&&data.expires[key]<Date.now()){delete data.rules[key];delete data.expires[key]}
-    return data.rules[key]||data.rules[safe(url)+' '+type]||data.defaults[type]||(type==='read'?'allow':'ask')
+    return data.rules[key]||data.rules[safe(url)+' '+type]||(capped?'ask':data.defaults[type])||(type==='read'?'allow':'ask')
   }
   function approve(t,p,scope,tickets){
     const key=keyFor(t,p.type,p.url)
@@ -80,7 +93,21 @@ function policy(win,slot){
   }
   function admin(a){
     if(a.cmd==='rule')rule(a.url,a.type,a.value,a.profile,a.until)
-    if(a.cmd==='default'&&Object.hasOwn(types,a.type)&&['deny','allow','ask'].includes(a.value))data.defaults[a.type]=a.value
+    if(['preset','default','reset'].includes(a.cmd)){
+      if(a.cmd==='preset'){
+        data.defaults=defaultsFor(a.value)
+        data.preset=a.value
+      }else if(a.cmd==='default'){
+        if(!Object.hasOwn(types,a.type)||!['deny','allow','ask'].includes(a.value))throw Error('权限值无效')
+        data.defaults[a.type]=a.value
+        data.preset='custom'
+      }else data.preset='ask'
+      grants.clear()
+      for(const id of prompts.keys()){
+        answer(id,'deny')
+        win.webContents.send('pi-event',{type:'web-consent-dismiss',id})
+      }
+    }
     if(a.cmd==='reset'){data.defaults={};data.rules={};data.expires={};grants.clear()}
     if(a.cmd==='remove'){delete data.rules[a.key];delete data.expires[a.key]}
     if(a.cmd==='revoke')grants.delete(a.key)
@@ -220,4 +247,4 @@ function policy(win,slot){
   }
   return {save,check,ask,answer,identity,approve,grants,admin,level,rule,filter,data,types,upload,external}
 }
-module.exports={policy,internal}
+module.exports={policy,internal,defaultsFor}

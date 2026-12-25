@@ -106,7 +106,7 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   async function show(){
     const t=current(),r=await call('preferences')
     if(!r||!t||current()?.id!==t.id)return
-    const {settings:s,tasks,types,models}=r
+    const {settings:s}=r
     root.replaceChildren()
     const origin=/^https?:/.test(t.url)?new URL(t.url).origin:''
     function section(title,open=false){
@@ -115,13 +115,6 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
       d.open=open
       return d
     }
-    function choice(parent,label,options,value,change){
-      const row=make(parent,'label',label),select=make(row,'select')
-      for(const [v,text] of options)make(select,'option',text).value=v
-      select.value=value
-      select.onchange=()=>change(select.value)
-    }
-    const config=(parent,label,key,options)=>choice(parent,label,options,s[key]||'',value=>call('configure',{key,value}))
     const basic=section('页面与标签',true)
     if(origin){
       make(basic,'p',origin+(origin.startsWith('https:')?' · HTTPS 加密连接':' · 连接未加密'))
@@ -138,10 +131,7 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     button(basic,'添加到文件夹',async()=>{await call('bookmark',{folder:folder.value,add:true});await show()})
     button(basic,'站点证书',async()=>make(basic,'pre',JSON.stringify(await call('tls'),null,2)))
     button(basic,'清除此站数据',()=>call('site-clear',{id:t.id}))
-    button(basic,'下载目录',()=>call('directory'))
-    make(basic,'p',s.directory||'系统下载目录')
-    const history=section('搜索、收藏与历史')
-    config(history,'搜索引擎','engine',[['bing','必应'],['google','Google'],['baidu','百度']])
+    const history=section('收藏与历史')
     for(const [key,label] of Object.entries({history:'历史',bookmarks:'收藏',downloads:'下载记录',timeline:'录像和轨迹'}))
       button(history,'清除'+label,async()=>{await call('clear-category',{key});await show()})
     const filter=make(history,'input'),links=make(history,'div')

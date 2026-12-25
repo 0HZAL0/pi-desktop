@@ -250,6 +250,19 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #computer-tool[data-state=assist]{color:var(--danger)}
 #cu-progress span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cu-vision .fold-region .cu-line{padding-top:var(--s3)}
+#list .browser-preferences .segments button{padding-inline:2px;font-size:13px}
+.browser-preferences [data-section] svg:last-child{margin-left:auto;color:var(--soft)}
+.browser-preferences section{min-width:0;display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;padding:var(--s3);background:var(--field-bg);border-radius:var(--radius-control);overflow-wrap:anywhere}
+.browser-preferences section :is(h3,label,p){width:100%;margin:0}
+.browser-preferences section p{color:var(--soft);font-size:12px;line-height:1.55}
+.browser-preferences section label{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.browser-preferences section :is(select,input[type=number]){max-width:60%;min-width:0;height:34px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-control);padding:0 8px}
+.browser-preferences section input[type=number]{width:100px}
+.browser-preferences section input[type=color]{width:52px;padding:3px}
+#list .browser-preferences section button:not([role=switch]){width:auto;min-width:0;max-width:100%;background:var(--bg);padding:7px 10px;font-size:13px}
+#list .browser-preferences section button:hover{background:var(--selected)}
+#list .browser-preferences section button span{white-space:normal;overflow-wrap:anywhere}
+.browser-preferences .provider-status:empty{display:none}
 .cu-settings h3{margin:var(--s2) 0 0;color:var(--soft);font-size:13px}
 .cu-settings h3:first-child{margin:0}
 .cu-settings small{line-height:1.55;overflow-wrap:anywhere}

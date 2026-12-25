@@ -15,10 +15,11 @@ function host(win){
   let staging,selected,attached,bounds,sound=true,enabled=true,visible=false
   const policy=require('./policy.cjs').policy(win,slot)
   enabled=policy.data.enabled!==false
+  sound=policy.data.sound!==false
   const external=require('./external.cjs').bridge(win,policy)
   const history=policy.data.history,downloads=[],writers=new Set()
   const restore=policy.data.sessions.slice()
-  let jobs,closing=false,started=false
+  let jobs,closing=false,started=false,permissionVersion=0
   const emit=()=>{
     if(win.isDestroyed())return
     win.webContents.send('pi-event',{type:'browser-state',selected,enabled,sound,visible,history,downloads,engine:policy.data.engine,bar:policy.data.bar,bookmarks:policy.data.bookmarks,
@@ -207,8 +208,8 @@ function host(win){
   async function execute(t,a,ctx){
     if(t.picking||t.manual||t.busy||t.paused)throw Error('标签正在使用或已暂停，请等待用户交还')
     if(t.job&&!['已完成','已取消'].includes(t.job.status)&&ctx.run!==t.job.id)throw Error('标签由独立任务占用，请先停止或接管')
-    const version=t.version
-    t.cancelled=()=>!enabled||!ctx.valid()||stopped.has(ctx.run)||version!==t.version||!tabs.has(t.id)
+    const version=t.version,accessVersion=permissionVersion
+    t.cancelled=()=>accessVersion!==permissionVersion||!enabled||!ctx.valid()||stopped.has(ctx.run)||version!==t.version||!tabs.has(t.id)
     t.guard=()=>{if(t.cancelled())throw Error('操作已中止')}
     t.guard()
     if(a.action==='open')t.requested=address(a.url)
@@ -216,6 +217,7 @@ function host(win){
     t.folder=ctx.mode===2?ctx.folder:null
     if(t.persistent&&!people.lookup(t.profile)?.allowed)throw Error('身份未授权模型')
     const write=['click','double_click','right_click','drag','fill','select','check','key','type','hover','focus','highlight','reveal','scroll','answer_dialog','attach_files','drop_files','invoke'].includes(a.action)
+    if(policy.data.preset==='read'&&write)throw Error('仅浏览模式已拒绝网页操作')
     if(write&&writers.has(t.profile))throw Error('同一身份正在操作，请稍后重新观察')
     if(write)writers.add(t.profile)
     t.actionTickets=ctx.tickets
@@ -230,14 +232,18 @@ function host(win){
         t.guard()
       }
       const url=t.view.webContents.getURL()
+      const askWrite=origin=>{
+        t.guard()
+        return policy.ask(t,'write',origin)
+      }
       if(/^https?:/.test(url)){
         await policy.ask(t,'read',url)
-        if(write)await policy.ask(t,'write',url)
+        if(write)await askWrite(url)
         if(['inspect','diagnostics'].includes(a.action))await policy.ask(t,'debug',url)
         if(a.action==='viewport')await policy.ask(t,'simulate',url)
       }
       t.guard()
-      if(write&&t.child)await policy.ask(t,'write',t.child.origin)
+      if(write&&t.child)await askWrite(t.child.origin)
       t.guard()
       if(t.view.webContents.getURL()!==url)throw Error('授权期间网页已变化')
       if(write||['open','navigate','reload'].includes(a.action)){t.beforeSeq=t.seq||0;t.beforeTime=Date.now()}
@@ -387,7 +393,7 @@ function host(win){
     if(a.op==='dialog-answer'&&t?.dialog)return t.answer(a,true)
     if(a.op==='preferences'){
       const {jobs:stored,...settings}=policy.data
-      return {settings:{...settings,jobs:stored.filter(j=>j.owner===owner).map(({sealed,...x})=>({...x,available:!!sealed}))},types:policy.types,
+      return {current:t&&!t.view.webContents.isDestroyed()?{profile:t.profile,url:safe(t.view.webContents.getURL())}:undefined,settings:{...settings,enabled,sound,preset:settings.preset||(Object.keys(settings.defaults).length?'custom':'ask'),jobs:stored.filter(j=>j.owner===owner).map(({sealed,...x})=>({...x,available:!!sealed}))},types:policy.types,
         models:ctx.models,tasks:owner?jobs.list(owner):[],restore:restore.length}
     }
     if(a.op==='retry-download'&&owner)return files.run({action:'download_retry',ref:a.ref},{owner,valid:()=>true})
@@ -448,6 +454,7 @@ function host(win){
     if(a.op==='job'&&owner)return jobs.control(owner,a)
     if(a.op==='access'){
       if(a.cmd==='reset'&&dialog.showMessageBoxSync(win,{message:'重置所有浏览器站点权限？',buttons:['取消','重置'],cancelId:0,defaultId:0})!==1)return
+      if(['preset','default','reset'].includes(a.cmd))permissionVersion++
       if(a.cmd!=='list')for(const x of tabs.values()){
         x.once?.clear();x.ticket=null;x.actionTickets?.clear();x.job?.deferred?.tickets.clear()
       }
@@ -487,9 +494,9 @@ function host(win){
       case 'show':visible=true;selected=t?.id||[...tabs.keys()].at(-1)||create(null,true,policy.data.primary).id;break
       case 'hide':visible=false;break
       case 'bounds':bounds=a.rect;break
-      case 'sound':sound=!sound;break
+      case 'sound':sound=typeof a.value==='boolean'?a.value:!sound;policy.data.sound=sound;policy.save();break
       case 'enabled':
-        enabled=!enabled;policy.data.enabled=enabled;policy.save()
+        enabled=typeof a.value==='boolean'?a.value:!enabled;policy.data.enabled=enabled;policy.save()
         if(!enabled){external.stop();for(const x of tabs.values())if(x.owner)take(x)}
         else jobs.pump()
         break

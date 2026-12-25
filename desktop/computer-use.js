@@ -128,7 +128,8 @@ const computerUI=(()=>{
           add(clear)
         }
       }else{
-        heading(scope+' · 常规')
+        heading(scope+' · 桌面应用')
+        add(hint('当前对话可从输入框开关电脑操作。以下默认值仅影响新对话，网页权限在设置的「内置浏览器」中管理。'))
         toggle('defaultOn','新对话默认启用')
         heading('操作权限')
         const levels=segments({read:'仅观察',ask:'询问授权',full:'完全访问'},s.level==='turn'?'ask':s.level,
@@ -156,7 +157,7 @@ const computerUI=(()=>{
         function update(){
           const full=s.level==='full'
           levels.setValue(s.level==='turn'?'ask':s.level)
-          description.textContent={read:'仅查看所选窗口的控件和文字。',ask:'操作前询问，可选择仅本次、本轮或始终允许。',turn:'沿用原有本轮授权。重新选择询问授权可逐次确认。',full:'可启动应用、控制键鼠和跨软件传递内容。敏感操作仍需确认。'}[s.level]
+          description.textContent={read:'仅查看所选窗口的控件和文字。',ask:'操作前询问，可选择仅本次、本轮或始终允许。',turn:'沿用原有本轮授权。重新选择询问授权可逐次确认。',full:'可启动应用、控制键鼠和跨软件传递内容。普通点击自动授权，识别到敏感桌面控件时单独询问。应用限制仍生效，内置浏览器权限独立设置。'}[s.level]
           admin.disabled=s.active||!full||!s.adminAvailable
           adminHint.hidden=!full
           const v=s.vision

@@ -41,7 +41,23 @@ app.whenReady().then(async()=>{
   const file=path.join(app.getPath('userData'),'attachment.txt')
   fs.writeFileSync(file,'sample')
   host.attach('test',[file])
-  await host.ui({op:'access',cmd:'rule',url,type:'write',value:'ask'},'test',2)
+  const preset=value=>host.ui({op:'access',cmd:'preset',value},'test',2)
+  await preset('read')
+  await assert.rejects(call('click',{tab,ref}),/仅浏览/)
+  await preset('full')
+  await host.ui({op:'access',cmd:'remove',key:url+' write'},'test',2)
+  const clickPlan=async message=>{
+    const page=JSON.parse(JSON.parse(message).untrusted)
+    const button=page.elements.find(e=>e.label==='执行')
+    return JSON.stringify(button?{action:'click',ref:button.ref,until:'text',text:'完成'}:{summary:'完成'})
+  }
+  const auto=await host.request({action:'agent',url,text:'点击执行'},{...ctx,call:randomUUID(),
+    snapshot:()=>({...snapshot(),plan:clickPlan})})
+  const finished=await call('wait_tasks',{refs:[JSON.parse(auto.text).id],timeout:10000})
+  assert.equal(finished.tasks[0].status,'已完成')
+  assert.equal(submits,2)
+  console.log('PASS full access agent click without a pending write grant')
+  await preset('ask')
   const uploadPlan=async message=>{
     const state=JSON.parse(JSON.parse(message).untrusted)
     if(state.selected===1)return JSON.stringify({summary:'文件已选定'})

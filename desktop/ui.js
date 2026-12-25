@@ -136,7 +136,7 @@ function dialog(title,rows,placeholder=''){
       if(typeof item==='function'){item(list);continue}
       const [ico,label,desc,fn]=item
       const row=el('div','row')
-      const b=button(ico,label,()=>{if(![manageAccount,managePortable,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup,pluginStore.open].includes(fn))modal.close();fn()})
+      const b=button(ico,label,()=>{if(![manageBrowserSettings,manageAccount,managePortable,manageFeatures,manageUpdates,manageProviders,manageSystemPrompts,projectSettings,trashSettings,configBackup,chatBackup,pluginStore.open].includes(fn))modal.close();fn()})
       if(desc)b.lastChild.append(el('em','',desc))
       if(fn===manageAccount)b.querySelector('em').id='account-summary'
       if(fn===manageUpdates)b.querySelector('em').id='update-summary'
@@ -828,6 +828,7 @@ function settings(){
     ['keyboard','快捷键与草稿','快捷键说明、重启后恢复草稿',personal.preferences],
     group('会话与工具'),
     !chat.mode?['messages-square','会话管理','查看助手会话和归档',projectSettings]:['folder-kanban','项目与会话管理','查看项目、管理会话和归档',projectSettings],
+    ['globe','内置浏览器','权限、身份、网页任务与浏览偏好',manageBrowserSettings],
     ['blocks','工作工具','联网、技能、资料、模型、任务与同步',studio.open],
     ['puzzle','插件市场','按需安装、启用和更新插件',pluginStore.open],
     ['bookmark','我的收藏','跨会话搜索标签并跳转到原消息',personal.favorites],

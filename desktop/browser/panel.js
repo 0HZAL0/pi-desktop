@@ -22,8 +22,6 @@
       <div class="wb-pointer" hidden></div><div class="wb-note" hidden></div></div></div>
     <div class="wb-center wb-library" hidden></div>
     <div class="wb-settings" hidden>
-      <div class="wb-row"><button data-op="enabled"></button><button data-op="sound"></button></div>
-      <p>网站默认无权限。仅在手动浏览时询问位置、摄像头、麦克风和通知权限。下载按站点规则处理。</p>
       <div class="wb-library"></div><h4>当前会话 Cookie</h4><div class="wb-domains"></div><button data-op="erase">清除此会话的网站数据</button>
       <h4>只读回放</h4><button data-op="play">播放操作轨迹</button>
       <div class="wb-replay" hidden><span></span><div class="wb-pointer" hidden></div></div>
@@ -34,7 +32,7 @@
   const $=s=>panel.querySelector(s),button=op=>$('[data-op="'+op+'"]')
   const screen=$('.wb-screen'),settings=$('.wb-settings'),url=$('input'),pic=$('.wb-picture'),img=$('img')
   const glyphs={jobs:['list-checks','任务中心'],ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏'],hide:['panel-right-close','隐藏浏览器'],
-    back:['arrow-left','后退'],forward:['arrow-right','前进'],refresh:['rotate-cw','刷新'],settings:['ellipsis','浏览器设置'],give:['sparkles','交给模型']}
+    back:['arrow-left','后退'],forward:['arrow-right','前进'],refresh:['rotate-cw','刷新'],settings:['ellipsis','更多工具'],give:['sparkles','交给模型']}
   function glyph(op,name,label){
     const b=button(op)
     b.ariaLabel=b.dataset.tip=label
@@ -142,8 +140,6 @@
     button('give').hidden=!tab.manual||!s.enabled||!tab.url
     if(tab.owner!==previous?.owner)glyph('give','sparkles',tab.owner?'交还':'交给模型')
     button('stop').hidden=!tab.owner
-    button('enabled').textContent='模型访问 · '+(s.enabled?'开':'关')
-    button('sound').textContent='接管提示音 · '+(s.sound?'开':'关')
     const pointer=$('.wb-pointer'),note=$('.wb-note')
     pointer.hidden=!tab.cursor||tab.manual
     if(tab.cursor){

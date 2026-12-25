@@ -115,3 +115,15 @@ test('网页工具按声明验证，报告不解释站点脚本',()=>{
   for(const x of [{},{count:8},{count:1,cookie:'x'}])assert.throws(()=>validate(x,schema))
   assert.doesNotMatch(report({summary:'<script>bad()</script>'},[],[],'html'),/<script>/)
 })
+
+test('浏览器预设逐级开放操作，保留内网、上传、外部标签和网页工具的独立授权',()=>{
+  const {defaultsFor}=require('./browser/policy.cjs')
+  const allow=name=>Object.keys(defaultsFor(name)).filter(k=>defaultsFor(name)[k]==='allow')
+  assert.deepEqual(allow('read'),['read'])
+  assert.equal(defaultsFor('read').write,'deny')
+  assert.equal(defaultsFor('ask').write,'ask')
+  assert.deepEqual(allow('auto'),['read','write'])
+  assert.deepEqual(allow('full'),['read','write','download','debug','simulate','export'])
+  for(const key of ['private','upload','external','mcp'])assert.equal(defaultsFor('full')[key],'ask')
+  assert.throws(()=>defaultsFor('unknown'),/档位/)
+})
