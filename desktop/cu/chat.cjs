@@ -42,7 +42,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   }
   async function indicate(){
     if(hide)return
-    hide=await show({owner:win,job,model:recipient,observe:level==='read',border:prefs.border,pointerEnabled:prefs.pointer,animations})
+    hide=await show({owner:win,job,model:clean(model.id),observe:level==='read',border:prefs.border,pointerEnabled:prefs.pointer,animations})
     check()
     activity('observe')
     hide.paused?.(!!waiting)

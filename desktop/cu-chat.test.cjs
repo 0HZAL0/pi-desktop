@@ -19,6 +19,18 @@ function setup(overrides={},options={}){
   })
   return {...session,job,calls,dialogs,env}
 }
+test('顶部提示条只显示模型名，选窗授权保留提供商',async()=>{
+  let banner,picker
+  const s=setup({
+    show:async options=>{banner=options.model;return ()=>{}},
+    pick:async(_win,_signal,options)=>{picker=options.model;return options.windows[1]}
+  },{model:{id:'deepseek-v4.1-flash',provider:'测试提供商'}})
+  try{
+    await s.run({action:'select'})
+    assert.equal(banner,'deepseek-v4.1-flash')
+    assert.equal(picker,'deepseek-v4.1-flash · 测试提供商')
+  }finally{s.stop()}
+})
 test('CU permissions stay independent of project policies',()=>{
   assert.equal(policy('ask','full'),'ask')
   assert.equal(policy('full','read'),'full')
