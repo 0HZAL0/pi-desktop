@@ -98,6 +98,8 @@ while ($null -ne ($line=[Console]::ReadLine())) {
       if($r.childPid -and ([PiWindow]::Hosted($r.handle,$r.pid) -ne $r.childPid -or [PiWindow]::Integrity($r.childPid) -ne $result.integrity)){
         throw '托管应用的进程或权限不一致'
       }
+    }elseif($r.action -eq 'privateChrome'){
+      $result=@{incognito=[PiWindow]::ChromePrivate($r.handle,$r.pid)}
     }elseif($r.action -eq 'hosted'){
       $id=[PiWindow]::Hosted($r.handle,$r.pid)
       $result=@{}
@@ -165,20 +167,29 @@ function guardDispatch(){
   lifetime.signal.throwIfAborted()
   if(watcher.paused||refresh)throw Error('已暂停，需要重新观察')
 }
-async function list(){
+async function visibleWindows(){
+  const {windows}=await driver.listWindows({onScreenOnly:!full})
+  return windows.filter(w=>w.pid&&w.pid!==process.ppid&&w.title&&!w.kind&&w.onCurrentSpace!==false&&
+    (w.isOnScreen&&!w.minimized||full&&(w.minimized||
+      w.onCurrentSpace===true&&w.bounds?.width>0&&w.bounds?.height>0&&watcher.visible(w.windowId))))
+}
+async function list(privateChrome=false){
   selected=root=scope=undefined
   visual.invalidate()
   if(adminPolicy!=='turn'){
     for(const bridge of bridges.values())bridge.close()
     bridges.clear()
   }
-  const {windows}=await driver.listWindows({onScreenOnly:!full})
   // Full access may include a covered window on the current desktop.
   // Never treat a hidden window from a different desktop as a candidate.
-  rows=windows.filter(w=>w.pid&&w.pid!==process.ppid&&w.title&&!w.kind&&w.onCurrentSpace!==false&&
-    (w.isOnScreen&&!w.minimized||full&&(w.minimized||
-      w.onCurrentSpace===true&&w.bounds?.width>0&&w.bounds?.height>0&&watcher.visible(w.windowId))))
+  rows=await visibleWindows()
   const result=rows.map(({appName:app,pid,title,windowId,minimized},index)=>({app,pid,title,index,handle:String(windowId),minimized:!!minimized}))
+  if(full&&privateChrome){
+    const chrome=result.filter(w=>/^chrome(\.exe)?$/i.test(w.app))
+    if(chrome.length<=8)for(const w of chrome){
+      w.incognito=(await native({action:'privateChrome',pid:w.pid,handle:w.handle})).incognito
+    }
+  }
   for(const w of result){
     if(w.app?.toLowerCase()!=='applicationframehost.exe')continue
     const child=await native({action:'hosted',pid:w.pid,handle:w.handle})
@@ -187,6 +198,7 @@ async function list(){
       Object.assign(w,child)
     }
   }
+  for(const w of result)w.foreground=watcher.focused(rows[w.index].windowId)
   return result
 }
 async function probe(){
@@ -246,14 +258,14 @@ function changed(next){
   if(next.handle!==scope.handle)return next.popup?'popup':'returned'
   if(next.title!==scope.title||next.parentTitle!==scope.parentTitle)return 'title'
 }
-async function rebind(next,transition,uncertain=false){
+async function rebind(next,transition,dispatched=false){
   indicate('observe')
   visual.invalidate()
   target(next)
   refresh=false
   const state=await route(selected,{action:'bind'})
   guardDispatch()
-  return describe({...state,transition,uncertain,dispatched:uncertain?null:false})
+  return describe({...state,transition,uncertain:dispatched===null,dispatched})
 }
 async function dispatch(input){
   const gesture=motion.gestures.includes(input.action)
@@ -324,7 +336,13 @@ async function run(input){
     }
     return result
   }
-  if(input.action==='list'){managed?.invalidate();return list()}
+  if(input.action==='siblings'){
+    // Host-only observation. Unlike list(), keep the binding, refs and admin grants intact.
+    if(!root||scope?.popup||root.elevated||!web.browser(root.appName)||refresh)return []
+    return (await visibleWindows()).filter(w=>w.pid===root.pid&&w.appName===root.appName)
+      .map(w=>({handle:String(w.windowId),foreground:watcher.focused(w.windowId),title:w.title}))
+  }
+  if(input.action==='list'){managed?.invalidate();return list(input.privateChrome)}
   if(input.action==='displays'){
     const {displays}=await native({action:'displays'})
     displayKeys=new Map(displays.map(d=>[d.display,d.key]))
@@ -357,7 +375,7 @@ async function run(input){
         target(next)
       }
       const transition=refresh?'resumed':changed(next)
-      if(transition||attempt&&!retryRead&&!deferred)return await rebind(next,transition||'refreshed',attempted&&write)
+      if(transition||attempt&&!retryRead&&!deferred)return await rebind(next,transition||'refreshed',attempted&&write?null:false)
       retryRead=false
       let mode=plan(input,selected.elevated)
       if(full&&!scope.popup&&!selected.elevated&&input.action==='hotkey'&&input.text==='17+65')
@@ -404,7 +422,11 @@ async function run(input){
       if(write&&input.action!=='drop_file'){
         const after=await probe()
         const change=changed(after)
-        if(change)return await rebind(after,change,state.dispatched!==false)
+        // A new title or owned dialog invalidates refs, not the driver's receipt.
+        if(change){
+          const receipt=result.uncertain||result.error&&result.dispatched!==false?null:result.dispatched??null
+          return await rebind(after,change,receipt)
+        }
       }
       return result
     }catch(e){

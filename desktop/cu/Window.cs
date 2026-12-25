@@ -133,7 +133,8 @@ public static partial class PiWindow {
         Check();
         ReadyForInput();
         RememberFocus();
-        return new { items=rows,truncated=incomplete || queue.Count>0 || visited>=500,dispatched=sent,point=point };
+        return new { items=rows,truncated=incomplete || queue.Count>0 || visited>=500,dispatched=sent,point=point,
+            addressFocused=AddressFocused() };
     }
     static void Verify(Item old) {
         Check();

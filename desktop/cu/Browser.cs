@@ -1,6 +1,43 @@
 // Existing browser windows: traverse browser chrome separately from the
 // website. In-page ARIA tabs must never be treated as browser tabs.
 public static partial class PiWindow {
+    static bool AddressFocused(){
+        if(!AllowTransfer||AdminScope||Dialog||observedFocus==null||observedFocus.role!="Edit")return false;
+        if(!System.Text.RegularExpressions.Regex.IsMatch(observedFocus.name??"",
+            @"^(地址和搜索栏|地址栏和搜索栏|Address and search bar)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))return false;
+        try{
+            var walker=TreeWalker.ControlViewWalker;
+            var node=observedFocus.node;
+            for(int i=0;i<20&&node!=null;i++,node=walker.GetParent(node)){
+                if(node.Current.ControlType==ControlType.Document)return false;
+                if(Automation.Compare(node,root))return true;
+            }
+        }catch(ElementNotAvailableException){}
+        return false;
+    }
+    // Only inspect the browser frame, never the page or a descendant ARIA label.
+    public static bool ChromePrivate(long handle,int pid){
+        var h=new IntPtr(handle);
+        int actual;
+        if(!AllowTransfer||AdminScope||GetWindowThreadProcessId(h,out actual)==0||actual!=pid)return false;
+        try{
+            int integrity=Integrity(pid);
+            if(integrity<0||integrity>=0x3000)return false;
+            var caption=Caption(h);
+            if(!caption.EndsWith(" - Google Chrome",StringComparison.OrdinalIgnoreCase))return false;
+            var frame=AutomationElement.FromHandle(h);
+            var walker=TreeWalker.ControlViewWalker;
+            var pane=walker.GetFirstChild(frame);
+            for(int i=0;i<6&&pane!=null;i++,pane=walker.GetNextSibling(pane)){
+                var c=pane.Current;
+                if(c.ProcessId!=pid||c.ControlType!=ControlType.Pane||!c.Name.StartsWith(caption,StringComparison.Ordinal))continue;
+                var suffix=c.Name.Substring(caption.Length).Trim();
+                if(System.Text.RegularExpressions.Regex.IsMatch(suffix,@"^[（(](无痕|隐身|Incognito)[)）]$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    return Caption(h)==caption;
+            }
+        }catch(Exception){return false;}
+        return false;
+    }
     static readonly Dictionary<string,Item> browserTabs=new Dictionary<string,Item>();
     static object BrowserTree(string action,string key,string filter){
         if(!AllowTransfer||AdminScope||Dialog)throw new InvalidOperationException("需要普通权限的浏览器主窗口");

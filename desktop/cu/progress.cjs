@@ -45,7 +45,7 @@ function tracker(previous){
     }
     if(failures>=3||cycle)return 'adjust'
   }
-  return {record,reset,start,checkpoint:()=>({steps,pending,completed:[...completed]}),
+  return {record,reset,start,acknowledge(){pending=undefined},checkpoint:()=>({steps,pending,completed:[...completed]}),
     summary:()=>({steps,last,failures,repeats,pending,completed:[...completed]})}
 }
 // Keep complete recent frames and their deltas. Older calls retain their text and audit history.

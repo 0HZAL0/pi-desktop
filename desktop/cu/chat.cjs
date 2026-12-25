@@ -1,6 +1,6 @@
 const {choose}=require('./choose.cjs')
 const {showIndicator}=require('./indicator.cjs')
-const {resolveWindow,fileExt,withoutSource,names,normalize}=require('./window-match.cjs')
+const {resolveWindow,fileExt,withoutSource,names,normalize,contains}=require('./window-match.cjs')
 const launch=require('./launch.cjs')
 const apps=require('./apps.cjs')
 const visual=require('./vision.cjs')
@@ -31,7 +31,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   let batchStep,pauseCount=0,state='observe',framesSinceFull=0
   const {tracker,writes}=require('./progress.cjs')
   const track=tracker(previous)
-  let verify=previous?.pending,assistance=false
+  let reviewWindow,assistance=false
   function progress(){
     if(!stopped&&hide)controls?.progress?.({app:clean(selected?.app),activity:state,batchStep,paused:!!waiting})
   }
@@ -49,11 +49,27 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     progress()
   }
   const recipient=clean(model.id)+' · '+clean(model.group||model.provider)
-  let granted=false,recovering=false
+  let granted=false,followed
   // Avoid retaining raw typed text and clipboard signatures for long tasks.
-  const dispatchedKeys=new Set()
+  // Only uncertain receipts survive ordinary progress. A transport interruption
+  // additionally guards recent history until a distinct action succeeds.
+  const dispatchedKeys=new Set(),unresolved=new Set()
+  let interrupted=false,currentKey,reviewClick,reviewed
+  const addressNavigation=new Map()
+  function blocked(signature){
+    const key=digest(signature)
+    return unresolved.has(key)||key===reviewClick||interrupted&&dispatchedKeys.has(key)
+  }
+  function duplicate(reason){
+    return Object.assign(Error(reason+'。未派发，请用 observe 或 screenshot 核实结果，勿直接重放'),{duplicate:true})
+  }
   const digest=s=>require('node:crypto').createHash('sha256').update(s).digest('base64')
-  const sent={has:s=>dispatchedKeys.has(digest(s)),add:s=>dispatchedKeys.add(digest(s)),delete:s=>dispatchedKeys.delete(digest(s))}
+  const sent={has:s=>dispatchedKeys.has(digest(s)),add:s=>{
+    currentKey=digest(s)
+    dispatchedKeys.delete(currentKey)
+    dispatchedKeys.add(currentKey)
+    if(dispatchedKeys.size>128)dispatchedKeys.delete(dispatchedKeys.values().next().value)
+  },delete:s=>dispatchedKeys.delete(digest(s))}
   const launched=new Set()
   const displays=new Set()
   let frame,captures=0,inventory,dragSource,clipboard
@@ -61,6 +77,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   function onPause(paused,reason,manual=false){
     if(stopped||paused===!!waiting)return
     if(paused){
+      addressNavigation.clear()
+      followed=reviewWindow=undefined
       assistance=false
       granted=false
       reading?.abort()
@@ -120,8 +138,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     const metadata={...context,...shot,via}
     if(via==='image'){
       if(!web)frame=metadata
-      if(shot.delta)metadata.hint=shot.delta.unchanged?'画面未变化，沿用上图，使用新 ref。':
-        '图片是差异区域，原图像素坐标为局部坐标加 delta.x、delta.y。使用新 ref，无法确认时请求 fullFrame。'
+      if(shot.delta)metadata.hint=[shot.hint,shot.delta.unchanged?'画面未变化，沿用上图，使用新 ref。':
+        '图片是差异区域，原图像素坐标为局部坐标加 delta.x、delta.y。使用新 ref，无法确认时请求 fullFrame。'].filter(Boolean).join(' ')
       const text=JSON.stringify(metadata)
       return image?{text,image}:text
     }
@@ -147,10 +165,16 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   }
   async function call(input){
     await untilResumed()
+    if(writes.has(input.action))reviewWindow=undefined
     track.start(input.action)
     const result=await task.run({...input,target:'window'})
     check()
-    if(result.uncertain)recovering=true
+    if(result.uncertain){
+      if(currentKey)unresolved.add(currentKey)
+      const rebound=['title','popup','returned','refreshed'].includes(result.transition)
+      if(level==='full'&&!afterPause&&!result.error&&(rebound||!result.transition&&result.dispatched===true)&&
+        ['hotkey','click','click_at','double_click_at','right_click_at'].includes(input.action))reviewWindow=selected
+    }
     if(result.transition)throw Object.assign(Error('需要重新观察'),{refresh:result})
     if(!['list','displays'].includes(input.action)&&selected){
       if(result.rootTitle!==undefined)selected.title=result.rootTitle
@@ -180,7 +204,56 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     check()
     return registry.search(startOnly?inventory.filter(a=>a.startMenu):inventory,instruction,query).filter(registry.eligible)
   }
-  async function select(query,fresh,requirePrevious=false){
+  // Only follow windows created by a user-requested browser shortcut. The
+  // renderer/model cannot supply a process, handle, foreground bit or title.
+  const privateIntent=/(隐身|无痕|隐私(?:窗口|模式)|incognito|inprivate|private (?:window|browsing))/i.test(instruction)&&
+    !/(不要|禁止|不使用|别|不用|without|not |never ).{0,10}(隐身|无痕|隐私|incognito|inprivate|private)/i.test(instruction)
+  function opening(keys){
+    if(!browser.browser(selected.app)||view?.popup||privilege==='administrator'||fileExt.test(instruction)||
+       !resolveWindow([selected],instruction,selected.app.replace(/\.exe$/i,'')).window)return false
+    if(keys==='ctrl+n')return /新(?:建|开|的)?(?:一个)?窗口|new window/i.test(instruction)&&!privateIntent
+    return privateIntent&&keys===(/^firefox/i.test(selected.app)?'ctrl+shift+p':'ctrl+shift+n')
+  }
+  async function browserKey(value,keys){
+    const source=selected,epoch=pauseCount
+    const siblings=()=>task.run({target:'window',action:'siblings'})
+    const before=await siblings()
+    check()
+    if(afterPause||epoch!==pauseCount)return {items:[],dispatched:false,error:'已暂停，请重新观察窗口'}
+    let result
+    try{result=await call({action:'hotkey',text:value})}
+    catch(e){
+      if(!e.refresh)throw e
+      result=e.refresh
+    }
+    if(Array.isArray(before)&&before.some(w=>w.handle===source.handle)&&!result.error&&
+       result.dispatched!==false&&!result.popup&&(!result.transition||['refreshed','title'].includes(result.transition))){
+      for(const ms of [0,120,260,480,700]){
+        if(ms)await require('node:timers/promises').setTimeout(ms,null,{signal:job.signal})
+        check()
+        if(afterPause||epoch!==pauseCount)break
+        const rows=await siblings()
+        check()
+        if(afterPause||epoch!==pauseCount||!rows.some(w=>w.handle===source.handle))break
+        const added=rows.filter(w=>!before.some(prev=>prev.handle===w.handle))
+        if(added.length>1)break
+        if(!added[0]?.foreground)continue
+        const next=await select(source.app.replace(/\.exe$/i,''),true,false,{...source,...added[0],epoch})
+        if(!selected||next.error){
+          if(currentKey)unresolved.add(currentKey)
+          return {...next,uncertain:true,dispatched:null}
+        }
+        followed=selected
+        reviewWindow=undefined
+        return {...next,transition:'new_window',dispatched:true,uncertain:false,
+          hint:'已绑定同一浏览器新开的窗口。请核对窗口模式和内容，使用新引用，不要再次发送开窗快捷键。'}
+      }
+    }
+    if(result.transition)throw Object.assign(Error('需要重新观察'),{refresh:result})
+    return result
+  }
+  async function select(query,fresh,requirePrevious=false,created){
+    reviewWindow=undefined
     level=baseLevel
     granted=false
     rule='inherit'
@@ -188,7 +261,9 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     await initialize()
     webView=undefined
     selected=view=frame=activeTitle=privilege=undefined
-    const windows=await call({action:'list'})
+    const privateChrome=level==='full'&&privateIntent&&access.ruleFor(prefs.apps,'chrome.exe')==='inherit'&&!fileExt.test(instruction)&&
+      names('chrome').some(name=>contains(normalize(instruction),name))&&(!query||names('chrome').includes(normalize(query)))
+    const windows=await call(privateChrome?{action:'list',privateChrome:true}:{action:'list'})
     const prev=memory.window
     const hint=normalize(query)
     const matches=!hint||prev&&[normalize(prev.app),normalize(prev.title),...names(prev.app)].includes(hint)
@@ -205,6 +280,26 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(requirePrevious&&(!same||match.window!==same))throw Error('未能唯一核实上轮目标，未发送输入，请重新选择窗口')
     const needsDocument=fileExt.test(scope)
     let choice=match.titleOnly?undefined:match.window||(!match.choose&&!needsDocument&&same)
+    if(privateChrome&&!choice&&match.choose&&!created){
+      const otherNamed=!hint&&windows.some(w=>w.app&&!/^chrome(\.exe)?$/i.test(w.app)&&
+        names(w.app).some(n=>contains(normalize(scope),n)))
+      const privateRows=windows.filter(w=>w.incognito&&/^chrome(\.exe)?$/i.test(w.app))
+      if(!otherNamed&&privateRows.length===1)choice=privateRows[0]
+    }
+    // A newly created target must pass every check again, even when the original closed.
+    if(created)choice=undefined
+    const target=created||followed
+    if(target&&level==='full'&&!needsDocument&&!requirePrevious&&(!fresh||created)&&
+       (!hint||names(target.app).includes(hint))&&resolveWindow([target],scope,query).window){
+      const verified=windows.find(w=>w.pid===target.pid&&w.app===target.app&&w.handle===target.handle&&
+        w.title===target.title&&!w.minimized&&(!created||w.foreground&&pauseCount===created.epoch&&!afterPause))
+      if(verified&&(!privateChrome||verified.incognito===true))choice=verified
+      else followed=undefined
+    }
+    if(created&&!choice){
+      delete memory.window
+      return {items:[],error:'新窗口状态已变化，请重新 select 核对，禁止重复开窗'}
+    }
     let key=!choice&&!needsDocument&&level==='full'&&launch.requested(scope,query,windows)
     if(!choice&&!needsDocument&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
       const results=await lookup(query)
@@ -270,6 +365,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     if(rule==='deny')throw Error('应用规则禁止访问该程序')
     if(rule==='read')level='read'
     else if(rule==='ask'&&baseLevel!=='read')level='ask'
+    if(followed)followed=choice.handle===followed.handle&&choice.pid===followed.pid?choice:undefined
     selected=choice
     if(choice!==same&&level==='turn')granted=true
     await indicate()
@@ -281,7 +377,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     afterPause=false
     audit(privilege==='administrator'?'admin':rule==='inherit'?'selected':rule)
     memory.window=choice
-    return {...result,launched:!!key,restored:!!restore}
+    return {...result,launched:!!key,restored:!!restore,...(choice.incognito?{incognito:true}:{})}
   }
   async function managed(step){
     const {action,ref,text,query=''}=step
@@ -302,7 +398,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       try{sequence.validateWait(step)}catch(e){return fail(e.message)}
     }
     const signature=JSON.stringify([action,url||webView?.tab,item?.id,item?.name,item?.role,text,step.direction,action==='web_switch'?ref:null])
-    if(browser.writes.includes(action)&&recovering&&sent.has(signature))return fail('恢复时发现重复网页动作，请先核对结果')
+    if(browser.writes.includes(action)&&blocked(signature))return fail('恢复时发现重复网页动作，请先核对结果')
     await initialize()
     await indicate()
     check()
@@ -327,7 +423,6 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     const result=action==='web_wait'?
       await sequence.waitFor(step,q=>call({action:'web_observe',query:q}),job.signal):
       await call({action,url,ref,query,text,file,tab:webView?.tab,direction:step.direction})
-    if(result.uncertain)recovering=true
     if(firstAttempt&&result.error&&result.dispatched===false)sent.delete(signature)
     if(action==='web_screenshot'&&!result.error)
       return present(result,perception.route(settings,model,false),query,true)
@@ -382,19 +477,43 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     }
   }
   async function runOne(step){
+    const verify=track.summary().pending
     if(verify&&writes.has(step.action)){
       if(afterPause||!job||!selected&&!webView)return JSON.stringify({error:'恢复后请先重新选择并观察目标',dispatched:false})
-      const {response}=await promptUser(()=>confirm({title:'电脑操作',type:'question',
-        message:'上次操作结果尚未确认，已核对并允许继续？',
-        detail:'上一步 · '+verify+'\n下一步 · '+step.action+'\n请检查目标窗口，避免重复提交。',
-        buttons:['停止','已核对，继续'],defaultId:0,cancelId:0,signal:job.signal}))
-      check()
-      if(response!==1){stop();throw Error('已取消恢复')}
-      verify=undefined
+      // A live click can supply its own post-action frame. Only accept that
+      // frame's ref; transitions invalidate it until the next observation.
+      if(level==='full'&&reviewWindow&&reviewWindow===selected&&['click_at','double_click_at','right_click_at'].includes(step.action)){
+        if(!frame?.ref||frame.ref!==step.ref)return JSON.stringify({error:'窗口已变化，请先截图并使用新引用，禁止重放上一步',dispatched:false})
+      }else{
+        const {response}=await promptUser(()=>confirm({title:'电脑操作',type:'question',
+          message:'上次操作结果尚未确认，已核对并允许继续？',
+          detail:'上一步 · '+verify+'\n下一步 · '+step.action+'\n请检查目标窗口，避免重复提交。',
+          buttons:['停止','已核对，继续'],defaultId:0,cancelId:0,signal:job.signal}))
+        check()
+        if(response!==1){stop();throw Error('已取消恢复')}
+        track.acknowledge()
+        reviewWindow=undefined
+      }
     }
+    currentKey=undefined
+    const reviewing=(reviewWindow||reviewed)===selected&&!!selected
     const result=await perform(step)
     const response=track.record(step,result,clean(selected?.app))
-    verify=track.summary().pending
+    const last=track.summary().last
+    if(currentKey&&!last.failed&&last.dispatched!==false){
+      interrupted=false
+      reviewed=undefined
+      reviewClick=reviewing&&['click_at','double_click_at','right_click_at'].includes(step.action)?currentKey:undefined
+    }
+    // Let the model review fresh evidence from this binding without treating
+    // the previous action as completed or dropping its replay protection.
+    if(reviewWindow&&reviewWindow===selected&&!afterPause&&!track.summary().last.failed&&
+      (step.action==='observe'&&!view.transition&&view.items?.length||
+       ['screenshot','ocr'].includes(step.action)&&frame?.ref)){
+      track.acknowledge()
+      reviewed=reviewWindow
+      reviewWindow=undefined
+    }
     if(!response)return result
     const advice='连续操作未取得进展，请核实结果并更换定位方式。不得重放已派发的修改。'
     if(response==='stop'){stop();throw Error('多次恢复后仍无进展，已停止，请核对最后操作')}
@@ -469,7 +588,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           const tab=view?.items?.find(i=>i.ref===ref&&i.actions.includes(action))
           if(!tab)return JSON.stringify({error:'请先用 tabs 获取当前浏览器的标签引用'})
           const signature=JSON.stringify([selected.handle,action,tab.name])
-          if(recovering&&sent.has(signature))return JSON.stringify({error:'先调用 tabs 核实当前标签，避免重复切换'})
+          if(blocked(signature))return JSON.stringify({error:'先调用 tabs 核实当前标签，避免重复切换'})
           record(signature)
           dispatched=true
         }
@@ -484,7 +603,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(selected.minimized&&!['info','restore'].includes(operation))return JSON.stringify({error:'请先还原最小化窗口'})
         const signature=JSON.stringify([selected.handle,action,operation,display,x,y,width,height])
         dispatched=operation!=='info'
-        if(dispatched&&recovering&&sent.has(signature))throw Error('恢复时发现重复的窗口操作，请先核对')
+        if(dispatched&&blocked(signature))throw duplicate('恢复时发现重复的窗口操作，请先核对')
         if(dispatched)record(signature)
         frame=undefined
         view=await call({action,operation,display,x,y,width,height})
@@ -542,8 +661,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(!dragSource||!sourceRef||dragSource.ref!==sourceRef)
           return JSON.stringify({error:'缺少本轮最新的源文件引用，请先 pick_file'})
         if(dragSource.handle===selected.handle)return JSON.stringify({error:'请先切换到另一个目标窗口'})
-        if(recovering&&sent.has(dropSignature()))
-          throw Error('恢复时发现重复拖放，请核对目标')
+        if(blocked(dropSignature()))
+          throw duplicate('恢复时发现重复拖放，请核对目标')
         if(x===undefined&&y===undefined){
           if(!view?.items?.some(i=>i.ref&&i.ref===ref&&i.actions.includes('drop_file')))
             return JSON.stringify({error:'请用带 drop_file 的目标控件引用，或截图后指定图内落点'})
@@ -574,7 +693,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         }catch(e){return fail(e.message)}
         if(gesture){
           const signature=JSON.stringify([selected.handle,action,plan.kind>=2?frame.region:null,plan])
-          if(recovering&&sent.has(signature))return fail('恢复时检测到重复持续操作，请核对目标，禁止重放')
+          if(blocked(signature))return fail('恢复时检测到重复持续操作，请核对目标，禁止重放')
           record(signature)
           dispatched=true
         }
@@ -584,7 +703,6 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         const result=await call(request)
         if(result.error){
           if(!result.dispatched&&!result.uncertain&&newSignature)sent.delete(newSignature)
-          if(result.uncertain)recovering=true
           if(result.observation)captures++
           status(result.error)
           return JSON.stringify(result)
@@ -617,7 +735,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           if(action==='scroll_at'&&(!['up','down','left','right'].includes(direction)||!Number.isInteger(amount)||amount<1||amount>12))
             return JSON.stringify({error:'请指定滚动方向和 1–12 格滚轮刻度'})
           const signature=JSON.stringify([selected.handle,action,frame.region,x,y,action==='drag'?x2:null,action==='drag'?y2:null])
-          if(recovering&&sent.has(signature))throw Error('恢复时检测到重复点击，请核对窗口')
+          if(blocked(signature))throw duplicate('恢复时检测到重复点击，请核对窗口')
           record(signature)
           dispatched=true
         }
@@ -655,12 +773,17 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
            !/^(?:9|13|27|32|3[3-9]|40|8|46|113|114|116|17\+(?:65|70|90|89)|(?:17\+)?16\+(?:9|3[3-9]|40))$/.test(value))
           return JSON.stringify({dispatched:false,error:'此快捷键未开放给管理员窗口，请使用可见控件或交给用户操作'})
         if(action==='save_as')action='save_file'
-        const signature=JSON.stringify([selected.handle,pasting?'paste':action,pasting?clipboard.handle:value])
-        if(recovering&&sent.has(signature))throw Error('恢复时检测到重复输入，请核对窗口')
+        const signature=JSON.stringify([selected.handle,selected.pid,pasting?'paste':action,pasting?clipboard.handle:value])
+        const enter=action==='hotkey'&&keys==='enter'&&browser.browser(selected.app)
+        const key=enter&&digest(signature)
+        if(blocked(signature))throw duplicate('恢复时检测到重复输入，请核对窗口')
+        if(enter&&view?.addressFocused&&!view.popup)addressNavigation.set(key,digest(activeTitle||selected.title))
+        else if(enter)addressNavigation.delete(key)
         record(signature)
         dispatched=true
         const previousTitle=activeTitle
-        const {updatedTitle,...after}=await call({action,text:value})
+        const {updatedTitle,...after}=action==='hotkey'&&opening(keys)?
+          await browserKey(value,keys):await call({action,text:value})
         if(batchStep&&updatedTitle!==undefined&&updatedTitle!==previousTitle)after.titleChanged=true
         if(updatedTitle&&!after.popup)selected.title=updatedTitle
         view=after
@@ -693,7 +816,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           throw Error('请输入不超过 1500 字的普通文本')
         if(action==='scroll'&&!['up','down'].includes(text))throw Error('请指定 up 或 down')
         const signature=JSON.stringify([selected.handle,action,item.role,item.id,item.name,action==='click'?'':text])
-        if(recovering&&sent.has(signature))throw Error('恢复时发现已派发过的操作。为避免重复执行，已停止，请核对窗口。')
+        if(blocked(signature))throw duplicate('恢复时检测到重复操作')
         const detail=[clean(selected.app)+' · '+clean(activeTitle||selected.title)+' · PID '+selected.pid,
           clean(item.role)+' · '+clean(item.name||item.id||ref),
           ...(action==='fill'?['原内容预览 · '+(clean(item.value)||'空白')]:[]),
@@ -719,10 +842,25 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         dispatched=true
         record(signature)
         view=await call({action,ref,text:action==='click'?undefined:text})
+        // Only retire an ambiguous address-bar Enter after a different page
+        // and a confirmed non-address fill. Never retire a form submission here.
+        if(action==='fill'&&view.dispatched===true&&!view.uncertain&&!view.error&&!view.popup&&
+           view.addressFocused===false&&browser.browser(selected.app)&&!sensitive){
+          const key=digest(JSON.stringify([selected.handle,selected.pid,'hotkey',input.shortcut('enter')]))
+          if(addressNavigation.has(key)&&addressNavigation.get(key)!==digest(activeTitle||selected.title)){
+            unresolved.delete(key)
+            addressNavigation.delete(key)
+          }
+        }
       }
       if(!selected)return JSON.stringify(view)
       return JSON.stringify({app:selected.app,window:activeTitle??selected.title,...view,...level==='read'?{items:view.items.map(i=>({...i,actions:[],ref:null})),readOnly:true}:{}})
     }catch(e){
+      if(e.duplicate){
+        frame=undefined
+        if(selected)view={items:[],popup:view?.popup}
+        throw e
+      }
       if(e.refresh&&selected&&!stopped){
         check()
         view=e.refresh
@@ -734,12 +872,11 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(view.transition==='minimized')selected.minimized=true
         granted=afterPause=false
         frame=clipboard=dragSource=undefined
-        if(view.uncertain)recovering=true
         const message=({popup:'已切换到所属弹窗',returned:'已返回原窗口',title:'窗口标题已变化',minimized:'窗口已最小化，请先用 window restore 还原',
           resumed:'人工接管结束',refreshed:'原控件已失效'})[view.transition]||'窗口已更新'
         status(message+(view.transition==='minimized'?'':'，已重新读取控件'))
         return JSON.stringify({app:selected.app,window:activeTitle,...view,
-          hint:message+'，旧引用已失效。'+(view.uncertain?'上一步是否生效待核对，禁止重复执行。':'请求动作未派发。')+
+          hint:message+'，旧引用已失效。'+(view.uncertain?'上一步是否生效待核对，禁止重复执行。':view.dispatched?'上一步已派发，请勿重放。':'请求动作未派发。')+
             '根据新界面判断下一步，敏感确认交给用户。',
           ...level==='read'?{items:view.items.map(i=>({...i,actions:[],ref:null})),readOnly:true}:{}})
       }
@@ -749,7 +886,9 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     }
   }
   return {run,stop,checkpoint:track.checkpoint,pause(){if(!stopped&&hide&&!waiting)task.pause()},recover(){
-    recovering=true
+    addressNavigation.clear()
+    followed=reviewWindow=undefined
+    interrupted=true
     afterPause=true
     granted=false
     webView=frame=clipboard=dragSource=undefined

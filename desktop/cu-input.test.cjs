@@ -73,20 +73,78 @@ test('文件路径必须来自本轮原文或本机选择器，另存为不可�
     await assert.rejects(prepare({action:'save_file'},'禁止直接保存',async()=>to),/明确要求/)
   }finally{fs.unlinkSync(from);fs.rmdirSync(dir)}
 })
-function mock(level='full',rejectDrag=false,instruction='操作 VS Code'){
+function mock(level='full',rejectDrag=false,instruction='操作 VS Code',options={}){
   const calls=[],memory={},w={app:'Code.exe',pid:10,title:'test',handle:'11',index:0}
-  const chat=createSession({level,instruction,memory,model:{id:'demo',input:['image']},valid:()=>true,
+  const chat=createSession({level,instruction,memory,previous:options.previous,model:{id:'demo',input:['image']},valid:()=>true,
     open:async()=>'',begin:()=>new AbortController(),end(){}},{
     start:async({signal})=>({signal,close:async()=>{},run:async item=>{
       calls.push(item)
       if(item.action==='list')return [w]
+      if(item.action==='hotkey'&&options.hotkey)return {items:[],...options.hotkey}
+      if(item.action==='click_at'&&options.partial)return {ref:'shot'+calls.length,width:301,height:201,image:'new',
+        dispatched:true,uncertain:true,delta:{x:0,y:0},hint:'不要重放'}
+      if(item.action==='observe'&&options.partial)return {items:[{name:'Clicked'}]}
       if(item.action==='drag'&&rejectDrag)return {retry:true,region:'bottom_right'}
-      if(['screenshot','drag','scroll_at'].includes(item.action))return {ref:'shot'+calls.length,width:301,height:201,image:'test',region:'window'}
+      if(['screenshot','drag','scroll_at','click_at'].includes(item.action))return {ref:'shot'+calls.length,width:301,height:201,image:'test',region:'window'}
       return {items:[],updatedTitle:'test*'}
-    }}),show:async()=>()=>{},pick:async()=>w
+    }}),show:async()=>()=>{},pick:async()=>w,confirm:options.confirm
   })
   return {...chat,calls,memory}
 }
+test('完全访问下快捷键切换界面后，旧图不能点击，新图只派发一次且不弹复核框',async()=>{
+  for(const transition of ['title','popup','returned','refreshed']){
+    const s=mock('full',false,'操作 VS Code',{hotkey:{transition,uncertain:true,dispatched:null},confirm:()=>assert.fail('不应弹窗')})
+    try{
+      await s.run({action:'select'})
+      await s.run({action:'screenshot'})
+      await s.run({action:'hotkey',keys:'Ctrl+F'})
+      const click={action:'click_at',x:45,y:40,ref:'shot3'}
+      assert.equal(JSON.parse(await s.run(click)).dispatched,false)
+      assert.equal(s.checkpoint().pending,'hotkey')
+      const fresh=JSON.parse((await s.run({action:'screenshot'})).text)
+      await s.run({...click,ref:fresh.ref})
+      assert.equal(s.checkpoint().pending,undefined)
+      assert.deepEqual(s.calls.map(c=>c.action),['list','bind','screenshot','hotkey','screenshot','click_at'])
+      await assert.rejects(s.run({...click,ref:'shot6'}),/重复点击/)
+    }finally{s.stop()}
+  }
+})
+test('驱动仅确认派发时保留增量图警告，新图可继续点击，读取控件不会将上一步记为成功',async()=>{
+  const s=mock('full',false,'操作 VS Code',{partial:true,confirm:()=>assert.fail('不应弹窗')})
+  try{
+    await s.run({action:'select'})
+    await s.run({action:'screenshot'})
+    for(const n of [3,4]){
+      const out=JSON.parse((await s.run({action:'click_at',ref:'shot'+n,x:n*20,y:25})).text)
+      assert.match(out.hint,/不要重放.*差异区域/)
+      assert.equal(s.checkpoint().pending,'click_at')
+    }
+    await s.run({action:'observe'})
+    assert.equal(s.checkpoint().pending,undefined)
+    assert.deepEqual(s.checkpoint().completed,[])
+  }finally{s.stop()}
+})
+test('已派发的正常切换不误报未派发，跨轮或中断后的不明结果仍要复核',async()=>{
+  for(const kind of ['confirmed','resume','interrupted']){
+    let prompts=0
+    const s=mock('full',false,'操作 VS Code',{
+      previous:kind==='resume'?{pending:'hotkey'}:undefined,
+      hotkey:kind==='confirmed'?{transition:'title',dispatched:true,uncertain:false}:{transition:'resumed',uncertain:true,dispatched:null},
+      confirm:async()=>{prompts++;return {response:1}}
+    })
+    try{
+      await s.run({action:'select'})
+      if(kind!=='resume'){
+        const out=JSON.parse(await s.run({action:'hotkey',keys:'Ctrl+F'}))
+        if(kind==='confirmed')assert.match(out.hint,/已派发/)
+      }
+      const fresh=JSON.parse((await s.run({action:'screenshot'})).text)
+      await s.run({action:'click_at',ref:fresh.ref,x:20,y:10})
+      assert.equal(prompts,kind==='confirmed'?0:1)
+      assert.equal(s.checkpoint().pending,undefined)
+    }finally{s.stop()}
+  }
+})
 test('本轮已指定路径，文件快捷键缺参时不弹窗或产生待核对写入',async()=>{
   const s=mock('full',false,'操作 VS Code，打开 D:/source.txt 另存为 D:/copy.txt')
   try{
