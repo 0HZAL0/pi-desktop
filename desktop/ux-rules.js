@@ -1,5 +1,10 @@
 // Shared pure rules for the composer, transcript and model menus.
 const uxRules=(()=>{
+  const modelNames=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'})
+  function orderedModels(items,manual=false){
+    if(manual)return items.slice()
+    return items.slice().sort((a,b)=>modelNames.compare(a.name||a.id,b.name||b.id)||modelNames.compare(a.id,b.id))
+  }
   function searchModels(items,value){
     const query=value.trim().toLowerCase()
     if(!query)return items
@@ -145,6 +150,6 @@ const uxRules=(()=>{
     for(const draft of drafts.values())attachments+=draft.files.filter(f=>!f.duplicate).length
     return attachments?attachments+' 个待发附件':''
   }
-  return {searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
+  return {orderedModels,searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
 })()
 if(typeof module!=='undefined')module.exports=uxRules

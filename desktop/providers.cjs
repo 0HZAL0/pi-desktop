@@ -177,7 +177,7 @@ function createProviders(dir,storage,fetch,catalog){
           const models=p.models.map(cleanModel)
           for(const m of models)m.supportedLevels=supportedLevels(m,p.protocol)
           if(new Set(models.map(m=>m.id)).size!==models.length||items.some(i=>i.id!==id&&i.name===p.name.trim()))throw Error('提供商名称或模型 ID 冲突')
-          item={id,name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,
+          item={id,name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,manualOrder:p.manualOrder===true,
             api:p.api==='responses'?'responses':'chat',models,secret:same?prev.secret:''}
           if(prev)items[items.indexOf(prev)]=item
           else items.push(item)
@@ -232,7 +232,7 @@ function createProviders(dir,storage,fetch,catalog){
       }
       const all=read()
       if(all.some(p=>p.name===name&&p.id!==arg.id))throw Error('提供商名称已存在')
-      const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,
+      const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,manualOrder:arg.manualOrder===true,
         url:arg.url.trim(),autoSuffix:arg.autoSuffix??prev?.autoSuffix??true,
         api:arg.api==='responses'?'responses':'chat',baseUrl,secret,models}
       if(prev)write(all.map(p=>p.id===prev.id?item:p))
@@ -266,7 +266,7 @@ function createProviders(dir,storage,fetch,catalog){
             contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
           }
         })
-        return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,
+        return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,manualOrder:p.manualOrder===true,
           manualAnthropic:anthropic&&sdkBase===baseUrl,
           config:{name:p.name,api:apiFor(p,{}),baseUrl:sdkBase,apiKey:key||'local',models}}
       }))

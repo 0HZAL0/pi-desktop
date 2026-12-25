@@ -1724,10 +1724,16 @@ function createRuntime(win,initialId,deliver){
       }
       const builtin=choices.models.filter(m=>test?m.provider==='fixture'&&!process.env.PI_UX_HIDE_FIXTURE:!portable&&library.showPi&&!m.provider.startsWith('desktop-'))
         .map(({id,name,provider,api,baseUrl,input,contextWindow,maxTokens,reasoning,thinkingLevelMap})=>({id,name,provider,api,input,baseUrl,contextWindow,maxTokens,reasoning,thinkingLevelMap,group:'Pi · '+provider}))
-      const added=custom.flatMap(({provider,config,levels})=>config.models
-        .map((m,i)=>({...m,defaultLevel:levels[i]}))
-        .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
-        .map(({id,name,defaultLevel,api,input,contextWindow,maxTokens,reasoning,thinkingLevelMap})=>({id,name,provider,api,input,contextWindow,maxTokens,reasoning,thinkingLevelMap,baseUrl:config.baseUrl,group:config.name,defaultLevel})))
+      // Display order must not change the fallback model or detach its reasoning level.
+      let firstAdded
+      const added=custom.flatMap(({provider,config,levels,manualOrder})=>{
+        const items=config.models
+          .map((m,i)=>({...m,defaultLevel:levels[i]}))
+          .filter(m=>choices.models.some(a=>a.provider===provider&&a.id===m.id))
+          .map(({id,name,defaultLevel,api,input,contextWindow,maxTokens,reasoning,thinkingLevelMap})=>({id,name,provider,api,input,contextWindow,maxTokens,reasoning,thinkingLevelMap,baseUrl:config.baseUrl,group:config.name,defaultLevel}))
+        firstAdded??=items[0]
+        return require('./ux-rules.js').orderedModels(items,manualOrder)
+      })
       available=test?[...builtin,...added]:[...added,...builtin]
       const modeModel=library.lastModelByMode[current.mode]
       // Explicit history opens follow the session. Slider switches follow the destination mode.
@@ -1736,7 +1742,7 @@ function createRuntime(win,initialId,deliver){
         id?(current.selectedModel??modeModel):(modeModel??current.selectedModel)
       let target=modelInfo(preferred),warning=''
       if(preferred&&!target)warning='上次选择的模型当前不可用，请确认当前模型。'
-      if(!target&&(!preferred||test))target=available[0]
+      if(!target&&(!preferred||test))target=test?(builtin[0]??firstAdded):(firstAdded??builtin[0])
       if(target){
         try{
           if(!matches(state.model,target))await selectModel(target)

@@ -87,6 +87,27 @@ smoke.check=async win=>{
     await wait("ready&&models.length===2&&!!model&&!modal.open&&document.activeElement===input")
     assert.equal(await js('input.value'),'首次提问')
     if(followUp)assert.ok(await js("!model.reasoning&&by('effort').hidden&&by('effort').disabled"))
+    await js("call('providers').then(({items})=>call('saveProvider',{...items[0],models:[...items[0].models,{id:'alpha-10'},{id:'alpha-2'}]}))")
+    await wait("ready&&models.length===4")
+    assert.equal(await js("model.id"),id)
+    await js("by('model').click()")
+    assert.deepEqual(await js("Array.from(modelList.querySelectorAll('button'),b=>b.innerText.trim()).slice(0,2)"),['alpha-2','alpha-10'])
+    assert.deepEqual(await js("pickers.get(by('model'))().options.map(m=>m.id).slice(0,2)"),['alpha-2','alpha-10'])
+    await js("modelMenu.hidePopover()")
+    const editOrder=async()=>{
+      await js("connectProvider()")
+      await js("by('list').querySelector('button[data-provider]').click()")
+    }
+    await editOrder()
+    await js("by('provider-models').querySelector('button[draggable]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}));by('provider-save').click()")
+    await wait("ready&&models[0]?.id==='alpha-10'")
+    await close()
+    await editOrder()
+    assert.equal(await js("by('provider-count').nextElementSibling.ariaChecked"),'false')
+    await js("by('provider-count').nextElementSibling.click();by('provider-save').click()")
+    await wait("ready&&models[0]?.id==='alpha-2'")
+    await close()
+    console.log('PASS model menu and wheel order after adding models, manual reorder and automatic reset')
     await js("chooseRemote("+str([id+'-backup',id])+",new Set(),'gpt',()=>{},'本机模拟')")
     const queries=['deepseek flash','DeepSeek V4.1 Flash','本机模拟 FlAsH',id]
     for(const q of queries){
@@ -114,6 +135,7 @@ smoke.check=async win=>{
     await wait("ready&&model?.provider==='fixture'&&input.value==='首次提问'")
     console.log('PASS 06 no provider, configuration, disabling the only provider, no automatic send')
     console.log('PASS 10 both model searches, display name, provider, tokens, exact ID priority')
+    if(process.argv.includes('--model-order'))return app.exit(0)
     const extras=followUp&&require('./ux-follow-up.cjs')({js,wait,win,both,close,smoke,enter,root,delay})
     if(followUp){
       await js("input.value='';personal.keep()")

@@ -6,6 +6,16 @@ test('项目、模式和助手都参与草稿归属判定',()=>{
   assert.ok(sameContext(a,{...a}))
   for(const different of [{mode:2},{folder:'B'},{assistantId:'new'}])assert.ok(!sameContext(a,{...a,...different}))
 })
+test('新增和批量获取模型按名称自然排序，同名按 ID，手动顺序和思考档位保留',()=>{
+  const {orderedModels}=require('./ux-rules.js')
+  const items=[{id:'m10',name:'Model 10'},{id:'model 3'}]
+  items.push({id:'b',name:'model 2',defaultLevel:'high'},{id:'a',name:'Model 2'})
+  const ordered=orderedModels(items)
+  assert.deepEqual(ordered.map(m=>m.id),['a','b','model 3','m10'])
+  assert.equal(ordered[1].defaultLevel,'high')
+  assert.deepEqual(orderedModels(items,true).map(m=>m.id),['m10','model 3','b','a'])
+  assert.equal(searchModels(ordered,'model 2')[0].id,'a')
+})
 test('模型混合查询、显示名和精确 ID 排序',()=>{
   const id='deepseek-ai/DeepSeek-V4.1-Flash'
   const model={name:'DeepSeek V4.1 Flash',id,group:'测试服务',provider:'local'}

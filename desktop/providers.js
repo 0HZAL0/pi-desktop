@@ -569,6 +569,9 @@ function editProvider(item){
     <footer><button id="provider-remove">删除提供商</button><button id="provider-cancel">取消</button><button id="provider-save" class="primary">保存</button></footer>`
   const name=by('provider-name'),url=by('provider-url'),key=by('provider-key'),fetchButton=by('provider-fetch')
   const count=by('provider-count'),rows=by('provider-models'),status=panel.querySelector('.provider-status')
+  const automatic=providerSwitch('自动排序',!item.manualOrder,on=>{item.manualOrder=!on;render()})
+  automatic.dataset.tip='按模型名称自然排序，拖动模型后改为手动排序'
+  count.after(automatic)
   const remove=by('provider-remove'),save=by('provider-save'),api=by('provider-api')
   const enabled=providerSwitch('启用提供商',item.enabled,on=>{enabled.ariaChecked=String(on);item.enabled=on})
   panel.prepend(enabled)
@@ -627,8 +630,13 @@ function editProvider(item){
   function render(){
     const finish=motion.measure(modal)
     count.textContent='模型列表 · '+item.models.length
-    rows.replaceChildren(sortable(item.models,(m,i)=>{
-      const edit=button(null,m.name,()=>modelEditor(item,i,model=>{item.models[i]=model;render()}))
+    automatic.ariaChecked=String(!item.manualOrder)
+    const ordered=uxRules.orderedModels(item.models,item.manualOrder)
+    rows.replaceChildren(sortable(ordered,m=>{
+      const edit=button(null,m.name,()=>{
+        const i=item.models.indexOf(m)
+        modelEditor(item,i,model=>{item.models[i]=model;render()})
+      })
       if(m.name!==m.id||m.match)edit.lastChild.append(el('em','',[m.name!==m.id?m.id:null,m.match].filter(Boolean).join(' · ')))
       const test=button('activity','测试',()=>run(async()=>{
         test.lastChild.textContent='测试中…'
@@ -654,7 +662,7 @@ function editProvider(item){
       })
       del.ariaLabel='移除 '+m.name
       return [edit,test,del]
-    },next=>{item.models=next;render()}))
+    },next=>{item.manualOrder=true;item.models=next;render()}))
     status.textContent=''
     finish()
   }
@@ -681,7 +689,7 @@ function editProvider(item){
   // Compare persisted fields in stable order, including model order but not UI state.
   const snapshot=()=>JSON.stringify([
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
-    item.enabled,item.protocol,item.api,item.autoSuffix,
+    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
       m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
   ])
