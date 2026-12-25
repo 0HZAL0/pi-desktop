@@ -27,6 +27,12 @@ function setup(generate){
   const prepare=()=>service.prepare(chat,model,'提问',layout('提问',[]))
   return {service,chat,library,prepare}
 }
+test('自动标题将原会话 ID 传给独立请求',async()=>{
+  const calls=[]
+  const {service,prepare}=setup(async data=>{calls.push(data.sessionId)})
+  await service.run(prepare(),async()=>({sessionId:'pi-original'}))
+  assert.deepEqual(calls,['pi-original'])
+})
 test('标题偏好绑定提供商、模型、协议与地址，关闭时停止发送',()=>{
   const {service,prepare}=setup()
   assert.ok(prepare())

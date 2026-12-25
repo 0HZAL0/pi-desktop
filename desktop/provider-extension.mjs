@@ -1,4 +1,5 @@
 import {providerConfig} from './provider-runtime.mjs'
+import providerHeaders from './provider-headers.cjs'
 // Receive credentials once over the private IPC pipe, outside CLI args and tool environments.
 import limits from './context-budget.cjs'
 import policy from './context-policy.cjs'
@@ -202,7 +203,7 @@ export default async function(pi){
   }
   const runtime=toolRuntime(pi,Type,workEstimator,observe,(ctx,m,context,options)=>
     ctx.modelRegistry.streamSimple(m,context,{...options,headers:generation.headers,
-      transformHeaders:headers=>applyHeaders(headers,ctx)}))
+      transformHeaders:headers=>applyHeaders(headers,ctx,m)}))
   let summaryError
   pi.on('session_before_compact',async(e,ctx)=>{
     summaryError=''
@@ -238,7 +239,7 @@ export default async function(pi){
             observe({...summaryBudget,observe:b.observe},'summary',input,input))
           return payload
         },
-        transformHeaders:headers=>applyHeaders(headers,ctx)
+        transformHeaders:headers=>applyHeaders(headers,ctx,model)
       })
       const preparation=extract?{...e.preparation,
         messagesToSummarize:contextTools.summaryMessages(messagesToSummarize),
@@ -388,9 +389,10 @@ export default async function(pi){
   })
   for(const item of providers)pi.registerProvider(item.provider,await providerConfig(item))
   // Pi requires a non-empty credential for registration. Remove the placeholder on the wire.
-  function applyHeaders(headers,ctx){
+  function applyHeaders(headers,ctx,model=ctx.model){
     if(generation.headers)Object.assign(headers,generation.headers)
-    if(providers.some(p=>p.anonymous&&p.provider===ctx.model?.provider))
+    providerHeaders.applySessionHeaders(headers,model,ctx.sessionManager.getSessionId())
+    if(providers.some(p=>p.anonymous&&p.provider===model?.provider))
       for(const name of ['authorization','x-api-key','x-goog-api-key'])headers[name]=null
     return headers
   }

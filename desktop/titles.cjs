@@ -72,9 +72,9 @@ function createTitles({library,save,rename,locked,record,generate=request}){
     const timer=setTimeout(()=>job.abort(),30000)
     try{
       if(job.signal.aborted||!valid())return
-      const {custom,headers,env,test}=await resolve(model)
+      const {custom,headers,sessionId,env,test}=await resolve(model)
       if(job.signal.aborted||!valid())return
-      const result=await generate({model:pref,custom,headers,text,test},env,job.signal)
+      const result=await generate({model:pref,custom,headers,sessionId,text,test},env,job.signal)
       if(job.signal.aborted||!valid()||!result)return
       if(result.metrics)record?.(chat,result.metrics)
       const title=clean(result.text)

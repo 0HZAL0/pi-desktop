@@ -4,6 +4,7 @@ import {parentPort,workerData} from 'node:worker_threads'
 import {ModelRuntime} from '../node_modules/@earendil-works/pi-coding-agent/dist/core/model-runtime.js'
 import {AuthStorage} from '../node_modules/@earendil-works/pi-coding-agent/dist/core/auth-storage.js'
 import {providerConfig} from './provider-runtime.mjs'
+import providerHeaders from './provider-headers.cjs'
 import params from './parameters.cjs'
 import rules from './ux-rules.js'
 import sideRequest from './side-request.cjs'
@@ -30,7 +31,7 @@ async function complete(){
     headers,maxRetries:0,signal,onPayload,
     transformHeaders(values){
       if(custom?.anonymous)for(const name of ['authorization','x-api-key','x-goog-api-key'])values[name]=null
-      return values
+      return providerHeaders.applySessionHeaders(values,model,workerData.sessionId)
     }
   })
   for(let step=1;;step++){

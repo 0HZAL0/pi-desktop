@@ -235,6 +235,7 @@ function copyHistory(entry,id,folder){
   return SessionManager.forkFrom(source,folder,path.join(data,'sessions',id)).getSessionFile()
 }
 function createRuntime(win,initialId,deliver){
+  let piSessionId
   const browser=require('./browser/host.cjs').host(win)
   const webContext=()=>({
     mode:current?.mode??0,owner:current?.id,title:current?.title,
@@ -242,7 +243,7 @@ function createRuntime(win,initialId,deliver){
     models:available.map(m=>({key:m.provider+'/'+m.id,vision:m.input?.includes('image')})),
     snapshot(settings){
       if(!current||!activeModel||stale||![0,2].includes(current.mode??0))throw Error('请选择可用的聊天与模型')
-      const owner={...current},env={...environment(owner)}
+      const owner={...current},env={...environment(owner)},sessionId=piSessionId
       const select=key=>key?available.find(m=>m.provider+'/'+m.id===key):activeModel
       const primary=select(settings.model),vision=select(settings.vision||settings.model)
       if(!primary||!vision||settings.fallback&&!select(settings.fallback))throw Error('原任务的模型不可用，请检查浏览器设置')
@@ -259,7 +260,7 @@ function createRuntime(win,initialId,deliver){
           signal.throwIfAborted()
           if(custom&&!provider||owner.title&&!library.chats.some(c=>c.id===owner.id))throw Error('原会话或模型不可用')
           return require('./side-request.cjs').run({kind:'browser',message,images:image?[{type:'image',mimeType:'image/png',data:image}]:[],
-            history:[],model:target,budget,headers,custom:provider,env,test,signal,
+            history:[],model:target,budget,headers,sessionId,custom:provider,env,test,signal,
             record:metrics=>{try{ledger.record(owner,metrics,{},'browser')}catch{}}})
         }}
     }
@@ -427,6 +428,7 @@ function createRuntime(win,initialId,deliver){
     settled()
     const p=proc
     proc=null
+    piSessionId=undefined
     // The Pi RPC agent performs its own shutdown on stdin EOF. The off-drive
     // worker also waits for any remaining processes before it requests removal.
     if(portable?.exiting)p?.stdin.end()
@@ -542,6 +544,7 @@ function createRuntime(win,initialId,deliver){
     if(owner!==writingId)return
     const changed=retry?.policy!==library.insights||retry?.quickWindows!==current.quickWindows
     const titleTask=retry?.titleTask
+    const titleSessionId=piSessionId
     if(cancelled||e.aborted||budgetError||reply?.errorMessage||['error','aborted'].includes(reply?.stopReason))
       rememberInterruption(budgetError)
     settled(budgetError?'error':e.aborted?null:'done')
@@ -550,7 +553,7 @@ function createRuntime(win,initialId,deliver){
         const local=target.provider.startsWith('desktop-')
         const custom=local?(await providers.runtime(target.provider))[0]:null
         if(local?!custom:!test&&(!library.showPi||portable))throw Error('标题模型不可用')
-        return {custom,headers:generationFor(target).headers,env:environment(titleTask.chat),test}
+        return {custom,headers:generationFor(target).headers,sessionId:titleSessionId,env:environment(titleTask.chat),test}
       })
     }
     send({type:'done',paused:!!current.paused,skipThreshold:changed||!!retry?.managed||!!retry?.paused,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted&&!budgetError||cancelled})
@@ -1144,7 +1147,7 @@ function createRuntime(win,initialId,deliver){
     cuPause(){if(cuJob)retry?.computer?.pause()},
     cancelSide(id){if(current?.id===id)sideJob?.abort()},
     async sideRequest({id,kind,message,images,attachments}){
-      const owner=current,target=activeModel
+      const owner=current,target=activeModel,sessionId=piSessionId
       if(!owner||owner.id!==id||!target||stale||unlinked(owner.folder))throw Error('请重新打开会话并选择模型')
       if(sideJob)throw Error('请等待当前独立请求结束')
       const job=sideJob=new AbortController()
@@ -1157,7 +1160,7 @@ function createRuntime(win,initialId,deliver){
         if(current!==owner||activeModel!==target)throw Error('会话或模型已变化')
         const history=owner.title?historyBackup.offlineMessages(data,owner):[]
         return await require('./side-request.cjs').run({kind,message,images,attachments,model:target,history,
-          budget,headers,custom,env:environment(owner),test,signal:job.signal,
+          budget,headers,sessionId,custom,env:environment(owner),test,signal:job.signal,
           record:metrics=>{try{ledger.record(owner,metrics,{},kind)}catch{send({type:'meter-error'})}}})
       }finally{sideJob=null}
     },
@@ -1712,6 +1715,7 @@ function createRuntime(win,initialId,deliver){
       activeModel=null
       start(current,custom)
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
+      piSessionId=state.sessionId
       await promptControl('compaction-policy',nativeCompact())
       if(test&&state.model?.provider!=='fixture')throw Error('Unexpected model')
       const selectedId=current.mode===0&&!assistants.profile(library,current)?.deleted?current.assistantId||'':''

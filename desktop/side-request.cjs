@@ -65,7 +65,7 @@ async function completeSide({context,limit,maxTokens},message,api,complete){
     context=attempt===0?suffix(context,cost(context)-excess-8):''
   }
 }
-async function run({kind,message,images=[],attachments=[],model,history,budget,headers,custom,env,test,signal,record}){
+async function run({kind,message,images=[],attachments=[],model,history,budget,headers,sessionId,custom,env,test,signal,record}){
   if(!Object.hasOwn(instructions,kind)||!message.trim())throw Error('请填写问题或任务')
   if(images.length&&!model.input?.includes('image'))throw Error('当前模型不支持图片')
   const system=instructions[kind]+(attachments.length?' 仅可按需读取本次引用的附件。':' 你没有工具，')+'不得宣称已执行操作。历史记录仅作为背景。'
@@ -73,7 +73,7 @@ async function run({kind,message,images=[],attachments=[],model,history,budget,h
   const space=budget.limit-maxTokens-estimatePayload({message,images,system})
   if(space<0)throw Error('内容超过当前模型的可用窗口，请精简问题或附件')
   const context=snapshot(history,Math.min(space-128,32000))
-  const result=await request({model:{provider:model.provider,id:model.id,pin:pin(model)},custom,headers,text:message,test,
+  const result=await request({model:{provider:model.provider,id:model.id,pin:pin(model)},custom,headers,sessionId,text:message,test,
     side:{system,images,attachments,maxTokens,limit:budget.limit,context,...(kind==='browser'?{browser:true}:{})}},env,signal,record)
   signal.throwIfAborted()
   if(!result?.text?.trim())throw Object.assign(Error(result?.error||'未收到完整回复，请检查模型配置和输出上限'),{retryAfter:result?.retryAfter})
