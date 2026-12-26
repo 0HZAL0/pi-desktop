@@ -55,6 +55,7 @@ function showComputerProgress(progress){
 }
 by('cu-pause').onclick=()=>call('cuPause').catch(fail)
 function update(){
+  composerPrediction.sync()
   if(!busy&&!by('cu-progress').hidden)showComputerProgress(null)
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   article.classList.toggle('generating',busy)
@@ -585,6 +586,8 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   if(!assistantUI.switching)closeWheelPick()
   if(submitting||opening||insights.working)return note('请等待当前操作完成')
   if(confirmation.open&&!(keep&&!remember))return
+  composerPrediction.leave()
+  let lastMessage
   slashMenu.close()
   personal.keep()
   navigation.leave()
@@ -637,6 +640,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     ready=true;if(!assistantUI.switching)input.focus()
     returnToComposer()
     attachmentUI.resume(chat.id)
+    lastMessage=result.messages.at(-1)
     if(result.checkThreshold)insights.refresh(true)
     if(result.compactError)insights.compactFailure(result.compactError)
   }catch(e){
@@ -644,7 +648,10 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     if(assistantUI.superseded())sessionStatus.clear()
     else sessionStatus.failed(e,()=>openChat(id,mode,folder,keep,remember,slot))
   }
-  finally{opening=false;update();syncHistory()}
+  finally{
+    opening=false;update();syncHistory()
+    if(lastMessage)composerPrediction.restore(lastMessage)
+  }
 }
 function searchChats(){
   dialog('搜索会话',searchResults,chat.mode?'搜索标题、会话内容、项目名或路径':'搜索标题或会话内容')
@@ -2192,28 +2199,51 @@ function render(messages,follow=true,completed=null,running=null){
   by('directory').hidden=!messages.length
   if(follow)bottom()
 }
-async function finish(checkThreshold=true){
-  const owner=chat.id
+async function finish(checkThreshold=true,predictionId){
+  const owner=chat.id,turnChat=chat
+  let entryId
   try{
-    const messages=await call('history')
+    // Start independent reads together, without holding up rendering or
+    // starting a paid prediction before queue and compaction checks.
+    const history=call('history')
+    const metadata=predictionId&&features.enabled('predictions')?call('info').catch(()=>null):null
+    const messages=await history
     if(owner!==chat.id||opening)return
     const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
     render(messages,follow,live)
     // A fast reply can finish while the newly saved row is still unfolding.
     const alreadyFirst=info.library.chats[0]?.id===chat.id
-    const latest=await call('info')
+    const latest=(await metadata)??await call('info')
     if(owner!==chat.id||opening)return
     info=latest
     if(!alreadyFirst||info.library.chats[0]?.id!==chat.id)recent()
+    entryId=messages.at(-1)?.entryId
   }
-  finally{if(owner===chat.id&&!opening){busy=false;navigation.recover();memorySuggestions.scan();update();insights.refresh(checkThreshold);syncHistory()}}
+  finally{
+    if(owner===chat.id&&!opening){
+      busy=false
+      const recovered=navigation.recover()
+      memorySuggestions.scan()
+      update()
+      const refreshed=insights.refresh(checkThreshold)
+      syncHistory()
+      // Let queue recovery and any automatic compaction take precedence.
+      if(entryId&&predictionId&&features.enabled('predictions')){
+        void Promise.all([recovered,refreshed]).then(()=>{
+          if(chat===turnChat)return composerPrediction.start(predictionId,entryId)
+        }).catch(()=>{})
+      }
+    }
+  }
 }
 window.pi.listen(async e=>{
   if(e.type==='cu-enabled'&&e.id===chat?.id)return computerUI.sync()
   if(e.type==='cu-settings'){computerUI.sync();return pluginStore.refreshSettings()}
   if(e.type==='plugin-state'||e.type==='plugin-progress')return pluginStore.receive(e)
   if(e.type==='attachment-settled'){void window.piAsk?.settle(e.id,e.failed||e.aborted);return attachmentUI.recover(e.id,e.failed)}
+  if(e.type==='prediction-clear')return composerPrediction.invalidate(e.chatId)
   if(e.chatId&&e.chatId!==chat?.id)return
+  if(e.type==='prediction-model-changed')return by('prediction-model-settings')?.sync(await call('predictionPreference'))
   if(e.type==='cu-progress'){
     showComputerProgress(e.budget)
     if(busy&&slashMenu.mode()!=='btw')by('send').ariaLabel=e.budget?'停止生成':'停止生成 Esc'
@@ -2250,6 +2280,7 @@ window.pi.listen(async e=>{
   }
   if(e.type==='backup-progress')return backupProgress(e.progress)
   if(e.type==='backup-imported'){
+    composerPrediction.invalidate()
     navigation.event({type:'tasks',...await call('taskState')})
     if(e.ui)applyBackupUI(e.ui)
     if(e.settings)remindersUI.sync(e.settings)
@@ -2354,8 +2385,8 @@ window.pi.listen(async e=>{
   if(e.type==='done'){
     void window.piAsk?.settle(chat.id,e.aborted||e.failed||e.budgetError)
     attachmentUI.recover(chat.id,!e.aborted&&(e.failed||e.budgetError))
-    const owner=chat.id
-    await finish(!e.failed&&!e.aborted&&!e.budgetError&&!e.skipThreshold)
+    const owner=chat.id,success=!e.failed&&!e.aborted&&!e.budgetError
+    await finish(success&&!e.skipThreshold,success&&!e.paused?e.predictionId:null)
     if(e.budgetError&&chat.id===owner&&!busy)attachmentUI.warn(e.budgetError)
     return
   }
@@ -2404,7 +2435,8 @@ async function continueTask(point=pausedPoint){
       busy=submitting=true;update();note()
       article.append(live,status)
       insights.start();bottom()
-      await call('prompt',{owner,resumeId:point.id,versionToken,cuMotion:features.enabled('motion')})
+      await call('prompt',{owner,resumeId:point.id,versionToken,cuMotion:features.enabled('motion'),
+        warmPrediction:features.enabled('predictions')})
     }catch(e){
       output?.cancel()
       live.remove();status.remove()
@@ -2533,6 +2565,7 @@ async function submit(replay,extra=[],instruction){
     request={message,images,title,cuMotion:features.enabled('motion'),attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>!f.unit||f.chosen?.size===f.rows?.length).map(f=>f.path).filter(Boolean),annotationIds:replay?.annotationIds??web?.ids}
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
     if(replay?.versionToken)request.versionToken=replay.versionToken
+    request.warmPrediction=features.enabled('predictions')
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)
     if(r?.disposition==='handled'){void window.piAsk?.settle(owner,false);output?.finish();attachmentUI.recover(owner,false);await finish()}
@@ -2602,6 +2635,7 @@ onComposer('keyup',e=>{if(e.key==='End')revealInputEnd()})
 onComposer('keydown',e=>{
   if(e.defaultPrevented||e.target!==input)return
   if(slashMenu.key(e))return
+  if(composerPrediction.key(e))return
   if(e.key==='Enter'&&!e.shiftKey&&(features.enabled('enter')||e.ctrlKey)){
     e.preventDefault()
     if(!e.repeat)dispatchDraft().catch(fail)

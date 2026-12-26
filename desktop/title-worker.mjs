@@ -10,8 +10,8 @@ import rules from './ux-rules.js'
 import sideRequest from './side-request.cjs'
 import attachments from './attachment-record.cjs'
 
-async function complete(){
-  const {model:choice,custom,headers,text,test,side}=workerData
+async function complete(data){
+  const {model:choice,custom,headers,text,test,side}=data
   const runtime=await ModelRuntime.create(custom?{credentials:AuthStorage.inMemory(),modelsPath:null}:{})
   if(custom)runtime.registerProvider(custom.provider,await providerConfig(custom))
   const model=runtime.getModel(choice.provider,choice.id)
@@ -31,12 +31,13 @@ async function complete(){
     headers,maxRetries:0,signal,onPayload,
     transformHeaders(values){
       if(custom?.anonymous)for(const name of ['authorization','x-api-key','x-goog-api-key'])values[name]=null
-      return providerHeaders.applySessionHeaders(values,model,workerData.sessionId)
+      return providerHeaders.applySessionHeaders(values,model,data.sessionId)
     }
   })
   for(let step=1;;step++){
     const started=Date.now()
     const result=await (side?sideRequest.completeSide(side,text,model.api,generate):generate(text))
+    if(!result)return ''
     const metrics={provider:model.provider,model:model.id,timestamp:started,durationMs:Date.now()-started,
       usage:result.usage,stopReason:result.stopReason}
     // A later tool turn can fail or be cancelled by terminating this worker.
@@ -57,4 +58,8 @@ async function complete(){
     }
   }
 }
-parentPort.postMessage(await complete().catch(e=>workerData.side?{error:e.message,retryAfter:e.retryAfter||e.headers?.get?.('retry-after')}:''))
+async function respond(data){
+  parentPort.postMessage(await complete(data).catch(e=>data.side?{error:e.message,retryAfter:e.retryAfter||e.headers?.get?.('retry-after')}:''))
+}
+if(workerData.predictionWorker)parentPort.on('message',respond)
+else await respond(workerData)

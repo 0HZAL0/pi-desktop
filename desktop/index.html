@@ -4,6 +4,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data:; media-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pi Desktop</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="predictions.css">
 <link rel="stylesheet" href="assistants.css">
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="scrollbars.css">
@@ -88,6 +89,7 @@
       <div id="input-area">
         <div id="file-refs" role="textbox" aria-label="消息和文件引用" aria-multiline="true" contenteditable="plaintext-only" hidden></div>
         <textarea rows="1" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
+        <div id="prediction" hidden role="status" aria-live="polite"><span></span><kbd aria-label="按 Tab 填入建议">Tab</kbd></div>
       </div>
       <div id="tools">
         <button id="add" aria-label="添加附件" data-tip="添加附件" popovertarget="attachment-menu" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
@@ -264,6 +266,7 @@
 <script src="attachment-types.js"></script>
 <script src="reference-editor.js"></script>
 <script src="attachments.js"></script>
+<script src="predictions.js"></script>
 <script src="ui.js"></script>
 <script src="studio.js"></script>
 <script src="../node_modules/pinyin-pro/dist/index.js"></script>

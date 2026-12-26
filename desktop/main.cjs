@@ -198,6 +198,7 @@ const backups=require('./backups.cjs').createBackups({
   progress:(win,progress)=>win.webContents.send('pi-event',{type:'backup-progress',progress}),
   changed(kind,ui){
     titles.cancel()
+    predictions.dispose()
     for(const runtime of windows.values())runtime.reset()
     reminders.check()
     broadcast({type:'backup-imported',kind,ui,settings:reminderSettings()})
@@ -237,7 +238,14 @@ function copyHistory(entry,id,folder){
   if(!source)throw Error('未找到已保存的会话记录')
   return SessionManager.forkFrom(source,folder,path.join(data,'sessions',id)).getSessionFile()
 }
+const predictions=require('./predictions.cjs')
+function invalidatePredictions(id){
+  if(!id)predictions.dispose()
+  for(const runtime of windows.values())runtime.cancelPrediction(id)
+  broadcast({type:'prediction-clear',chatId:id})
+}
 function createRuntime(win,initialId,deliver){
+  const prediction=predictions.scheduler()
   let piSessionId
   const browser=require('./browser/host.cjs').host(win)
   const webContext=()=>({
@@ -431,6 +439,7 @@ function createRuntime(win,initialId,deliver){
     }).finally(()=>clearTimeout(timer))
   }
   function stop(reason='Pi 已断开'){
+    prediction.cancel()
     releaseVersion()
     cuMemory={}
     cuJob?.abort()
@@ -558,6 +567,9 @@ function createRuntime(win,initialId,deliver){
     const titleSessionId=piSessionId
     if(cancelled||e.aborted||budgetError||reply?.errorMessage||['error','aborted'].includes(reply?.stopReason))
       rememberInterruption(budgetError)
+    const predictionId=retry?.runId&&!retry.automated&&!retry.webReport&&!cancelled&&!e.aborted&&!budgetError&&
+      !current.paused&&!reply?.errorMessage&&reply?.stopReason==='stop'&&windows.get(win)?.foreground(owner)&&
+      !journal.any(journal.saved(owner))?prediction.offer(retry.runId,reply.timestamp):null
     settled(budgetError?'error':e.aborted?null:'done')
     if(titleTask&&!failed&&!budgetError&&!e.aborted&&!cancelled){
       void titles.run(titleTask,async target=>{
@@ -567,7 +579,7 @@ function createRuntime(win,initialId,deliver){
         return {custom,headers:generationFor(target).headers,sessionId:titleSessionId,env:environment(titleTask.chat),test}
       })
     }
-    send({type:'done',paused:!!current.paused,skipThreshold:changed||!!retry?.managed||!!retry?.paused,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted&&!budgetError||cancelled})
+    send({type:'done',predictionId,paused:!!current.paused,skipThreshold:changed||!!retry?.managed||!!retry?.paused,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted&&!budgetError||cancelled})
     retry=null
   }
   const params=require('./parameters.cjs')
@@ -733,6 +745,12 @@ function createRuntime(win,initialId,deliver){
     }
     if(e.type==='tool_execution_end')try{edits.finish(e.toolCallId)}catch{send({type:'checkpoint-error'})}
     if(e.type==='message_start'&&e.message?.role==='assistant'){
+      // Do this once per foreground turn, without a renderer round trip.
+      // A failed warm-up must never interrupt the main response.
+      if(retry?.warmPrediction&&writingId&&!cancelled&&!stale&&windows.get(win)?.foreground(writingId)){
+        retry.warmPrediction=false
+        try{predictions.warm(environment(current))}catch{}
+      }
       summaryStart=summaryMs=null;publicText=''
       liveText=''
       liveId=randomUUID()
@@ -989,6 +1007,8 @@ function createRuntime(win,initialId,deliver){
   const titlePreference=()=>library.titleModel?{provider:library.titleModel.provider,id:library.titleModel.id,
     available:titles.matches(modelInfo(library.titleModel))}:null
   const modelKey=m=>({provider:m.provider,id:m.id})
+  const predictionPreference=()=>library.predictionModel?{...modelKey(library.predictionModel),
+    available:titles.matches(modelInfo(library.predictionModel),library.predictionModel)}:null
   const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
   const effortKey=m=>JSON.stringify([mode(),m.provider,m.id])
@@ -1175,11 +1195,37 @@ function createRuntime(win,initialId,deliver){
       return store.snapshot()
     },
     cuPause(){if(cuJob)retry?.computer?.pause()},
+    cancelPrediction:id=>prediction.cancel(id),
+    predict({id,token}){
+      return prediction.run(token,async(timestamp,signal)=>{
+        const owner=current,source=activeModel,pref=library.predictionModel
+        const target=pref?modelInfo(pref):source
+        const valid=()=>!signal.aborted&&owner?.id===id&&current===owner&&activeModel===source&&
+          library.predictionModel===pref&&!stale&&!writingId&&!compressing&&!sideJob&&!owner.paused&&
+          !backups.locked()&&!unlinked(owner.folder)&&windows.get(win)?.foreground(id)&&
+          !switchingVersions.has(id)&&!journal.any(journal.saved(id))
+        if(!source||!target||pref&&!titles.matches(target,pref)||!valid())return null
+        const entries=historyBackup.transcript(data,owner)
+        const leaf=entries.at(-1)?.id
+        const {budget,headers}=generationFor(target)
+        const prepared=predictions.prepare(entries,timestamp,predictions.contextSpace(target,budget))
+        if(!leaf||!prepared)return null
+        const local=target.provider.startsWith('desktop-')
+        const custom=local?(await providers.runtime(target.provider))[0]:null
+        if(!valid()||(local?!custom:!test&&(!library.showPi||portable)))return null
+        const result=await predictions.generate({model:target,...prepared,budget,headers,sessionId:piSessionId,
+          env:environment(owner),custom,test,signal,record:metrics=>{
+            try{ledger.record(owner,metrics,{},'prediction')}catch{send({type:'meter-error'})}
+          }})
+        return result&&valid()&&historyBackup.transcript(data,owner).at(-1)?.id===leaf?result:null
+      })
+    },
     cancelSide(id){if(current?.id===id)sideJob?.abort()},
     async sideRequest({id,kind,message,images,attachments}){
       const owner=current,target=activeModel,sessionId=piSessionId
       if(!owner||owner.id!==id||!target||stale||unlinked(owner.folder))throw Error('请重新打开会话并选择模型')
       if(sideJob)throw Error('请等待当前独立请求结束')
+      prediction.cancel()
       const job=sideJob=new AbortController()
       try{
         const {budget,headers}=generationFor(target)
@@ -1521,6 +1567,7 @@ function createRuntime(win,initialId,deliver){
     },
     async compress({id,focus}){
       if(current?.id!==id||!current?.title||!activeModel||stale||compressing||[...windows.values()].some(r=>r.writing(id)))throw Error('会话不可压缩或正在运行')
+      invalidatePredictions(id)
       compressing=true
       try{
         await promptControl('set',assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode())))
@@ -1637,7 +1684,16 @@ function createRuntime(win,initialId,deliver){
       if(tone==='custom'&&library.reminderFile)return fs.readFileSync(toneFile)
       throw Error('请选择提示音文件')
     },
-    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records(),titleModel:titlePreference()}),
+    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records(),titleModel:titlePreference(),predictionModel:predictionPreference()}),
+    predictionPreference,
+    setPredictionModel(choice){
+      const target=choice===null?null:modelInfo(choice)
+      if(choice!==null&&!target)throw Error('请选择已启用的预测模型')
+      changeChat(library,{predictionModel:target?{...modelKey(target),pin:params.pin(target)}:null})
+      invalidatePredictions()
+      broadcast({type:'prediction-model-changed'},win)
+      return predictionPreference()
+    },
     titlePreference,
     setTitleModel(choice){
       const target=choice===null?null:modelInfo(choice)
@@ -1674,6 +1730,7 @@ function createRuntime(win,initialId,deliver){
         }
       }
       titles.cancel()
+      invalidatePredictions()
       broadcast({type:'providers-changed'})
     },
     updateStatus:updater.status,
@@ -1792,7 +1849,7 @@ function createRuntime(win,initialId,deliver){
       if(portable&&current.mode===2&&!portable.hasBash())warning+=' 内置 Git Bash 缺少文件，仍可读写文件。请从便携版压缩包恢复完整的 App 文件夹。'
       return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
-    async prompt({message,images,title,attachmentBytes=0,attachmentLayout,resumeId,annotationIds,webFiles,webReport,cuMotion,versionToken},automated=false,onDispatch){
+    async prompt({message,images,title,attachmentBytes=0,attachmentLayout,resumeId,annotationIds,webFiles,webReport,cuMotion,versionToken,warmPrediction},automated=false,onDispatch){
       const version=preparedVersion
       if(versionToken!==version?.id||version&&version.chat!==current.id||!version&&switchingVersions.has(current.id))
         throw Error('消息版本已变化，请重新打开会话')
@@ -1808,6 +1865,7 @@ function createRuntime(win,initialId,deliver){
       if(compressing)throw Error('正在压缩上下文')
       const resume=resumeId&&!automated?continuation.prepare(current,counters.entriesFor(data,current),resumeId,Date.now()):null
       if(resume){message=resume.content;images=[]}
+      invalidatePredictions(current.id)
       budgetError=undefined
       started=Date.now();firstByte=null;requestStart=0;streaming=turnSeen=false
       queue={steering:[],followUp:[]};approvals.clear();tools.clear();failed=false;liveText=''
@@ -1833,6 +1891,7 @@ function createRuntime(win,initialId,deliver){
         const state={automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),fallbackAttempted:false,
           target:!automated&&mode()===0&&modelInfo(generation.fallback)}
         if(computerEnabled&&!resume)state.cuInstruction=require('./ux-rules.js').split(message,attachmentLayout).question
+        state.warmPrediction=warmPrediction===true&&!automated&&!webReport
         state.revisit=!!version
         state.recheckWrites=!!version?.risk
         retry=state
@@ -1893,6 +1952,7 @@ function createRuntime(win,initialId,deliver){
       if(test&&provider!=='fixture')throw Error('Local test only')
       const choice=modelInfo({provider,id})
       if(!choice)throw Error('模型未启用')
+      prediction.cancel()
       const selected=await selectModel(choice)
       activeModel=null
       await activateModel(choice)
@@ -2020,6 +2080,7 @@ function createRuntime(win,initialId,deliver){
       if((replay||action==='continue')&&!activeModel)throw Error('请先选择模型')
       if(replay)checkReplay(replay)
       if(risk&&!operation.confirmed)return {confirm:true}
+      invalidatePredictions(id)
       const token=rows[0].id
       switchingVersions.add(id)
       try{
@@ -2117,7 +2178,8 @@ function createRuntime(win,initialId,deliver){
       win.setTitleBarOverlay(colors)
     }
   }
-  return {actions,stop,mode,onBackground:()=>{
+  return {actions,stop,mode,cancelPrediction(id){if(!id||current?.id===id)prediction.cancel()},onBackground:()=>{
+    prediction.cancel()
       cuMemory={}
       cuJob?.abort()
       if(confirmation)send({type:'context-deferred',hard:confirmation.hard})
@@ -2133,7 +2195,7 @@ function createRuntime(win,initialId,deliver){
     busy:()=>benchBusy||!!writingId||!!cuJob||compressing,
     writing:id=>writingId===id||compressing&&current?.id===id,
     reset(){stop();stale=true;activeModel=null},
-    invalidate(id){if(current?.id===id){cuJob?.abort();stale=true}},
+    invalidate(id){if(current?.id===id){prediction.cancel();cuJob?.abort();stale=true}},
     uses:(item,owner)=>item.kind==='project'?mode()===owner&&current?.folder===item.key:current?.id===item.key}
 }
 if(!portable&&!app.requestSingleInstanceLock())app.quit()
@@ -2144,7 +2206,7 @@ else {
     if(win?.isVisible())win.focus()
   })
   // A close can still be cancelled while the draft warning is on screen.
-  app.once('will-quit',()=>{market?.stop();titles.cancel();reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
+  app.once('will-quit',()=>{market?.stop();titles.cancel();predictions.dispose();reminders.clear();for(const r of windows.values())r.stop();ledger.close();updater.quit()})
   const startup=app.whenReady().then(async()=>{
     if(sourceBuild&&!test&&process.platform==='win32'){
       try{

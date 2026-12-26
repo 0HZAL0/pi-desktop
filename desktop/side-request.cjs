@@ -44,10 +44,11 @@ function snapshot(history,space){
 }
 // SDK adapters can return a failed message instead of throwing on hook failure.
 // Only serialize again when the local hook rejected the payload before HTTP.
-async function completeSide({context,limit,maxTokens},message,api,complete){
+async function completeSide({context,limit,maxTokens,prediction,preserveTurn},message,api,complete){
   const budget={limit,max:maxTokens,reserve:maxTokens}
   let allowed=false
   for(let attempt=0;;attempt++){
+    if(prediction&&!context)return null
     const text=(context?'对话背景\n'+context+'\n\n':'')+'当前请求\n'+message
     let invalid,excess=0,result
     try{
@@ -62,6 +63,7 @@ async function completeSide({context,limit,maxTokens},message,api,complete){
     }catch(error){if(!invalid)throw error}
     if(!invalid)return result
     if(allowed||excess<=0||!context)throw invalid
+    if(preserveTurn)return null
     context=attempt===0?suffix(context,cost(context)-excess-8):''
   }
 }

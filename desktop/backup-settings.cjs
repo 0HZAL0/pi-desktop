@@ -27,7 +27,7 @@ function settings(ctx,ui){
   const insights=l.insights&&{...l.insights}
   if(insights)delete insights.continuity
   const state={ui:uiValues(ui),concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
-    updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,
+    updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,predictionModel:l.predictionModel??null,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},quickWindows:cleanQuick(l.quickWindows),
     folders:l.projectsByMode.flatMap((g,mode)=>g.folders.filter(f=>f!==root).map(folder=>({mode,key:folderKey(folder),folded:!!g.projectMeta[folder]?.folded})))}
@@ -85,6 +85,13 @@ async function prepare(ctx,payload,opts){
     if(overwrite||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
     next.retentionByMode=Object.fromEntries(s.retention.map((d,i)=>[i,overwrite?d:l.retentionByMode?.[i]??d]))
     const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
+    if(overwrite||!Object.hasOwn(l,'predictionModel')){
+      const m=s.predictionModel
+      if(m!=null&&(typeof m.provider!=='string'||typeof m.id!=='string'||typeof m.pin!=='string'||!/^[0-9a-f]{64}$/.test(m.pin)))
+        throw Error('输入预测模型配置无效')
+      // A remapped endpoint needs a fresh selection. Never silently fall back.
+      next.predictionModel=m?{provider:provider(m.provider),id:m.id,pin:m.pin}:null
+    }
     const models={},efforts={}
     for(const [mode,m] of Object.entries(s.lastModelByMode)){
       if(!/^[012]$/.test(mode)||typeof m?.provider!=='string'||typeof m.id!=='string')throw Error('模型偏好无效')

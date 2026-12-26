@@ -510,6 +510,23 @@ test('配置迁移映射圆环默认值和继承标记，恢复点只回滚新�
   assert.deepEqual(dest.library.quickWindows,{[w.key(to)]:fixed(8192)})
 })
 
+test('预测模型与开关随设置迁移，合并保留本地选择，覆盖旧备份时恢复默认',async t=>{
+  const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
+  const key='pi.desktop.features.v1'
+  src.library.predictionModel={provider:'fixture',id:'alternate',pin:'a'.repeat(64)}
+  const payload=await config.snapshot(src,{ui:{[key]:'{"predictions":true}'}})
+  const apply=async overwrite=>(await config.prepare(dest,payload,{includeSettings:true,overwrite}))()
+  assert.equal(JSON.parse((await apply(true)).ui[key]).predictions,true)
+  assert.deepEqual(dest.library.predictionModel,src.library.predictionModel)
+  dest.library.predictionModel=null
+  await apply(false)
+  assert.equal(dest.library.predictionModel,null)
+  await apply(true)
+  delete payload.settings.predictionModel
+  await apply(true)
+  assert.equal(dest.library.predictionModel,null)
+})
+
 test('圆环默认值可单独迁移，合并保留本地选择，旧配置覆盖时清除残留',async t=>{
   const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
   const a='["demo","a"]',b='["demo","b"]',c='["demo","c"]'

@@ -54,7 +54,7 @@ const usageTotals=(()=>{
   }
   // The ledger also records metered tools. Their cost counts towards the
   // total, but their execution is not a separate model request.
-  const modelKinds=new Set(['assistant','btw','plan','review','title','compaction','branch_summary'])
+  const modelKinds=new Set(['assistant','btw','plan','review','title','prediction','compaction','branch_summary'])
   const modelRequests=rows=>rows.filter(r=>modelKinds.has(r.kind))
   function meterNote(rows,includeTokens=true){
     let missing=0,usage=0,cost=0,aborted=0
