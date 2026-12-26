@@ -22,7 +22,7 @@ smoke.setup=async dir=>{
 const steps=[
   ['bash',{command:'echo first-command'},'先检查命令和文件。'],
   ['read',{path:'notes.txt',offset:2,limit:1}],
-  ['bash',{command:'sleep 1.6 && echo second-command'}],
+  ['bash',{command:'sleep 1.6 && echo second-command\n# '+('long-command '.repeat(30))}],
   ['read',{path:'missing.txt'}],
   ['bash',{command:'echo denied > should-not-exist.txt'}],
   ['read',{path:'notes.txt'},'再核对一次原文。'],
@@ -188,6 +188,16 @@ smoke.check=async win=>{
     await js("window.firstGroup=$('.tool-log');firstGroup.open=true;$('.tool-call').open=true")
     await approve()
     await wait("$('.tool-running code')?.textContent.includes('second-command')&&$('.tool-verb').textContent==='正在执行命令'")
+    assert.ok(await js("!$('.tool-running').innerText.includes('second-command')&&!$('.tool-command').textContent&&$('.tool-command').ariaLabel==='查看命令'"))
+    const arrow=()=>js("getComputedStyle($('.tool-command'),'::after').rotate")
+    assert.equal(await arrow(),'-90deg')
+    await js("$('.tool-command').click()")
+    assert.ok(await js("$('.tool-running').innerText.includes('second-command')&&$('.tool-command').ariaExpanded==='true'"))
+    assert.equal(await arrow(),'0deg')
+    assert.ok(await fits())
+    await js("$('.tool-command').click()")
+    assert.ok(await js("!$('.tool-running').innerText.includes('long-command')"))
+    assert.equal(await arrow(),'-90deg')
     const stamp=await js("parseFloat($('.tool-elapsed').textContent)")
     await delay(280)
     assert.ok(await js("parseFloat($('.tool-elapsed').textContent)")>stamp)
@@ -198,6 +208,7 @@ smoke.check=async win=>{
     await shot('live')
     await js("firstGroup.open=true")
     await wait("!!$('.approval')&&$('.tool-live code')?.textContent.includes('denied')")
+    assert.ok(await js("$('.approval pre').innerText.includes('denied')&&!$('.tool-live').innerText.includes('denied')"))
     assert.ok(await js("firstGroup===$('.tool-log')&&firstGroup.open&&$('.tool-call').open&&firstGroup.querySelectorAll('.tool-call').length===2"))
     assert.deepEqual(await headers(),['执行了 2 条命令','读取了 2 个文件 · 失败 1 次 · 成功 1 次'])
     await js("$('.approval button').click()")

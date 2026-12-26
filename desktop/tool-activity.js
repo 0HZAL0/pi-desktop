@@ -172,7 +172,14 @@ const toolActivity=(()=>{
       if(!line){
         line=el('div','tool-live')
         const now=el('div','tool-now'),timer=el('span','tool-elapsed')
-        now.append(el('span','tool-verb'),el('code',''),timer)
+        const code=el('code',''),toggle=el('button','tool-command')
+        toggle.type='button'
+        toggle.onclick=()=>{
+          code.hidden=!code.hidden
+          toggle.ariaExpanded=String(!code.hidden)
+          toggle.ariaLabel=code.hidden?'查看命令':'收起命令'
+        }
+        now.append(el('span','tool-verb'),code,timer,toggle)
         line.append(el('span','tool-wheel'),now)
         status.before(line)
         const tick=()=>{
@@ -185,7 +192,15 @@ const toolActivity=(()=>{
       line.classList.toggle('tool-running',t.phase!=='waiting')
       const now=line.lastChild
       now.firstChild.textContent=phase
-      if(next!==current||now.children[1].textContent!==target)now.children[1].textContent=target
+      const code=now.children[1],toggle=now.lastChild
+      if(next!==current||code.textContent!==target){
+        const command=t.name==='bash'||!!t.command
+        code.textContent=target
+        code.hidden=command
+        toggle.hidden=!command||!t.command
+        toggle.ariaExpanded='false'
+        toggle.ariaLabel='查看命令'
+      }
       current=next
       line.tick()
     }

@@ -126,17 +126,20 @@ body:not(.hide-tool-log) .tool-live~.status{display:none}
 .tool-now{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;min-width:0}
 .tool-verb{color:color-mix(in srgb,var(--ink) 35%,var(--accent))}
 .tool-now code{color:var(--ink);font:14px/1.6 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;user-select:text;background:none;padding:0;max-height:10em;overflow:auto}
+.tool-now:has(.tool-command:not([hidden])) code{order:1;flex-basis:100%}
+.tool-command{display:flex;align-items:center;justify-content:center;align-self:center;width:24px;height:24px;margin-left:-5px;color:var(--soft);padding:0;border-radius:var(--radius-inner)}
+.tool-command:hover,.tool-command:focus-visible{color:var(--ink);background:var(--side)}
 .tool-elapsed{color:var(--soft);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tool-elapsed::before{content:'·';margin-right:10px}
 .motion .tool-running .tool-wheel{animation:tool-spin .9s linear infinite}
 .motion .tool-count{animation:tool-count .52s ease-out}
 @keyframes tool-count{from{color:var(--accent);transform:translateY(-2px)}}
 @keyframes tool-spin{to{transform:rotate(360deg)}}
-.answer-time::after,:is(.tool-log,.compact-result) summary::after{
+.tool-command::after,.answer-time::after,:is(.tool-log,.compact-result) summary::after{
   content:'';margin:0;flex:none;width:15px;height:15px;background:currentColor;rotate:-90deg;
   clip-path:polygon(25% 33%,50% 58%,75% 33%,81% 39%,50% 70%,19% 39%)
 }
-:is(.turn-process,.retry-log)[open]>.answer-time::after,:is(.tool-log,.compact-result)[open]>summary::after,.tool-log details[open]>summary::after{rotate:0deg}
+.tool-command[aria-expanded=true]::after,:is(.turn-process,.retry-log)[open]>.answer-time::after,:is(.tool-log,.compact-result)[open]>summary::after,.tool-log details[open]>summary::after{rotate:0deg}
 .motion .answer-time::after{transition:rotate 205ms var(--settle)}
 :is(.answer-time,.tool-log summary,.compact-result>summary):is(:hover,:focus-visible){color:var(--ink)}
 :is(.answer-time,.tool-log summary,.compact-result>summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--radius-inner)}
