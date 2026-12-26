@@ -1904,7 +1904,8 @@ exports.check=async win=>{
     await js("input.value='review-only';submit()")
     await wait("!busy && visibleChats().length===1")
     const instructions=()=>lastRequest.messages.filter(m=>['system','developer'].includes(m.role)).map(m=>m.content)
-    if(instructions().length!==1||instructions()[0]!==require('./system-prompts.cjs').defaults[1].text||
+    const progressInstruction=require('./work-progress.cjs').instruction
+    if(instructions().length!==1||instructions()[0]!==require('./system-prompts.cjs').defaults[1].text+'\n'+progressInstruction||
       lastRequest.tools?.some(t=>!['read','grep','find','ls'].includes(t.function.name)))throw Error('Review prompt or tool leak')
     const reviewId=await js('chat.id')
     await clickMode(2)
@@ -1931,7 +1932,7 @@ exports.check=async win=>{
     }
     const originalChat=await js('chat.id')
     function chatMatches(persona=''){
-      const expected=[persona,require('./browser/tool.cjs').prompt,
+      const expected=[persona,progressInstruction,require('./browser/tool.cjs').prompt,
         '当前网页策略 auto。agent 策略使用 agent 并填写完整任务，direct 策略直接调用网页操作。'].filter(Boolean).join('\n')
       return instructions().length===1&&instructions()[0]===expected&&
         lastRequest.tools?.length===1&&lastRequest.tools[0].function.name==='browser_use'

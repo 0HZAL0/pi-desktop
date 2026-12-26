@@ -6,6 +6,7 @@ const contextWindows=require('./context-window.js')
 const limits=require('./context-budget.cjs')
 const budgetEvents=require('node:diagnostics_channel').channel('pi.context.budget')
 const prompts=require('./system-prompts.cjs')
+const workProgress=require('./work-progress.cjs')
 const continuation=require('./continuation.cjs')
 const assistants=require('./assistants.cjs')
 let migrationWarning=''
@@ -610,7 +611,8 @@ function createRuntime(win,initialId,deliver){
     state.paused=b.paused
     state.contextKey=!automated&&b.continuity?require('./context-rollout.cjs').fingerprint(fallback?state.target:activeModel,b):null
     const pendingCost=extra??(limits.estimate(state.message)+(state.images?.length??0)*2048+16)
-    const systemCost=limits.estimate(system||'')+limits.estimate(b.revisit||'')
+    const systemCost=limits.estimate(system||'')+limits.estimate(b.revisit||'')+
+      (!automated&&workProgress.enabled(b)?limits.estimate(workProgress.instruction):0)
     function assess(){
       if(stats.overhead==null)return limits.assessInput(b,stats.tokens,pendingCost,systemCost)
       const overhead=stats.overhead+(generation.params?limits.estimatePayload(generation.params):0)
