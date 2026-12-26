@@ -37,7 +37,7 @@ const prices=rows.map(([vendor,id])=>{
   const state=!r?'未核实':future?'尚未生效':r.base[0]===0&&r.base[1]===0?'免费或限额内免费':'有参考价'
   return [vendor,id,state,r?r.currency||'USD':'',...(r?.base||[null,null,null,null]).map(n=>n??''),
     r?.limit??'',r?.limit&&!r.high?'未知':tier(r?.high),r?.upperLimit??'',tier(r?.upper),tier(r?.peak),
-    r?.startsAt||'',r?.changeOn||'',tier(r?.next),r?r.note||'':gap?.note||'待核对',r?.source||gap?.source||'',verifiedOn,
+    r?.startsAt||'',r?.changeOn||'',tier(r?.next),r?r.note||'':gap?.note||'待核对',r?.source||gap?.source||'',r?.verifiedOn||verifiedOn,
     r?sourceLabel(r.source):'未核实',gap?.reference||'']
 })
 write('model-pricing',['厂商','模型 ID','状态','币种','普通输入','输出','缓存读取','缓存写入','第一档上限','第二档','第二档上限','第三档','高峰价','生效时间 UTC','调价日期 UTC','调价后','适用范围或未核实原因','定价来源或核查入口','快照日期','价格来源类别','未定价时的 models.dev 核查记录'],prices)

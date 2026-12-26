@@ -2,27 +2,33 @@
 
 [模型参数清单](model-catalog.csv) · [逐型号价格、适用条件与来源](model-pricing.csv) · [本次 19 个参数和 35 个价格条目的复核记录](model-review-20261220.md) · [独立数据分支](https://github.com/0HZAL0/pi-desktop/tree/codex/model-catalog)
 
-当前快照最近更新于 2026 年 12 月 20 日，覆盖 32 家厂商的 259 个模型 ID。计数包含版本快照、兼容别名、预览和部分需要单独授权的型号。模型库负责匹配参数，账号能否调用仍取决于厂商、地区和使用权限。这里没有收录只能用于嵌入、重排、图像生成、视频生成、语音或实时流的 API。
+当前快照最近更新于 2026 年 12 月 25 日，覆盖 32 家厂商的 261 个模型 ID。计数包含版本快照、兼容别名、预览和部分需要单独授权的型号。模型库负责匹配参数，账号能否调用仍取决于厂商、地区和使用权限。这里没有收录只能用于嵌入、重排、图像生成、视频生成、语音或实时流的 API。
 
 ## 如何阅读清单
 
-- 96 条以原厂资料为主，163 条从 [models.dev](https://models.dev/) 原厂目录补充。按字段来源归类，有 91 条使用厂商资料，79 条混合使用厂商资料和 models.dev，89 条使用 models.dev。补充数据遵循 [MIT 许可](../desktop/models.dev.LICENSE.txt)。
+- 98 条以原厂资料为主，163 条从 [models.dev](https://models.dev/) 原厂目录补充。按字段来源归类，有 93 条使用厂商资料，79 条混合使用厂商资料和 models.dev，89 条使用 models.dev。补充数据遵循 [MIT 许可](../desktop/models.dev.LICENSE.txt)。
 - 本次复核的 19 个 ID 已填写参数并记录来源。两款 ERNIE 按[百度国际站型号表](https://intl.cloud.baidu.com/en/doc/qianfan/s/7m95lyy43-intl-en)和[千帆 API](https://cloud.baidu.com/doc/qianfan-api/s/wmwbl48n4)配置，1M 统一记为 1,000,000。默认输出和最大输出不同，实际还受输入占用及具体端点限制。
 - 只有开关的模型使用 None 和 High 表示关和开。固定推理模型只提供启用状态。Kimi K2.7 Code 系列不能关闭思考，Nova 2 Pro 仅确认支持推理，未列可调强度。这些模型在自动配置的通用 Chat Completions 接口下不传强度参数。具体映射和证据见清单的思考设置补充来源及档位说明。
 - 「继承」沿用提供商的接口选择。图片支持指图片输入。档位中的 None 表示关闭思考。上下文与最大输出均以 token 计。
-- 参数库不会自动改写已保存的模型。需要刷新时在模型编辑页展开「高级参数」，查看「当前规则」并点击「重新自动匹配」。手动修改的字段保留。
+- 参数库不会自动改写已保存的模型。旧配置明确标为默认规则且保存了手动字段清单时，编辑器会预览新匹配结果，保存模型和提供商后生效。需要刷新时在模型编辑页展开「高级参数」，查看「当前规则」并点击「重新自动匹配」。手动修改的字段保留。
 
 ## 如何阅读价格清单
 
-截至 2026 年 12 月 20 日，259 个 ID 中有 235 个付费参考价，11 个按厂商公布的免费条件估算，12 个未核实按量单价，另有 [Fugu](https://console.sakana.ai/pricing) 从 2027 年 1 月 5 日 01:00 UTC 起才启用固定定价。价格库还保留了旧 ID `gpt-5-mini` 的费用规则，未计入清单。
+截至 2026 年 12 月 25 日，261 个 ID 中有 237 个付费参考价，11 个按厂商公布的免费条件估算，12 个未核实按量单价，另有 [Fugu](https://console.sakana.ai/pricing) 从 2027 年 1 月 5 日 01:00 UTC 起才启用固定定价。价格库还保留了旧 ID `gpt-5-mini` 的费用规则，未计入清单。
 
 优先使用厂商公开定价。缺少报价时参考 [models.dev 固定版本](https://github.com/anomalyco/models.dev/tree/77a04af251306262e8d534afbd0d2287eea04bee) 的对应服务商条目或 [OpenRouter 的端点报价](https://openrouter.ai/docs/api/api-reference/models/get-models)。第三方价格按核查日记录，模型编辑器和清单都标注来源。别名可能更换目标，历史报价可能已失效，例如 Ling 3.0 Tiny 的 OpenRouter 端点已停止服务。试用、订阅及未报价的零值不自动计为免费。
 
 - 全部按每百万文本 Token 计。第二档、第三档、高峰价和调价后四列均按普通输入、输出、缓存读取、缓存写入的顺序排列。档位按普通输入加缓存读取和写入的总量判断，达到上限仍使用当前档，超过上限才切换。高档标为未知时不沿用低档价格。
 - [Amazon Nova Micro、Lite 和 Pro 的缓存计费](https://aws.amazon.com/blogs/aws/reduce-costs-and-latency-with-amazon-bedrock-intelligent-prompt-routing-and-prompt-caching-preview/)按普通输入的 10% 计算读取，写入按普通输入计。阿里云区分[隐式和显式缓存](https://www.alibabacloud.com/help/en/model-studio/context-cache)，无法从用量区分时按清单备注估算。上下文和输出上限也可能因部署区域而异。
 - 厂商公开的各区域、套餐、别名和指定托管端点可能有不同的计费条件，详见「适用范围或未核实原因」。没有依据的单价留空，涉及该项用量时费用显示未知。免费端点、活动折扣、图片、工具调用和网关加价请以实际账单为准。
-- 手动单价优先，其次按完整 ID 忽略大小写匹配价格。只有下文列出的 DeepSeek 系列支持日期版本回退。参数匹配中的前缀或本地别名不参与计价。调价按消息时间生效，只有日期的规则按 UTC 零点切换。已入账的记录保留原币金额。
+- 手动单价优先，其次按完整 ID 忽略大小写匹配价格。仅允许已知厂商与自家型号对应的单层前缀，如 openai/、anthropic/、google/、models/ 和 z-ai/。只有下文列出的 DeepSeek 系列支持日期版本回退。本地别名和需手动确认的相似名称不参与计价。调价按消息时间生效，只有日期的规则按 UTC 零点切换。已入账的记录保留原币金额。
 - 统计可以使用美元或人民币显示。跨币种时请填写每美元折合的人民币或印度卢比数，缺少所需汇率时非零费用显示未知。汇率变更会重新换算历史金额。汇总有缺项时仅显示已知费用下限和缺失条数。
+
+## 2026 年 12 月 25 日增量核查
+
+- [Gemini Helium](https://ai.google.dev/gemini-api/docs/models/gemini-helium) 的官方 ID 是 `gemini-helium`。网关写法 `gemini-4-helium` 在 Pi 中按该型号估算，保留原请求 ID。[标准付费单价](https://ai.google.dev/gemini-api/docs/pricing#gemini-helium)每百万 Token 输入 1.50 美元、输出 7.50 美元、缓存读取 0.075 美元。共享窗口为 1,048,576，默认每次输出预算 65,536。Pi 现有档位使用 Low、Medium、High、XHigh。
+- [DeepSeek R1 模型卡](https://huggingface.co/deepseek-ai/DeepSeek-R1)标注 128K 上下文。输出预算和思考设置保留待核对标记。`deepseek-ai/DeepSeek-R1` 及 `deepseek-r1` 采用[发布时历史价](https://api-docs.deepseek.com/news/news250120)作参考，不推断当前托管渠道价格，也不映射到后续版本的 deepseek-reasoner。
+- DeepSeek V4.1 Flash 的短 ID 和有效日期版本使用同一套参数与峰谷计价规则。`-fast`、`-free` 仅复用参数，不从名称推断费用。已有单独报价或手动价优先。
 
 ## Flash 模型的费用估算
 

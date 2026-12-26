@@ -1,5 +1,5 @@
 {
-  "version": 2026122003,
+  "version": 2026122501,
   "models": [
     {
       "id": "gpt-6.3-astra",
@@ -1070,6 +1070,23 @@
       "verifiedOn": "2026-12-16"
     },
     {
+      "id": "gemini-helium",
+      "name": "Gemini Helium",
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "images": true,
+      "supportedLevels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "api": "",
+      "source": "https://ai.google.dev/gemini-api/docs/models/gemini-helium",
+      "effortSource": "https://ai.google.dev/gemini-api/docs/models/gemini-helium",
+      "verifiedOn": "2026-12-25"
+    },
+    {
       "id": "gemini-4-hydrogen",
       "name": "Gemini 4 Hydrogen",
       "contextWindow": 1048576,
@@ -1261,6 +1278,24 @@
       "source": "https://ai.google.dev/gemini-api/docs/deprecations",
       "effortSource": "https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash",
       "verifiedOn": "2026-12-16"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-R1",
+      "name": "DeepSeek R1",
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "images": false,
+      "supportedLevels": [
+        "high"
+      ],
+      "api": "chat",
+      "source": "https://huggingface.co/deepseek-ai/DeepSeek-R1",
+      "effortSource": "https://api-docs.deepseek.com/news/news250120",
+      "verifiedOn": "2026-12-25",
+      "defaults": [
+        "maxTokens",
+        "supportedLevels"
+      ]
     },
     {
       "id": "deepseek-flash",

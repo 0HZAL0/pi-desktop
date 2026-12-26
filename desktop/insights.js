@@ -427,9 +427,10 @@ const insights=(()=>{
       const period=price?.period?' · 当前为'+price.period+'价，按请求时间自动切换峰谷价':''
       const thresholds=[price?.limit,price?.upperLimit].filter(Boolean).map(n=>fmt(n)).join('、')
       const tiers=thresholds?' · 超过 '+thresholds+' 输入 Token '+(price.high?'自动切换单价':'单价未知'):''
-      const reason=rule?.startsAt?'固定单价从 '+rule.startsAt+' 起生效':gap?.note||rule?.note
+      const channel=/(?:-|:)(?:fast|free)$/i.test(key)?'渠道费率未核实，请按服务商报价填写单价':undefined
+      const reason=rule?.startsAt?'固定单价从 '+rule.startsAt+' 起生效':gap?.note||rule?.note||channel
       label.textContent=manual?'手动价格':price?[price.maker+' 文本参考单价'+period+tiers,tokenPricing.sourceLabel(price.source),
-        price.maker==='Anthropic'?'5 分钟缓存写入':'',price.note,price.source].filter(Boolean).join(' · '):
+        price.referenceId?'按 '+price.referenceId+' 估算':'',price.maker==='Anthropic'?'5 分钟缓存写入':'',price.note,price.source].filter(Boolean).join(' · '):
         ['当前费用未知',reason,rule?.source||gap?.source,gap?.reference?'已对照 models.dev':''].filter(Boolean).join(' · ')
       inputs.forEach((n,i)=>n.value=price?.[keys[i]]??'')
       units.setValue(currency=price?.currency||'USD')

@@ -12,6 +12,7 @@ const publishers=[
   [/^(gpt-|chat-latest$|o[1-9](?:-|$))/i,'OpenAI',['https://developers.openai.com/api/docs/','https://platform.openai.com/docs/']],
   [/^claude-/i,'Anthropic',['https://platform.claude.com/docs/','https://docs.anthropic.com/']],
   [/^(gemini-|gemma-)/i,'Google',['https://ai.google.dev/gemini-api/docs/','https://ai.google.dev/gemma/docs/','https://aistudio.google.com/docs/','https://docs.cloud.google.com/gemini/']],
+  [/^deepseek-ai\/deepseek-r1$/i,'DeepSeek',['https://api-docs.deepseek.com/','https://huggingface.co/deepseek-ai/DeepSeek-R1']],
   [/^deepseek-/i,'DeepSeek',['https://api-docs.deepseek.com/']],
   [/^glm-/i,'智谱',['https://docs.z.ai/','https://docs.bigmodel.cn/']],
   [/^minimax-/i,'MiniMax',['https://platform.minimax.io/docs/']],
@@ -109,6 +110,8 @@ function validate(data){
     if(!seen.has(key)||priced.has(key)||!approvedSource()||!valid(r.base)||
       r.currency!==undefined&&!['USD','CNY','INR'].includes(r.currency)||
       r.note!==undefined&&(typeof r.note!=='string'||r.note.length>160)||
+      r.verifiedOn!==undefined&&(typeof r.verifiedOn!=='string'||!/^\d{4}-\d\d-\d\d$/.test(r.verifiedOn)||
+        !Number.isFinite(Date.parse(r.verifiedOn))||new Date(r.verifiedOn).toISOString().slice(0,10)!==r.verifiedOn)||
       r.high!==undefined&&(!r.limit||!valid(r.high))||
       r.limit!==undefined&&!(Number.isSafeInteger(r.limit)&&r.limit>0)||
       (r.upperLimit!==undefined||r.upper!==undefined)&&!(r.high&&Number.isSafeInteger(r.upperLimit)&&r.upperLimit>r.limit&&valid(r.upper))||
@@ -121,7 +124,7 @@ function validate(data){
         new Date(r.changeOn).toISOString().slice(0,10)!==r.changeOn))
       throw Error('模型价格规则无效：'+id)
     priced.add(key)
-    const fields=['maker','source','base','high','limit','upperLimit','upper','peak','currency','note','daytime','changeOn','next','startsAt','write1h']
+    const fields=['maker','source','base','high','limit','upperLimit','upper','peak','currency','note','daytime','changeOn','next','startsAt','write1h','verifiedOn']
     rates[id]=Object.fromEntries(fields.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]]))
   }
   return {version:data.version,models,...(data.rates?{rates}:{}),supplements}

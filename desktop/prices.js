@@ -19,9 +19,25 @@ const tokenPricing=(()=>{
     if(!(day>0&&day<=[31,29,31,30,31,30,31,31,30,31,30,31][month-1]))return
     return base==='deepseek-v4.1-flash'?'deepseek-flash':base
   }
-  function lookup(id){
+  // A provider namespace can only qualify its own family. Channel names
+  // describe routing and may reuse capabilities but never imply a price.
+  const namespaces=/^(?:openai\/(?=gpt-|o\d|chat-latest$)|anthropic\/(?=claude-)|(?:google|models)\/(?=gemini-|gemma-)|deepseek(?:-ai)?\/(?=deepseek-)|(?:xai|x-ai)\/(?=grok-)|z-?ai\/(?=glm-)|moonshotai\/(?=kimi-)|minimax\/(?=minimax-)|qwen\/(?=qwen)|mistralai\/(?=mistral|magistral|codestral)|cohere\/(?=command-)|stepfun\/(?=step-)|xiaomi\/(?=mimo-)|meta\/(?=llama-))/
+  function resolveId(id,index,parameters=false){
     if(typeof id!=='string')return
-    return rates.get(id.toLowerCase())??rates.get(deepSeekBase(id))
+    const raw=id.trim().toLowerCase()
+    if(index.has(raw))return raw
+    const key=raw.replace(namespaces,'')
+    if(index.has(key))return key
+    const base=parameters?key.replace(/^(deepseek-v4\.1-flash(?:-\d{4})?)-(?:fast|free)$/,'$1'):key
+    const target=deepSeekBase(raw)||deepSeekBase(base)||
+      (base==='gemini-4-helium'?'gemini-helium':base==='deepseek-r1'?'deepseek-ai/deepseek-r1':null)
+    if(target&&index.has(target))return target
+  }
+  function lookup(id){
+    const key=resolveId(id,rates)
+    const rule=rates.get(key)
+    if(!rule||key===id.trim().toLowerCase())return rule
+    return {...rule,referenceId:key}
   }
   let rates
   const set=items=>{rates=new Map(Object.entries(items).map(([id,r])=>[id.toLowerCase(),r]))}
@@ -84,7 +100,7 @@ const tokenPricing=(()=>{
     }
     return cost/1e6
   }
-  return {set,automatic,clean,estimate,keys,sourceLabel,lookup,deepSeekBase}
+  return {set,automatic,clean,estimate,keys,sourceLabel,lookup,deepSeekBase,resolveId}
 })()
 if(typeof module!=='undefined')module.exports=tokenPricing
 

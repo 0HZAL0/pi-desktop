@@ -8,6 +8,40 @@ const {automatic,estimate,keys}=require('./prices.js')
 const {openUsage,csv,aggregate}=require('./usage.cjs')
 const models=[...catalog.models,...catalog.supplements]
 const rates=Object.fromEntries(models.filter(m=>items[m.id]).map(m=>[m.id,items[m.id]]))
+test('参数与计价共用已核实的型号映射，保留请求 ID 和日期规则',()=>{
+  const match=matcher(createCatalog(__dirname).records())
+  for(const [id,target] of [
+    ['deepseek-v4.1-flash','deepseek-flash'],['DeepSeek-V4.1-Flash-1214','deepseek-flash'],
+    ['deepseek-ai/DeepSeek-V4.1-Flash-1017','deepseek-ai/DeepSeek-V4.1-Flash'],
+    ['deepseek-v4-pro-0813','deepseek-v4-pro'],['gemini-4-helium','gemini-helium'],
+    ['models/gemini-helium','gemini-helium'],['openai/GPT-6.3-Astra','gpt-6.3-astra'],
+    ['anthropic/claude-sonnet-5-5','claude-sonnet-5-5'],['z-ai/glm-5.3-flash','glm-5.3-flash']
+  ]){
+    const model=match(id,'gpt')
+    assert.equal(model.id,id)
+    assert.equal(model.matchedId,target)
+    for(const timestamp of [Date.parse('2026-12-21T01:00Z'),Date.parse('2026-12-21T05:00Z')]){
+      const cost=name=>keys.map(k=>automatic(name,{input:400000},{timestamp})[k])
+      assert.deepEqual(cost(id),cost(target))
+    }
+  }
+  const flash=match('deepseek-v4.1-flash','gpt')
+  assert.deepEqual([flash.contextWindow,flash.maxTokens,flash.images],[1000000,384000,true])
+  assert.deepEqual(automatic('gemini-4-helium').base,[1.5,7.5,.075,null])
+  assert.match(automatic('deepseek-ai/DeepSeek-R1').note,/历史/)
+})
+test('渠道、跨厂商前缀、错误日期和手动参数别名不冒用标准价',()=>{
+  const match=matcher({...createCatalog(__dirname).records(),aliases:[{alias:'my-service',target:'gemini-helium'}]})
+  for(const suffix of ['fast','free']){
+    const id='deepseek-v4.1-flash-'+suffix
+    assert.equal(match(id,'gpt').matchedId,'deepseek-flash')
+    assert.equal(automatic(id),null)
+  }
+  for(const id of ['my-service','openai/gemini-helium','proxy/gemini-4-helium','deepseek-v4.1-flash-0230',
+    'gemini-4-helium-free','google/openai/gpt-6.3-astra','deepseek-v4.1-flash-fast-free'])assert.equal(automatic(id),null,id)
+  assert.equal(automatic('google/gemini-helium',{},{tier:'fast'}),null)
+  assert.equal(match('my-service','gpt').rule,'alias')
+})
 test('catalog: every unknown price has a reason, external references cannot be relabeled',()=>{
   const gaps=require('./price-gaps.json')
   assert.deepEqual(gaps.map(g=>g.id).sort(),models.filter(m=>!items[m.id]).map(m=>m.id).sort())

@@ -418,7 +418,7 @@ function modelEditor(item,index,done){
   const row=el('div','provider-line catalog-match'),summary=el('small','')
   summary.setAttribute('role','status')
   const rule=fields.querySelector('#model-rule')
-  const labels={exact:'模型 ID 精确匹配',prefix:'忽略厂商前缀',alias:'本地别名',confirmed:'已确认相似模型',
+  const labels={exact:'模型 ID 精确匹配',prefix:'标准型号映射',alias:'本地别名',confirmed:'已确认相似模型',
     pending:'默认参数 · 候选待确认',fallback:'名称格式化 · 默认参数'}
   const confirmed=()=>m.rule==='confirmed'||(!m.rule&&m.match?.includes('已确认'))
   let revision=0
@@ -468,7 +468,8 @@ function modelEditor(item,index,done){
     const target=m.matchedId||candidate?.matchedId
     const detail=target&&['prefix','alias','confirmed'].includes(kind)?' · '+target:''
     const allManual=Object.keys(controls).every(k=>manual.has(k)||k==='api'&&api.hidden)
-    rule.textContent=!key?'等待输入模型 ID':allManual?'全部手动设置':(labels[kind]||'沿用已有配置')+detail
+    const label=kind==='prefix'&&target&&key.toLowerCase().endsWith('/'+target.toLowerCase())?'忽略厂商前缀':labels[kind]
+    rule.textContent=!key?'等待输入模型 ID':allManual?'全部手动设置':(label||'沿用已有配置')+detail
     summary.textContent=(m.match||'已有配置')+(manual.size?' · 手动 '+manual.size+' 项':'')
     summary.dataset.tip=[...manual].map(k=>({name:'显示名称',contextWindow:'上下文长度',maxTokens:'最大输出',images:'图片支持',supportedLevels:'思考强度',api:'接口类型'})[k]).join('、')
   }
@@ -542,6 +543,11 @@ function modelEditor(item,index,done){
   d.append(status,footer)
   const snapshot=()=>JSON.stringify([priceEditor.value(),m.windowRule,id.value,name.value,context.value,max.value,m.images,m.api,m.match,m.rule,m.matchedId,[...manual],
     ...Array.from(group.children,b=>b.ariaPressed)])
+  // Preview newly recognized defaults in the editor. Persist only on explicit save.
+  if(index>=0&&m.rule==='fallback'&&Array.isArray(m.manual)&&['exact','prefix'].includes(matchModel(m.id,item.protocol).rule)){
+    apply(false)
+    status.textContent='已匹配新版模型库，保存后生效。手动参数和单价保持不变。'
+  }
   const initial=snapshot()
   guardChanges(d,d,()=>snapshot()!==initial,()=>save.click(),'模型有未保存的更改。保存会更新模型列表，之后还需保存提供商。')
   d.showModal()

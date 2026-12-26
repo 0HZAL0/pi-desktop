@@ -75,6 +75,30 @@ smoke.check=async win=>{
     assert.equal(await js('savedModel.level'),'high')
     assert.equal(smoke.lastRequest(),undefined)
     console.log('PASS catalog capability, fixed thinking, editor switch and saved levels')
+    await wait("!by('provider-id')")
+    const previewFlash=()=>js(`modelEditor({protocol:'gpt',models:[{
+      id:'deepseek-v4.1-flash',name:'我的 Flash',rule:'fallback',manual:['name'],
+      contextWindow:128000,maxTokens:8192,price:{currency:'CNY',input:1,output:4,cacheRead:.02}
+    }]},0,m=>window.flashSaved=m)`)
+    await previewFlash()
+    await delay(320)
+    await js("$('.provider-dialog[open]').requestClose()")
+    await wait("!by('provider-id')")
+    assert.equal(await js("!!window.flashSaved||confirmation.open"),false)
+    await previewFlash()
+    assert.deepEqual(await js("[by('context-window').value,by('max-tokens').value,by('model-name').value]"),
+      ['1000000','384000','我的 Flash'])
+    await delay(320)
+    await js("$('.provider-dialog[open] > footer .primary').click()")
+    await wait("!!window.flashSaved&&!by('provider-id')")
+    assert.deepEqual(await js("[flashSaved.id,flashSaved.matchedId,flashSaved.manual,flashSaved.price.currency,flashSaved.price.output]"),
+      ['deepseek-v4.1-flash','deepseek-flash',['name'],'CNY',4])
+    await js("modelEditor({protocol:'gpt',models:[]},-1,()=>{})")
+    await id('gemini-4-helium')
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.price-grid input'),n=>n.value)"),['1.5','7.5','0.075',''])
+    await id('deepseek-v4.1-flash-free')
+    assert.ok(await js("by('context-window').value==='1000000'&&$('.price-box').textContent.includes('渠道费率未核实')"))
+    console.log('PASS migrated Flash defaults, manual price, Helium rate and unknown channel price')
     app.exit(0)
   }catch(e){console.error(e,await js("document.body.innerText.slice(-550)"));app.exit(1)}
 }

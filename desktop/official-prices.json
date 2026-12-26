@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "verifiedOn": "2026-12-20",
   "items": {
     "gpt-6.3-astra": {
@@ -362,6 +362,13 @@
       "changeOn": "2027-01-12",
       "next": [4, 20, 0.2, 5]
     },
+    "gemini-helium": {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing#gemini-helium",
+      "base": [1.5, 7.5, 0.075, null],
+      "note": "标准付费层，仅支持隐式缓存",
+      "verifiedOn": "2026-12-25"
+    },
     "gemini-4-hydrogen": {
       "maker": "Google",
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
@@ -437,6 +444,13 @@
       "base": [0.75, 3.75, 0.075, null],
       "changeOn": "2027-01-01",
       "next": [1.5, 7.5, 0.15, null]
+    },
+    "deepseek-ai/DeepSeek-R1": {
+      "maker": "DeepSeek",
+      "source": "https://api-docs.deepseek.com/news/news250120",
+      "base": [0.55, 2.19, 0.14, null],
+      "note": "R1 发布时的历史参考价，第三方部署请按渠道账单设置手动单价",
+      "verifiedOn": "2026-12-25"
     },
     "deepseek-flash": {
       "maker": "DeepSeek",
