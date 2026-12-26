@@ -14,15 +14,19 @@ const {CUSTOM_LLM_API_KEY:key,CUSTOM_LLM_ENDPOINT:baseUrl}=process.env
 if(!key||!/^https:\/\/api\.91vip\.cloud\/v1\/?$/.test(baseUrl))throw Error('配置错误')
 fs.mkdirSync(root,{recursive:true})
 const log=path.join(root,'additional-'+randomUUID()+'.log')
-const model='deepseek-v4.1-flash-1214'
+const model='deepseek-v4.1-flash'
 const job=new AbortController()
+let payload
 async function check(){
+  if(process.argv.includes('--installed'))payload=await require('../../scripts/freefall-installed-modules.cjs')()
+  const load=name=>payload?payload.load(name):import('./'+name)
+  const installed=payload?.installed
   const {fingerprint,assertCandidate}=await import('./revision.mjs')
   const revision=fingerprint()
   console.log('候选版本',revision)
-  const {windows,perform,picker}=await import('./control.mjs')
-  const {selectedTask}=await import('./selected.mjs')
-  const {environment}=await import('./runtime.mjs')
+  const {windows,perform,picker}=await load('control.mjs')
+  const {selectedTask}=await load('selected.mjs')
+  const {environment}=await load('runtime.mjs')
   const {runDesktopAgent}=await import('../../desktop/desktop-agent/rpc.mjs')
   const user=require('koffi').load('user32.dll')
   const position=user.func('int __stdcall SetWindowPos(intptr_t,intptr_t,int,int,int,int,uint32_t)')
@@ -38,17 +42,21 @@ async function check(){
     const choice=async()=> (await windows()).find(w=>w.pid===child.pid)
     const close=async()=>{if(child.exitCode===null)child.kill();await Promise.race([done,wait(2500)])}
     try{
-      await wait(1450,null,{signal:job.signal})
-      const row=await choice()
-      if(!row)throw Error('无法绑定专用窗口')
-      return {choice,close,row}
+      let prev
+      for(let i=0;i<36;i++){
+        await wait(240,null,{signal:job.signal})
+        const row=await choice()
+        if(row&&i>=5&&JSON.stringify(prev)===JSON.stringify(row))return {choice,close,row}
+        prev=row
+      }
+      throw Error('无法绑定稳定的专用窗口')
     }catch(e){await close();throw e}
   }
   for(const group of ['takeover','overlay','names','opened','display']){
     for(let rep=1;rep<=5;rep++){
       if(fs.existsSync(path.join(root,'stop'))||job.signal.aborted)throw Error('停止')
       assertCandidate(revision)
-      const row={group,rep,revision,passed:false}
+      const row={group,rep,revision,installed,passed:false}
       let pad,sibling,cover,hide,task
       const signal=AbortSignal.any([job.signal,AbortSignal.timeout(100000)])
       try{
@@ -141,4 +149,4 @@ async function check(){
 }
 function frontRisk(group){return ['overlay','takeover'].includes(group)}
 console.log(log)
-app.whenReady().then(check).then(()=>app.exit(0),e=>{console.error(e.message);app.exit(1)})
+app.whenReady().then(check).finally(()=>payload?.close()).then(()=>app.exit(0),e=>{console.error(e.message);app.exit(1)})

@@ -62,6 +62,20 @@ test('三列示例只允许实际来源，按目标架构排序',()=>{
 test('拒绝画布外的坐标与微小拖动',()=>{
   for(const v of ['1,2,3,4','469,300,800,400','600,350,1030,500','520,210,521,212'])assert.throws(()=>dragPoints(v))
   assert.deepEqual(dragPoints('470,210,1029,579'),[470,210,1029,579])
+  assert.deepEqual(dragPoints('470, 210， 1029, 579'),[470,210,1029,579])
+})
+test('拖动参数无效时不派发、不误报写入，重新观察后可用新引用',async()=>{
+  let count=0
+  const page={observe:async()=>({text:'',items:[{kind:'drag'}]}),preflight:(_,text)=>dragPoints(text),act:async()=>count++}
+  const task=session({canvas:true},new Map([['web',page]]),new AbortController().signal,()=>assert.fail('unexpected stop'))
+  const run=async text=>{
+    const {items}=await task.run({action:'observe',target:'web'})
+    return task.run({target:'web',action:'drag',ref:items[0].ref,text})
+  }
+  await assert.rejects(run('20,50,720,420'))
+  assert.equal(task.uncertain,false)
+  await run('510,300,730,420')
+  assert.equal(count,1)
 })
 test('来源在切换目标后改变，必须停止写入并要求重读',async()=>{
   const f=fixture()
@@ -96,4 +110,14 @@ test('撤销发生在目标复核期间也不得派发动作',async()=>{
   const ref=(await task.run({target:'editor',action:'observe'})).items[0].ref
   await assert.rejects(task.run({target:'editor',action:'fill',text:'本次任务',ref}),{name:'AbortError'})
   assert.equal(writes,0)
+})
+test('圆角菱形依据实际轮廓与中心验收，不容忍其他图形缩小、明显偏移或缺边',async()=>{
+  const {matchesBounds}=await import('./canvas.mjs')
+  const box=[500,240,850,490]
+  const state={width:330,height:236,cx:675,cy:365,count:2191,outline:2166}
+  assert.equal(matchesBounds('Diamond',box,state),true)
+  assert.equal(matchesBounds('Rectangle',box,state),false)
+  for(const delta of [{width:300},{cx:685},{cy:355},{outline:1300},{count:41}]){
+    assert.equal(matchesBounds('Diamond',box,{...state,...delta}),false)
+  }
 })

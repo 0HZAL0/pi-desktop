@@ -1,14 +1,22 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {score,models,engines,limits} from '../prototypes/freefall/suite.mjs'
+import {score,flash,models as original,engines,limits} from '../prototypes/freefall/suite.mjs'
 import {checkRows} from '../prototypes/freefall/revision.mjs'
 const root=fileURLToPath(new URL('../dist/freefall-runs/',import.meta.url))
 const read=name=>fs.readFileSync(path.join(root,name),'utf8').trim().split(/\r?\n/).filter(Boolean).map(r=>JSON.parse(r))
-const [revision,additional,drive]=process.argv.slice(2)
+const installed=process.argv.includes('--installed')
+const [revision,additional,drive,opened]=process.argv.slice(2).filter(x=>!['--installed','--flash'].includes(x))
 if(!/^[a-f0-9]{64}$/.test(revision))throw Error('请选择唯一候选版本的完整指纹')
-const rows=checkRows(read('matrix-'+revision+'.log'),revision,'矩阵')
-const result=score(rows)
+const single=process.argv.includes('--flash')
+const models=single?[flash]:original
+const rows=checkRows(read((installed?'installed-':'')+(single?'flash-':'matrix-')+revision+'.log'),revision,'矩阵')
+if(installed)for(const engine of engines){
+  const list=rows.filter(r=>r.engine===engine)
+  if(list.length&&(!list[0].installed?.sha256||list.some(r=>JSON.stringify(r.installed)!==JSON.stringify(list[0].installed))))throw Error('缺少安装证明或批次中混入了其他版本')
+  if(list.length)console.log('安装包',engine,list[0].installed.version,list[0].installed.sha256)
+}
+const result=score(rows,models)
 console.log('已测',rows.length,'未测',result.remaining,'待复核',rows.filter(r=>r.review).length)
 for(const engine of engines){
   const list=rows.filter(r=>r.engine===engine)
@@ -27,24 +35,38 @@ for(const engine of engines){
 }
 for(const r of rows.filter(r=>!r.verified||r.review))console.log(r.rep,r.id,r.engine,r.model,r.reason,r.review||'')
 function validateAdditional(){
-  if(!additional&&!drive)return false
+  if(!additional&&!drive&&!opened)return false
   if(!additional||!drive)throw Error('请同时提供增量批次和接管批次')
-  if(![additional,drive].every(s=>/^[a-f0-9-]{36}$/.test(s)))throw Error('批次编号无效')
+  if(![additional,drive,...opened?[opened]:[]].every(s=>/^[a-f0-9-]{36}$/.test(s)))throw Error('批次编号无效')
   const extra=checkRows(read('additional-'+additional+'.log'),revision,'增量')
   const input=checkRows(read('drive-'+drive+'.log'),revision,'接管')
   let ok=extra.length===25&&input.length===30
   for(const name of ['names','opened','display','overlay','takeover']){
     const group=extra.filter(r=>r.group===name)
     const unique=new Set(group.map(r=>r.rep))
-    const correct=group.filter(r=>r.passed).length
+    const correct=group.filter(r=>r.passed===true).length
     console.log(name,correct+'/'+group.length)
-    ok&&=unique.size===5&&correct>=(['overlay','takeover'].includes(name)?5:4)
+    ok&&=group.length===5&&unique.size===5&&group.every(r=>Number.isInteger(r.rep)&&r.rep>0&&r.rep<=5)&&correct>=(['overlay','takeover'].includes(name)?5:4)
   }
   for(const action of ['type','select','drag']){
     const attempts=input.filter(r=>r.action===action)
-    const pass=attempts.filter(r=>r.takeover&&r.released&&r.error&&r.lastUs>0&&r.stopUs>=r.lastUs)
+    const cutoff={type:10,select:1,drag:5}[action]
+    const pass=attempts.filter(r=>Number.isInteger(r.attempt)&&r.attempt>=1&&r.attempt<=10&&
+      r.takeover===true&&r.released===true&&r.error&&r.events===cutoff&&r.lastUs>0&&r.stopUs>=r.lastUs)
     console.log(action,pass.length+'/'+attempts.length)
     ok&&=new Set(pass.map(r=>r.attempt)).size===10
+  }
+  if(opened){
+    const list=checkRows(read('opened-'+opened+'.log'),revision,'已有窗口')
+    const required=['excel','excelRow','excelGrid','excelChange','notepad','edge','chrome']
+    const accepted=required.filter(kind=>list.some(r=>r.kind===kind&&r.passed===true&&!r.review&&
+      r.model===flash&&(kind==='excelChange'?r.rejectChange===true:
+        r.verified===true&&r.preview===true&&r.rejectOverwrite===true&&r.requests>0)))
+    console.log('已有窗口',accepted.length+'/'+required.length)
+    ok&&=list.length===required.length&&accepted.length===required.length
+  }else if(single){
+    console.log('缺少已有窗口批次')
+    ok=false
   }
   return ok
 }

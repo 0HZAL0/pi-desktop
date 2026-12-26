@@ -45,8 +45,8 @@ export async function document({electron,variant},signal,stop){
     reader=launch(path.join(system,'WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoProfile','-NonInteractive','-File',fileURLToPath(new URL('./document.ps1',import.meta.url)),
         '-Launcher',String(child.pid),'-Name',name,...(electron?['-Code']:[])],stop)
-    await reader.call()
-    return {close,async observe(){
+    const initial=await reader.call()
+    return {close,name,pid:initial.pid,async observe(){
       signal.throwIfAborted()
       const state=await reader.call({op:'read'})
       if(electron&&state.text!==record)throw Error('测试文件正文范围无法核实')

@@ -8,7 +8,7 @@ import supervise from '../../desktop/desktop-agent/process-group.cjs'
 import {environment} from './runtime.mjs'
 import {createHash} from 'node:crypto'
 import {canvas} from './canvas.mjs'
-import {release as latestVersion} from './session.mjs'
+import {release as latestVersion} from './release.mjs'
 
 const selenium='https://www.selenium.dev/selenium/web/'
 const form=selenium+'web-form.html',dynamic=selenium+'dynamic.html',drawing='https://excalidraw.com/'
@@ -16,6 +16,7 @@ const release='https://github.com/0HZAL0/pi-desktop/releases'
 const urls=new Set([release,form,dynamic,drawing,selenium+'iframes.html','https://books.toscrape.com/','https://playwright.dev/docs/intro'])
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
 export function dragPoints(text){
+  if(typeof text==='string')text=text.trim().replace(/ *[,，] */g,',')
   if(!/^\d{3,4},\d{3},\d{3,4},\d{3}$/.test(text))throw Error('需要四个整数')
   const [x,y,X,Y]=text.split(',').map(Number)
   if(Math.min(x,X)<470||Math.max(x,X)>1029||Math.min(y,Y)<210||Math.max(y,Y)>579||
@@ -89,7 +90,8 @@ async function attach(cdp,url,frameUrl,signal){
   for(let n=0;;n++){
     const r=await call('Page.navigate',{url})
     if(!r.errorText)break
-    if(n===1||!/CONNECTION_CLOSED|CONNECTION_RESET|TIMED_OUT/.test(r.errorText))throw Error('网页未加载 '+r.errorText)
+    if(n>=3||!/CONNECTION_CLOSED|CONNECTION_RESET|TIMED_OUT|NETWORK_CHANGED/.test(r.errorText))throw Error('网页未加载 '+r.errorText)
+    await wait(450*2**n,null,{signal})
   }
   const active=frameUrl?'document.querySelector("iframe")?.contentDocument':'document'
   for(let n=0;n<100;n++){
@@ -116,6 +118,14 @@ async function attach(cdp,url,frameUrl,signal){
         /^Pi Desktop v\d+\.\d+\.\d+[^\n]*?\s+(?:Latest|最新)\s*$/m.test(e.innerText))
       const tag=article?.querySelector('a[href*="/releases/tag/"]')?.href
       return {text:article?.innerText.trim().slice(0,3200),tag,items:[]}
+    }
+    // Catalogue cards often shorten the visible title. Preserve the link's accessible title.
+    if(mode==='catalog'){
+      const cards=[...main.querySelectorAll('article.product_pod')]
+      if(cards.length)text=cards.map(card=>{
+        const link=card.querySelector('h3 a')
+        return [link?.title||link?.innerText,card.querySelector('.price_color')?.innerText].join('\n')
+      }).join('\n').slice(0,3200)
     }
     const items=[]
     if(mode==='form'||mode==='dynamic'){
@@ -145,7 +155,7 @@ async function attach(cdp,url,frameUrl,signal){
       }
     }
     return {text,items}
-  }.toString()+')('+active+','+JSON.stringify(url===form?'form':url===dynamic?'dynamic':url===release?'release':'read')+','+JSON.stringify(action)+')')
+  }.toString()+')('+active+','+JSON.stringify(url===form?'form':url===dynamic?'dynamic':url===release?'release':url==='https://books.toscrape.com/'?'catalog':'read')+','+JSON.stringify(action)+')')
   let filled=false
   const tag=url===release?(await snapshot())?.tag:null
   if(url===release&&(!tag?.startsWith(release+'/tag/')||!/^v\d+\.\d+\.\d+$/.test(tag.split('/').at(-1))))

@@ -13,8 +13,10 @@ try{
     fs.cpSync(path.join(root,name),path.join(dir,name),{recursive:true})
   }
   copy('desktop/desktop-agent')
+  copy('desktop/provider-headers.cjs')
+  copy('package.json')
   for(const file of ['host.mjs','worker.mjs','lock.mjs','runtime.mjs','edge.mjs','session.mjs','canvas.mjs','sheet.ps1',
-      'control.mjs','selected.mjs','demo.cjs','launch.cjs','demo.html','demo.js','preload.cjs','isolation.mjs'])copy('prototypes/freefall/'+file)
+      'control.mjs','selected.mjs','existing.ps1','existing.mjs','demo.cjs','launch.cjs','demo.html','demo.js','preload.cjs','isolation.mjs'])copy('prototypes/freefall/'+file)
   if(live){
     copy('dist/freefall-rust/target/release/pi-freefall.exe')
     copy('node_modules/@earendil-works/pi-coding-agent/dist/bundle')

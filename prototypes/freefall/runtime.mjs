@@ -9,19 +9,37 @@ const bin=fileURLToPath(new URL('../../dist/freefall-rust/target/release/pi-free
 export const environment=Object.fromEntries(['SystemRoot','TEMP','TMP','PATH','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramFiles(x86)']
   .filter(k=>process.env[k]).map(k=>[k,process.env[k]]))
 
+// A private Excel COM server can be slow to create its first workbook.
+// Never extend the deadline for an operation sent after startup.
+export function responseTimeout(args,data){
+  const script=args.indexOf('-File')
+  return data===undefined&&script>=0&&path.basename(args[script+1]||'').toLowerCase()==='sheet.ps1'?60000:15000
+}
 export function launch(file,args,stop){
   const child=spawn(file,args,{stdio:['pipe','pipe','ignore'],windowsHide:!file.endsWith('wordpad.exe'),env:environment})
   const done=new Promise(resolve=>child.once('close',resolve))
   child.stdin.on('error',()=>{})
   child.once('error',()=>stop(Error('无法启动辅助进程')))
-  let closing=false
+  let closing=false,expired=false
   child.once('exit',code=>{if(!closing)stop(Error(code===42?'已停止，双击 Esc':'辅助进程已退出'))})
   supervise(child)
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
   return {child,async call(data){
+    if(expired)throw Error('辅助进程响应超时，不可复用')
+    const timeout=responseTimeout(args,data)
     if(data)child.stdin.write(JSON.stringify(data)+'\n')
-    const line=await Promise.race([lines.next(),wait(15000,null,{ref:false})])
-    if(!line?.value)throw Error('辅助进程未返回状态')
+    let timer,line
+    try{
+      line=await Promise.race([lines.next(),new Promise(resolve=>{
+        timer=setTimeout(resolve,timeout)
+        timer.unref()
+      })])
+    }finally{clearTimeout(timer)}
+    if(!line){
+      expired=true
+      throw Error(data===undefined?'辅助进程启动超时':'辅助进程响应超时')
+    }
+    if(!line.value)throw Error('辅助进程未返回状态')
     const result=JSON.parse(line.value)
     if(result.error)throw Error(result.error)
     return result
@@ -56,7 +74,7 @@ export async function native(scope,signal,stop){
     }
     if(sheet&&initial.hwnd!==binding.hwnd)throw Error('Excel 窗口标识不一致')
     const label=pad?'临时写字板正文':scope.triple?'A1:C1，按顺序填三项，text 为三个字符串组成的 JSON 数组':'临时表格 A1'
-    return {close,async observe(){
+    return {pid,close,async observe(){
       signal.throwIfAborted()
       const s=await guard.call({op:'observe'})
       if(s.hwnd!==binding.hwnd||!s.width||!s.height||!s.state)throw Error('原生窗口无法核实')

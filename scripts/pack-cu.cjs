@@ -1,5 +1,5 @@
 // The development CLI uses an ephemeral key. Release builds supply a signing callback.
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
+const fs=require('node:fs'),path=require('node:path')
 const {pack,hash,validVersion}=require('../desktop/plugin-format.cjs')
 const root=path.resolve(__dirname,'..')
 const source=path.join(root,'plugins','computer-use')
@@ -64,16 +64,9 @@ async function build(dir,version,sign){
 }
 module.exports={bundle,build}
 if(require.main===module){
-  const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519')
   const dir=path.join(root,'dist','plugin-feed')
-  build(dir,process.argv[2]||require('../plugins/computer-use/package.json').version,
-    data=>crypto.sign(null,data,privateKey)).then(item=>{
-    const file=path.join(dir,'dev-key.pem')
-    if(fs.existsSync(file)){
-      const key=fs.readFileSync(file)
-      fs.writeFileSync(path.join(dir,'dev-key-'+hash(key).slice(0,16)+'.pem'),key)
-    }
-    fs.writeFileSync(file,publicKey.export({type:'spki',format:'pem'}))
+  bundle(process.argv[2]||require('../plugins/computer-use/package.json').version).then(pack=>{
+    const item=require('./plugin-development.cjs')(dir,pack,{replace:true})
     console.log('本机测试目录',dir,item.name,item.version,item.size)
   }).catch(e=>{console.error(e.message);process.exitCode=1})
 }

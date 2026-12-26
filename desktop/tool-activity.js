@@ -10,6 +10,7 @@ const toolActivity=(()=>{
     find:['search','查找','次','查找文件'],ls:['folder','列出','个目录','列出目录'],
     desktop_resource:['wrench','工作工具','次','调用工作工具'],
     browser_use:['globe','内置浏览器','次','浏览网页'],
+    freefall:['panels-top-left','FreeFall','次','填写已选窗口'],
     computer_use:['monitor','操作电脑','次','操作电脑'],
     desktop_context_read:['files','回读','次','回读工具结果']
   }

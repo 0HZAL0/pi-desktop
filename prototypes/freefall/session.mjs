@@ -1,8 +1,6 @@
 import {randomUUID} from 'node:crypto'
-export function release(text){
-  const badge=/\bLatest\b|最新/i.exec(text)
-  return badge?[...text.slice(Math.max(0,badge.index-180),badge.index).matchAll(/\bv\d+\.\d+\.\d+\b/g)].at(-1)?.[0]:undefined
-}
+import {release} from './release.mjs'
+export {release}
 export function sourceValues(source,scope){
   if(scope.url?.endsWith('/releases')){
     const version=release(source)
@@ -84,6 +82,7 @@ export function session(scope,targets,signal,stop){
       const now=await adapter.observe()
       if(now.version!==old.version)throw Error('界面变化，请重新观察')
       signal.throwIfAborted()
+      adapter.preflight?.(item,text)
       dispatched=true
       await adapter.act(item,text)
       signal.throwIfAborted()
@@ -94,7 +93,8 @@ export function session(scope,targets,signal,stop){
     }catch(e){
       if(dispatched||e.message.includes('操作结果待核对')){
         uncertain=true
-        const err=Error('操作结果待核对，已停止，禁止重放',{cause:e})
+        const detail=scope.canvas&&/^(?:画布真实范围不符|画布有遮挡|画布非空|未选中工具|绘图工具不唯一|操作结果待核对，画布已变化)$/.test(e.message)?' · '+e.message:''
+        const err=Error('操作结果待核对，已停止，禁止重放'+detail,{cause:e})
         stop(err)
         throw err
       }

@@ -83,6 +83,7 @@
       <div id="cu-progress" hidden>
         <span></span><button id="cu-pause" type="button">暂停</button>
       </div>
+      <button id="freefall-choice" hidden></button>
       <div id="web-notes" hidden></div>
       <div id="attachments"></div>
       <div id="slash-tags" hidden></div>
@@ -93,6 +94,7 @@
       </div>
       <div id="tools">
         <button id="add" aria-label="添加附件" data-tip="添加附件" popovertarget="attachment-menu" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
+        <button id="freefall-tool" hidden aria-label="打开 FreeFall" data-tip="FreeFall · 操作已有窗口"><i data-lucide="panels-top-left"></i></button>
         <button id="computer-tool" hidden aria-label="电脑操作" aria-pressed="false" data-tip="启用电脑操作"><i data-lucide="monitor"></i></button>
         <button id="queue" hidden data-tip="追加指令与排队" aria-label="追加指令与排队"><i data-lucide="list-plus"></i><small></small></button>
         <button id="permission" aria-label="编程权限" popovertarget="permission-menu" aria-haspopup="dialog" hidden></button>
@@ -239,6 +241,7 @@
 <script src="confirm.js"></script>
 <script src="updates.js"></script>
 <script src="computer-use.js"></script>
+<script src="freefall-ui.js"></script>
 <script src="plugin-market.js"></script>
 <script src="ux-rules.js"></script>
 <script src="image-preview.js"></script>

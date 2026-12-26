@@ -245,7 +245,7 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #tools{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1)}
 #tools button{height:var(--control);font-size:13px;gap:6px}
 #add,#computer-tool,#send{width:var(--control);justify-content:center;flex:none}
-#tools :is(#add,#computer-tool){align-self:flex-end;width:28px;height:28px;padding:0}
+#tools :is(#add,#computer-tool,#freefall-tool){align-self:flex-end;width:28px;height:28px;padding:0}
 #computer-tool[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 #computer-tool[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
 #computer-tool[data-state=assist]{color:var(--danger)}
@@ -876,3 +876,13 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
 .backup-providers small{display:block;margin-top:6px}
 .backup-progress progress{width:100%;accent-color:var(--accent)}
 .backup-progress button{justify-self:end}
+#freefall-choice{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent);padding:5px 9px;font-size:12px}
+.freefall-panel label{display:grid;gap:6px;min-width:0}
+.freefall-panel label[hidden]{display:none}
+.freefall-plan{display:grid;gap:4px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.freefall-plan[hidden]{display:none}
+.freefall-panel .plugin-buttons{flex-wrap:wrap}
+.freefall-panel textarea{resize:vertical;min-height:64px;max-height:200px;user-select:text}
+.freefall-panel :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
+.freefall-panel small{color:var(--soft);line-height:1.6;overflow-wrap:anywhere}
+.freefall-panel .update-hint{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;user-select:text}

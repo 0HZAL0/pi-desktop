@@ -50,7 +50,7 @@ function Read-Editor {
     if($Code){
       $v=$el.GetCurrentPropertyValue([Windows.Automation.ValuePattern]::ValueProperty)
       foreach($s in @($now.Name,$v)){
-        if($s -is [string] -and $s.Contains((-join [char[]](0x6d4b,0x8bd5,0x8d44,0x6599)))){return @{text=$s.Trim();items=$all.Count}}
+        if($s -is [string] -and $s.Contains((-join [char[]](0x6d4b,0x8bd5,0x8d44,0x6599)))){return @{pid=$p.Id;text=$s.Trim();items=$all.Count}}
       }
     }elseif($now.ControlType -eq [Windows.Automation.ControlType]::TabItem){$tabs++}
     elseif($now.ControlType -eq [Windows.Automation.ControlType]::Document){$docs+=$el}
@@ -58,7 +58,7 @@ function Read-Editor {
   if(!$Code -and $tabs -le 1 -and $docs.Count -eq 1){
     $script:doc=$docs[0]
     $pattern=$doc.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
-    return @{text=$pattern.DocumentRange.GetText(512).TrimEnd();items=$all.Count}
+    return @{pid=$p.Id;text=$pattern.DocumentRange.GetText(512).TrimEnd();items=$all.Count}
   }
 }
 try{

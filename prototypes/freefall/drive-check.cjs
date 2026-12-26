@@ -12,12 +12,16 @@ const root=path.join(__dirname,'../../dist/freefall-runs')
 fs.mkdirSync(root,{recursive:true})
 const report=path.join(root,'drive-'+randomUUID()+'.log')
 const job=new AbortController()
+let payload
 async function check(){
+  if(process.argv.includes('--installed'))payload=await require('../../scripts/freefall-installed-modules.cjs')()
+  const load=name=>payload?payload.load(name):import('./'+name)
+  const installed=payload?.installed
   const {fingerprint,assertCandidate}=await import('./revision.mjs')
   const revision=fingerprint()
   console.log('候选版本',revision)
-  const {windows,perform}=await import('./control.mjs')
-  const {environment}=await import('./runtime.mjs')
+  const {windows,perform}=await load('control.mjs')
+  const {environment}=await load('runtime.mjs')
   const owner=new BrowserWindow({show:false,webPreferences:{sandbox:true}})
   await owner.loadURL('about:blank')
   const hide=await showIndicator({owner,job,model:'FreeFall · 专用前台测试'})
@@ -74,7 +78,7 @@ async function check(){
             move(1,1,0,0,0)
           })
         assertCandidate(revision)
-        fs.appendFileSync(report,JSON.stringify({attempt,action,...row,revision})+'\n',{flush:true})
+        fs.appendFileSync(report,JSON.stringify({attempt,action,...row,revision,installed})+'\n',{flush:true})
         console.log(attempt,action,JSON.stringify(row))
         if(row.takeover&&!simulated)throw Error('人工接管，停止本轮')
         assert.equal(row.released,true)
@@ -91,4 +95,4 @@ async function check(){
   }finally{hide();await release();owner.destroy()}
 }
 console.log(report)
-app.whenReady().then(check).then(()=>app.exit(0),e=>{console.error(e.message);app.exit(1)})
+app.whenReady().then(check).finally(()=>payload?.close()).then(()=>app.exit(0),e=>{console.error(e.message);app.exit(1)})

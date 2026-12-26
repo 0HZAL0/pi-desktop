@@ -7,6 +7,8 @@ const pluginStore=(()=>{
     if(event.type==='plugin-state'){
       const cu=event.state.items.find(item=>item.id==='computer-use')
       computerUI.plugin(!!cu?.enabled)
+      const ff=event.state.items.find(item=>item.id==='freefall')
+      freefallUI.sync(!!ff?.enabled,!!ff?.active)
       if(current?.panel.isConnected)current.paint(event.state)
     }else if(current?.panel.isConnected)current.progress(event)
   }
@@ -74,6 +76,14 @@ const pluginStore=(()=>{
       }
       if(!item.installed)add('install','安装','download',true,!item.canInstall)
       else{
+        if(item.id==='freefall'&&item.enabled){
+          const start=button(item.active?'square':'panels-top-left',item.active?'停止':'打开',async()=>{
+            if(!item.active)return freefallUI.open(open)
+            try{await call('freefallStop')}catch(e){message.textContent=providerError(e)}
+          })
+          start.dataset.operation=item.active?'stop':'open'
+          controls.append(start)
+        }
         if(item.id==='computer-use'&&item.enabled){
           const start=button('settings','设置',()=>computerUI.settings(open))
           start.dataset.operation='settings'

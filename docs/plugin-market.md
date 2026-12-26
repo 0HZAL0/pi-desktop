@@ -271,6 +271,7 @@ npm.cmd run desktop
 ```
 
 - `scripts/pack-cu.cjs` 将执行器、精确版本依赖、本机模块、上游包自带许可与 NOTICE、版本清单和 THIRD-PARTY.json 装入独立文件。开发签名私钥在内存中生成，磁盘上只保留开发公钥、目录和包。生成更高版本可运行 `npm.cmd run plugins:dev -- 0.1.5`，然后点击「检查更新」。同一版本不做覆盖安装。
+- FreeFall 可以独立运行 `npm.cmd run plugins:freefall`，见 [FreeFall 源码版插件](freefall-plugin.md)。两个本机打包命令都会保留另一项。
 - 开发目录是 `dist/plugin-feed/`，仅适合可信源码工作区。开发公钥和包存放在同一个本地目录，不能据此判断第三方发行方身份。请保留原有开发公钥，已安装版本每次使用时都需要重新验证。
 - 正式构建只从随程序分发的 `desktop/plugin-origin.json` 读取批准的 HTTPS 目录（url 以 / 结尾）和 Ed25519 公钥列表 keys。正式目录由本仓库 plugin-market 分支提供。插件内 notices 目录列出上游许可证和对应源码地址。
 - 下载器拒绝跳转，校验清单、版本、大小、SHA-256、索引和各文件。按版本写入暂存目录，握手后原子替换激活记录。插件进程使用环境变量白名单，无模型凭据。Windows 上用[作业对象](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject)管理直接启动的进程树，从 0.1.2 起，Excel 辅助进程会在新实例显示前，将其绑定到单独的作业对象。已存在的 Excel 实例不参与。

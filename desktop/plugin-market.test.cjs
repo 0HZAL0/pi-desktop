@@ -35,6 +35,24 @@ function setup(t){
   const start=opts=>createMarket({...config,...opts})
   return {root,local,put,start,events}
 }
+test('本机分别打包 CU 和 FreeFall 时保留另一项与旧公钥，拒绝替损坏的文件续签',async t=>{
+  const {local}=setup(t)
+  const develop=require('../scripts/plugin-development.cjs')
+  const cu=await build(),ff=await build('1.0.0','freefall')
+  develop(local,ff)
+  const original=fs.readFileSync(path.join(local,'dev-key.pem'),'utf8')
+  develop(local,cu)
+  develop(local,ff)
+  const catalog=path.join(local,'market.json')
+  const bytes=fs.readFileSync(catalog)
+  const {items}=parseCatalog(JSON.parse(bytes),fs.readFileSync(path.join(local,'dev-key.pem')))
+  assert.deepEqual(items.map(i=>i.id),[id,'freefall'])
+  assert.equal(fs.readFileSync(path.join(local,'dev-key-'+hash(Buffer.from(original)).slice(0,16)+'.pem'),'utf8'),original)
+  fs.appendFileSync(path.join(local,cu.item.file),'x')
+  assert.throws(()=>develop(local,ff),/摘要/)
+  assert.deepEqual(fs.readFileSync(catalog),bytes)
+})
+
 const row=m=>m.snapshot().items.find(p=>p.id===id)
 const install=async m=>{
   assert.equal((await m.refresh()).error,undefined)

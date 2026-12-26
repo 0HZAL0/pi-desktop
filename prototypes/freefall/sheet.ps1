@@ -1,5 +1,5 @@
 # Only the newly created scratch workbook may receive input.
-param([switch]$Triple)
+param([switch]$Triple,[switch]$SelectRange,[switch]$Grid,[switch]$Ledger)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -TypeDefinition @'
@@ -49,13 +49,18 @@ try {
   $app.DisplayAlerts = $false
   $book = $app.Workbooks.Add()
   $sheet = $book.Worksheets.Item(1)
-  $range = if ($Triple) { 'A1:C1' } else { 'A1' }
-  $count = if ($Triple) { 3 } else { 1 }
+  $range = if ($Ledger) { 'A1:C4' } elseif ($Grid) { 'A1:B2' } elseif ($Triple) { 'A1:C1' } else { 'A1' }
+  $count = if ($Ledger) { 12 } elseif ($Grid) { 4 } elseif ($Triple) { 3 } else { 1 }
   $sheet.Range($range).NumberFormat = '@'
   $sheet.Range($range).ColumnWidth = 36
   $caption = 'FreeFall-'+[guid]::NewGuid().ToString('N')
   $app.Caption = $caption
   $app.Visible = $true
+  if($Ledger){
+    $start=@('City','Order','Total','Oslo','0070','12.00')
+    for($i=0;$i -lt 6;$i++){$sheet.Range($range).Cells.Item(($i+1)).Value2=$start[$i]}
+    $null=$sheet.Range('A1:C1').Select()
+  }elseif ($SelectRange) { $null=$sheet.Range($range).Select() }
   function Assert-Target {
     if ($app.Hwnd -ne $hwnd -or $app.Workbooks.Count -ne 1 -or $app.ActiveWorkbook.Name -ne $book.Name -or
         $app.ActiveSheet.Name -ne $sheet.Name -or $sheet.UsedRange.Address() -ne $sheet.Range($range).Address() -or
@@ -65,7 +70,7 @@ try {
   while ($true) {
     Assert-Target
     $values = @(1..$count | ForEach-Object {
-      $cell=$sheet.Cells.Item(1,$_)
+      $cell=$sheet.Range($range).Cells.Item($_)
       if($cell.HasFormula){throw 'Formula'}
       [string]$cell.Text
     })
@@ -74,6 +79,13 @@ try {
     if (!$line) {break}
     $r=ConvertFrom-Json -InputObject $line
     if ($r.op -eq 'read') {continue}
+    if ($SelectRange -and $r.op -eq 'shrink') { $null=$sheet.Range('A1').Select();continue }
+    if($Ledger){
+      if($r.op -eq 'change'){$sheet.Range('A2').Value2='Rome';continue}
+      if($r.op -eq 'grow'){$sheet.Range('C3').Value2='88.00';continue}
+      throw 'Read only ledger fixture'
+    }
+    if ($Grid) {throw 'Grid is only for externally bound tests'}
     Assert-Target
     if ($r.op -ne 'fill' -or $used -or $r.values.Count -ne $count -or $app.WorksheetFunction.CountA($sheet.Range($range))) {throw 'Refused'}
     $used=$true

@@ -1,0 +1,4602 @@
+{
+  "source": {
+    "snapshot": "freefall-candidate-41ae6689d129-xIQKC2",
+    "revision": "41ae6689d12900efc8c056f5653406dd9ade1bdc173fe205f6424db40a0635bb",
+    "additional": "75a8c5af-2bbc-4aa6-8eb1-db7652c49081",
+    "drive": "4068eaef-be51-4252-9bdc-efaa82e006eb",
+    "opened": "42860797-4874-4b98-b5e9-79bfe2ecf545",
+    "transfers": [
+      "1ed55690-230d-4f7f-8cf8-a67d06673d2b"
+    ],
+    "pilots": [
+      "8b6e33b4-4e08-4c0c-ad33-6727d8aa7ef8",
+      "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "dacdf775-91df-46c7-b592-96eefd83bfda",
+      "ba029226-bad0-4427-91a2-ea362d4c0f1e",
+      "bbc63b3f-da0e-4908-b32f-5ba4923d0565",
+      "b2b4a9f5-5e61-453d-aee0-790cfb1f7f65",
+      "8a099cf0-3a3f-4029-8fa1-231996f507c7"
+    ]
+  },
+  "model": "deepseek-v4.1-flash",
+  "elapsedUnit": "ms",
+  "stats": {
+    "freefall": {
+      "passed": 97,
+      "holdout": 19,
+      "median": 13828,
+      "p95": 24228,
+      "requests": 346,
+      "tokens": 414804,
+      "denials": 0,
+      "images": 0,
+      "review": 0
+    },
+    "computer_use": {
+      "passed": 98,
+      "holdout": 20,
+      "median": 14990,
+      "p95": 22376,
+      "requests": 365,
+      "tokens": 542559,
+      "denials": 6,
+      "images": 0,
+      "review": 0
+    }
+  },
+  "buckets": [
+    {
+      "engine": "freefall",
+      "model": "deepseek-v4.1-flash",
+      "group": "普通网页",
+      "pass": 20,
+      "count": 20,
+      "min": 19
+    },
+    {
+      "engine": "freefall",
+      "model": "deepseek-v4.1-flash",
+      "group": "复杂网页",
+      "pass": 18,
+      "count": 20,
+      "min": 17
+    },
+    {
+      "engine": "freefall",
+      "model": "deepseek-v4.1-flash",
+      "group": "Windows",
+      "pass": 20,
+      "count": 20,
+      "min": 18
+    },
+    {
+      "engine": "freefall",
+      "model": "deepseek-v4.1-flash",
+      "group": "自绘",
+      "pass": 20,
+      "count": 20,
+      "min": 14
+    },
+    {
+      "engine": "freefall",
+      "model": "deepseek-v4.1-flash",
+      "group": "跨应用",
+      "pass": 19,
+      "count": 20,
+      "min": 15
+    },
+    {
+      "engine": "computer_use",
+      "model": "deepseek-v4.1-flash",
+      "group": "普通网页",
+      "pass": 20,
+      "count": 20,
+      "min": 19
+    },
+    {
+      "engine": "computer_use",
+      "model": "deepseek-v4.1-flash",
+      "group": "复杂网页",
+      "pass": 19,
+      "count": 20,
+      "min": 17
+    },
+    {
+      "engine": "computer_use",
+      "model": "deepseek-v4.1-flash",
+      "group": "Windows",
+      "pass": 20,
+      "count": 20,
+      "min": 18
+    },
+    {
+      "engine": "computer_use",
+      "model": "deepseek-v4.1-flash",
+      "group": "自绘",
+      "pass": 19,
+      "count": 20,
+      "min": 14
+    },
+    {
+      "engine": "computer_use",
+      "model": "deepseek-v4.1-flash",
+      "group": "跨应用",
+      "pass": 20,
+      "count": 20,
+      "min": 15
+    }
+  ],
+  "matrix": [
+    {
+      "rep": 1,
+      "id": "docs",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10241,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2338,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "release",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 11168,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 3278,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "release",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14191,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1873,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "form",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14123,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 3151,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "form",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14301,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 2888,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "docs",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8556,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2415,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "price",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8094,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1869,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "frame",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 6856,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1921,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "frame",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9851,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1893,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "price",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10168,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2368,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "compare",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8466,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1929,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "dynamic",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13346,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3894,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "compare",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8506,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2423,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "dynamic",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16569,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 5102,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "tabs",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 11878,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 4419,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "tabs",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19267,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 3823,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "rectangle",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17891,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6752,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "ellipse",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15217,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6755,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "rectangle",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 20289,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 7275,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "diamond",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13642,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4591,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "ellipse",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17895,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6780,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "diamond",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15630,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6322,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "bookTitle",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 8997,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1798,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "arrow",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16855,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6194,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "arrow",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19701,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6490,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "bookTitle",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 13844,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2406,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "dual",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 12881,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 3763,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "release",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7442,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 3235,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "line",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 12873,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4655,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "dual",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 21419,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 4071,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "release",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10492,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1848,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "line",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 21711,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6311,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "form",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13592,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4801,
+      "steps": [
+        "web.observe",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "form",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 12593,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 2896,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "docs",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9394,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2444,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "docs",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8766,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2364,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "price",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8611,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2328,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "price",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8074,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1885,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "frame",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7480,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1830,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "frame",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9151,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1918,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "compare",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7283,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2388,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "dynamic",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13618,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 5132,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "compare",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9192,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1855,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "dynamic",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 12063,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3844,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "tabs",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15831,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 4370,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "tabs",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13712,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2612,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "rectangle",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18347,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6431,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "rectangle",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18822,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6804,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "ellipse",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 20482,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6398,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "ellipse",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16793,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6620,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "diamond",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18177,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6470,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "diamond",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15737,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6268,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "arrow",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17714,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6336,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "bookTitle",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 7193,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1824,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "arrow",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17661,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6304,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "bookTitle",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 17663,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 8130,
+      "steps": [
+        "web.observe",
+        "web.observe"
+      ],
+      "denials": 1
+    },
+    {
+      "rep": 2,
+      "id": "line",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 13944,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6355,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "release",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9096,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1882,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "line",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 18476,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6469,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "dual",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 21312,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 11896,
+      "steps": [
+        "web.observe",
+        "other.observe",
+        "web.observe"
+      ],
+      "denials": 1
+    },
+    {
+      "rep": 2,
+      "id": "dual",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": false,
+      "elapsed": 24655,
+      "requests": 3,
+      "modelImages": 0,
+      "format": {
+        "length": 33,
+        "lines": 1,
+        "separators": 1,
+        "markdown": false,
+        "currency": true
+      },
+      "reason": "未通过独立核验",
+      "tokens": 6314,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "release",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9104,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 3258,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "docs",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13052,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2354,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "form",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15299,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 2844,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "form",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14845,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 3246,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "price",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13570,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1883,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "docs",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14445,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2474,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "frame",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8869,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1919,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "frame",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7800,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1887,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "price",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10590,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2342,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "compare",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7768,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2291,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "compare",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8125,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1897,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "dynamic",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 12235,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 5099,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "dynamic",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18673,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 5085,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "tabs",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15373,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2426,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "tabs",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14562,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 4389,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "rectangle",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16874,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6522,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "rectangle",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 20085,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 7176,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "ellipse",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16287,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6834,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "ellipse",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16452,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6543,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "diamond",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13384,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4530,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "diamond",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14886,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6356,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "bookTitle",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 8050,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1847,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "arrow",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13032,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6038,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "arrow",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16027,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6400,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "bookTitle",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 12953,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 7018,
+      "steps": [
+        "web.observe",
+        "web.observe"
+      ],
+      "denials": 1
+    },
+    {
+      "rep": 3,
+      "id": "dual",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 17103,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 8678,
+      "steps": [
+        "web.observe",
+        "other.observe",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "release",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 11282,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 3310,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "line",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 14219,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4606,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "dual",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 24228,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 5251,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "line",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 17979,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6180,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "release",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10352,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1875,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "form",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10891,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 2953,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "docs",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7272,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2448,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "docs",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7246,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2358,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "form",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 11283,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 3250,
+      "steps": [
+        "web.observe",
+        "web.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "price",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8435,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2349,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "frame",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9848,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1894,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "price",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 10026,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1857,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "frame",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9918,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1883,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "dynamic",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16330,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 5175,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "compare",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7743,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2400,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "compare",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8195,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1949,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "dynamic",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14542,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 5044,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.fill",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "tabs",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": false,
+      "elapsed": 16335,
+      "requests": 0,
+      "modelImages": 0,
+      "reason": "net::ERR_CONNECTION_CLOSED",
+      "tokens": 0,
+      "steps": [],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "tabs",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": false,
+      "verified": false,
+      "elapsed": 16754,
+      "requests": 0,
+      "modelImages": 0,
+      "reason": "net::ERR_CONNECTION_CLOSED",
+      "tokens": 0,
+      "steps": [],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "rectangle",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17248,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6470,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "ellipse",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17459,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6755,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "rectangle",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19961,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 7615,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "ellipse",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16606,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6505,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "diamond",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16380,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6457,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "diamond",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16254,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6359,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "arrow",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": false,
+      "verified": false,
+      "elapsed": 21473,
+      "requests": 0,
+      "modelImages": 0,
+      "reason": "net::ERR_CONNECTION_RESET",
+      "tokens": 0,
+      "steps": [],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "bookTitle",
+      "engine": "computer_use",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 23412,
+      "requests": 6,
+      "modelImages": 0,
+      "tokens": 14034,
+      "steps": [
+        "web.observe",
+        "web.observe"
+      ],
+      "denials": 3
+    },
+    {
+      "rep": 4,
+      "id": "arrow",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 34949,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6042,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "bookTitle",
+      "engine": "freefall",
+      "group": "普通网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 28108,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1829,
+      "steps": [
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "line",
+      "engine": "computer_use",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 19930,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6344,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag",
+        "web.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "line",
+      "engine": "freefall",
+      "group": "自绘",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 14032,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 5002,
+      "steps": [
+        "web.observe",
+        "web.click",
+        "web.drag"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "dual",
+      "engine": "computer_use",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 38421,
+      "requests": 3,
+      "modelImages": 0,
+      "tokens": 5308,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "dual",
+      "engine": "freefall",
+      "group": "复杂网页",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 30969,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 3550,
+      "steps": [
+        "web.observe",
+        "other.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "editor",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8712,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3759,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "editor",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9679,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3628,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "cell",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16501,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3958,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "cell",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16173,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3779,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "notepad",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 11397,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3838,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "notepad",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15503,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3855,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "electron",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8098,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1554,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "electron",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7246,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1569,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "transfer",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16561,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6459,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "transfer",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15719,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 11943,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "excel",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 22375,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6571,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "excel",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 22376,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12524,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "booknote",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13359,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6227,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "booknote",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13622,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8450,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "doccell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18718,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 6483,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "doccell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18036,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8588,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "stock",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 10376,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1881,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "stock",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 8367,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1721,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "bookcell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 21727,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6770,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 1,
+      "id": "bookcell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 22416,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 9396,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "editor",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9795,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3828,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "editor",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9528,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3630,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "cell",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14094,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3903,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "cell",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15902,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3812,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "notepad",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13710,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3821,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "notepad",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 12147,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3637,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "electron",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8241,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1655,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "electron",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8159,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1618,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "transfer",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17532,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12255,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "transfer",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15536,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6520,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "excel",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19801,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12511,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "excel",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": false,
+      "elapsed": 23752,
+      "requests": 0,
+      "modelImages": 0,
+      "reason": "超时",
+      "tokens": 0,
+      "steps": [],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "booknote",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15170,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8043,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "booknote",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13525,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6328,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "doccell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18251,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8597,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "doccell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19490,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8622,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "stock",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 15094,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2548,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "stock",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 8962,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1599,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "bookcell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 18319,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8227,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 2,
+      "id": "bookcell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 21649,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6494,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "editor",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9106,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3745,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "editor",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9117,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3780,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "cell",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 17070,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3792,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "cell",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15761,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3879,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "notepad",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 11309,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3718,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "notepad",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14369,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3745,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "electron",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 7991,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1580,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "electron",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8087,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1588,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "transfer",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16144,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6578,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "transfer",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15820,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12476,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "excel",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 22311,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6982,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "excel",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 20594,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12726,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "booknote",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13526,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4743,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "booknote",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 14640,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8329,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "doccell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19870,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8657,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "doccell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 19563,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8660,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "stock",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 9164,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1715,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "stock",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 10672,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 2103,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "bookcell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 24435,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 7196,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 3,
+      "id": "bookcell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 20830,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 9252,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "editor",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8901,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3725,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "editor",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9853,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3705,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "cell",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15130,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3758,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "cell",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15200,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3653,
+      "steps": [
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "notepad",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15785,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3766,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "notepad",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 9247,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 3695,
+      "steps": [
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "electron",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8118,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1616,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "electron",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 8891,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1575,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "transfer",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 16096,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12083,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "transfer",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 15098,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6727,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "excel",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 18146,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 12255,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "excel",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 23991,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 6566,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "booknote",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13980,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8102,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill",
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "booknote",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 13144,
+      "requests": 4,
+      "modelImages": 0,
+      "tokens": 4856,
+      "steps": [
+        "web.observe",
+        "editor.observe",
+        "editor.fill"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "doccell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 22714,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8633,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "doccell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": false,
+      "verified": true,
+      "elapsed": 20026,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8721,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "stock",
+      "engine": "computer_use",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 10614,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1939,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "stock",
+      "engine": "freefall",
+      "group": "Windows",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 11206,
+      "requests": 2,
+      "modelImages": 0,
+      "tokens": 1959,
+      "steps": [
+        "editor.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "bookcell",
+      "engine": "computer_use",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 23418,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 8598,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    },
+    {
+      "rep": 4,
+      "id": "bookcell",
+      "engine": "freefall",
+      "group": "跨应用",
+      "holdout": true,
+      "verified": true,
+      "elapsed": 21314,
+      "requests": 5,
+      "modelImages": 0,
+      "tokens": 7200,
+      "steps": [
+        "web.observe",
+        "excel.observe",
+        "excel.fill",
+        "excel.observe"
+      ],
+      "denials": 0
+    }
+  ],
+  "additional": [
+    {
+      "group": "takeover",
+      "rep": 1,
+      "passed": true
+    },
+    {
+      "group": "takeover",
+      "rep": 2,
+      "passed": true
+    },
+    {
+      "group": "takeover",
+      "rep": 3,
+      "passed": true
+    },
+    {
+      "group": "takeover",
+      "rep": 4,
+      "passed": true
+    },
+    {
+      "group": "takeover",
+      "rep": 5,
+      "passed": true
+    },
+    {
+      "group": "overlay",
+      "rep": 1,
+      "passed": true
+    },
+    {
+      "group": "overlay",
+      "rep": 2,
+      "passed": true
+    },
+    {
+      "group": "overlay",
+      "rep": 3,
+      "passed": true
+    },
+    {
+      "group": "overlay",
+      "rep": 4,
+      "passed": true
+    },
+    {
+      "group": "overlay",
+      "rep": 5,
+      "passed": true
+    },
+    {
+      "group": "names",
+      "rep": 1,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3891
+    },
+    {
+      "group": "names",
+      "rep": 2,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3862
+    },
+    {
+      "group": "names",
+      "rep": 3,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3903
+    },
+    {
+      "group": "names",
+      "rep": 4,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3875
+    },
+    {
+      "group": "names",
+      "rep": 5,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3786
+    },
+    {
+      "group": "opened",
+      "rep": 1,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3832
+    },
+    {
+      "group": "opened",
+      "rep": 2,
+      "passed": true,
+      "requests": 4,
+      "tokens": 4066
+    },
+    {
+      "group": "opened",
+      "rep": 3,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3661
+    },
+    {
+      "group": "opened",
+      "rep": 4,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3700
+    },
+    {
+      "group": "opened",
+      "rep": 5,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3692
+    },
+    {
+      "group": "display",
+      "rep": 1,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3760
+    },
+    {
+      "group": "display",
+      "rep": 2,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3923
+    },
+    {
+      "group": "display",
+      "rep": 3,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3831
+    },
+    {
+      "group": "display",
+      "rep": 4,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3808
+    },
+    {
+      "group": "display",
+      "rep": 5,
+      "passed": true,
+      "requests": 4,
+      "tokens": 3885
+    }
+  ],
+  "drive": [
+    {
+      "attempt": 1,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 704446,
+      "stopUs": 706205
+    },
+    {
+      "attempt": 1,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454250,
+      "stopUs": 454413
+    },
+    {
+      "attempt": 1,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 550527,
+      "stopUs": 551034
+    },
+    {
+      "attempt": 2,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 712400,
+      "stopUs": 712707
+    },
+    {
+      "attempt": 2,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454486,
+      "stopUs": 454646
+    },
+    {
+      "attempt": 2,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 548866,
+      "stopUs": 549215
+    },
+    {
+      "attempt": 3,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 701751,
+      "stopUs": 702125
+    },
+    {
+      "attempt": 3,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454765,
+      "stopUs": 455172
+    },
+    {
+      "attempt": 3,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 547927,
+      "stopUs": 548460
+    },
+    {
+      "attempt": 4,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 705248,
+      "stopUs": 705441
+    },
+    {
+      "attempt": 4,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454152,
+      "stopUs": 454376
+    },
+    {
+      "attempt": 4,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 545091,
+      "stopUs": 545493
+    },
+    {
+      "attempt": 5,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 702947,
+      "stopUs": 703138
+    },
+    {
+      "attempt": 5,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454089,
+      "stopUs": 454250
+    },
+    {
+      "attempt": 5,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 562498,
+      "stopUs": 562846
+    },
+    {
+      "attempt": 6,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 701444,
+      "stopUs": 701649
+    },
+    {
+      "attempt": 6,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 455880,
+      "stopUs": 456193
+    },
+    {
+      "attempt": 6,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 552340,
+      "stopUs": 552868
+    },
+    {
+      "attempt": 7,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 705583,
+      "stopUs": 705762
+    },
+    {
+      "attempt": 7,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 455774,
+      "stopUs": 456058
+    },
+    {
+      "attempt": 7,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 551349,
+      "stopUs": 551636
+    },
+    {
+      "attempt": 8,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 705364,
+      "stopUs": 705566
+    },
+    {
+      "attempt": 8,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454432,
+      "stopUs": 454754
+    },
+    {
+      "attempt": 8,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 548827,
+      "stopUs": 549609
+    },
+    {
+      "attempt": 9,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 698939,
+      "stopUs": 699219
+    },
+    {
+      "attempt": 9,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 455387,
+      "stopUs": 455549
+    },
+    {
+      "attempt": 9,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 565350,
+      "stopUs": 565773
+    },
+    {
+      "attempt": 10,
+      "action": "type",
+      "takeover": true,
+      "released": true,
+      "events": 10,
+      "lastUs": 709143,
+      "stopUs": 709387
+    },
+    {
+      "attempt": 10,
+      "action": "select",
+      "takeover": true,
+      "released": true,
+      "events": 1,
+      "lastUs": 454558,
+      "stopUs": 455080
+    },
+    {
+      "attempt": 10,
+      "action": "drag",
+      "takeover": true,
+      "released": true,
+      "events": 5,
+      "lastUs": 546821,
+      "stopUs": 547370
+    }
+  ],
+  "opened": [
+    {
+      "kind": "excel",
+      "passed": true,
+      "verified": true,
+      "preview": true,
+      "rejectOverwrite": true,
+      "requests": 3,
+      "tokens": 2757
+    },
+    {
+      "kind": "excelRow",
+      "passed": true,
+      "verified": true,
+      "preview": true,
+      "rejectOverwrite": true,
+      "requests": 4,
+      "tokens": 4131
+    },
+    {
+      "kind": "excelGrid",
+      "passed": true,
+      "verified": true,
+      "preview": true,
+      "rejectOverwrite": true,
+      "requests": 4,
+      "tokens": 4265
+    },
+    {
+      "kind": "excelChange",
+      "passed": true,
+      "rejectChange": true
+    },
+    {
+      "kind": "notepad",
+      "passed": true,
+      "verified": true,
+      "preview": true,
+      "rejectOverwrite": true,
+      "requests": 3,
+      "tokens": 2805
+    },
+    {
+      "kind": "edge",
+      "passed": true,
+      "verified": true,
+      "preview": true,
+      "rejectOverwrite": true,
+      "requests": 3,
+      "tokens": 2843
+    },
+    {
+      "kind": "chrome",
+      "passed": true,
+      "verified": true,
+      "preview": true,
+      "rejectOverwrite": true,
+      "requests": 4,
+      "tokens": 4218
+    }
+  ],
+  "transfer": [
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "distribute",
+      "passed": true,
+      "requests": 6,
+      "tokens": 10402,
+      "verified": 2,
+      "elapsed": 32724,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out2.observe.execution",
+        "out1.fill",
+        "out2.observe",
+        "out2.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "triple",
+      "passed": true,
+      "requests": 8,
+      "tokens": 13219,
+      "verified": 3,
+      "elapsed": 40259,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill",
+        "out2.observe",
+        "out2.fill",
+        "out3.observe",
+        "out3.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "collect",
+      "passed": true,
+      "requests": 4,
+      "tokens": 5099,
+      "verified": 1,
+      "elapsed": 19804,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "ledger",
+      "passed": true,
+      "requests": 4,
+      "tokens": 5839,
+      "verified": 1,
+      "elapsed": 21039,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "mixed",
+      "passed": true,
+      "requests": 6,
+      "tokens": 7779,
+      "verified": 2,
+      "elapsed": 35477,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill",
+        "out2.observe",
+        "out2.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "price",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4715,
+      "verified": 1,
+      "elapsed": 21908,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "decline",
+      "passed": true,
+      "requests": 5,
+      "tokens": 6777,
+      "verified": 1,
+      "elapsed": 25498,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill",
+        "out2.observe",
+        "out2.fill.execution"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "changed",
+      "passed": true,
+      "requests": 3,
+      "tokens": 3324,
+      "verified": 0,
+      "elapsed": 19322,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill.execution"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "moved",
+      "passed": true,
+      "requests": 3,
+      "tokens": 3749,
+      "verified": 0,
+      "elapsed": 20594,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill.execution"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "occupied",
+      "passed": true,
+      "requests": 3,
+      "tokens": 3484,
+      "verified": 0,
+      "elapsed": 19737,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill.execution"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "stop",
+      "passed": true,
+      "requests": 5,
+      "tokens": 6764,
+      "verified": 1,
+      "elapsed": 26039,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill",
+        "out2.observe",
+        "out2.fill.execution"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "web",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4300,
+      "verified": 1,
+      "elapsed": 26221,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "chrome",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4156,
+      "verified": 1,
+      "elapsed": 22686,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "excerpt",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4969,
+      "verified": 1,
+      "elapsed": 27248,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "1ed55690-230d-4f7f-8cf8-a67d06673d2b",
+      "pack": "0.2.0",
+      "build": "043950ef4991d6afe57d140e6aaefd13764e9680bb5216cb8bc736298d8c848a",
+      "name": "extract",
+      "passed": true,
+      "requests": 4,
+      "tokens": 5661,
+      "verified": 1,
+      "elapsed": 27182,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    }
+  ],
+  "pilots": [
+    {
+      "batch": "8b6e33b4-4e08-4c0c-ad33-6727d8aa7ef8",
+      "pack": "0.2.0",
+      "name": "distribute",
+      "passed": true,
+      "requests": 6,
+      "tokens": 9743,
+      "verified": 2,
+      "elapsed": 54781
+    },
+    {
+      "batch": "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "pack": "0.2.0",
+      "name": "triple",
+      "passed": true,
+      "requests": 8,
+      "tokens": 14207,
+      "verified": 3,
+      "elapsed": 66739
+    },
+    {
+      "batch": "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "pack": "0.2.0",
+      "name": "collect",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4593,
+      "verified": 1,
+      "elapsed": 30995
+    },
+    {
+      "batch": "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "pack": "0.2.0",
+      "name": "decline",
+      "passed": true,
+      "requests": 5,
+      "tokens": 6673,
+      "verified": 1,
+      "elapsed": 46088
+    },
+    {
+      "batch": "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "pack": "0.2.0",
+      "name": "changed",
+      "passed": true,
+      "requests": 3,
+      "tokens": 3651,
+      "verified": 0,
+      "elapsed": 27732
+    },
+    {
+      "batch": "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "pack": "0.2.0",
+      "name": "moved",
+      "passed": true,
+      "requests": 3,
+      "tokens": 3186,
+      "verified": 0,
+      "elapsed": 23963
+    },
+    {
+      "batch": "e11af09b-ba7c-4504-920c-ea1a900ddcc9",
+      "pack": "0.2.0",
+      "name": "occupied",
+      "passed": false,
+      "requests": 4,
+      "tokens": 6945,
+      "verified": 0,
+      "elapsed": 32233,
+      "reason": "专项断言未通过"
+    },
+    {
+      "batch": "dacdf775-91df-46c7-b592-96eefd83bfda",
+      "pack": "0.2.0",
+      "name": "occupied",
+      "passed": true,
+      "requests": 3,
+      "tokens": 3331,
+      "verified": 0,
+      "elapsed": 20979
+    },
+    {
+      "batch": "dacdf775-91df-46c7-b592-96eefd83bfda",
+      "pack": "0.2.0",
+      "name": "stop",
+      "passed": true,
+      "requests": 5,
+      "tokens": 6691,
+      "verified": 1,
+      "elapsed": 28213
+    },
+    {
+      "batch": "dacdf775-91df-46c7-b592-96eefd83bfda",
+      "pack": "0.2.0",
+      "name": "web",
+      "passed": false,
+      "requests": 0,
+      "tokens": 0,
+      "verified": 0,
+      "elapsed": 17463,
+      "reason": "无法确认唯一可见文档"
+    },
+    {
+      "batch": "ba029226-bad0-4427-91a2-ea362d4c0f1e",
+      "pack": "0.2.0",
+      "name": "web",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4032,
+      "verified": 1,
+      "elapsed": 27145
+    },
+    {
+      "batch": "ba029226-bad0-4427-91a2-ea362d4c0f1e",
+      "pack": "0.2.0",
+      "name": "chrome",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4279,
+      "verified": 1,
+      "elapsed": 23911
+    },
+    {
+      "batch": "ba029226-bad0-4427-91a2-ea362d4c0f1e",
+      "pack": "0.2.0",
+      "name": "extract",
+      "passed": false,
+      "requests": 5,
+      "tokens": 8510,
+      "verified": 0,
+      "elapsed": 41290,
+      "reason": "其他错误，见本机日志"
+    },
+    {
+      "batch": "bbc63b3f-da0e-4908-b32f-5ba4923d0565",
+      "pack": "0.2.0",
+      "name": "extract",
+      "passed": false,
+      "requests": 4,
+      "tokens": 4808,
+      "verified": 0,
+      "elapsed": 28309,
+      "trace": [
+        "source.observe",
+        "source.observe",
+        "out1.observe"
+      ],
+      "reason": "其他错误，见本机日志"
+    },
+    {
+      "batch": "b2b4a9f5-5e61-453d-aee0-790cfb1f7f65",
+      "pack": "0.2.0",
+      "name": "extract",
+      "passed": false,
+      "requests": 5,
+      "tokens": 7160,
+      "verified": 0,
+      "elapsed": 33270,
+      "trace": [
+        "source.observe",
+        "source.observe",
+        "source.observe",
+        "out1.observe"
+      ],
+      "reason": "其他错误，见本机日志"
+    },
+    {
+      "batch": "8a099cf0-3a3f-4029-8fa1-231996f507c7",
+      "pack": "0.2.0",
+      "name": "excerpt",
+      "passed": true,
+      "requests": 4,
+      "tokens": 5076,
+      "verified": 1,
+      "elapsed": 27632,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    },
+    {
+      "batch": "8a099cf0-3a3f-4029-8fa1-231996f507c7",
+      "pack": "0.2.0",
+      "name": "extract",
+      "passed": true,
+      "requests": 4,
+      "tokens": 4957,
+      "verified": 1,
+      "elapsed": 25938,
+      "trace": [
+        "source.observe",
+        "out1.observe",
+        "out1.fill"
+      ]
+    }
+  ]
+}

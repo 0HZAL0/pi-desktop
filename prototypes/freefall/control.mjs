@@ -53,9 +53,9 @@ export function picker(){
       const id=randomUUID()
       rows.set(id,row)
       const [x,y]=row.bounds
-      return {id,label:row.title+' · PID '+row.pid+' · ('+x+', '+y+')'}
+      return {id,kind:row.kind||'wordpad',label:(row.kind||'WordPad')+' · '+row.title+' · PID '+row.pid+' · ('+x+', '+y+')'}
     })
-  },take(id){
+  },peek(id){return rows.get(id)},take(id){
     const choice=rows.get(id)
     rows.clear()
     if(!choice)throw Error('目标已失效，请重新选择')

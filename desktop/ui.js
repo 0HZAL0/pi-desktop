@@ -613,6 +613,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     await window.piAsk?.exit()
     ;({chat,models,model,info}=result)
     computerUI.sync()
+    freefallUI.sync()
     window.piAsk?.draw()
     window.piWebChatChanged?.()
     busy=!!result.running
@@ -2254,6 +2255,7 @@ window.pi.listen(async e=>{
     catch(error){console.warn('无法播放系统接管提示音',error)}
     return
   }
+  if(e.type==='freefall-progress')return freefallUI.progress(e)
   if(e.type==='cu-state'&&status){status.textContent=e.message;return}
   if(e.type==='cu-retry'&&status){status.textContent='模型连接中断，正在重试当前请求，保留已完成的操作…';return}
   // Tools and retries may move the live node or reset stream in their handlers.
@@ -2513,6 +2515,7 @@ async function submit(replay,extra=[],instruction){
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
   const draftId=chat&&personal.key(chat)
   const draft=input.value
+  if(!replay&&!instruction&&freefallUI.route(draft))return
   const originalTags=slashMenu.tags
   if(!replay&&window.piAsk?.staleReference())return note('引用的网页已关闭或发生变化，请移除后重新引用')
   const web=replay?undefined:window.piAsk?.prepare()
@@ -2565,12 +2568,14 @@ async function submit(replay,extra=[],instruction){
     request={message,images,title,cuMotion:features.enabled('motion'),attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>!f.unit||f.chosen?.size===f.rows?.length).map(f=>f.path).filter(Boolean),annotationIds:replay?.annotationIds??web?.ids}
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
     if(replay?.versionToken)request.versionToken=replay.versionToken
+    if(!replay)request.freefallToken=freefallUI.take(owner)
     request.warmPrediction=features.enabled('predictions')
     const r=await call('prompt',request)
     if(!replay)personal.clear(draftId,draft)
     if(r?.disposition==='handled'){void window.piAsk?.settle(owner,false);output?.finish();attachmentUI.recover(owner,false);await finish()}
   }catch(e){
     output?.finish()
+    if(request?.freefallToken)await call('freefallClose').catch(()=>{})
     if(request?.annotationIds?.length)void window.piAsk.settle(owner,true)
     if(!replay){attachmentUI.recover(owner,false);if(optimistic.length){input.value=draft;files=features.enabled('attachments')?selected:[];slashMenu.restore(originalTags);attachments()}}
     busy=false;update();syncHistory()
@@ -2583,7 +2588,7 @@ async function submit(replay,extra=[],instruction){
     const unsaved=!originalTitle&&!info.library.chats.some(c=>c.id===owner)
     const budgetFailure=/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)
     const error=errorDisclosure(chatError(e,{local:budgetFailure?'PI_CONTEXT_LIMIT':'PI_SEND_FAILED'}))
-    if(request&&ready)error.append(continueButton(()=>{
+    if(request&&!request.freefallToken&&ready)error.append(continueButton(()=>{
       if(chat.id!==owner||!ready||submitting||busy||opening)return
       for(const n of optimistic)n.remove()
       return submit(request)
