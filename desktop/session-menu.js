@@ -84,7 +84,7 @@ function showSidebarMenu(event,row,{session,folder}){
     menu.append(el('hr',''))
     item('folder-plus','打开本地文件夹',()=>move())
     for(const folder of info.library.folders){
-      if(info.library.projectMeta[folder]?.unlinked)continue
+      if(!projectShown(folder)||info.library.projectMeta[folder]?.unlinked)continue
       const label=folder===info.root?'默认工作区':projectName(folder)
       const b=item(folder===session.folder?'check':'folder',label,()=>move(folder))
       b.disabled=folder===session.folder
@@ -108,6 +108,27 @@ function showSidebarMenu(event,row,{session,folder}){
     menu.append(el('hr',''))
     if(info.library.projectMeta[folder]?.unlinked)item('link','关联文件夹',()=>call('associate',folder))
     else item('folder-open','在资源管理器中打开',()=>call('revealProject',folder))
+    const mask=info.library.visibility?.[folder]
+    if(mask){
+      const owner=chat.id,mode=info.mode,other=3-mode
+      const apply=async(value,open=false)=>{
+        if(chat.id!==owner||info.mode!==mode)return
+        if(!await call('visibilityProject',{folder,mask:value,id:owner}))return
+        await refreshLibrary()
+        if(chat.id!==owner)return
+        if(open)await openChat(null,other,folder)
+        else if(!(value&mode))note('已在当前模式隐藏项目，历史会话仍保留')
+      }
+      item(mode===1?'terminal':'book-open',mode===1?'在编程中打开':'在查阅中打开',()=>apply(3,true))
+      const names=['','仅查阅','仅编程','两者可见']
+      item('eye','项目可见性 · '+names[mask],()=>{
+        const resized=motion.measure(menu,position)
+        menu.replaceChildren()
+        item('arrow-left','返回',main,true)
+        for(const value of [1,2,3])item(mask===value?'check':'folder',names[value],()=>apply(value))
+        resized();menu.children[mask].focus({preventScroll:true})
+      },true)
+    }
     item('download','导出项目聊天记录',()=>chatBackup({folder,mode:info.mode}))
     menu.append(el('hr',''))
     const archive=item('archive','归档聊天',()=>confirmAction(archive,'archive','归档',async()=>{

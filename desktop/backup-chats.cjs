@@ -7,7 +7,7 @@ const uuid=id=>typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{1
 const modes=[0,1,2]
 const projectKey=(mode,folder)=>JSON.stringify([mode,folder])
 const allChats=library=>[...library.chats,...library.trash.flatMap(t=>t.chats)]
-const metadata=m=>({title:m?.title?.trim()||undefined,folded:m?.folded===true,pinnedAt:Number(m?.pinnedAt)||null})
+const metadata=m=>({title:m?.title?.trim()||undefined,folded:m?.folded===true,...(m?.sharedTitle===true?{sharedTitle:true}:{}),...(m?.hiddenInMode===true?{hiddenInMode:true}:{}),pinnedAt:Number(m?.pinnedAt)||null})
 function inventory(library,root){
   const projects=[],chats=[]
   for(const mode of modes){

@@ -56,7 +56,7 @@ const slashActions=(()=>{
       case 'permission':return Object.entries(changeUI.names).map(([key,name])=>option(name,
         {read:'只允许读取和搜索',ask:'写入或执行前确认',edit:'运行命令前确认',full:'允许写入和执行命令'}[key],
         ()=>changeUI.choose(key,true),key===info.permission,changeUI.icons[key]))
-      case 'workspace':return [...info.library.folders.filter(f=>f!==info.root&&!info.library.projectMeta[f]?.unlinked)
+      case 'workspace':return [...info.library.folders.filter(f=>f!==info.root&&projectShown(f)&&!info.library.projectMeta[f]?.unlinked)
         .map(f=>option(projectName(f),f,()=>f!==chat.folder&&openChat(null,chat.mode,f),f===chat.folder,'folder')),
         option('不使用工作区','',()=>by('workspace-leave').click(),chat.folder===info.root,'folder'),
         option('打开文件夹','',()=>by('workspace-browse').click(),false,'folder-open')]

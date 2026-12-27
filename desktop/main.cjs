@@ -451,9 +451,13 @@ function createRuntime(win,initialId,deliver){
   function requireProject(folder){
     if(folder===root||!projects().folders.includes(folder))throw Error('当前模式下找不到项目')
   }
+  const projectModes=require('./projects.cjs')
   function saveProjects(changes){
+    commitProjects(replaceGroup(library,mode(),changes))
+  }
+  function commitProjects(next){
     const previous=library.projectsByMode
-    library.projectsByMode=replaceGroup(library,mode(),changes)
+    library.projectsByMode=next
     try{save()}catch(e){library.projectsByMode=previous;throw e}
   }
   function updateProject(folder,changes){
@@ -472,7 +476,8 @@ function createRuntime(win,initialId,deliver){
     const profiles=(library.assistants||[]).map(({id,name,avatar,deleted,pinned,group,revision})=>({id,name,avatar,deleted,pinned,group,revision,recoverable:deleted?(library.trash||[]).filter(t=>t.assistantRemoval===revision).length:0}))
     const {folders,projectMeta}=projects()
     return {preferences:settingsSnapshot(),sourceTrial:!!sourceTrial,continuity:!sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1',portable:!!portable,prices:catalog.rates(),projectIdentity:current?.folder&&portable?portable.identity(current.folder):current?.folder,permission:mode()===2?edits.policy(current):'read',fullScope:current?.sessionPermission?.crossDirectory===true,insights:effectivePrefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
-      folders,projectMeta,chats,chatGroups:library.chatGroups?.[mode()]||[],
+      folders,projectMeta,visibility:Object.fromEntries(folders.filter(f=>f!==root&&projectModes.linked(projects(),f))
+        .map(f=>[f,projectModes.visibility(library.projectsByMode,f)])),chats,chatGroups:library.chatGroups?.[mode()]||[],
       trash:trash.list(mode()),retention:trash.period(mode())
     }}
   }
@@ -1202,6 +1207,12 @@ function createRuntime(win,initialId,deliver){
   function existingFolder(folder){
     return projects().folders.find(f=>path.relative(f,folder)==='')
   }
+  function reopenFolder(folder){
+    const known=existingFolder(folder)
+    if(known&&known!==root&&projects().projectMeta[known]?.hiddenInMode)
+      commitProjects(projectModes.share(library.projectsByMode,mode(),known,3,root))
+    return known
+  }
   async function addProject(folder,title){
     const owner=mode()
     portable?.check(folder)
@@ -1210,7 +1221,11 @@ function createRuntime(win,initialId,deliver){
     if(existingFolder(folder))throw Error('该文件夹已在项目列表中')
     if(mode()!==owner)throw Error('模式已切换，请重新选择项目')
     const {folders,projectMeta}=projects()
-    saveProjects({folders:[...folders,folder],projectMeta:title?{...projectMeta,[folder]:{title}}:projectMeta})
+    const next=replaceGroup(library,owner,{folders:[...folders,folder],projectMeta:title?{...projectMeta,[folder]:{title}}:projectMeta})
+    if(projectModes.linked(next[3-owner],folder)){
+      const name=title||next[3-owner].projectMeta[folder]?.title
+      commitProjects(projectModes.share(projectModes.rename(next,owner,folder,name),owner,folder,3,root))
+    }else commitProjects(next)
     return folder
   }
   const workflowOps=require('./workflow-resources.cjs')
@@ -2001,7 +2016,7 @@ function createRuntime(win,initialId,deliver){
         const meta={...group.projectMeta[folder],folded:false}
         delete meta.unlinked
         delete meta.removedAt
-        saveProjects({projectMeta:{...group.projectMeta,[folder]:meta}})
+        saveProjects({projectMeta:{...group.projectMeta,[folder]:projectModes.restoredMeta(library.projectsByMode,owner,folder,meta)}})
         for(const runtime of windows.values())if(runtime.uses({kind:'project',key:folder},owner))runtime.reset()
         broadcast({type:'backup-imported',kind:'chat'})
         return folder
@@ -2011,6 +2026,7 @@ function createRuntime(win,initialId,deliver){
       meta[dest]={...meta[folder]}
       delete meta[dest].unlinked
       delete meta[dest].removedAt
+      meta[dest]=projectModes.restoredMeta(library.projectsByMode,owner,dest,meta[dest])
       delete meta[folder]
       const before={...library}
       try{
@@ -2145,6 +2161,8 @@ function createRuntime(win,initialId,deliver){
       }
       const last=library.lastWorkspace
       if(!last||![0,1,2].includes(last.mode)||!library.projectsByMode[last.mode].folders.includes(last.folder))return null
+      if(last.mode&&last.folder!==root&&!(projectModes.visibility(library.projectsByMode,last.folder)&last.mode))
+        return {mode:last.mode,folder:root}
       const stats=await fs.promises.stat(last.folder).catch(()=>null)
       return stats?.isDirectory()?last:{unavailable:true}
     },
@@ -2171,7 +2189,7 @@ function createRuntime(win,initialId,deliver){
         }
         if(folder===null){
           folder=slotFolder??group.lastFolder
-          if(!group.folders.includes(folder)||group.projectMeta[folder]?.removedAt)folder=root
+          if(!group.folders.includes(folder)||group.projectMeta[folder]?.removedAt||mode&&folder!==root&&group.projectMeta[folder]?.hiddenInMode&&!(projectModes.visibility(library.projectsByMode,folder)&mode))folder=root
           if(folder!==root){
             try{if(!fs.statSync(folder).isDirectory())folder=root}
             catch{folder=root}
@@ -2465,11 +2483,11 @@ function createRuntime(win,initialId,deliver){
     async folder(){
       const folder=await pick(win,'folder',{start:current?.folder||root})
       if(!folder)return null
-      return existingFolder(folder)||addProject(folder)
+      return reopenFolder(folder)||addProject(folder)
     },
     async linkReviewFolder(folder){
       if(mode()!==2||folder===root||!library.projectsByMode[1].folders.includes(folder)||library.projectsByMode[1].projectMeta?.[folder]?.unlinked||unlinked(folder))throw Error('请先关联查阅项目')
-      return existingFolder(folder)||addProject(folder,library.projectsByMode[1].projectMeta?.[folder]?.title)
+      return reopenFolder(folder)||addProject(folder,library.projectsByMode[1].projectMeta?.[folder]?.title)
     },
     async chooseProjectFolder(){
       const folder=await pick(win,'folder',{start:current?.folder||root})
@@ -2499,9 +2517,26 @@ function createRuntime(win,initialId,deliver){
       broadcast({type:'attachment-limit',limit})
       return limit
     },
+    async visibilityProject({folder,mask,id}){
+      const owner=mode(),groups=library.projectsByMode
+      if(!current||id!==current.id||backups.locked())throw Error('请重新打开项目菜单')
+      requireProject(folder)
+      const next=projectModes.share(groups,owner,folder,mask,root)
+      const other=3-owner
+      if(!groups[other].folders.includes(folder)&&next[other].folders.includes(folder)){
+        if(groups[other].folders.some(f=>path.relative(f,folder)===''))throw Error('另一模式已关联相同路径，请先统一目录名称')
+        portable?.check(folder)
+        if(!await pick(win,'project',{start:folder}))return false
+        if(!(await fs.promises.stat(folder)).isDirectory())throw Error('项目文件夹不可用')
+      }
+      if(groups!==library.projectsByMode||owner!==mode()||id!==current?.id||backups.locked())throw Error('项目已变化，请重试')
+      commitProjects(projectModes.share(groups,owner,folder,mask,root))
+      return true
+    },
     renameProject({folder,title}){
       if(typeof title!=='string'||!title.trim()||title.length>120)throw Error('请输入有效的项目名称')
-      updateProject(folder,{title:title.trim()})
+      requireProject(folder)
+      commitProjects(projectModes.rename(library.projectsByMode,mode(),folder,title.trim()))
     },
     pinProject({folder,pinned}){
       if(typeof pinned!=='boolean')throw Error('无效的置顶状态')
@@ -2779,7 +2814,7 @@ else {
     }
     Menu.setApplicationMenu(null)
     const changes=new Set(['organizeChats','rename','pin','move','branch','messageBranch','folder','archive','remove','restore','purge','retention',
-      'linkReviewFolder','createProject','renameProject','pinProject','foldProject','archiveProject'])
+      'linkReviewFolder','createProject','visibilityProject','renameProject','pinProject','foldProject','archiveProject'])
     ipcMain.handle('pi',async(event,action,arg)=>{
       const win=BrowserWindow.fromWebContents(event.sender)
       const runtime=windows.get(win)

@@ -81,10 +81,11 @@ module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
     const folder=group.folders.find(f=>path.relative(f,item.folder)==='')
     if(!folder&&item.kind==='chat')throw Error('请先还原或重新添加所属项目')
     const chats=item.chats.map(c=>({...c,folder:folder||item.folder}))
+    const meta=require('./projects.cjs').restoredMeta(library.projectsByMode,mode,item.folder,item.projectMeta)
     commit({
       projectsByMode:folder?library.projectsByMode:replaceGroup(library,mode,{
         folders:[...group.folders,item.folder],
-        projectMeta:item.projectMeta?{...group.projectMeta,[item.folder]:item.projectMeta}:group.projectMeta
+        projectMeta:meta?{...group.projectMeta,[item.folder]:meta}:group.projectMeta
       }),
       chats:[...chats,...library.chats],
       trash:remaining

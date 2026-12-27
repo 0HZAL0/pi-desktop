@@ -176,8 +176,12 @@ modal.onclick=e=>{if(e.target===modal){
  const r=modal.getBoundingClientRect()
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.requestClose()
 }}
+function projectShown(folder){
+  const mask=info.library.visibility?.[folder]
+  return mask==null||!!(mask&info.mode)
+}
 function visibleChats(){
-  return info.library.chats.filter(c=>!c.archivedAt&&(info.mode===0&&assistantHistory.view!=='current'||assistantUI.matches(c)))
+  return info.library.chats.filter(c=>!c.archivedAt&&projectShown(c.folder)&&(info.mode===0&&assistantHistory.view!=='current'||assistantUI.matches(c)))
 }
 async function toggleSessionPin(c){
   await call('pin',{id:c.id,pinned:!c.pinnedAt})
@@ -361,7 +365,7 @@ function setupWorkspaceMenu(){
     picker.hidden=false
     projects.replaceChildren()
     for(const folder of info.library.folders){
-      if(folder===info.root||info.library.projectMeta[folder]?.unlinked)continue
+      if(folder===info.root||!projectShown(folder)||info.library.projectMeta[folder]?.unlinked)continue
       const pick=button('folder',projectName(folder),()=>{
         if(chat!==owner||!canChooseWorkspace())return
         if(folder===owner.folder)return menu.hidePopover()
@@ -444,7 +448,7 @@ by('workspace-code').onclick=async()=>{
   }catch(e){fail(e)}finally{b.disabled=false}
 }
 function refreshProjectContext(){
-  by('open-folder').hidden=!info.mode||info.library.folders.some(f=>f!==info.root)
+  by('open-folder').hidden=!info.mode||info.library.folders.some(f=>f!==info.root&&projectShown(f))
   const row=by('workspace-row'),name=by('workspace-name'),open=by('workspace-code')
   row.hidden=!chat?.mode||!!chat.title
   if(row.hidden){
@@ -479,7 +483,7 @@ function recent(change){
   by('new-project').parentElement.hidden=by('projects-fold').hidden=info.mode===0
   by('new-recent').ariaLabel=info.mode===0?'新建会话':'新建会话（不关联项目）'
   const groups=by('project-groups')
-  const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
+  const folders=info.library.folders.filter(folder=>folder!==info.root&&projectShown(folder)).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
   const removed=folders.filter(f=>info.library.projectMeta[f]?.removedAt)
@@ -1163,7 +1167,7 @@ function manageFeatures(){
 }
 applyFeatures()
 motion.home(true)
-by('new-collapsed').onclick=by('new').onclick=()=>openChat(null,chat?.mode,chat?.unlinked?info.root:chat?.folder)
+by('new-collapsed').onclick=by('new').onclick=()=>openChat(null,chat?.mode,chat?.unlinked||chat&&!projectShown(chat.folder)?info.root:chat?.folder)
 by('new-recent').onclick=()=>openChat(null,chat?.mode,info.root)
 function syncMode(){
   slashMenu.refreshPins()
