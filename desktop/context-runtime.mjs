@@ -202,7 +202,8 @@ export function toolRuntime(pi,Type,workEstimator,observe,stream,events=process)
     observe(b,'tools',result.before,fixed,result.before-result.after)
     const valid=()=>budget===b&&current(ctx)&&manager.getLeafId()===leaf&&!controller.signal.aborted
     if(!valid())return
-    const decision=policy.decide(candidate,{input:result.after,fixed})
+    const nextToolTokens=event.toolResults.reduce((sum,m)=>sum+limits.estimatePayload(m.content||[]),0)
+    const decision=policy.decide({...candidate,nextToolTokens},{input:result.after,fixed})
     const summary=managed&&decision.action==='summarize'
     const edits=[...prior,...result.edits]
     const drafts=[...edits]

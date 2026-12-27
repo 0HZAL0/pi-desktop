@@ -31,7 +31,11 @@ const failed=m=>m.role==='assistant'&&(m.errorMessage||['error','aborted'].inclu
 const hasImage=m=>m.role==='user'&&Array.isArray(m.content)&&m.content.some(p=>p.type==='image')
 function fallbackHistory(messages,anchor,acceptsImages=true){
   const history=project(messages).filter(m=>!failed(m))
-  const trigger=history.pop()
+  // A model switch can append system records after the original trigger.
+  // Keep them in the estimate. Never skip tool output or a completed reply.
+  const at=history.findLastIndex(m=>m.role!=='system')
+  if(at<0)return null
+  const [trigger]=history.splice(at,1)
   if(anchor){
     if(trigger?.customType!==type||trigger.details?.anchor!==anchor)return null
     if(!acceptsImages&&history.some(hasImage))return null

@@ -71,3 +71,12 @@ test('发送时只保留最近的内部指令和可见片段，不回放推理�
   assert.equal(out.filter(m=>m.customType).length,1)
   assert.ok(!api.project([user,partial,marker,success,user]).some(m=>m.customType))
 })
+
+test('连续切换备用模型应计入系统记录，且不越过工具输出重放',()=>{
+  const sys={role:'system',content:'model changed'}
+  const failed={...abort,stopReason:'error'}
+  assert.deepEqual(api.fallbackHistory([user,failed,sys,failed]),[sys])
+  assert.equal(api.fallbackHistory([user,{role:'toolResult'},sys,failed]),null)
+  assert.equal(api.fallbackHistory([user,success,sys,failed]),null)
+  assert.equal(api.fallbackHistory([sys,failed]),null)
+})

@@ -19,7 +19,7 @@ function pathOf(entries){
 // A question has one or more answers. Each answer remembers its own latest
 // descendant, including the selected versions of all subsequent questions.
 function index(entries,fallbacks={}){
-  const states=new Map(),groups=new Map(),turns=[],byVersion=new Map()
+  const states=new Map(),groups=new Map(),turns=[],byVersion=new Map(),risks=new Set()
   const abandoned=new Set(entries.filter(e=>marker(e)&&e.data?.kind==='recover').map(e=>e.data.token))
   for(const [pos,e] of entries.entries()){
     if(!pos)continue
@@ -47,7 +47,8 @@ function index(entries,fallbacks={}){
       s={turn}
     }
     states.set(e.id,s)
-    if(s.turn&&!s.pending){s.turn.tip=e.id;s.turn.pos=pos}
+    if(s.turn&&(e.desktopRecheck===true||riskyEntry(e)))risks.add(s.turn.group)
+    if(s.turn&&!s.pending){s.turn.end=s.turn.tip=e.id;s.turn.pos=pos}
   }
   for(let i=turns.length-1;i>=0;i--){
     const {prev,tip,pos}=turns[i]
@@ -60,7 +61,85 @@ function index(entries,fallbacks={}){
     if(role==='assistant')return questions.get(t.question)
     return Array.from(questions.values(),answers=>answers.reduce((a,b)=>a.pos>b.pos?a:b))
   }
-  return {active,choices}
+  return {active,choices,risks}
+}
+// end stops before follow-up questions. tip includes them for switching.
+function alternatives(entries,pager,fallbacks){
+  const {active,choices}=index(entries,fallbacks)
+  const current=active.get(pager.user)
+  if(!current||current.id!==pager.version)return []
+  const byId=new Map(entries.map(e=>[e.id,e])),out=[]
+  for(const [at,turn] of choices(current,'assistant').entries()){
+    if(turn===current)continue
+    const seen=new Set()
+    let edit
+    for(let e=byId.get(turn.end);e&&e.id!==turn.user;e=byId.get(e.parentId)){
+      if(seen.has(e.id))throw Error('会话分支结构无效')
+      seen.add(e.id)
+      if(edited(e))edit??=e
+      if(e.message?.role!=='assistant')continue
+      const text=records.text(edit?.targetId===e.id?edit.replacement:e.message)
+      if(text.trim())out.push({entryId:e.id,timestamp:e.message.timestamp,text,number:at+1,
+        user:current.user,version:current.id,targetVersion:turn.id})
+      break
+    }
+  }
+  return out
+}
+// A detached copy must not resurrect prior answers through the version picker.
+// Retain the original message IDs for billing, tool results and interruption anchors.
+function selected(entries,fallbacks,source=entries){
+  const path=pathOf(entries),edits=new Map(),skip=new Set(),byId=new Map(path.map(e=>[e.id,e]))
+  const {active,risks}=index(source,fallbacks)
+  for(const e of path){
+    if(marker(e))skip.add(e.id)
+    if(edited(e)&&marker(byId.get(e.parentId))&&byId.get(e.targetId)?.message?.role==='assistant'){
+      edits.set(e.targetId,e.replacement.content)
+      skip.add(e.id)
+    }
+  }
+  // A checkpoint can start at a removed marker. Advance to the first kept row.
+  const next=new Map()
+  let kept
+  for(let i=path.length-1;i>=0;i--){
+    const id=path[i].id
+    if(skip.has(id))next.set(id,kept)
+    else kept=id
+  }
+  const out=[entries[0]]
+  for(const e of path){
+    if(skip.has(e.id))continue
+    const copy={...e,parentId:out.length===1?null:out.at(-1).id}
+    if(edits.has(e.id))copy.message={...e.message,content:edits.get(e.id)}
+    if(risks.has(active.get(e.id)?.group))copy.desktopRecheck=true
+    if(e.type==='compaction'&&next.has(e.firstKeptEntryId))copy.firstKeptEntryId=next.get(e.firstKeptEntryId)
+    out.push(copy)
+  }
+  recovery.validate(out)
+  return out
+}
+// An old title can summarize a discarded prompt without sharing its wording.
+// Only an explicit manual title survives a change of the first question.
+function readingTitle(chat,entries,path){
+  if(chat.titleSource==='manual')return chat.title
+  const first=rows=>rows.find(e=>e.message?.role==='user')
+  const old=first(entries),current=first(path)
+  if(!old||old.id===current?.id)return chat.title
+  // A retry has a new user entry ID but still belongs to the same question.
+  if(current&&index(entries,chat.fallbacks).active.get(current.id)?.question===old.id)return chat.title
+  function question(e,rows){
+    if(!e)return ''
+    const map=records.read(e,rows.find(p=>p.id===e.parentId))
+    const text=records.text(e.message)
+    if(map?.implicitPrompt)return ''
+    return (map?.plain??text.slice(0,map?.question)).trim().slice(0,42)
+  }
+  return question(current,path)||'会话'
+}
+function readingChat(chat){
+  if(!chat.entries.some(marker))return chat
+  const entries=selected(chat.entries,chat.fallbacks)
+  return {...chat,title:readingTitle(chat,chat.entries,entries),entries}
 }
 function decorate(entries,messages,fallbacks){
   if(!entries.some(marker))return
@@ -86,23 +165,27 @@ function decorate(entries,messages,fallbacks){
   }
   finish()
 }
-function risky(path){
-  const safe=new Set(['read','grep','ls','find','read_attachment','read_tool_output'])
-  const observe=new Set(['observe','screenshot','accessibility','tabs','wait','inspect','extract','diagnostics','history','status','displays','windows','find_apps','task_status','ocr'])
-  return path.some(e=>e.message?.role==='assistant'&&Array.isArray(e.message.content)&&
+const safe=new Set(['read','grep','ls','find','read_attachment','read_tool_output'])
+const observe=new Set(['observe','screenshot','accessibility','tabs','wait','inspect','extract','diagnostics','history','status','displays','windows','find_apps','task_status','ocr'])
+function riskyEntry(e){
+  return e.message?.role==='assistant'&&Array.isArray(e.message.content)&&
     e.message.content.some(p=>p.type==='toolCall'&&!safe.has(p.name)&&
-      !(['computer_use','browser_use'].includes(p.name)&&observe.has(p.arguments?.action))))
+      !(['computer_use','browser_use'].includes(p.name)&&observe.has(p.arguments?.action)))
 }
+const risky=path=>path.some(riskyEntry)
 function plan(entries,operation,fallbacks={}){
   const {action,entryId,role}=operation
   const path=pathOf(entries),old=entries.at(-1).id
-  const {active,choices}=index(entries,fallbacks)
+  const {active,choices,risks}=index(entries,fallbacks)
   if(action==='switch'){
-    const {user,version,step}=operation
+    const {user,version,step,targetVersion}=operation
     const t=active.get(user)
-    if(t&&version===t.id&&['user','assistant'].includes(role)&&[1,-1].includes(step)){
+    if(t&&version===t.id&&['user','assistant'].includes(role)){
       const list=choices(t,role),i=list.indexOf(t)
-      if(i>=0&&list[i+step])return {rows:[row(list[i+step].tip,{kind:'select'})]}
+      const target=targetVersion===undefined
+        ?[1,-1].includes(step)&&list[i+step]
+        :role==='assistant'&&list.find(v=>v.id===targetVersion)
+      if(i>=0&&target&&target!==t)return {rows:[row(target.tip,{kind:'select'})]}
     }
     throw Error('消息版本已变化，请重新打开会话')
   }
@@ -126,8 +209,7 @@ function plan(entries,operation,fallbacks={}){
     rows.push({type:'context_edit',desktopEdit:type,id:randomUUID(),parentId:token.id,
       timestamp:token.timestamp,targetId:entryId,replacement:{content}})
   }
-  const next=path.findIndex((e,i)=>i>at&&active.has(e.id))
-  return {rows,replay:snapshot.replay,risk:kind!=='answer'&&risky(path.slice(path.indexOf(user),next<0?undefined:next))}
+  return {rows,replay:snapshot.replay,risk:kind!=='answer'&&risks.has(t.group)}
 }
 // An interrupted preflight must not leave the chat pointing at a truncated prefix.
 function pending(entries){
@@ -153,4 +235,4 @@ function recover(file,entries){
   const token=pending(entries)
   if(token)append(file,entries,[row(token.data.old,{kind:'recover',token:token.id})])
 }
-module.exports={marker,edited,decorate,plan,append,recover,pending,pathOf,risky}
+module.exports={marker,edited,decorate,alternatives,plan,append,recover,pending,pathOf,risky,selected,readingChat,readingTitle}

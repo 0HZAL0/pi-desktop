@@ -63,9 +63,12 @@ function changes({data,library,save,send,storage,identity}){
   const key=c=>projectId(c.folder,identity)
   const policy=c=>permissionFor(c,library.permissions,identity).value
   function inheritPolicy(c){
-    if(c.mode===2&&!c.sessionPermission)c.sessionPermission=permissionFor(c,library.permissions,identity)
+    if(c.mode===2&&!c.sessionPermission){
+      c.sessionPermission=permissionFor(c,library.permissions,identity)
+      if(!c.title&&c.sessionPermission.value==='full'&&library.fullScope?.[key(c)])c.sessionPermission.crossDirectory=true
+    }
   }
-  function setPolicy(c,value){
+  function setPolicy(c,value,confirmed=false){
     if(c.mode!==2||!policies.includes(value))throw Error('无效的项目权限')
     const project=key(c),defaults=library.permissions,previous=c.sessionPermission
     // Older versions saved only the directory preference. Freeze it for
@@ -73,10 +76,18 @@ function changes({data,library,save,send,storage,identity}){
     const legacy=[...(library.chats||[]),...(library.trash||[]).flatMap(t=>t.chats)]
       .filter(other=>other!==c&&other.mode===2&&!other.sessionPermission&&key(other)===project)
     legacy.forEach(inheritPolicy)
-    c.sessionPermission={project,value}
+    const scopes=library.fullScope
+    const extended=value==='full'&&confirmed===true
+    const oldTasks=library.workflows,epochs=library.fullEpoch
+    if(!extended&&scopes?.[project]){
+      library.fullEpoch={...epochs,[project]:randomUUID()}
+      if(oldTasks)library.workflows=oldTasks.map(task=>task.enabled&&task.steps.some(step=>step.tools==='full'&&key(step)===project)?{...task,enabled:false}:task)
+    }
+    library.fullScope={...scopes,[project]:extended}
+    c.sessionPermission={project,value,...(extended?{crossDirectory:true}:{})}
     library.permissions={...defaults,[project]:value}
     try{save()}catch(e){
-      library.permissions=defaults
+      library.permissions=defaults;library.fullScope=scopes;library.workflows=oldTasks;library.fullEpoch=epochs
       c.sessionPermission=previous
       for(const other of legacy)delete other.sessionPermission
       throw e
@@ -135,6 +146,7 @@ function changes({data,library,save,send,storage,identity}){
     active.delete(id)
     const {c,before,lock,item}=job
     try{
+      if(job.untracked)return
       const after=job.command?scan(c.folder):new Map([[job.file,capture(job.file)]])
       item.partial||=!!(after.partial||before.partial)
       for(const file of new Set([...before.keys(),...after.keys()])){
@@ -160,31 +172,46 @@ function changes({data,library,save,send,storage,identity}){
     for(const id of active.keys())try{finish(id)}catch{send({type:'checkpoint-error'})}
     turn=null
   }
-  async function authorize(c,e,manual=false,recheck=false){
+  async function authorize(c,e,manual=false,recheck=false,workflow=false){
     if(c?.mode!==2||!turn||turn.chat!==c.id)throw Error('会话没有写入权限')
     const level=policy(c),command=e.name==='bash'
     if(level==='read')throw Error('当前会话设为只读，已拒绝修改或命令')
     if(!command&&!['write','edit'].includes(e.name))throw Error('未知工具')
     const item=turn,rev=revision,root=c.folder
-    let file
-    if(!command)file=resolve(root,e.input.path)
+    const onceOnly=recheck||workflow
+    const extended=!workflow&&level==='full'&&c.sessionPermission?.crossDirectory===true&&!manual
+    let file,untracked=false
+    if(!command){
+      if(typeof e.input?.path!=='string'||!e.input.path.trim())throw Error('无效的文件路径')
+      try{file=resolve(root,e.input.path)}
+      catch(error){if(!extended)throw error;untracked=true}
+    }
     const scope=command?'bash':e.name
-    if(!manual&&(recheck||level!=='full'&&!(level==='edit'&&!command)&&!grants.has(scope))){
+    if(!manual&&(onceOnly||level!=='full'&&!(level==='edit'&&!command)&&!grants.has(scope))){
       const preview=command?e.input.command:e.name==='write'?e.input.content:JSON.stringify(e.input.edits??{oldText:e.input.oldText,newText:e.input.newText},null,2)
       const answer=await new Promise(resolve=>{
         pending.set(e.id,resolve)
-        send({type:'approval',id:e.id,tool:e.name,folder:root,path:file,preview:sanitize(preview),recheck})
+        send({type:'approval',id:e.id,tool:e.name,folder:root,path:untracked?e.input.path:file,untracked,preview:sanitize(preview),recheck,workflow})
       })
       pending.delete(e.id)
-      if(!['once','session'].includes(answer)||recheck&&answer!=='once'||rev!==revision||turn!==item||policy(c)!==level)throw Error('未授权执行')
-      if(answer==='session'&&!recheck)grants.add(scope)
+      if(!['once','session'].includes(answer)||onceOnly&&answer!=='once'||rev!==revision||turn!==item||policy(c)!==level)throw Error('未授权执行')
+      if(answer==='session'&&!onceOnly)grants.add(scope)
     }
     const lock=key(c)
     if(locks.has(lock))throw Error('该项目正在修改，请稍后再试')
     locks.add(lock)
     try{
-      if(file)resolve(root,e.input.path)
-      const before=command?scan(root):new Map([[file,capture(file)]])
+      const withoutCheckpoint=()=>{
+        active.set(e.id,{c,lock,item,untracked:true})
+        send({type:'checkpoint-unavailable',tool:e.name})
+        return true
+      }
+      if(untracked)return withoutCheckpoint()
+      let before
+      try{
+        if(file)resolve(root,e.input.path)
+        before=command?scan(root):new Map([[file,capture(file)]])
+      }catch(error){if(!extended)throw error;return withoutCheckpoint()}
       for(const changed of item.files){
         const target=path.join(root,changed.name)
         if((command||target===file)&&capture(target)!==changed.after)throw Error('文件已有外部修改，请先检查')
@@ -192,7 +219,12 @@ function changes({data,library,save,send,storage,identity}){
       item.command||=command
       // Persist the preimage before allowing Pi to enter the tool.
       item.inProgress=[...before].map(([f,text])=>[path.relative(root,f),text])
-      write(c,item)
+      try{write(c,item)}
+      catch(error){
+        delete item.inProgress
+        if(!extended)throw error
+        return withoutCheckpoint()
+      }
       active.set(e.id,{c,lock,item,before,command,file})
       return true
     }catch(err){locks.delete(lock);throw err}

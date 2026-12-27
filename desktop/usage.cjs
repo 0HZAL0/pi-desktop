@@ -101,8 +101,7 @@ function history(messages){
     return {...m,content}
   })
 }
-function entriesFor(data,c){
-  const entries=transcript(data,c)
+function entriesFor(data,c,entries=transcript(data,c)){
   const versions=require('./message-versions.cjs'),edits=new Map()
   const map=new Map(entries.filter(e=>e.id).map(e=>[e.id,e]))
   const branch=[]
@@ -118,8 +117,12 @@ function entriesFor(data,c){
     }
     if(e.type==='custom_message'&&e.customType===continuation.type)
       branch.push({role:'custom',customType:e.customType,details:e.details,entryId:e.id,timestamp:Date.parse(e.timestamp)})
-    if(e.type==='compaction')branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore,
-      ...(e.details?.desktop?.version===1?{entryId:e.id,restorable:true}:{})})
+    if(e.type==='compaction'){
+      const meta=e.details?.desktop||e.details?.summaryRoute
+      branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore,
+      ...(meta?{summaryModel:meta.model,after:meta.after,trigger:meta.trigger,...(meta.routeReason?{routeReason:meta.routeReason}:{})}:{}),
+      entryId:e.id,...(e.details?.desktop?.version===1?{restorable:true}:{})})
+    }
     e=map.get(e.parentId)
   }
   branch.reverse()
@@ -210,8 +213,8 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       if(e.message?.role==='assistant'||e.message?.role==='toolResult'&&e.message.usage)
         record(c,e.message,{eventId:e.id},e.message.role,items)
       else if(e.usage||e.type==='compaction'&&e.details?.desktop?.operationId){
-        const info=e.type==='compaction'&&e.details?.desktop
-        const source=info?.version===1&&typeof info.model==='string'&&typeof info.provider==='string'
+        const info=e.type==='compaction'&&(e.details?.desktop||e.details?.summaryRoute)
+        const source=(info?.version===1||!!e.details?.summaryRoute)&&typeof info?.model==='string'&&typeof info.provider==='string'
           ?{model:info.model,provider:info.provider}:{}
         record(c,{...e,...source,timestamp:Date.parse(e.timestamp)}, {eventId:e.id,operationId:info?.version===1?info.operationId:undefined},e.type,items)
       }

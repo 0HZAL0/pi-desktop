@@ -80,11 +80,22 @@ async function snapshot({library,root,data,portable},opts,progress){
     return {...p,meta,original:meta?.unlinked||p.folder}
   })
   const items=allChats(library).filter(c=>ids.has(c.id))
+  if(items.length!==ids.size)throw Error('会话标识重复，无法安全导出')
   const records=[]
   for(const [i,c] of items.entries()){
     await progress(i,items.length)
     let entries=transcript(data,c)
+    const record={...c}
+    delete record.contextNotes;delete record.contextRevision
     if(!opts.attachments){
+      // Resolve user edits before stripping derived records. Otherwise redaction
+      // suppresses the edited answer in Pi but exposes the old text in exports.
+      const versions=require('./message-versions.cjs')
+      if(entries.some(versions.edited)||opts.format!=='pichat'){
+        const projection=versions.readingChat({...c,entries})
+        record.title=projection.title
+        entries=projection.entries
+      }
       const byId=new Map(entries.map(e=>[e.id,e]))
       const records=require('./attachment-record.cjs')
       if(entries.some(e=>records.marker(e)&&(e.data?.map?.files?.length||e.data?.map?.images?.length)||
@@ -95,10 +106,10 @@ async function snapshot({library,root,data,portable},opts,progress){
     }
     const header=entries[0]
     const parent=header?.parentSession&&path.basename(path.dirname(header.parentSession))
-    const record={...c}
     if(opts.recovery&&c.mode===2)
       record.sessionPermission=require('./changes.cjs').permissionFor(c,library.permissions,portable?.identity)
     else delete record.sessionPermission
+    Object.assign(record,require('./context-notes.cjs').portable(c,entries))
     if(!opts.recovery)delete record.assistantPrompt
     records.push({...record,mode:c.mode??0,parentChat:c.parentChat||(uuid(parent)&&parent!==c.id?parent:undefined),entries})
   }
@@ -111,13 +122,37 @@ async function snapshot({library,root,data,portable},opts,progress){
         trash.push({...t,mode,chats:group.map(c=>c.id)})
     }
   }
-  const result={root,projects:groups,chats:records,trash}
+  const chatGroups={}
+  for(const mode of opts.modes){
+    const referenced=new Set(records.filter(c=>c.mode===mode).map(c=>c.chatGroup))
+    chatGroups[mode]=(library.chatGroups?.[mode]||[]).filter(g=>opts.scope==='all'||referenced.has(g.id))
+  }
+  const result={root,projects:groups,chats:records,trash,chatGroups}
   if(opts.reading&&opts.format==='pichat'&&opts.password)result.reading=Object.fromEntries(Object.entries(opts.reading).filter(([key])=>ids.has(key.slice(key.indexOf('.')+1))))
   return result
+}
+function mergeGroups(payload,initial,mapping){
+  const groups=structuredClone(initial||{}),links=new Map()
+  for(const mode of modes){
+    const rows=payload.chatGroups?.[mode]??[]
+    if(!Array.isArray(rows))throw Error('分组目录无效')
+    const names=new Set(),ids=new Set(),target=groups[mode]??=[]
+    for(const g of rows){
+      if(!uuid(g?.id)||ids.has(g.id)||typeof g.name!=='string'||!g.name.trim()||g.name.length>36||/[\p{Cc}]/u.test(g.name)||names.has(g.name.trim()))throw Error('分组数据无效')
+      ids.add(g.id);names.add(g.name.trim())
+      if(mapping&&!payload.chats.some(c=>c.mode===mode&&c.chatGroup===g.id&&mapping.has(c.id)))continue
+      const existing=target.find(t=>t.name===g.name.trim())
+      const id=existing?.id||(target.some(t=>t.id===g.id)?randomUUID():g.id)
+      if(!existing)target.push({id,name:g.name.trim(),folded:!!g.folded})
+      links.set(mode+':'+g.id,id)
+    }
+  }
+  return {groups,links}
 }
 function verify(payload){
   const {root,chats,projects,trash}=payload
   if(typeof root!=='string'||![chats,projects,trash].every(Array.isArray))throw Error('聊天备份结构无效')
+  const {links}=mergeGroups(payload)
   const keys=new Set(),ids=new Map(),deleted=new Set()
   for(const p of projects){
     const key=projectKey(p.mode,p.folder)
@@ -125,6 +160,8 @@ function verify(payload){
     keys.add(key)
   }
   for(const c of chats){
+    if(c.tags!==undefined)require('./memory-admin.cjs').tags(c.tags)
+    if(payload.chatGroups&&c.chatGroup&&!links.has(c.mode+':'+c.chatGroup))throw Error('会话分组不存在')
     if(!uuid(c.id)||ids.has(c.id)||!keys.has(projectKey(c.mode,c.folder))||typeof c.title!=='string'||!Array.isArray(c.entries))
       throw Error('会话标识、项目或标题无效')
     ids.set(c.id,c)
@@ -164,8 +201,22 @@ function writeSession(entries,folder,parentSession){
   const header={type:'session',version:first.version,id:randomUUID(),timestamp:first.timestamp,cwd:folder,parentSession}
   return [header,...entries.slice(1)].map(e=>JSON.stringify(e)).join('\n')+'\n'
 }
+function restoreFallbacks({entries,fallbacks}){
+  if(!fallbacks||typeof fallbacks!=='object'||Array.isArray(fallbacks))return
+  const mapped={}
+  for(const {type,message} of entries){
+    if(type!=='message'||message.role!=='user')continue
+    const content=message.content
+    const key=typeof content==='string'?content:content.length===1&&content[0]?.type==='text'&&content[0].text
+    if(typeof key!=='string'||!Object.hasOwn(fallbacks,key))continue
+    const match=/^\[Pi Desktop · 备用重试 ([a-f0-9-]+)\]$/.exec(key)
+    const name=fallbacks[key]
+    if(match&&uuid(match[1])&&typeof name==='string'&&name.trim()&&!/\p{Cc}/u.test(name))mapped[key]=name
+  }
+  if(Object.keys(mapped).length)return mapped
+}
 // Only generated names and validated UUIDs ever become filesystem paths.
-async function apply(ctx,payload,policy,progress,restore=false){
+async function apply(ctx,payload,policy,progress,restore=false,finishMigration=null){
   verify(payload)
   const {library,data,root,save}=ctx
   const existing=new Map(allChats(library).map(c=>[c.id,c]))
@@ -174,9 +225,11 @@ async function apply(ctx,payload,policy,progress,restore=false){
   let skipped=0
   for(const c of payload.chats){
     const duplicate=!restore&&existing.has(c.id)
+    if(duplicate&&policy==='overwrite'&&(existing.get(c.id).mode??0)!==c.mode)throw Error('同一标识的会话属于其他模式，请保留副本')
     if(duplicate&&policy==='skip'){skipped++;continue}
     mapping.set(c.id,duplicate&&policy==='copy'?randomUUID():c.id)
   }
+  const catalog=mergeGroups(payload,restore?{}:library.chatGroups,restore?null:mapping)
   const trashed=new Set(payload.trash.flatMap(t=>t.chats))
   for(const p of payload.projects){
     const group=groups[p.mode],match=p.mode===0?root:restore?(p.folder===payload.root?root:p.folder):resolveProject(ctx,p,payload.root)
@@ -206,6 +259,15 @@ async function apply(ctx,payload,policy,progress,restore=false){
       if(!id)continue
       const {folder}=folders.get(projectKey(c.mode,c.folder))
       const record={id,mode:c.mode,folder,title:c.title+(id===c.id?'':' · 副本'),pinnedAt:Number(c.pinnedAt)||null,archivedAt:Number(c.archivedAt)||null}
+      const priorChat=existing.get(id)
+      const local=!restore&&priorChat&&(priorChat.mode??0)===c.mode?priorChat:null
+      if(c.tags)record.tags=require('./memory-admin.cjs').tags(c.tags)
+      else if(!payload.chatGroups&&local?.tags)record.tags=local.tags
+      const membership=payload.chatGroups?catalog.links.get(c.mode+':'+c.chatGroup):local?.chatGroup
+      if(membership)record.chatGroup=membership
+      if(['prompt','model','manual'].includes(c.titleSource))record.titleSource=c.titleSource
+      const fallbacks=restoreFallbacks(c)
+      if(fallbacks)record.fallbacks=fallbacks
       if(record.mode===2){
         const {permissionFor}=require('./changes.cjs')
         const prior=existing.get(id)
@@ -218,13 +280,16 @@ async function apply(ctx,payload,policy,progress,restore=false){
           record.sessionPermission=permissionFor(prior,library.permissions,ctx.portable?.identity)
         }
       }
-      Object.assign(record,continuation.restore(c,c.entries))
+      Object.assign(record,continuation.restore(c,c.entries),require('./context-notes.cjs').portable(c,c.entries))
       if(c.quickWindows)record.quickWindows=require('./context-window.js').cleanQuick(c.quickWindows)
       if(typeof c.goal==='string'&&c.goal.length<=4000)record.goal=c.goal.trim()
+      if(['off','minimal','low','medium','high','xhigh','max'].includes(c.sessionEffort))record.sessionEffort=c.sessionEffort
       if(typeof c.selectedModel?.id==='string'&&typeof c.selectedModel.provider==='string')record.selectedModel={id:c.selectedModel.id,provider:c.selectedModel.provider}
+      if(c.knowledgeOverride)record.knowledgeOverride=Object.fromEntries(Object.entries(c.knowledgeOverride).filter(([id,v])=>uuid(id)&&typeof v==='boolean'))
+      if(!c.mode&&c.sessionSampling)record.sessionSampling=require('./assistants.cjs').sampling(c.sessionSampling)
+      if(typeof c.parentEntry==='string'&&c.parentEntry.length<=128)record.parentEntry=c.parentEntry
       if(!c.mode&&uuid(c.assistantId)){
         record.assistantId=c.assistantId
-        if(typeof c.sessionEffort==='string')record.sessionEffort=c.sessionEffort
         if(restore&&typeof c.assistantPrompt==='string')record.assistantPrompt=c.assistantPrompt
       }
       if(uuid(c.usageRoot)||id!==c.id)record.usageRoot=uuid(c.usageRoot)?c.usageRoot:(c.parentChat||c.id)
@@ -275,15 +340,34 @@ async function apply(ctx,payload,policy,progress,restore=false){
         undo.push(()=>fs.renameSync(target,staged))
       }
     }
-    if(library.notes)library.notes=library.notes.map(t=>{
-      const match=/^project:([12]):(.+)$/s.exec(t.scope)
+    function mapScope(scope){
+      const match=/^project:([12]):(.+)$/s.exec(scope)
       const target=match&&folders.get(projectKey(Number(match[1]),match[2]))
-      return target?{...t,scope:'project:'+match[1]+':'+target.folder}:t
-    })
-    library.chats=active.concat(restore?[]:library.chats.filter(c=>!files.has(c.id)))
-    library.projectsByMode=groups
-    library.trash=trash
-    try{save()}catch(error){Object.assign(library,before);throw error}
+      return target?'project:'+match[1]+':'+target.folder:scope
+    }
+    function mapOrphan(scope){
+      const m=/^project:([12]):(.+)$/s.exec(scope)
+      if(!m||library.projectsByMode[m[1]].folders.includes(m[2])||
+        library.trash.some(t=>t.mode===Number(m[1])&&t.folder===m[2]))return scope
+      return mapScope(scope)
+    }
+    // Keep the session rollback stack alive while configuration is validated.
+    try{
+      const notes=library.notes?.map(t=>({...t,scope:mapOrphan(t.scope)}))
+      const bases=library.knowledgeBases?.map(b=>({...b,links:b.links.map(mapOrphan)}))
+      if(notes)library.notes=notes
+      if(bases)library.knowledgeBases=bases
+      library.chats=active.concat(restore?[]:library.chats.filter(c=>!files.has(c.id)))
+      library.chatGroups=catalog.groups
+      library.projectsByMode=groups
+      library.trash=trash
+      if(finishMigration)await finishMigration(mapping,mapScope)
+      else save()
+    }catch(error){
+      for(const k of Object.keys(library))if(!Object.hasOwn(before,k))delete library[k]
+      Object.assign(library,before)
+      throw error
+    }
     const reading={}
     for(const [key,value] of Object.entries(payload.reading||{})){
       const match=/^(marks|position)\.([a-f0-9-]{36})$/.exec(key)
