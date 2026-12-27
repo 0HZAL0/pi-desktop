@@ -1,7 +1,7 @@
 function createAttachments(){
   const {kind,ext,skip}=attachmentTypes
   const menu=by('attachment-menu'),drop=by('attachment-drop'),tray=by('attachments')
-  const pending=new WeakMap(),recent=[],sent=new Map(),terminal=new Map()
+  const pending=new WeakMap(),sent=new Map(),terminal=new Map()
   const pickedFiles=new WeakMap(),previews=new WeakMap()
   const localPath=file=>pickedFiles.get(file)?.path||window.pi.filePath(file)
   function referencePath(file){
@@ -22,7 +22,6 @@ function createAttachments(){
   const size=n=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KB':+(n/1048576).toFixed(2)+' MB'
   const bytes=s=>new TextEncoder().encode(s).length
   const vision=()=>model?.input?.includes('image')
-  const scope=()=>JSON.stringify([chat.mode,chat.assistantId,chat.folder])
   const project=()=>chat.mode!==0&&chat.folder!==info.root&&!chat.unlinked
   const source=(name,value)=>new File([value],name,{type:'text/plain'})
   const label=(name,action)=>{const b=button(null,name,action);b.className='primary';return b}
@@ -232,12 +231,6 @@ function createAttachments(){
           }
           updateBody(f)
         }
-        if(!f.private&&!f.media&&f.file.size<=10*1024**2){
-          const i=recent.findIndex(t=>t.hash===f.hash&&t.scope===f.scope)
-          if(i>=0)recent.splice(i,1)
-          recent.unshift({name:f.name,file:f.file,hash:f.hash,scope:f.scope})
-          while(recent.length>12||recent.reduce((n,t)=>n+t.file.size,0)>24*1024**2)recent.pop()
-        }
       }catch(e){f.error=providerError(e)}
       finally{
         delete f.group
@@ -256,7 +249,7 @@ function createAttachments(){
     for(const file of items){
       const name=options.paths?.get(file)||file.name
       if(files.length>=32){rejected.push(name+' · 每次最多 32 项');continue}
-      const f={...fileInfo(file,name),pending:true,restoreSelection:options.restoreSelection,scope:scope(),private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
+      const f={...fileInfo(file,name),pending:true,restoreSelection:options.restoreSelection,sessionOnly:options.sessionOnly===true,private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
       if(options.citations)f.citations=options.citations
       if(!f.pathOnly&&attachmentSize(files)+file.size>info.attachmentLimit.bytes){rejected.push(name+' · 超过 '+info.attachmentLimit.mb+' MB');continue}
       if(kind(name)!=='image'){
@@ -393,7 +386,7 @@ function createAttachments(){
     return parts
   }
   async function preparePart(f,file){
-    const item={...fileInfo(file),private:true,group:[]}
+    const item={...fileInfo(file),private:true,allowReuse:(!f.private||f.allowReuse)&&!f.sessionOnly,group:[]}
     if(kind(file.name)!=='image'){
       item.path=referencePath(file);item.offset=f.offset??0;item.editable=true
     }
@@ -569,6 +562,31 @@ function createAttachments(){
     const hint=el('small','att-hint',[ext(f.name).toUpperCase(),size(f.size),issue||(f.unit?'共 '+f.rows.length+' '+f.unit:meta(f)),f.image?(vision()?'发送图片':'仅供预览'):f.media?'不发送原文件':f.rows?(f.path?.startsWith('pi-attachment:/')?'本地副本':'原文件 · '+f.path):''].filter(Boolean).join(' · '))
     if(f.originalTarget)hint.textContent=meta(f)+' · 包含全部页面，应用选区将替换原文件'
     body.before(hint)
+    if(f.file&&!f.error&&!f.pending&&(f.image||f.rows?.length)&&(!f.private||f.allowReuse)&&!f.pathOnly&&!f.media&&!f.originalTarget){
+      const check=el('input',''),policy=el('label','att-row')
+      check.type='checkbox';check.checked=!!f.sessionOnly
+      check.onchange=()=>{f.sessionOnly=check.checked;personal.keep()}
+      policy.append(check,'仅本会话使用')
+      const saveCopy=button('save','另存原件供复用',async()=>{
+        if(saveCopy.disabled)return
+        saveCopy.disabled=true
+        delete saveCopy.dataset.wholeFile
+        const valid=()=>d.open&&owner===chat.id&&files.includes(f)&&!f.sessionOnly&&!f.error&&!f.pending&&(f.image||f.rows?.length)&&!edited()&&
+          (!f.rows||f.chosen.size===f.rows.length)
+        try{
+          if(!valid())throw Error('仅完整且未修改的附件可以另存原件')
+          const bytes=new Uint8Array(await f.file.arrayBuffer())
+          const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.')
+          if(hash!==f.hash||!valid())throw Error('文件或选区已变化，请重新打开')
+          await call('attachmentHistory',{id:owner,op:'saveCopy',name:f.name.split(/[\\/]/).pop(),bytes})
+          error.textContent=''
+          saveCopy.querySelector('span').textContent='已另存 · 可在最近使用中清理'
+        }catch(e){error.textContent=providerError(e);saveCopy.dataset.wholeFile='';saveCopy.disabled=false}
+      })
+      saveCopy.dataset.wholeFile=''
+      saveCopy.title='加密保存在本机，独立于会话，最大 10 MB'
+      body.before(row(policy,...(f.size<=10*1024**2?[saveCopy]:[])))
+    }
     const del=button('trash-2','移除',async()=>{if(await requestRemoval(f))d.close()})
     footer.append(del)
     const action=(glyph,title,fn)=>button(glyph,title,async e=>{
@@ -1027,13 +1045,115 @@ function createAttachments(){
     }
     field.click()
   }
-  function reuse(){
-    const items=recent.filter(t=>t.scope===scope())
-    const d=checklist('最近使用',items,selected=>{add(selected.map(t=>t.file),{paths:new Map(selected.map(t=>[t.file,t.name]))})},'仅保留当前窗口、当前助手或项目中的文件。文件发生变化时请重新选择。')
-    d.querySelector('footer').prepend(button('trash-2','清除记录',()=>{
-      for(const t of items)if(recent.includes(t))recent.splice(recent.indexOf(t),1)
-      d.close()
-    }))
+  function reuse(onAccept,query=''){
+    const {d,body,footer,error}=panel('最近使用'),id=chat.id
+    const q=el('input','att-grow'),all=el('input',''),toggle=el('label','att-row')
+    q.placeholder='搜索已发送的附件';q.value=query;q.autofocus=true
+    all.type='checkbox';toggle.append(all,'查找其他模式、助手和项目')
+    const options=row(q,toggle),status=el('small','')
+    body.before(options,status)
+    let sessions=[],results=[],page=0,seq=0,skipped=0
+    const valid=n=>n===seq&&d.open&&chat.id===id
+    const api=(op,extra={})=>call('attachmentHistory',{op,id,all:all.checked,...extra})
+    function show(){
+      const query=q.value.toLowerCase()
+      body.replaceChildren()
+      for(const t of results){
+        if(!(t.name+' '+t.title).toLowerCase().includes(query))continue
+        const open=button(t.type?'image':'file',t.name,()=>inspect(t))
+        const item=row(open,el('small','',['聊天','查阅','编程'][t.mode]+' · '+t.title))
+        if(t.copy){
+          open.disabled=!!t.broken
+          const remove=button('trash-2','清理副本',async()=>{
+            if(!remove.dataset.confirm){remove.dataset.confirm='1';remove.querySelector('span').textContent='确认清理';return}
+            try{
+              await api('removeCopy',{key:t.key})
+              if(d.open)void load(true)
+            }catch(e){error.textContent=providerError(e)}
+          })
+          item.append(remove)
+        }
+        body.append(item)
+      }
+      if(!body.childElementCount)body.append(el('p','','暂无匹配的已发送附件'))
+      status.textContent='已查找 '+page+' / '+sessions.length+' 个会话，仅显示新版允许复用的已发送内容和另存的原件。'+(skipped?'跳过 '+skipped+' 个不可用会话。':'')
+      footer.replaceChildren(button(null,'关闭',()=>d.close()))
+      if(page<sessions.length)footer.append(button(null,'继续查找',()=>load(false)))
+    }
+    async function load(reset){
+      const n=++seq
+      footer.replaceChildren();error.textContent='';status.textContent='正在查找…';q.disabled=true
+      try{
+        if(reset){
+          results=[];page=0;skipped=0;body.replaceChildren()
+          const saved=await api('copies')
+          if(!valid(n))return
+          results=saved.map(t=>({...t,title:'本机原件副本'}))
+          const list=await api('sessions')
+          if(!valid(n))return
+          sessions=list
+        }
+        const end=Math.min(sessions.length,page+12)
+        while(page<end){
+          const {id:owner,mode,title}=sessions[page]
+          let list
+          try{list=await api('list',{owner})}catch{
+            if(!valid(n))return
+            skipped++;page++;continue
+          }
+          if(!valid(n))return
+          for(const item of list)results.push({...item,mode,title,owner})
+          page++
+        }
+        show()
+      }catch(e){if(valid(n)){show();error.textContent=providerError(e)}}
+      finally{if(valid(n))q.disabled=false}
+    }
+    async function inspectCopy(p){
+      if(!p.bytes||p.bytes.length>info.attachmentLimit.bytes)throw Error('超过当前附件上限')
+      if(kind(p.name)==='image'){
+        const item={...fileInfo(new File([p.bytes],p.name)),private:true,group:[]}
+        await picture(item)
+        return {body:item.image.split(',')[1],type:item.image.slice(5,item.image.indexOf(';'))}
+      }
+      const {rows}=await call('attachmentParse',{name:p.name,bytes:p.bytes})
+      return {body:rows.map(r=>r[1]).join('\n\n')}
+    }
+    async function inspect(t){
+      const n=++seq
+      error.textContent=''
+      try{
+        const get=()=>api(t.copy?'readCopy':'preview',{owner:t.owner,key:t.key})
+        const p=await get()
+        if(t.copy){
+          const part=await inspectCopy(p)
+          p.body=part.body;p.type=part.type
+        }
+        if(!valid(n))return
+        options.hidden=true
+        status.textContent=['聊天','查阅','编程'][t.mode]+' · '+t.title+' · '+t.name
+        const preview=el(p.type?'img':'pre','att-snapshot')
+        if(p.type)preview.src='data:'+p.type+';base64,'+p.body
+        else preview.textContent=p.body
+        body.replaceChildren(preview)
+        const back=button(null,'返回',()=>{seq++;options.hidden=false;show()})
+        const insert=label('加入草稿',async()=>{
+          insert.disabled=true
+          try{
+            const value=await get()
+            if(!valid(n)||!ready||submitting)throw Error('草稿已变化，请重新选择')
+            const file=t.copy?new File([value.bytes],p.name):p.type?new File([Uint8Array.from(atob(value.body),c=>c.charCodeAt(0))],kind(p.name)==='image'&&ext(p.name).replace(/^jpg$/,'jpeg')===p.type.slice(6)?p.name:p.name+'.'+p.type.slice(6),{type:p.type}):
+              source(p.name.endsWith('.txt')?p.name:p.name+'.txt',value.body)
+            if(files.length>=32||attachmentSize(files)+file.size>info.attachmentLimit.bytes)throw Error('附件数量或大小超限')
+            if(typeof onAccept==='function')onAccept()
+            d.close();add([file],{private:true,editable:!p.type&&!t.copy})
+          }catch(e){if(valid(n)){error.textContent=providerError(e);insert.disabled=false}}
+        })
+        footer.replaceChildren(back,insert)
+      }catch(e){if(valid(n))error.textContent=providerError(e)}
+    }
+    all.onchange=()=>load(true);q.oninput=()=>{seq++;show()}
+    d.showModal();void load(true)
   }
   function references(trigger){
     const unified=trigger?.key==='@'
@@ -1070,10 +1190,7 @@ function createAttachments(){
         }
       }
       const filesGroup=group('最近文件')
-      if(filesGroup)filesGroup(recent.filter(t=>t.scope===scope()&&matches(t.name)).map(t=>button('file',t.name,()=>{
-        if(id!==chat.id)return
-        accept();add([t.file],{paths:new Map([[t.file,t.name]])})
-      })))
+      if(filesGroup)filesGroup([button('history','查找已发送附件',()=>reuse(accept,q.value))])
       const docs=group('知识库')
       if(docs){
         call('memory',{op:'referenceSearch',q:query,id}).then(hits=>docs(hits.map(t=>{

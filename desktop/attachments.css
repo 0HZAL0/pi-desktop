@@ -202,3 +202,6 @@ dialog.image-preview.image-full{width:100vw;height:100vh;max-width:100vw;max-hei
 .retrieval-scope{display:flex;width:fit-content;max-width:100%;border-radius:var(--radius-control);background:var(--hover);align-items:center;margin:4px 0}
 .retrieval-scope button{display:flex;align-items:center;gap:5px;padding:5px 8px;font-size:13px;color:var(--soft);border-radius:var(--radius-inner)}
 .retrieval-scope svg{width:15px;height:15px}
+
+.att-panel .att-snapshot{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;margin:auto}
+.att-panel .att-row[hidden]{display:none}

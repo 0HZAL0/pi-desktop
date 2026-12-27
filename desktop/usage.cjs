@@ -111,6 +111,7 @@ function entriesFor(data,c,entries=transcript(data,c)){
     if(e.type==='message'){
       const m={...e.message,entryId:e.id}
       if(m.role==='assistant'&&edits.has(e.id))m.content=edits.get(e.id)
+      delete m.attachmentLayout // Only the verified local parent entry may supply the layout.
       const layout=require('./attachment-record.cjs').read(e,map.get(e.parentId))
       if(layout)m.attachmentLayout=layout
       branch.push(m)

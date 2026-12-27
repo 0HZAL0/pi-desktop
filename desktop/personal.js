@@ -79,7 +79,7 @@ const personal=(()=>{
               if(hash!==ref.hash)throw Error('内容已变化，请移除旧引用并重新添加')
               if(!d.open||owner!==chat||!list.includes(ref))return
               const offset=Math.min(input.value.length,ref.offset)
-              const added=await attachmentUI.add([file],{position:{offset,next:files.find(f=>f.offset>offset)},restoreSelection:ref.chosen})
+              const added=await attachmentUI.add([file],{position:{offset,next:files.find(f=>f.offset>offset)},restoreSelection:ref.chosen,sessionOnly:ref.sessionOnly===true})
               if(added?.length&&!added[0].error)remove()
               else label.textContent=ref.name+' · 请检查文件和附件上限'
             }catch(e){label.textContent=ref.name+' · '+e.message}
@@ -97,7 +97,7 @@ const personal=(()=>{
     const refs=[...(missing.get(id)||[])]
     for(const f of files){
       if(f.private||f.pending||f.error||!f.hash||f.pathOnly||!f.file||!window.pi.filePath(f.file))continue
-      refs.push({name:f.file.name,size:f.file.size,offset:f.offset||0,hash:f.hash,chosen:f.chosen?[...f.chosen]:undefined})
+      refs.push({name:f.file.name,size:f.file.size,offset:f.offset||0,hash:f.hash,sessionOnly:f.sessionOnly===true,chosen:f.chosen?[...f.chosen]:undefined})
     }
     try{
       if(refs.length)localStorage.setItem(metaKey(id),JSON.stringify(refs))

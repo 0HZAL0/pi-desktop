@@ -127,6 +127,10 @@ const sentAttachments=(()=>{
       if(save.disabled)return
       if(pictures().length&&!model?.input?.includes('image')){warning.textContent='请先切换为支持图片的模型';return}
       const {message,attachmentLayout:layout}=uxRules.compose(question(),parts)
+      if(Array.isArray(m.attachmentLayout?.reuse))layout.reuse=parts.map(p=>{
+        const index=originals.indexOf(p)
+        return index>=0&&m.attachmentLayout.reuse[index]===true
+      })
       if(autoPrompt&&!field.value)layout.implicitPrompt=true
       branchMessage(m,'edit',message,pictures(),layout,fork)
     }

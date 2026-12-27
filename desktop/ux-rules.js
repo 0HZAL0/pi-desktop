@@ -51,6 +51,7 @@ const uxRules=(()=>{
     })
     const images=parts.filter(t=>t.image).map(t=>t.name)
     const map={v:1,question:question.length,files,images}
+    if(parts.some(t=>t.file))map.reuse=parts.map(t=>!!(t.file&&(!t.private||t.allowReuse)&&!t.sessionOnly&&!t.pathOnly&&!t.media&&!t.originalTarget&&!t.citations?.length))
     // File text and image blocks travel separately. Only local history needs their visual order.
     if(files.length&&images.length)map.order=parts.map(t=>t.image?'i':'f').join('')
     return map

@@ -1633,6 +1633,11 @@ function createRuntime(win,initialId,deliver){
       const system=assistants.prompt(library,current,prompts.resolve(library.systemPrompts,mode()))
       await preflight(generationFor(activeModel),{system},{extra:total})
     },
+    attachmentHistory(args){
+      if(['saveCopy','copies','readCopy','removeCopy'].includes(args.op))
+        return require('./attachment-copies.cjs').copies({data,current,storage:safeStorage},args)
+      return require('./attachment-history.cjs').history({current,chats:library.chats,read:c=>counters.entriesFor(data,c)},args)
+    },
     async attachmentProject(args){
       if(!current||args.id!==current.id||!mode()||unlinked(current.folder))throw Error('请先打开关联项目')
       requireProject(current.folder)
