@@ -116,7 +116,7 @@ export default async function(pi){
     defaultActive:false,
     parameters:Type.Object({operation:Type.String(),argument:Type.Optional(Type.String())}),
     async execute(id,input){
-      if(!services.length)throw Error('本轮未启用工作工具')
+      if(!workflowOps.allowed(services,input.operation))throw Error('本轮未启用该工作工具')
       if(input.operation==='list')return {content:[{type:'text',text:services.join('\n')}],details:{}}
       if(!process.connected)throw Error('桌面端连接不可用')
       const result=await new Promise((resolve,reject)=>{
