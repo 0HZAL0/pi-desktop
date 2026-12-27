@@ -1,6 +1,7 @@
 const {randomUUID}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
 const {clean}=require('./page.cjs')
+const {checkSiteOrigin}=require('./tool.cjs')
 const {address,safe}=require('./actions.cjs')
 const {seal,unseal,locator,redact}=require('./state.cjs')
 const {mutations,budget,classify,digest,decide}=require('./scheduler.cjs')
@@ -26,7 +27,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     const index=checkpoints.findIndex(x=>x.id===j.id)
     if(index>=0)checkpoints.splice(index,1)
     if(j.status!=='已取消'){
-      const payload={...describe(j),task:j.task,criteria:j.criteria,model:j.model,vision:j.vision,fallback:j.fallback,mode:j.mode,timeout:j.timeout,
+      const payload={...describe(j),task:j.task,criteria:j.criteria,model:j.model,vision:j.vision,fallback:j.fallback,mode:j.mode,timeout:j.timeout,siteOrigin:j.siteOrigin,
         changed:!!j.changed,location:locator(j.url),identity:j.t.persistent?j.t.profile:'private',observation:j.observation,last:j.last,pending:j.pending,permission:null}
       const sealed=seal(payload)
       checkpoints.unshift({id:j.id,owner:j.owner,origin:safe(j.url),status:j.status,steps:j.steps,time:Date.now(),review:!!j.pending,sealed})
@@ -58,6 +59,8 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     if(!enabled()||!owner||!task?.trim()||task.length>4096||old&&old.mode!==ctx.mode)throw Error('请检查任务和所属会话')
     if(a.tab&&(!source||source.owner!==owner||source.manual||source.paused||source.picking||source.busy))throw Error('来源页未交还当前对话')
     const url=address(old?.location||a.url||source?.view.webContents.getURL())
+    const siteOrigin=old?.siteOrigin??ctx.siteOrigin
+    checkSiteOrigin(siteOrigin,url)
     const model=ctx.snapshot(old||d)
     const profile=await people.resolve(owner,a,url)
     if(!enabled()||closing||ctx.valid&&!ctx.valid()||old&&all.has(old.id))throw Error('会话已经结束')
@@ -69,7 +72,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     }
     const j={id:randomUUID(),title:ctx.title,task,criteria:a.criteria||'完成用户指定目标并提供证据',mode:ctx.mode,owner,
       evidence:[],data:[],errors:[],elapsed:0,requests:0,steps:0,budget:budget(d,task),priority:0,phase:'规划',remaining:task,timeout:d.timeout,
-      fallback:d.fallback,...old,...model,t,url,folder:ctx.folder,running:false,status:'准备中',pages:new Set([t]),fresh:true,delivery:d.delivery}
+      fallback:d.fallback,...old,...model,t,url,siteOrigin,folder:ctx.folder,running:false,status:'准备中',pages:new Set([t]),fresh:true,delivery:d.delivery}
     t.job=j;all.set(j.id,j)
     if(j.pending){j.status='待复核';notify(j,true)}
     else queue(j)
@@ -90,12 +93,20 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
       if(a.action==='popup'||a.action==='new_tab'){
         if(j.pages.size>=6)throw Error('单任务最多六个标签')
         const url=address(a.action==='popup'?j.t.popup||j.t.lastPopup:a.url)
+        checkSiteOrigin(j.siteOrigin,url)
         const child=create(j.owner,j.t.persistent,j.t.profile)
         j.pages.add(child);j.t=child;child.job=j;a={action:'open',url}
       }else if(a.tab&&a.tab!==j.t.id){
         const x=tabs.get(a.tab)
         if(!j.pages.has(x))throw Error('标签不属于任务')
         j.t=x
+      }
+      if(j.siteOrigin){
+        // Check again after manual handoff or switching to a different task tab.
+        const current=j.t.view.webContents.getURL()
+        if(current&&current!=='about:blank')checkSiteOrigin(j.siteOrigin,current)
+        if(a.action==='navigate'||a.action==='open')checkSiteOrigin(j.siteOrigin,a.url)
+        if(a.action==='recover')checkSiteOrigin(j.siteOrigin,j.t.restore)
       }
       const effect=mutations.includes(a.action)
       if(effect){

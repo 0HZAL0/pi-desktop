@@ -2188,7 +2188,8 @@ function render(messages,follow=true,completed=null,running=null){
         error.dataset.errorKey=key
         const actions=el('div','error-actions')
         if(!step.retryIndex&&m.resumePoint&&!m.resumePoint.paused)actions.append(continueButton(()=>continueTask(m.resumePoint)))
-        if(!text&&step===turn.last&&!turn.active&&m.role==='assistant')actions.append(messageActions(null,m,''))
+        // A stopped tool call can have progress text but no final-answer toolbar.
+        if(!final&&step===turn.last&&!turn.active&&m.role==='assistant')actions.append(messageActions(null,m,''))
         if(actions.childElementCount)error.append(actions)
         target.append(error)
         if(issue.auth)target.append(button('key-round','打开登录与模型设置',settings))

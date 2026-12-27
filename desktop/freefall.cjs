@@ -45,6 +45,7 @@ function connect(dir,execPath,job){
 }
 
 function createFreefall({win,store,begin,finish,execPath,context,confirm,indicator,record,spawnWorker=connect,progress,trace}){
+  const meter=s=>(usage,stopReason)=>record(s.chat,model,usage,stopReason)
   let current
   function stop(){current?.job.abort()}
   function check(s,write=false){
@@ -202,7 +203,7 @@ function createFreefall({win,store,begin,finish,execPath,context,confirm,indicat
         try{return await flow.task.run(input)}finally{if(flow.stopped)s.job.abort()}
       }}
       await runDesktopAgent('freefall',task,{key,baseUrl,model,execPath,prompt:flow.prompt,limit:12,
-        onStep:trace,onDenied:trace,onUsage:u=>record(s.chat,model,u)})
+        onStep:trace,onDenied:trace,onUsage:meter(s)})
       return flow.summary()
     }catch(e){
       if(!flow)throw e
@@ -333,7 +334,7 @@ function createFreefall({win,store,begin,finish,execPath,context,confirm,indicat
         await task.run({target,action:'fill',ref:state.items[0].ref,text})
       }else{
         const {runDesktopAgent}=await import('./desktop-agent/rpc.mjs')
-        await runDesktopAgent('freefall',task,{key,baseUrl,model,execPath,onUsage:u=>record(s.chat,model,u),
+        await runDesktopAgent('freefall',task,{key,baseUrl,model,execPath,onUsage:meter(s),
           prompt:'先 observe '+target+'，再使用返回的 ref 调用一次 fill。text 必须逐字等于以下 JSON 字符串的值，保留所有分隔符和空格，不含外层引号。回读核实后停止。\n'+JSON.stringify(text)})
       }
       return verified?'已填写并回读核实，未主动保存或提交。':'没有核实到写入，请检查目标。'

@@ -1,5 +1,38 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
+test('用户限定单一本地站点时在创建任务前校验端口，不替换用户网址',()=>{
+  const {checkLocalTarget}=require('./browser/tool.cjs')
+  const msg='请打开 http://127.0.0.1:50396/job 。仅使用这个本地测试站点。'
+  const input={action:'agent',url:'http://127.0.0.1:54321/job'}
+  assert.throws(()=>checkLocalTarget(msg,input),/未启动/)
+  assert.equal(input.url,'http://127.0.0.1:54321/job')
+  checkLocalTarget(msg,{...input,url:'http://127.0.0.1:50396/second'})
+  checkLocalTarget('比较两个站点 http://127.0.0.1:50396/job',input)
+  assert.throws(()=>checkLocalTarget(msg,{action:'open_many',urls:[input.url]}),/未启动/)
+  for(const action of ['tabs','observe','click','popup','extract','recover','external_read']){
+    assert.equal(checkLocalTarget(msg,{action}),'http://127.0.0.1:50396')
+    assert.equal(checkLocalTarget('比较两个站点 http://127.0.0.1:50396/job',{action}),undefined)
+  }
+})
+test('本地站点限制同样约束已授权的外部标签和导入操作',async t=>{
+  const {EventEmitter}=require('node:events')
+  const win=new EventEmitter(),asks=[]
+  const bridge=require('./browser/external.cjs').bridge(win,{ask:async(_,type,url)=>asks.push([type,url])})
+  t.after(()=>bridge.stop())
+  const ctx={owner:'test',valid:()=>true,siteOrigin:'http://127.0.0.1:50396'}
+  const [port,token]=(await bridge.ui(ctx.owner,{cmd:'pair'})).split(' ')
+  const tabs=[ctx.siteOrigin,'http://127.0.0.1:54321'].map((url,i)=>({id:String(i),url:url+'/',granted:true}))
+  const res=await fetch('http://127.0.0.1:'+port+'/pi',{method:'POST',body:JSON.stringify({tabs}),
+    headers:{origin:'chrome-extension://'+'a'.repeat(32),'x-pi-pair':token}})
+  assert.equal(res.status,200)
+  await res.json()
+  for(const x of tabs)bridge.ui(ctx.owner,{cmd:'grant',tab:x.id,url:x.url})
+  assert.deepEqual((await bridge.run({action:'external_tabs'},ctx)).tabs.map(x=>x.tab),['0'])
+  for(const action of ['external_read','external_action','external_import'])
+    await assert.rejects(bridge.run({action,tab:'1'},ctx),/限定的本地站点/)
+  assert.deepEqual(asks,[])
+  assert.equal((await bridge.run({action:'external_import',tab:'0'},ctx)).url,tabs[0].url)
+})
 const {classify,parse,budget,allowed,decide}=require('./browser/scheduler.cjs')
 const {matches}=require('./browser/interactions.cjs')
 const {difference}=require('./browser/surface.cjs')

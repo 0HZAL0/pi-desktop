@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path')
 const {app,dialog,shell}=require('electron')
 const {address,safe}=require('./actions.cjs')
+const {checkSiteOrigin}=require('./tool.cjs')
 const {isIP}=require('node:net')
 const types={read:'浏览',write:'操作',upload:'上传',download:'下载',private:'内网访问',debug:'开发者诊断',simulate:'模拟设备与网络',export:'导出资源',external:'外部浏览器',mcp:'网页工具'}
 // Presets only replace defaults. Explicit site rules survive switching levels.
@@ -147,6 +148,8 @@ function policy(win,slot){
     if(!main&&/^(data|blob|about):/i.test(d.url))return
     if(!t||!/^https?:/i.test(d.url)&&!(!main&&/^wss?:/i.test(d.url)))throw Error('协议受限')
     const u=new URL(address(d.url.replace(/^ws/,'http')))
+    // Also cover top-level redirects and page-initiated navigations.
+    if(main&&!t.manual)checkSiteOrigin(t.job?.siteOrigin??t.directSiteOrigin,u)
     const host=u.hostname.replace(/^\[|\]$/g,'')
     const ips=isIP(host)?[host]:(await t.session.resolveHost(host)).endpoints.map(x=>x.address)
     if(!ips.length)throw Error('域名解析失败')
@@ -161,6 +164,8 @@ function policy(win,slot){
       if(d.uploadData?.some(x=>x.file)||t.fileOrigin&&t.fileOrigin!==u.origin)
         await ask(t,'upload',u.href,'确认文件发送到此目标站点',t.fileOrigin!==u.origin)
     }
+    // A direct turn may have claimed the tab during DNS or consent.
+    if(main&&!t.manual)checkSiteOrigin(t.job?.siteOrigin??t.directSiteOrigin,u)
     if(main)t.localOrigin=local?u.origin:null
   }
   function rule(url,type,value,profile,until){

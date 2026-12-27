@@ -1,6 +1,6 @@
-const {BaseWindow,WebContentsView,session,shell,dialog}=require('electron')
+const {screen,BaseWindow,WebContentsView,session,shell,dialog}=require('electron')
 const {randomUUID}=require('node:crypto')
-const {actions}=require('./tool.cjs')
+const {actions,checkSiteOrigin}=require('./tool.cjs')
 const {attach,clean}=require('./page.cjs')
 const {perform,address,safe,load}=require('./actions.cjs')
 const hosts=new WeakMap()
@@ -53,10 +53,25 @@ function host(win){
     emit()
   }
   // Keep detached tabs on a non-activating native surface for Chromium compositing.
+  const displayEvents=['display-added','display-removed','display-metrics-changed']
+  function placeSurface(){
+    if(!staging||staging.isDestroyed())return
+    const left=Math.min(...screen.getAllDisplays().map(d=>d.bounds.x))
+    staging.setPosition(left-staging.getBounds().width-100,0)
+  }
   function park(view,keep=false){
-    staging??=new BaseWindow({show:false,focusable:false,skipTaskbar:true,width:1200,height:800})
+    if(!staging){
+      staging=new BaseWindow({show:false,focusable:false,skipTaskbar:true,width:1200,height:800})
+      for(const event of displayEvents)screen.on(event,placeSurface)
+    }
     staging.contentView.addChildView(view)
     if(!keep)view.setBounds({x:0,y:0,width:1200,height:800})
+  }
+  // The task center retains the result independently of the reused tab.
+  function releaseFinishedJob(t){
+    if(!t.job||!['已完成','已取消'].includes(t.job.status))return
+    if(t.run===t.job.id)t.run=null
+    t.job=null
   }
   function take(t,reason){
     t.version++
@@ -200,6 +215,11 @@ function host(win){
     if(!t||t.owner!==owner)throw Error('该标签未授权给当前对话')
     return t
   }
+  function checkTab(t,origin){
+    if(!origin)return
+    const current=t.view.webContents.getURL()
+    if(current&&current!=='about:blank')checkSiteOrigin(origin,current)
+  }
   async function route(t,a,ctx,emit){
     if(files.operations.includes(a.action))return files.run(a,{...ctx,job:t.job?.id})
     if(a.action==='new_tab')return execute(create(ctx.owner,t.persistent,t.profile),{action:'open',url:address(a.url)},ctx)
@@ -207,11 +227,16 @@ function host(win){
   }
   async function execute(t,a,ctx){
     if(t.picking||t.manual||t.busy||t.paused)throw Error('标签正在使用或已暂停，请等待用户交还')
-    if(t.job&&!['已完成','已取消'].includes(t.job.status)&&ctx.run!==t.job.id)throw Error('标签由独立任务占用，请先停止或接管')
+    releaseFinishedJob(t)
+    if(t.job&&ctx.run!==t.job.id)throw Error('标签由独立任务占用，请先停止或接管')
     const version=t.version,accessVersion=permissionVersion
     t.cancelled=()=>accessVersion!==permissionVersion||!enabled||!ctx.valid()||stopped.has(ctx.run)||version!==t.version||!tabs.has(t.id)
-    t.guard=()=>{if(t.cancelled())throw Error('操作已中止')}
+    t.guard=()=>{
+      if(t.cancelled())throw Error('操作已中止')
+      checkTab(t,ctx.siteOrigin)
+    }
     t.guard()
+    if(a.action==='recover'&&t.restore)checkSiteOrigin(ctx.siteOrigin,t.restore)
     if(a.action==='open')t.requested=address(a.url)
     t.mode=ctx.mode;t.once=new Set()
     t.folder=ctx.mode===2?ctx.folder:null
@@ -221,7 +246,8 @@ function host(win){
     if(write&&writers.has(t.profile))throw Error('同一身份正在操作，请稍后重新观察')
     if(write)writers.add(t.profile)
     t.actionTickets=ctx.tickets
-    t.busy=true;t.run=ctx.run;t.status=labels[a.action]||'检查页面'
+    t.busy=true;t.run=ctx.run;t.directSiteOrigin=ctx.siteOrigin
+    t.status=labels[a.action]||'检查页面'
     emit()
     try{
       if(t.crashed&&a.action!=='recover')throw Error('页面崩溃，请检查后恢复')
@@ -248,6 +274,9 @@ function host(win){
       if(t.view.webContents.getURL()!==url)throw Error('授权期间网页已变化')
       if(write||['open','navigate','reload'].includes(a.action)){t.beforeSeq=t.seq||0;t.beforeTime=Date.now()}
       const result=await route(t,a,ctx,emit)
+      // On Windows the first page must have rendered before the off-screen
+      // window is shown, otherwise mouse moves can block for five seconds.
+      if(staging&&!staging.isDestroyed()&&!staging.isVisible()){placeSurface();staging.showInactive()}
       if(t.job?.permission)throw Object.assign(Error('等待授权'),{beforeDispatch:false})
       t.guard()
       if(a.action!=='history'&&a.action!=='replay'){
@@ -257,7 +286,8 @@ function host(win){
       }
       if(t.popup){
         const u=new URL(t.popup)
-        result.newTabURL=u.origin+u.pathname
+        const origin=t.job?.siteOrigin??t.directSiteOrigin
+        if(!origin||origin===u.origin)result.newTabURL=u.origin+u.pathname
         t.lastPopup=t.popup;t.popup=null
       }
       await library.record(t,a.action)
@@ -292,6 +322,8 @@ function host(win){
     calls.set(key,ctx.run)
     if(a.action==='verify_annotation'){
       if(!ctx.ids?.includes(a.ref))throw Error('仅可核实本轮已发送的标注')
+      const note=annotations.records.get(a.ref)
+      if(note?.owner===ctx.owner)checkSiteOrigin(ctx.siteOrigin,note.url)
       const {image,...result}=await annotations.verify(a.ref,ctx.owner)
       if(ctx.valid())win.webContents.send('pi-event',{type:'ask-result',owner:ctx.owner,result:{...result,image}})
       return {...result,image:image?.split(',')[1]}
@@ -318,12 +350,17 @@ function host(win){
     if(a.action==='popup'){
       const parent=owned(a.tab,ctx.owner)
       if(parent.manual||parent.paused||parent.busy||parent.picking)throw Error('原标签已暂停或被接管')
+      checkTab(parent,ctx.siteOrigin)
       const url=address(parent.popup||parent.lastPopup)
+      checkSiteOrigin(ctx.siteOrigin,url)
       parent.popup=parent.lastPopup=null
       const child=create(ctx.owner,parent.persistent,parent.profile)
       return execute(child,{action:'open',url},ctx)
     }
-    if(a.action==='tabs')return {tabs:mine.map(t=>t.manual?{tab:t.id,status:t.status,manual:true}:{tab:t.id,status:t.status,title:clean(t.view.webContents.getTitle()).slice(0,100),path:clean(t.view.webContents.getURL().split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/,'')),origin:safe(t.view.webContents.getURL()),checkpoint:t.checkpoint})}
+    if(a.action==='tabs'){
+      const scoped=mine.filter(t=>!ctx.siteOrigin||safe(t.view.webContents.getURL())===ctx.siteOrigin)
+      return {tabs:scoped.map(t=>t.manual?{tab:t.id,status:t.status,manual:true}:{tab:t.id,status:t.status,title:clean(t.view.webContents.getTitle()).slice(0,100),path:clean(t.view.webContents.getURL().split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/,'')),origin:safe(t.view.webContents.getURL()),checkpoint:t.checkpoint})}
+    }
     if(a.action==='open_many'){
       if(policy.data.strategy==='agent')throw Error('请按站点启动独立任务')
       const urls=[...new Set(a.urls.map(address))]
@@ -356,6 +393,7 @@ function host(win){
       if(!ctx.valid()||!enabled)throw Error('任务已停止')
       t=create(ctx.owner,identity.persistent,identity.profile||(!a.identity&&mine.find(x=>!x.persistent&&!x.manual&&!x.job)?.profile||undefined))
     }else t=owned(a.tab||(mine.length===1?mine[0].id:null),ctx.owner)
+    checkTab(t,ctx.siteOrigin)
     if(t.picking)throw Error('用户正在标注，请等待')
     if(a.show&&!visible&&!t.manual){
       selected=t.id;visible=true;sync()
@@ -581,7 +619,7 @@ function host(win){
   },end(id){
     for(const [key,run] of calls)if(run===id)calls.delete(key)
     stopped.delete(id)
-    for(const t of tabs.values())if(t.run===id){t.version++;t.run=null}
+    for(const t of tabs.values())if(t.run===id){t.version++;t.run=null;t.directSiteOrigin=undefined}
   }}
   jobs=require('./jobs.cjs').jobs({execute,create,emit,policy,api,tabs,people,win,take,files,enabled:()=>enabled})
   hosts.set(win,api)
@@ -590,6 +628,7 @@ function host(win){
     try{jobs.shutdown()}catch{}
     for(const t of [...tabs.values()])close(t)
     for(const ses of profiles.values())ses.releaseBrowser()
+    for(const event of displayEvents)screen.off(event,placeSurface)
     if(staging&&!staging.isDestroyed())staging.destroy()
     profileSlots.delete(slot)
   })

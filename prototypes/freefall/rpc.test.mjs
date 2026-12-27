@@ -1,8 +1,56 @@
 import test from 'node:test'
 import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import assert from 'node:assert/strict'
 import {runDesktopAgent} from '../../desktop/desktop-agent/rpc.mjs'
+import {openUsage} from '../../desktop/usage.cjs'
+import totals from '../../desktop/totals.js'
 import {environment} from './runtime.mjs'
+
+test('FreeFall 独立模型按请求记账，区分成功、失败和流式中止',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-freefall-meter-'))
+  const chat={id:'meter',folder:dir},model='deepseek-v4.1-flash'
+  const ledger=openUsage(dir,{chats:[chat],projectsByMode:{},insights:{currency:'USD'}},dir,{list:()=>[]})
+  t.after(()=>{ledger.close();fs.rmSync(dir,{recursive:true,force:true})})
+  const reasons=[]
+  const onUsage=(usage,stopReason)=>{
+    reasons.push(stopReason)
+    ledger.record(chat,{provider:'91vip',model,usage,stopReason,timestamp:Date.now()},{},'freefall')
+  }
+  const controller=new AbortController()
+  let mode='ok'
+  const server=http.createServer((req,res)=>{
+    req.resume()
+    if(mode==='error')return res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:{message:'fixture'}}))
+    res.writeHead(200,{'content-type':'text/event-stream'})
+    const chunk=(delta,finish_reason,usage)=>res.write('data: '+JSON.stringify({
+      id:'meter',object:'chat.completion.chunk',model,choices:[{index:0,delta,finish_reason}],usage
+    })+'\n\n')
+    chunk({role:'assistant',content:'核实'},null)
+    if(mode==='abort')return setTimeout(()=>controller.abort(),350)
+    chunk({},'stop',{prompt_tokens:120,completion_tokens:8,total_tokens:128})
+    res.end('data: [DONE]\n\n')
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(()=>{server.close();server.closeAllConnections()})
+  const run=()=>runDesktopAgent('freefall',{targets:new Map([['web',{}]]),
+    signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])},
+    {model,prompt:'核实',key:'fixture',baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',onUsage})
+  await run()
+  mode='error'
+  await assert.rejects(run(),/模型请求失败/)
+  mode='abort'
+  await assert.rejects(run(),{name:'AbortError'})
+  assert.deepEqual(reasons,['stop','error','aborted'])
+  const rows=totals.modelRequests(ledger.read().filter(r=>r.modelId==='91vip/'+model))
+  assert.deepEqual(rows.map(r=>r.outcome),['成功','失败','中止'])
+  assert.equal(totals.tokens(rows).value,128)
+  assert.ok(rows[0].cost>0)
+  assert.equal(rows[2].input,null)
+  assert.equal(rows[2].cost,null)
+})
 
 test('FreeFall 的 Pi RPC 只公开一个工具，目标列表限本次授权',async()=>{
   const sent=[]
@@ -31,7 +79,7 @@ test('FreeFall 的 Pi RPC 只公开一个工具，目标列表限本次授权',a
 })
 
 test('模型在同一轮请求两个只读标签时，Pi 串行观察并保留各自返回值',async()=>{
-  const observed=[]
+  const observed=[],reasons=[]
   let busy=false,requests=0,delivered=false
   const server=http.createServer(async(req,res)=>{
     let body=''
@@ -63,7 +111,9 @@ test('模型在同一轮请求两个只读标签时，Pi 串行观察并保留�
         return {text:'result_'+target,items:[]}
       }}
     await runDesktopAgent('freefall',task,{model:'fixture',prompt:'核对两页',key:'fake',
+      onUsage:(_,reason)=>reasons.push(reason),
       baseUrl:'http://127.0.0.1:'+server.address().port+'/v1'})
+    assert.deepEqual(reasons,['toolUse','stop'])
     assert.deepEqual(observed,['web','other'])
     assert.ok(delivered)
     assert.equal(requests,2)

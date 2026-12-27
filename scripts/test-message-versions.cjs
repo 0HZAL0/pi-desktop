@@ -36,6 +36,39 @@ smoke.check=async win=>{
   try{
     assert.match(path.basename(app.getPath('userData')),/^pi-test-/)
     await wait("typeof ready!=='undefined'&&ready&&model?.provider==='fixture'")
+    if(process.argv.includes('--interrupted-only')){
+      await js("openChat(null,2,info.root)")
+      await send('中止工具调用回归')
+      const original=await js("$('.complete-answer p').textContent")
+      smoke.onRequest=(r,res)=>{
+        requests.push(r)
+        res.writeHead(200,{'content-type':'text/event-stream'})
+        for(const delta of [{role:'assistant',content:'正在核对记录'},
+          {tool_calls:[{index:0,id:'partial_read',type:'function',function:{name:'read',arguments:'{"path":"'}}]}]){
+          res.write('data: '+JSON.stringify({id:'partial',object:'chat.completion.chunk',model:'fixture',
+            choices:[{index:0,delta,finish_reason:null}]})+'\n\n')
+        }
+        return true
+      }
+      await js("article.querySelector('button[aria-label=重新生成]').click()")
+      await wait("busy&&stream.includes('正在核对记录')")
+      await js("by('send').click()")
+      await done()
+      const last=(await js("call('history')")).findLast(m=>m.role==='assistant')
+      assert.equal(last.stopReason,'aborted')
+      assert.ok(last.content.some(p=>p.type==='text'&&p.text.includes('正在核对记录')))
+      assert.ok(last.content.some(p=>p.type==='toolCall'))
+      const pager="article.querySelectorAll('.error-actions button[aria-label=上一版回答]:enabled').length===1"
+      await wait(pager)
+      await js('openChat(chat.id)')
+      await wait(pager)
+      const count=requests.length
+      await click('上一版回答')
+      assert.equal(await js("$('.complete-answer p').textContent"),original)
+      assert.equal(requests.length,count)
+      console.log('PASS 中止工具调用后即时和重开均可切换回答，恢复原文且没有再次请求模型')
+      return app.exit(0)
+    }
     for(const mode of [0,2]){
       await js("openChat(null,"+mode+",info.root)")
       await send('问题甲');await send('问题乙')

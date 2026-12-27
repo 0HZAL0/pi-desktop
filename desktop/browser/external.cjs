@@ -1,6 +1,7 @@
 const http=require('node:http')
 const {randomUUID}=require('node:crypto')
 const {address,safe}=require('./actions.cjs')
+const {checkSiteOrigin}=require('./tool.cjs')
 const {clean}=require('./page.cjs')
 const elementRef=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 function sanitizeReply(data,op){
@@ -65,9 +66,10 @@ function bridge(win,policy){
   }
   async function run(a,ctx){
     if(ctx.owner!==owner||!server||Date.now()-last>6000)throw Error('请先在外部浏览器中心连接并授权')
-    if(a.action==='external_tabs')return {tabs:listed.filter(x=>approved.get(x.id)===x.url).map(x=>({tab:x.id,title:x.title,origin:safe(x.url)}))}
+    if(a.action==='external_tabs')return {tabs:listed.filter(x=>approved.get(x.id)===x.url&&(!ctx.siteOrigin||safe(x.url)===ctx.siteOrigin)).map(x=>({tab:x.id,title:x.title,origin:safe(x.url)}))}
     const url=approved.get(a.tab)
     if(!url)throw Error('此标签未授权')
+    checkSiteOrigin(ctx.siteOrigin,url)
     if(!['external_read','external_action','external_import'].includes(a.action))throw Error('不支持的外部操作')
     const write=a.action==='external_action'
     const t={owner,persistent:true,profile:'external',id:'external-'+a.tab,view:{webContents:win.webContents}}

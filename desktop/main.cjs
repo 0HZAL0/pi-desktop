@@ -1,4 +1,5 @@
 const {app,BrowserWindow,ipcMain,shell,Menu,net,Notification}=require('electron')
+require('./browser/startup.cjs')
 const portable=require('../package.json').portable?require('./portable/entry.cjs'):null
 const safeStorage=portable?portable.storage:require('electron').safeStorage
 const alerts=require('./reminders.cjs')
@@ -861,7 +862,10 @@ function createRuntime(win,initialId,deliver){
         state.blocked=true
         if(state.revisit&&['click','fill','select','type','key','check','drag','double_click','right_click','attach_files','drop_files','invoke','answer_dialog'].includes(msg.input?.action)&&
           !state.observedTabs?.has(msg.input.tab))return finish({error:'历史任务重试，请先执行 observe 或 screenshot 核对结果，再指定返回的 tab 操作'})
-        browser.request(msg.input,{...webContext(),valid,owner,ids:state.annotationIds,run:msg.runId,call:msg.call})
+        let siteOrigin
+        try{siteOrigin=require('./browser/tool.cjs').checkLocalTarget(state.message,msg.input)}
+        catch(e){return finish({error:e.message})}
+        browser.request(msg.input,{...webContext(),valid,owner,siteOrigin,ids:state.annotationIds,run:msg.runId,call:msg.call})
           .then(r=>{
             if(!valid())return finish({error:'任务已结束'})
             if(state.revisit&&['observe','screenshot','accessibility'].includes(msg.input?.action)){
@@ -1076,8 +1080,8 @@ function createRuntime(win,initialId,deliver){
       type:'question',title:'FreeFall',buttons:['取消','允许一次'],defaultId:0,cancelId:0,...options
     })).response===1,
     indicator:require('./desktop-agent/indicator.cjs').showIndicator,
-    record:(owner,model,usage)=>{
-      try{ledger.record(owner,{provider:'91vip',model,usage,timestamp:Date.now()},{},'freefall')}
+    record:(owner,model,usage,stopReason)=>{
+      try{ledger.record(owner,{provider:'91vip',model,usage,stopReason,timestamp:Date.now()},{},'freefall')}
       catch{send({type:'meter-error'})}
     }
   })
