@@ -621,6 +621,34 @@ test('预测模型与开关随设置迁移，合并保留本地选择，覆盖�
   assert.equal(dest.library.predictionModel,null)
 })
 
+test('覆盖导入空偏好会清除所选模式的预测和备用授权，不影响其它模式',async t=>{
+  const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
+  dest.library.modePreferenceVersion=1
+  dest.library.modeSettings={0:{predict:true,fallback:true},2:{predict:true}}
+  const payload=await config.snapshot(src,{})
+  payload.migrationModes=[0]
+  const apply=async overwrite=>(await config.prepare(dest,payload,{includeSettings:true,overwrite}))()
+  await apply(false)
+  assert.equal(dest.library.modeSettings[0].predict,true)
+  await apply(true)
+  assert.deepEqual(dest.library.modeSettings,{2:{predict:true}})
+})
+
+test('升级后导入旧配置仅迁移备用候选，再次导出不携带休眠配置',async t=>{
+  const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
+  const key='["demo","a"]',fallback={provider:'demo',id:'b'}
+  src.library.generation={[key]:{fallback}}
+  dest.library.modePreferenceVersion=1
+  const opts={includeSettings:true,includeWork:true,overwrite:true}
+  const payload=await config.snapshot(src,opts)
+  await (await config.prepare(dest,payload,opts))()
+  assert.deepEqual(dest.library.modeSettings[0],{fallback:false,fallbacks:[fallback]})
+  assert.equal(dest.library.generation[key].fallback,undefined)
+  dest.library.generation[key].fallback=fallback
+  assert.equal((await config.snapshot(dest,opts)).work.generation[key].fallback,undefined)
+  assert.deepEqual(dest.library.generation[key].fallback,fallback)
+})
+
 test('圆环默认值可单独迁移，合并保留本地选择，旧配置覆盖时清除残留',async t=>{
   const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
   const a='["demo","a"]',b='["demo","b"]',c='["demo","c"]'

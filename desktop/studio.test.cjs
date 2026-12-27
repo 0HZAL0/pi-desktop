@@ -77,10 +77,17 @@ test('directory sync excludes credentials, tasks and permissions, validates befo
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'pi-prefs-'))
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true}))
   const source={attachmentMB:85,concurrency:4,permissions:'secret',apiKey:'secret',workflows:['secret']}
+  const model={provider:'secret',id:'private'}
+  source.modeSettings={0:{send:'ctrl',fallback:true,fallbacks:[model],defaultModel:model,predict:true,prediction:model}}
   const {file}=exchange(folder,{op:'push',ui:{theme:'dark',apiKey:'secret'}},source,()=>{})
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/secret/)
-  const target={permissions:'old'}
+  const target={permissions:'old',modeSettings:{0:{fallback:false,predict:false}}}
+  const shared=JSON.parse(fs.readFileSync(file,'utf8'))
+  assert.deepEqual(shared.settings.modeSettings[0],{send:'ctrl'})
+  shared.settings.modeSettings[0]=source.modeSettings[0]
+  fs.writeFileSync(file,JSON.stringify(shared))
   assert.equal(exchange(folder,{op:'pull'},target,()=>{}).ui.theme,'dark')
+  assert.deepEqual(target.modeSettings[0],{send:'ctrl',fallback:false,predict:false})
   assert.equal(target.permissions,'old');assert.equal(target.attachmentMB,85)
   fs.writeFileSync(file,'{}')
   assert.throws(()=>exchange(folder,{op:'pull'},target,()=>{}))

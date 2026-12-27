@@ -75,7 +75,7 @@ module.exports=async({win,wc,js,act,wait,close,save,sleep,requests})=>{
   await act("openChat(null,0,info.root)")
   await wait("ready&&!opening&&!chat.title")
   await set('custom',false)
-  await js("call('generation',{...model,values:{fallback:models.find(m=>m.id==='coding')}})")
+  await js("preferencesUI.save(chat.mode,{fallback:true,fallbacks:[models.find(m=>m.id==='coding')]})")
   await js("call('setWindow',{scope:'model',model:models.find(m=>m.id==='coding'),value:{kind:'tokens',value:6144}})")
   const beforeFallback=requests.length
   await send('local-fallback-test')

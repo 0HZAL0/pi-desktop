@@ -1,6 +1,6 @@
 # 设置和工作面板验收清单
 
-以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 69269f4 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
+以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 3421c59 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
 
 | 初评 | 组数 | 判定依据 |
 | --- | ---: | --- |
@@ -39,9 +39,9 @@
 | 04.1 | 新会话模型与旧会话保留 | 已验收 | desktop/mode-settings.js select、desktop/main.cjs lastModelByMode，output/implementation/release-c8395a2f/unit.log 444、output/implementation/release-c8395a2f/packaged-app-test.log 模型记忆与备用恢复通过 | 继续保留模型停用时的重新选择用例 |
 | 04.2 | 模式默认思考强度 | 待验收 | desktop/settings.js modelPage、desktop/main.cjs sessionEffort 和 activateModel | 验证不同模型可用强度、既有会话独立恢复及助手优先级 |
 | 04.3 | 高级生成参数 | 部分完成 | desktop/settings.js modelPage、desktop/main.cjs generationFor、desktop/assistants.cjs generation | 温度、topP、回复上限已按模式提供，核查自定义请求头和特殊参数是否均归入服务高级设置 |
-| 04.4 | 多备用模型与故障切换 | 待验收 | desktop/settings.js sortable、desktop/main.cjs completeTurn，output/implementation/mode-settings-workspace-rc.log 通过备用顺序和主模型恢复 | 补测跨服务拒绝与同意、失败原因可见、主操作产生副作用后不重放 |
+| 04.4 | 多备用模型与故障切换 | 待验收 | desktop/settings.js sortable、desktop/main.cjs completeTurn，output/implementation/mode-settings-workspace-rc.log 通过备用顺序和主模型恢复 | 3421c59 移除聊天旧单选入口。旧候选去重后保持关闭。已验证主模型恢复、跨提供商逐次授权、工具执行后不重放和超限拒绝，待真实服务验证。 |
 | 05.1 | 发送快捷键 | 待验收 | desktop/mode-settings.js sendKey、desktop/ui.js 输入键盘事件，output/implementation/release-c8395a2f/unit.log 442 默认及反转通过 | 补测输入法选词、指令、引用选择、Shift 换行及三模式切换 |
-| 05.2 | 模式独立输入预测 | 待验收 | desktop/settings.js send 分类、desktop/main.cjs predictionFor、desktop/ui.js composerPrediction.key | 验证旧版开关迁移、Tab 与 Esc、隐藏预测模型时的发送目标 |
+| 05.2 | 模式独立输入预测 | 待验收 | desktop/settings.js send 分类、desktop/main.cjs predictionFor、desktop/ui.js composerPrediction.key | 3421c59 统一到模式的输入与发送。实测三模式独立启停、隐藏和恢复选择器、隐藏模型后按指定目标发送、Tab 和 Esc。提供商地址变化暂停预测，需主动确认。 |
 | 05.3 | 独立草稿与附件恢复 | 部分完成 | desktop/personal.js、scripts/test-recovery-privacy.cjs | 已测关闭当前模式后的旧副本清理、延迟写入及内存保留。仍需双窗口与真实重启复核。 |
 | 05.4 | 输入伸缩与大编辑器 | 待验收 | desktop/ui.js watchComposerSize、desktop/settings.js editor 原节点迁移，output/implementation/release-c8395a2f/packaged-app-test.log 与 output/implementation/mode-settings-workspace-rc.log | scripts/test-mode-settings.cjs 已测大编辑器切换和返回草稿，仍需核对超长输入及不同缩放。 |
 | 05.5 | 输入栏工具固定与排序 | 部分完成 | desktop/tool-pins.js、scripts/test-tool-pins.cjs | 已测输入栏工具固定、模式隔离与恢复。仍需手动验收触屏拖动和极窄窗口停止按钮。 |

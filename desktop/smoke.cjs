@@ -820,7 +820,13 @@ exports.check=async win=>{
       const page=await win.webContents.capturePage({x:Math.floor(rect.x)-10,y:Math.floor(rect.y)-10,width:Math.ceil(rect.width)+20,height:Math.ceil(rect.height)+20})
       fs.writeFileSync('features-preview.png',page.toPNG())
     }
-    await js("by('list').querySelectorAll('[role=switch]').forEach(b=>b.click())")
+    // Each mode preference is acknowledged by the main process before the next click.
+    for(const id of await js('features.catalog.map(f=>f.id)')){
+      const feature="features.enabled('"+id+"')"
+      const before=await js(feature)
+      await js("by('feature-"+id+"').click()")
+      await wait(feature+"!=="+before)
+    }
     await wait("!document.body.classList.contains('motion') && !document.getAnimations().length")
     await js('tipFades.length=0')
     await checkTip('#close','关闭')

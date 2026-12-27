@@ -68,17 +68,17 @@ smoke.check=async win=>{
   try{
     await ready()
     await js("call('setInsights',{...info.insights,policy:'custom',enabled:false})")
-    await js("call('generation',{...model,values:{fallback:models.find(m=>m.id==='coding')}})")
-    await js("call('setWindow',{scope:'model',model:models.find(m=>m.id==='coding'),value:{kind:'tokens',value:4096}})")
+    await js("preferencesUI.save(chat.mode,{fallback:true,fallbacks:[models.find(m=>m.id==='coding')]})")
+    await js("call('setWindow',{scope:'model',model:models.find(m=>m.id==='coding'),value:{kind:'tokens',value:8192}})")
     await send('SEED')
-    // This turn fits once in 4K, but not twice.
-    await send('FAIL_PRIMARY'+'x'.repeat(4500))
+    // With the current desktop tool schemas this fits once in 8K, but not twice.
+    await send('FAIL_PRIMARY'+'x'.repeat(3200))
     assert.deepEqual(wire.map(w=>w.model),['fixture','fixture','coding'])
     const last=wire.at(-1),text=JSON.stringify(last.messages)
     assert.equal(text.match(/FAIL_PRIMARY/g)?.length,1)
     assert.ok(text.includes('SEED')&&!text.includes('备用重试'))
-    assert.ok((last.max_tokens??last.max_completion_tokens)<4096)
-    console.log('PASS T07 nonzero usage, target 4K, single copy and no retry marker')
+    assert.ok((last.max_tokens??last.max_completion_tokens)<8192)
+    console.log('PASS T07 nonzero usage, target 8K, single copy and no retry marker')
     await open()
     await send('FAIL_BOTH')
     assert.deepEqual(wire.slice(3).map(w=>w.model),['fixture','coding'])
@@ -103,6 +103,7 @@ smoke.check=async win=>{
     console.log('PASS T07 observation off/on, tool executed once, no fallback after tool')
     await js("call('resources',{id:chat.id,op:'auto',value:false})")
     await open()
+    await js("call('setWindow',{scope:'model',model:models.find(m=>m.id==='coding'),value:{kind:'tokens',value:4096}})")
     const rejected=wire.length
     await send('FAIL_PRIMARY'+'x'.repeat(8500))
     assert.deepEqual(wire.slice(rejected).map(w=>w.model),['fixture'])
@@ -113,13 +114,15 @@ smoke.check=async win=>{
     await open()
     const resumeStart=wire.length
     await send('FAIL_RESUME'+'x'.repeat(9000))
+    const beforeResume=observed.length
     await js("document.querySelector('.continue-task').click()")
     await ready()
     assert.deepEqual(wire.slice(resumeStart).map(w=>w.model),['fixture','fixture'])
     assert.equal(await js('model.id'),'fixture')
     assert.ok(!(await entries()).some(e=>JSON.stringify(e).includes('备用重试')))
-    assert.ok(observed.some(o=>o.phase==='fallback'&&o.status==='history'))
-    console.log('PASS T07 resume keeps original user input in 4K fallback preflight')
+    assert.ok(!observed.slice(beforeResume).some(o=>o.phase==='fallback'))
+    assert.ok(JSON.stringify(wire.at(-1).messages).includes('FAIL_RESUME'))
+    console.log('PASS T07 resume keeps original user input without re-running ordinary fallback')
     await js("call('setInsights',{...info.insights,policy:'custom',threshold:90,enabled:true})")
     const replay=async enabled=>{
       process.env.PI_CONTEXT_OBSERVE=enabled?'1':'0'
@@ -228,6 +231,8 @@ smoke.check=async win=>{
     await ready()
     const original=await entries(),anchor=original.findLast(e=>e.message?.role==='assistant')
     assert.equal(anchor.message.stopReason,'error')
+    // Isolate image capability from the 4K capacity rejection exercised above.
+    await js("call('setWindow',{scope:'model',model:models.find(m=>m.id==='coding'),value:{kind:'tokens',value:32768}})")
     await js("chooseModel(models.find(m=>m.id==='coding'))")
     await ready()
     const pending=wire.length
@@ -268,7 +273,7 @@ smoke.check=async win=>{
     assert.equal((await entries()).findLast(e=>e.message?.role==='assistant').message.stopReason,'stop')
     await compress()
     assert.ok((await entries()).some(e=>e.type==='compaction'&&e.details?.desktop?.version===1))
-    await save(4096)
+    await save(8192)
     const beforeDraft=wire.length
     await js("attachmentUI.add([new File(['NEW_FILE'],'new.txt')]).then(()=>null)")
     await send('NEW_TASK')
@@ -276,7 +281,7 @@ smoke.check=async win=>{
     assert.match(JSON.stringify(wire.at(-1).messages),/new\.txt/)
     assert.match(JSON.stringify(wire.at(-1).messages),/NEW_TASK/)
     assert.doesNotMatch(JSON.stringify(wire.at(-1).messages),/ARCHIVED_FILE|NEW_FILE/)
-    console.log('PASS completed task drops archived attachment for 4K draft, no extra summary')
+    console.log('PASS completed task drops archived attachment for 8K draft, no extra summary')
     app.exit(0)
   }catch(e){
     console.error(e.stack,wire.map(w=>w.model),await js("[by('notice').textContent,ready,busy,model?.id]"))
