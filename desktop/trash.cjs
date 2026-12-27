@@ -15,7 +15,7 @@ module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
     Object.assign(library,changes)
     try{save()}catch(error){Object.assign(library,previous);throw error}
   }
-  function remove({kind,key,expected},mode=0){
+  function remove({kind,key,expected,keepHistory=false},mode=0){
     const group=library.projectsByMode[mode]
     const project=kind==='project'
     if(project){
@@ -30,6 +30,19 @@ module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
     }
     if(!project&&!chats.length)throw Error('会话不存在')
     const folder=project?key:chats[0].folder
+    if(project&&keepHistory){
+      if(!expected||!mode||group.projectMeta[folder]?.unlinked)throw Error('请刷新项目列表后再试')
+      if((library.workflows||[]).some(task=>task.steps?.some(step=>step.mode===mode&&step.folder===folder)))
+        throw Error('请先处理关联此项目的工作流')
+      const meta={...group.projectMeta[folder],unlinked:folder,removedAt:Date.now(),folded:true}
+      delete meta.pinnedAt
+      const changes={projectsByMode:replaceGroup(library,mode,{
+        projectMeta:{...group.projectMeta,[folder]:meta},lastFolder:group.lastFolder===folder?root:group.lastFolder
+      })}
+      if(library.lastWorkspace?.mode===mode&&library.lastWorkspace.folder===folder)changes.lastWorkspace={mode,folder:root}
+      commit(changes)
+      return
+    }
     const item={id:randomUUID(),kind,folder,chats,mode,deletedAt:Date.now()}
     const changes={
       chats:library.chats.filter(c=>!chats.includes(c)),

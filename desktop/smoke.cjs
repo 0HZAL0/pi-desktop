@@ -1873,7 +1873,7 @@ exports.check=async win=>{
     await watchProjectMotion()
     await chooseMenu('移除项目')
     await compactAction('移除',false,true)
-    await chooseMenu('移除项目')
+    await chooseMenu('项目和会话移入回收站')
     await compactAction('移除',true,true)
     await wait("by('project-groups').hidden && chat.folder===info.root && info.library.trash[0].chats.length===2")
     await checkProjectMotion('out')

@@ -158,3 +158,24 @@ test('清空会话回收站不会清空独立的助手回收站',t=>{
   trash.purge([library.trash[0].id])
   assert.deepEqual(library.assistants,[assistant])
 })
+
+test('保留项目历史时隔离模式、保留分支和归档，过期清理不会触及项目',t=>{
+  const {library,trash,chats,folder,files}=fixture(t,[2,2,1])
+  chats[1].parentChat=chats[0].id
+  chats[1].archivedAt=Date.now()
+  const expected={mode:2,ids:chats.slice(0,2).map(c=>c.id),archived:1}
+  const item={kind:'project',key:folder,keepHistory:true,expected}
+  assert.throws(()=>trash.remove({...item,expected:null},2))
+  library.workflows=[{steps:[{mode:2,folder}]}]
+  assert.throws(()=>trash.remove(item,2),/工作流/)
+  library.workflows=[]
+  trash.remove(item,2)
+  assert.equal(library.projectsByMode[2].projectMeta[folder].unlinked,folder)
+  assert.ok(!library.projectsByMode[1].projectMeta[folder]?.unlinked)
+  assert.equal(library.trash.length,0)
+  trash.retention(1)
+  trash.expire(Date.now()+30*day)
+  assert.deepEqual(library.chats,chats)
+  assert.equal(library.chats[1].parentChat,chats[0].id)
+  assert.ok(files.every(f=>fs.existsSync(f)))
+})

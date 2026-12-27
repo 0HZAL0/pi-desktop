@@ -128,7 +128,9 @@ function confirmAction(trigger,kind,label,run,chatTitle=null,project=null){
       name.dataset.tip=project.name
       const scope=el('div','project-scope')
       scope.id='project-scope'
-      scope.append(name,el('div','',project.summary),el('div','','仅将当前模式的项目和会话移入回收站，保留磁盘文件。'))
+      scope.append(name,el('div','',project.summary),el('div','',project.keepHistory?
+        '当前模式保留历史会话和分支，可在「已移除项目」查看或重新关联。保留磁盘文件。':
+        '仅将当前模式的项目和会话移入回收站，保留磁盘文件。'))
       pop.setAttribute('aria-describedby',scope.id)
       pop.append(actions,scope)
     }else pop.append(accept,cancel)
@@ -196,8 +198,9 @@ async function moveToTrash(kind,key,scope){
     await openChat(null,chat.mode,info.root)
     if(!ready)throw Error('无法切换到默认工作区')
   }
-  await call('remove',{kind,key,expected:scope&&{mode:scope.mode,ids:scope.ids,archived:scope.archived}})
-  await refreshLibrary({removing:true,removedProject:kind==='project'?key:null})
+  await call('remove',{kind,key,keepHistory:scope?.keepHistory===true,expected:scope&&{mode:scope.mode,ids:scope.ids,archived:scope.archived}})
+  const regroup=kind==='project'&&(scope?.keepHistory||info.library.projectMeta[key]?.removedAt)
+  await refreshLibrary({removing:!regroup,removedProject:kind==='project'&&!regroup?key:null})
 }
 function manageLibrary(tab){
   chatOrganizer.reset()
@@ -322,9 +325,14 @@ function renderLibrary(navigating=false){
       const line=row('folder',projectName(folder)+' · '+summary,original?'未关联 · '+original:folder)
       if(original)action(line,'link','关联文件夹',()=>call('associate',folder))
       if(folder===info.root)line.append(el('span','default-workspace','默认工作区'))
-      else action(line,'trash-2','删除项目',async()=>{
-        if(await ask('removeProject',scope.name+'\n'+folder+'\n包含 '+summary))await moveToTrash('project',folder,scope)
-      })
+      else {
+        if(!original)action(line,'folder-minus','移除项目并保留会话',async()=>{
+          if(await ask('detachProject',scope.name+' · '+summary))await moveToTrash('project',folder,{...scope,keepHistory:true})
+        })
+        action(line,'trash-2','项目和会话移入回收站',async()=>{
+          if(await ask('removeProject',scope.name+'\n'+folder+'\n包含 '+summary))await moveToTrash('project',folder,scope)
+        })
+      }
     }
   }else{
     const sessions=chats.filter(c=>Boolean(c.archivedAt)===archived)

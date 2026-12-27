@@ -299,7 +299,7 @@ function dismissSidebarItems(chats,removedProject){
   // A removed project owns its whole subtree. Do not animate its rows twice
   // or insert an empty-project placeholder during the exit.
   const removed=removedProject && Array.from(by('project-groups').children)
-    .find(group=>group.querySelector('.project-sessions').dataset.folder===removedProject)
+    .find(group=>group.querySelector('.project-sessions')?.dataset.folder===removedProject)
   if(removed)targets.add(removed)
   const hidePins=!chats.some(c=>c.pinnedAt)
   for(const row of by('history-list').querySelectorAll('.recent-row:not([hidden])')){
@@ -482,8 +482,14 @@ function recent(change){
   const folders=info.library.folders.filter(folder=>folder!==info.root).sort((a,b)=>projectPin(b)-projectPin(a))
   const sessions=Map.groupBy(chats,c=>c.folder)
   groups.hidden=!folders.length
-  const items=folders.map(folder=>projectGroup(folder,sessions.get(folder)||[]))
-  const added=items[folders.indexOf(change?.createdProject)]
+  const removed=folders.filter(f=>info.library.projectMeta[f]?.removedAt)
+  const active=folders.filter(f=>!info.library.projectMeta[f]?.removedAt)
+  const items=active.map(folder=>projectGroup(folder,sessions.get(folder)||[]))
+  const added=items[active.indexOf(change?.createdProject)]
+  if(removed.length){
+    const heading=el('div','assistant-group-title','已移除项目 · '+removed.length)
+    items.push(heading,...removed.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
+  }
   const reveal=added&&!by('projects-fold').inert
   if(reveal&&animate)added.classList.add('session-motion')
   groups.replaceChildren(...items)

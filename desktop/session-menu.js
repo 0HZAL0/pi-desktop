@@ -116,7 +116,14 @@ function showSidebarMenu(event,row,{session,folder}){
     }),true)
     archive.disabled=!visibleChats().some(c=>c.folder===folder)
     menu.append(el('hr',''))
-    const remove=item('folder-minus','移除项目',()=>{
+    if(!info.library.projectMeta[folder]?.unlinked){
+      const detach=item('folder-minus','移除项目',()=>{
+        const scope={...projectScope(folder),keepHistory:true}
+        confirmAction(detach,'delete','移除',()=>moveToTrash('project',folder,scope),null,scope)
+      },true)
+      detach.setAttribute('aria-haspopup','dialog')
+    }
+    const remove=item('trash-2','项目和会话移入回收站',()=>{
       const scope=projectScope(folder)
       confirmAction(remove,'delete','移除',()=>moveToTrash('project',folder,scope),null,scope)
     },true)

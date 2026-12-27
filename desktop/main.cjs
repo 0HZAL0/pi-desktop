@@ -1951,10 +1951,22 @@ function createRuntime(win,initialId,deliver){
       if(!dest||!await pick(win,'project',{start:dest}))return
       if(group!==projects()||owner!==mode()||backups.locked())throw Error('项目已变化，请重试')
       portable?.check(dest)
-      if(existingFolder(dest)||!fs.statSync(dest).isDirectory())throw Error('请选择尚未关联的有效目录')
+      const same=existingFolder(dest)===folder
+      if(!fs.statSync(dest).isDirectory())throw Error('请选择有效目录')
+      if(same&&group.projectMeta[folder]?.removedAt){
+        const meta={...group.projectMeta[folder],folded:false}
+        delete meta.unlinked
+        delete meta.removedAt
+        saveProjects({projectMeta:{...group.projectMeta,[folder]:meta}})
+        for(const runtime of windows.values())if(runtime.uses({kind:'project',key:folder},owner))runtime.reset()
+        broadcast({type:'backup-imported',kind:'chat'})
+        return folder
+      }
+      if(existingFolder(dest))throw Error('请选择尚未关联的有效目录')
       const created=[],meta={...group.projectMeta}
       meta[dest]={...meta[folder]}
       delete meta[dest].unlinked
+      delete meta[dest].removedAt
       delete meta[folder]
       const before={...library}
       try{
@@ -2115,7 +2127,7 @@ function createRuntime(win,initialId,deliver){
         }
         if(folder===null){
           folder=slotFolder??group.lastFolder
-          if(!group.folders.includes(folder))folder=root
+          if(!group.folders.includes(folder)||group.projectMeta[folder]?.removedAt)folder=root
           if(folder!==root){
             try{if(!fs.statSync(folder).isDirectory())folder=root}
             catch{folder=root}

@@ -53,6 +53,7 @@ function ask(kind,detail,plan={}){
     revertFiles:['undo-2','恢复修改前的内容？','恢复前会校验当前文件，并保留反向检查点。不会撤销命令的网络请求、进程或其他系统副作用。','file-diff','本次操作','确认恢复'],
     clearUsage:['chart-column','清空使用统计？','所有请求统计将被永久删除，清空前的历史不会重新导入。聊天记录和项目文件会保留。','database','删除范围','清空统计','danger'],
     project:['folder-plus','信任并添加此项目？','查阅模式可读取文件，编程模式可读写文件和执行命令，<strong>权限不限于此文件夹</strong>。添加后，切换或恢复编程模式将不再询问。','folder-open','项目文件夹','信任并添加'],
+    detachProject:['folder-minus','移除项目并保留会话？','保留当前模式的全部历史和分支，重新关联后可继续。磁盘上的文件不受影响。','folder','项目及会话','移除项目','normal'],
     removeProject:['folder-minus','删除这个项目？','仅将当前模式下的项目和会话移到回收站，包含已归档的会话。<strong>不会删除磁盘上的项目文件。</strong>','folder','项目及会话','移到回收站','danger'],
     purge:['trash-2','永久删除？','所选记录、会话、收藏、队列及关联检查点将永久删除，<strong>无法撤销</strong>。项目源文件不受影响。','trash-2','删除内容','永久删除','danger'],
     retention:['clock-3','更改自动删除时间？','按移入回收站的时间计算，已到期的项目和会话将立即永久删除。','clock-3','即将清理','确认更改','danger'],
