@@ -225,8 +225,9 @@ smoke.check=async win=>{
       const original=JSON.stringify(entries),sent=wire.length
       await open()
       await open(owner)
-      await wait(()=>js("!!document.querySelector('.context-restore')"),'restore control')
-      await js("document.querySelector('.context-restore').click()")
+      const restoreButton="[...document.querySelectorAll('.context-restore')].find(b=>b.textContent.includes('从压缩前恢复到新分支'))"
+      await wait(()=>js('!!'+restoreButton),'restore control')
+      await js(restoreButton+'.click()')
       await wait(()=>js('chat.id!=='+JSON.stringify(owner)+'&&ready&&!opening'),'restored chat')
       const restored=await rows()
       assert.ok(restored.every(r=>!['compaction','context_edit'].includes(r.type)))

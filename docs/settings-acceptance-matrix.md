@@ -1,6 +1,6 @@
 # 设置和工作面板验收清单
 
-以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 556d661 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
+以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 1764058 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
 
 | 初评 | 组数 | 判定依据 |
 | --- | ---: | --- |
@@ -18,9 +18,13 @@
 
 前次应用代码 73e9873 已通过 682 项桌面单测、45 项电脑操作插件测试、Windows x64 未签名目录构建的 27 项冒烟检查，以及本地 HTTPS、MCP 和进程恢复测试。该结果不覆盖所有界面及外部服务。
 
-本轮新增 14 组实施与复验记录。相关编号为 05.5、06.4、06.5.2、06.5.4、06.5.5.1、06.6.1、06.6.2、06.7.1、06.7.2、06.8.1、06.8.2、06.8.3、08.7.2 和 08.7.3。测试环境使用独立配置及本地模型回环。桌面单测 692 项，电脑操作插件测试 45 项。Windows x64 未签名目录包通过 27 项冒烟检查及 4 项进程中断恢复测试。267 个应用与渲染文件同集成工作树逐字节一致。工作面板和设置的集成流程、四组标题栏尺寸、跨进程设置保存恢复、面板固定与草稿隔离已通过。
+1764058 新增或补强 03.2、03.3、03.4、11.5、15.3。Windows x64 目录包通过 27 项冒烟检查，268 个应用和渲染文件逐字节一致。桌面单测 699 项、电脑操作插件 45 项、进程中断恢复 4 条路径均通过。另测本地 HTTPS、MCP、浏览器同站限制与任务、附件选区及批次，五次独立启动检查 1.6.0 至 2.1.0 双配置迁移。未连接真实计费服务，未安装或发布。
+
+前轮新增 14 组实施与复验记录。相关编号为 05.5、06.4、06.5.2、06.5.4、06.5.5.1、06.6.1、06.6.2、06.7.1、06.7.2、06.8.1、06.8.2、06.8.3、08.7.2 和 08.7.3。测试环境使用独立配置及本地模型回环。桌面单测 692 项，电脑操作插件测试 45 项。Windows x64 未签名目录包通过 27 项冒烟检查及 4 项进程中断恢复测试。267 个应用与渲染文件同集成工作树逐字节一致。工作面板和设置的集成流程、四组标题栏尺寸、跨进程设置保存恢复、面板固定与草稿隔离已通过。
 
 [旧候选包记录](settings-release-review.md)和表内旧日志仅代表当时的构建。本轮在独立集成分支进行，未向远程仓库推送。
+
+2.1.0 本地未签名安装包已解包核对 26,858 个文件，模拟更新 1.6.0 → 2.1.0、2.1.0 → 2.1.1 通过。上下文连续性、恢复、工具摘要、窗口策略已分项通过，工具摘要出现过一次连接重置。详见[候选包记录](settings-redesign-progress.md#210-本地候选包)。
 
 ## 逐组核对
 
@@ -29,9 +33,9 @@
 | 01 | 通用设置与跨模式复制 | 已验收 | desktop/mode-settings.js compatible、desktop/settings.js transfer，output/implementation/mode-settings-workspace-rc.log、output/implementation/release-c8395a2f/unit.log 442–445 | 保留多窗口并发保存回归 |
 | 02 | 设置窗口导航 | 已验收 | desktop/settings.js open、draw，scripts/test-mode-settings.cjs 逐个打开四个范围的所有分类，output/implementation/mode-settings-workspace-rc.log 通过 | 窄屏布局另见 06.5.6.5 |
 | 03.1 | 共享服务与模式模型列表 | 待验收 | desktop/settings.js modelPage 按提供商批量显隐，desktop/mode-settings.js visible 排序，desktop/providers.cjs 共享连接 | 核对批量隐藏、全隐藏、拖动后重启与模式隔离 |
-| 03.2 | 服务预设与自定义连接 | 部分完成 | desktop/providers.js editProvider、chooseRemote 和测试连接，desktop/providers.cjs normalize | 协议与地址提示已接入，缺完整官方预设自动填充及高级项目归并 |
-| 03.3 | 模型能力匹配与覆盖 | 部分完成 | desktop/providers.js matchModel、rematch、reset，desktop/providers.cjs supportedLevels | 缺按提供商定义能力覆盖规则，逐项恢复和更新后覆盖保留需联测 |
-| 03.4 | 共享计费规则 | 部分完成 | desktop/providers.js priceEditor、desktop/prices.js、desktop/usage.cjs | 缺提供商级倍率、包月、免费与仅用量等完整计费策略及未知费用验收 |
+| 03.2 | 服务预设与自定义连接 | 部分完成 | desktop/providers.js、scripts/test-provider-billing.cjs | 实测 OpenAI、Anthropic、Gemini 预设及自定义切换。更换地址、协议或切换服务会清除本次输入的密钥。获取模型与手动添加保留。未向真实服务发送密钥。 |
+| 03.3 | 模型能力匹配与覆盖 | 部分完成 | desktop/providers.cjs、desktop/providers.js、desktop/providers.test.cjs | 提供商可覆盖上下文、输出、图片和思考档。模型手动值优先，单项可恢复。已测分层、混合上限、旧配置保护和撤除覆盖，仍需实机核对目录更新时多窗口同时修改。 |
+| 03.4 | 共享计费规则 | 部分完成 | desktop/prices.js、desktop/usage.cjs、desktop/totals.js、scripts/test-provider-billing.cjs | 六种规则、单模型优先、历史未知保护及 CSV 明细已覆盖。月费独立展示，不按请求分摊。真实账单核对待验。 |
 | 04.1 | 新会话模型与旧会话保留 | 已验收 | desktop/mode-settings.js select、desktop/main.cjs lastModelByMode，output/implementation/release-c8395a2f/unit.log 444、output/implementation/release-c8395a2f/packaged-app-test.log 模型记忆与备用恢复通过 | 继续保留模型停用时的重新选择用例 |
 | 04.2 | 模式默认思考强度 | 待验收 | desktop/settings.js modelPage、desktop/main.cjs sessionEffort 和 activateModel | 验证不同模型可用强度、既有会话独立恢复及助手优先级 |
 | 04.3 | 高级生成参数 | 部分完成 | desktop/settings.js modelPage、desktop/main.cjs generationFor、desktop/assistants.cjs generation | 温度、topP、回复上限已按模式提供，核查自定义请求头和特殊参数是否均归入服务高级设置 |
@@ -138,7 +142,7 @@
 | 09.14 | 会话多选与分组整理 | 待验收 | desktop/chat-organizer.js 和 desktop/chat-organizer.cjs 提供筛选、多选、分组拖动与批量操作，chat-organizer-allow.log 覆盖归档、恢复和导出选择。 | 验收不同项目或助手间移动时模型、记忆、知识库和分支归属保持不变。 |
 | 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | 需补 PDF、多分支 ZIP、选中消息导出、逐项内容预览与敏感清单。 |
 | 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 系统与内置选择器仍为两项，菜单内仍保留管理附件。分模式固定排序和实机多屏截图待核对。 |
-| 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | 本地回环已检查原始字节、批次和重发，真实提供商接收、费用和兼容性仍待验证。 |
+| 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | 1764058 再测 PDF 原始字节、混合选区、排队、重发及已发送快照。真实提供商接收、费用和兼容性仍待验证。 |
 | 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 缺少重启后按实际发送内容复用、跨范围授权查找、仅本会话和另存原件清理。 |
 | 10.5 | 项目跨模式可见性 | 部分完成 | desktop/main.cjs 的 projects、replaceGroup 使用 projectsByMode，desktop/library.js 以路径取得项目标题。 | 查阅和编程可选同目录，尚缺共享项目名、单一关联记录、三档可见性和双向打开。 |
 | 10.6 | 移除项目与历史保留 | 部分完成 | desktop/library.js、desktop/main.cjs、desktop/backup-chats.cjs、项目保留回归 | 已验证默认保留历史、离线分组、原目录重新关联和恢复点还原，另有整组回收入口。需核对搜索、导出与工作流引用。 |
@@ -146,7 +150,7 @@
 | 11.2 | 主备搜索与多源核对 | 部分完成 | desktop/studio.js 配置单一 SearXNG 接口，desktop/workflow-resources.cjs 的 options 可列出搜索和网页正文读取。 | 缺免配置搜索来源、主备来源授权与切换、多源核对选取、结果去重和分歧展示。 |
 | 11.3 | 会话浏览空间与身份 | 部分完成 | desktop/browser/host.cjs、desktop/browser/preferences.js、desktop/browser/spaces.cjs | 已按设置目标模式保存身份，隔离当前会话覆盖。还需验收按身份清理。 |
 | 11.4 | 网页引用与分级授权 | 部分完成 | desktop/browser/ask.js 支持区域标注截图，desktop/browser/preferences.js 有站点和身份规则，desktop/browser/host.cjs 控制交还及持久身份授权。 | 查阅目前缺少指定标签只读授予通道，整页截图引用及各类任务结束后的临时授权回收待逐项验证。 |
-| 11.5 | 后台批量下载 | 部分完成 | desktop/browser/center.js 按会话展示下载，支持定位、取消和单项重试，desktop/browser/files.cjs 登记文件引用。 | 缺清单确认、批量任务汇总、ZIP、多选回填和三档授权后续处理。 |
+| 11.5 | 后台批量下载 | 部分完成 | desktop/browser/download-batches.cjs、desktop/download-batches.test.cjs、scripts/test-download-batches.cjs | 已测核对清单、后台下载、文本预览、仅通知隔离、加入草稿、禁用工具和备用模型、失败重试、ZIP 及文件变化。当前仅支持同站直链、固定下载目录。查阅模式隐藏批量下载。任务列表在本窗口内保留。 |
 | 11.6 | 外部浏览器扩展 | 部分完成 | desktop/browser/center.js 与 desktop/browser/external.cjs 提供配对、逐标签授权和撤销、读取及逐次确认操作。 | 缺将外部选区、正文或链接一次性引用到草稿的完整入口。需补查阅按标签只读并实测 Chrome 与 Edge。 |
 | 12.1 | 电脑操作授权 | 部分完成 | desktop/main.cjs 的 prefsKey、enabled、computerLevel 和 desktop/computer-use.js 提供聊天与编程默认值、会话开关、观察、询问和完全访问。 | 查阅模式当前锁定电脑操作，未实现按次只读观察。还需核对自动操作的任务与应用边界。 |
 | 12.2 | 电脑视觉及隐私 | 部分完成 | desktop/computer-use.js 的视觉模式、辅助模型和 desktop/main.cjs 的 visionSetting、visionModels 支持控件、OCR 和自动选择。 | 缺发送前手动遮挡、多屏范围提示、按应用收紧和查阅单次识别。截图使用还依赖完全访问。 |
@@ -161,7 +165,7 @@
 | 14.4 | 安全重试、恢复与预算 | 待验收 | desktop/workflows.cjs 的 execute 限定派发前 EAGAIN、EBUSY 重试，按步骤计费，核对历史输出、预算、汇率和恢复状态。unit.log 有重启、预算和暂停测试。 | 补齐进程中断、工具已派发且结果不明、实际服务计费边界的一体化验证。 |
 | 15.1 | 主题、字体和三档密度 | 待验收 | desktop/settings.js 的 appearance、preview 和 desktop/settings.css 的 data-spacing、data-reading、data-code-theme 分离全局外观与模式阅读配置。 | 实测主题跟随系统、浅深分别切换、字体预览和恢复后的一致性，并核对不同密度下各工具栏和菜单。 |
 | 15.2 | 全局提醒与游戏模式 | 待验收 | desktop/reminders.js、desktop/reminders.cjs、desktop/navigation.js 和 desktop/workspace.js 提供游戏策略、声音、隐私和待授权标识。unit.log 有静音和退出汇总测试。 | 需验证真实全屏游戏与系统通知不抢焦点、不同模式和多窗口待授权提示。 |
-| 15.3 | 统一快捷键设置 | 部分完成 | desktop/settings.js 的 keySettings 支持搜索、组合键录入、清除和恢复，desktop/mode-settings.js 的 sendKey 分离发送规则。 | 当前仅 8 个通用命令。缺工具和编辑器完整映射、模板和面板跨作用域冲突检测及范围提示。 |
+| 15.3 | 统一快捷键设置 | 部分完成 | desktop/settings.js、desktop/slash-menu.js、scripts/test-key-bindings.cjs、scripts/test-single-file.cjs | 覆盖 19 项命令、各模式模板、冲突提示、编辑器查找及右侧面板。应用键位重置与模板分别管理。需继续验收非标准键盘及系统级快捷键占用。 |
 | 16.1 | 模式复制、重置与撤销 | 待验收 | desktop/settings.js 的 transfer、save 和 desktop/mode-settings.js 的 compatible 支持差异选择、跳过和撤销。mode-settings-review.log 有复制预览，unit.log 有兼容性验证。 | 需联测全选、分类、逐项与重置撤销的组合，核对多个窗口下已有会话模型、授权和源模式保持原样。 |
 | 16.2 | 加密迁移与换机 | 部分完成 | desktop/backups.js、desktop/backups.cjs 支持配置与聊天包、加密合并迁移、覆盖恢复点及重复会话处理。profiles.log 验证双配置迁移。 | 缺按项目精细筛选、导入逐项比较和换机向导的批量目录关联、失效模型替换、扩展依赖核对。 |
 | 16.3 | 偏好双向同步与加密资料 | 部分完成 | desktop/profile-sync.cjs、desktop/work-sync.cjs 和 desktop/workflows.js 支持偏好自动同步、冲突选择及加密资料手动同步。work-sync-allow.log 验证模板恢复。 | 敏感资料缺自动双向同步。跨设备冲突、保留两份和接收端重新启用工作流需实机验收。 |
