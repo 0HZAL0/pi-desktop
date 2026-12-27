@@ -874,14 +874,37 @@ function createAttachments(){
     }))
     d.showModal()
   }
+  const searchOnce=new Map()
+  const searchNames={inherit:'跟随模式',search:'本次搜索',skip:'本次不搜索',compare:'多源核对 · Bing 和 SearXNG'}
+  function chooseSearch(){
+    const id=chat.id,{d,body}=panel('联网搜索')
+    body.append(el('small','','只对下一条消息生效。发送搜索词前逐个确认来源。'))
+    for(const [key,name] of Object.entries(searchNames)){
+      const b=button((searchOnce.get(id)||'inherit')===key?'check':'globe',name,()=>{
+        if(chat.id!==id)return d.close()
+        if(key==='inherit')searchOnce.delete(id)
+        else searchOnce.set(id,key)
+        displayScope();d.close();input.focus()
+      })
+      body.append(row(b))
+    }
+    d.showModal()
+  }
   const retrieval=new Map()
   const scopeBar=el('div','retrieval-scope')
   scopeBar.hidden=true
   tray.before(scopeBar)
   function displayScope(){
     const selection=retrieval.get(chat?.id)
-    scopeBar.hidden=!selection
+    const search=searchOnce.get(chat?.id)
+    scopeBar.hidden=!selection&&!search
     scopeBar.replaceChildren()
+    if(search){
+      const restricted=selection?.only||preferencesUI.active().webPolicy==='off'
+      const reset=button('x','',()=>{searchOnce.delete(chat.id);displayScope()})
+      reset.ariaLabel='取消本次搜索设置'
+      scopeBar.append(button('globe',restricted?'本次不搜索':searchNames[search],chooseSearch),reset)
+    }
     if(!selection)return
     const count=selection.documents?.length?selection.documents.length+' 篇文档':selection.ids?.length+' 个库'
     const text=selection.skip?'本次不检索':(selection.only?'仅依据所选资料':'本次检索')+' · '+count
@@ -1357,6 +1380,8 @@ function createAttachments(){
     options.append(el('hr',''))
     item('at-sign','搜索引用内容',()=>references({key:'@',accepted:true}),'reference').append(el('kbd','','@'))
     item('library','从知识库引用',knowledge,'knowledge')
+    if(preferencesUI.active().webPolicy!=='off'&&!retrieval.get(chat.id)?.only)
+      item('globe','联网搜索',chooseSearch,'search')
     if(project())item('folder-code','引用项目内容',references,'project').append(el('kbd','','#'))
     if(files.length)item('files','管理附件',manage,'manage').append(el('kbd','',files.length+''))
     item('folder-open','内置文件选择器',async()=>{
@@ -1448,5 +1473,5 @@ function createAttachments(){
     terminal.set(id,text)
     if(terminal.size>8)terminal.delete(terminal.keys().next().value)
   }
-  return {retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  return {searchOnce,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }

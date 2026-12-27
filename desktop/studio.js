@@ -119,6 +119,7 @@ const studio=(()=>{
         panel.append(access)
         access.append(hint('当前授权范围 · '+(chat.mode?modes[chat.mode][0]+'模式':assistantTitle(chat.assistantId))+'　自动调用需逐次批准，默认只允许手动操作。'),toggle('允许模型请求已启用的工作工具',!!config.auto,value=>update('auto',{value})))
         if(key==='web'){
+          access.append(hint('对话搜索由各模式的「联网与浏览器」单独控制，不依赖上述开关。发送搜索词前仍需逐次批准。'))
           const search=field('SearXNG 搜索接口 · https://…/search',config.search)
           const q=field('输入关键词'),url=field('https://…')
           const searchBox=area('联网搜索',row(search,btn('check','保存',()=>update('search',{value:search.value.trim()}))))

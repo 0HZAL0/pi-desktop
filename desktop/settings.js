@@ -12,7 +12,7 @@ window.preferencesUI=(()=>{
     ['read','text','消息与阅读','density width follow reasoning log foldTools statsView statsWhen statModel statProvider statEffort statDuration statFirst speed tokens statIO statCache cost statTime statRetries'],
     ['code','code','代码与作品','syntax lineNumbers codeWrap codeFold codeTheme'],
     ['context','chart-pie','上下文与压缩','summaryModel compression threshold'],
-    ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link'],
+    ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link webPolicy webPrimary webFallback'],
     ['tools','blocks','工具与权限','quickTools']
   ]
   const common=()=>modeSettings.read(snapshot?.data,-1)
@@ -160,7 +160,7 @@ window.preferencesUI=(()=>{
     if(fn===manageUpdates)b.querySelector('em').id='update-summary'
     b.append(icon('chevron-right'));view.append(b)
   }
-  const labels={retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
+  const labels={webPolicy:'联网搜索',webPrimary:'主搜索来源',webFallback:'允许使用备用来源',retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
     defaultModel:'新会话模型',effort:'默认思考强度',order:'模型顺序',hidden:'隐藏的模型',fallback:'自动使用备用模型',fallbacks:'备用模型顺序',
     advanced:'高级生成参数',temperature:'温度',topP:'Top P',output:'单次回复上限',width:'内容宽度',density:'阅读密度',follow:'自动跟随',
     statsView:'回答统计',statsWhen:'显示时机',statModel:'模型',statProvider:'提供商',statEffort:'思考强度',statDuration:'用时',statFirst:'首字响应',statIO:'输入与输出 Token',statCache:'缓存读写',statTime:'完成时间',statRetries:'重试次数',
@@ -372,9 +372,14 @@ window.preferencesUI=(()=>{
         launch('memory','library','知识库与会话资料','管理当前打开的'+modes[chat.mode][0]+'会话关联的资料')
         break
       case 'web':
+        choice('webPolicy',[['off','关闭'],['manual','仅手动开启'],['explicit','明确要求时搜索'],['smart','智能按需搜索']],'影响对话的搜索工具。限定资料时不搜索，每次发送关键词前确认。','search')
+        if(prefs().webPolicy!=='off'){
+          choice('webPrimary',[['bing','Bing'],['custom','SearXNG']],'Bing 无需配置。自定义接口沿用当前助手或模式的工作工具设置。','globe')
+          toggle('webFallback','主来源不可用时，询问是否改用另一来源。','repeat')
+        }
         choice('link',['browser',['system','系统浏览器'],'ask'],'Ctrl + 单击临时反转打开方式。','external-link')
         jump('globe','内置浏览器','身份与网页任务的独立授权',()=>manageBrowserSettings(false,scope))
-        launch('web','search','联网搜索');break
+        launch('web','search','搜索接口与网页读取');break
       case 'tools':
         launch('mcp','blocks','MCP');launch('skills','sparkles','Skills')
         jump('puzzle','插件与电脑操作','查看插件权限与启用状态',pluginStore.open)
@@ -437,7 +442,8 @@ window.preferencesUI=(()=>{
     let next
     apply.className='primary'
     const names={side:'侧边聊天',file:'文件预览',log:'控制台',star:'收藏',memory:'记忆与知识库',context:'上下文'}
-    const fmt=(k,v)=>k==='retrieval'?({smart:'智能检索',manual:'仅手动',specified:'指定时'})[v]:k==='compression'&&v==='smart'?'智能提前压缩':k==='memoryWrite'?({manual:'仅手动保存',ask:'每次确认',explicit:'明确要求时记住',auto:'自动记忆'})[v]:Array.isArray(v)?v.map(m=>typeof m==='string'?names[m]||m:modelName(m)).join('、')||'无':
+    const fmt=(k,v)=>k==='webPolicy'?({manual:'仅手动开启',off:'关闭',explicit:'明确要求时搜索',smart:'智能按需搜索'})[v]:
+      k==='webPrimary'?(v==='custom'?'SearXNG':'Bing'):k==='retrieval'?({smart:'智能检索',manual:'仅手动',specified:'指定时'})[v]:k==='compression'&&v==='smart'?'智能提前压缩':k==='memoryWrite'?({manual:'仅手动保存',ask:'每次确认',explicit:'明确要求时记住',auto:'自动记忆'})[v]:Array.isArray(v)?v.map(m=>typeof m==='string'?names[m]||m:modelName(m)).join('、')||'无':
       v==null||v===''?'默认':typeof v==='object'?k==='shortcuts'?JSON.stringify(v):modelName(v):typeof v==='boolean'?v?'开启':'关闭':titles[v]||String(v)
     function check(parent,text,fn){
       const label=el('label',''),c=el('input','')

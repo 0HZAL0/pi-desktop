@@ -2,6 +2,7 @@
 const modeSettings=(()=>{
   const rules={
     send:['enter','ctrl'],during:['followUp','steering'],predict:false,restore:true,
+    webPolicy:['manual','off','explicit','smart'],webPrimary:['bing','custom'],webFallback:false,
     retrieval:['manual','specified','smart'],memoryWrite:['manual','ask','explicit','auto'],defaultModel:null,effort:['auto','off','low','medium','high','xhigh','max'],
     prediction:null,hidden:[],order:[],fallbacks:[],fallback:false,
     temperature:[0,2],topP:[0,1],output:[1,1000000],advanced:false,

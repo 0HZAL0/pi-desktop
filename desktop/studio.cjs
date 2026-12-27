@@ -232,7 +232,16 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
       throw Error('请先开启对应能力并检查请求内容')
     }
   }
-  async function invoke(input,confirm){
+  async function invoke(input,confirm,searchPlan,valid){
+    if(input.operation==='search'&&searchPlan!==undefined){
+      const c=owner(),custom=settings(c).search
+      return require('./web-search.cjs').search(searchPlan,input.argument,{
+        custom,confirm,check:()=>valid()&&owner()===c&&settings(c).search===custom,
+        request:test?async url=>({text:url.searchParams.get('format')==='rss'?
+          '<rss><channel><item><title>资料</title><link>https://example.org/design</link><description>布局</description></item></channel></rss>':
+          JSON.stringify({results:[{title:'资料',url:'https://example.org/design',content:'布局'}]})}):request
+      })
+    }
     const c=owner(),s=settings(c)
     const {operation,argument=''}=input
     if(!available().some(op=>op.split(' ')[0]===operation)||argument.length>16000)throw Error('未授权的能力或参数过长')

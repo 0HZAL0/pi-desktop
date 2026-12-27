@@ -25,6 +25,8 @@ smoke.check=async win=>{
       const [base]=(await run('get')).bases
       for(const title of ['指定记录 A123','其他记录 B456'])await run('attachment',{scope:base.scope,title,body:title+' 海拔高度'})
       const doc=(await run('get')).items.find(t=>t.title.includes('A123'))
+      await preferencesUI.save(0,{webPolicy:'smart'})
+      attachmentUI.searchOnce.set(chat.id,'compare')
       attachmentUI.retrieval.set(chat.id,{only:true,ids:[base.id],documents:[doc.id]})
       attachmentUI.displayScope()
       if(!document.querySelector('.retrieval-scope')?.textContent.includes('仅依据所选资料'))throw Error('缺少资料限定提示')

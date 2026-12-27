@@ -2585,6 +2585,7 @@ async function continueTask(point=pausedPoint){
   finally{continuing=false;update()}
 }
 async function dispatchDraft(action){
+  if(busy&&attachmentUI.searchOnce.has(chat?.id))return note('本次搜索设置需要单独发送，请等待回答结束或取消该设置后再排队')
   if(busy&&attachmentUI.retrieval.has(chat?.id))return note('请等待当前回答结束，或取消本次资料限定后再排队')
   if(window.piAsk?.pending().length){
     if(busy)return note('请等当前任务结束后再发送网页标注')
@@ -2720,11 +2721,16 @@ async function submit(replay,extra=[],instruction){
     if(replay?.forkRisk)request.forkRisk=true
     if(replay?.versionToken)request.versionToken=replay.versionToken
     if(!replay)request.freefallToken=freefallUI.take(owner)
+    request.searchOnce=replay?replay.searchOnce:attachmentUI.searchOnce.get(owner)
     request.retrieval=replay?replay.retrieval:attachmentUI.retrieval.get(owner)
     request.warmPrediction=features.enabled('predictions')
     if(!replay&&!request.freefallToken&&!request.annotationIds?.length)pendingSubmissions.set(owner,submission)
     const r=await call('prompt',request)
     if(submission.switching)await submission.switching
+    if(!replay||replay.searchOnce&&replay.searchOnce===attachmentUI.searchOnce.get(owner)&&draft===replay.message){
+      attachmentUI.searchOnce.delete(owner)
+      if(replay)attachmentUI.displayScope()
+    }
     if(!replay){personal.clear(draftId,draft);attachmentUI.retrieval.delete(owner);attachmentUI.displayScope()}
     if(submission.detached){
       if(r?.disposition==='handled')attachmentUI.recover(owner,false)
