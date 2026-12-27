@@ -2725,16 +2725,14 @@ async function submit(replay,extra=[],instruction){
     if(replay?.forkRisk)request.forkRisk=true
     if(replay?.versionToken)request.versionToken=replay.versionToken
     if(!replay)request.freefallToken=freefallUI.take(owner)
-    request.searchOnce=replay?replay.searchOnce:attachmentUI.searchOnce.get(owner)
+    request.searchChoice=replay?replay.searchChoice:attachmentUI.searchChoice(owner)
+    request.searchOnce=request.searchChoice?.key
     request.retrieval=replay?replay.retrieval:attachmentUI.retrieval.get(owner)
     request.warmPrediction=features.enabled('predictions')
     if(!replay&&!request.freefallToken&&!request.annotationIds?.length)pendingSubmissions.set(owner,submission)
     const r=await call('prompt',request)
     if(submission.switching)await submission.switching
-    if(!replay||replay.searchOnce&&replay.searchOnce===attachmentUI.searchOnce.get(owner)&&draft===replay.message){
-      attachmentUI.searchOnce.delete(owner)
-      if(replay)attachmentUI.displayScope()
-    }
+    attachmentUI.consumeSearch(owner,request.searchChoice)
     if(!replay){personal.clear(draftId,draft);attachmentUI.retrieval.delete(owner);attachmentUI.displayScope()}
     if(submission.detached){
       if(r?.disposition==='handled')attachmentUI.recover(owner,false)
@@ -2771,7 +2769,8 @@ async function submit(replay,extra=[],instruction){
     const unsaved=!originalTitle&&!info.library.chats.some(c=>c.id===owner)
     const budgetFailure=/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)
     const error=errorDisclosure(chatError(e,{local:budgetFailure?'PI_CONTEXT_LIMIT':'PI_SEND_FAILED'}))
-    if(request?.retrieval?.only)error.append(el('small','','请核对所选资料后从输入框重新发送。'))
+    if(request?.originals?.length)error.append(el('small','','请核对 PDF 原件后从输入框重新发送。'))
+    else if(request?.retrieval?.only)error.append(el('small','','请核对所选资料后从输入框重新发送。'))
     else if(request&&!request.freefallToken&&ready)error.append(continueButton(()=>{
       if(chat.id!==owner||!ready||submitting||busy||opening)return
       for(const n of optimistic)n.remove()

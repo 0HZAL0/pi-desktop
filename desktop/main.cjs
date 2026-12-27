@@ -752,6 +752,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     state.managed=managed
     state.paused=b.paused
     state.contextKey=!automated&&b.continuity?require('./context-rollout.cjs').fingerprint(fallback?state.target:activeModel,b):null
+    if(state.queueSearch)generation.queueSearch={webPolicy:state.searchPrefs.webPolicy}
     if(state.memory)generation.memory=state.memory
     const pendingCost=(extra??(limits.estimate(state.message)+(state.images?.length??0)*2048+(state.pdfCost??0)+16))+(state.memory?limits.estimate(state.memory):0)
     const systemCost=limits.estimate(system||'')+limits.estimate(b.nativeExtra||'')+limits.estimate(b.revisit||'')+
@@ -877,8 +878,8 @@ function createRuntime(win,initialId,deliver,sideLedger){
           if(retry){
             retry.attempts=0
             // The SDK retains the tool list for the queue. Never carry a one-shot grant into a new turn.
-            if(!retry.automated)retry.searchPlan=retry.searchPlan?
-              require('./web-search.cjs').plan(retry.searchPrefs,null,text,retry.selectedOnly):null
+            if(!retry.automated)retry.searchPlan=retry.queueSearch?
+              require('./web-search.cjs').plan(retry.searchPrefs,null,text,false):null
           }
         }
         send({type:'turn-start',timestamp:m.timestamp,queued:turnSeen?text:undefined})
@@ -2352,7 +2353,8 @@ function createRuntime(win,initialId,deliver,sideLedger){
           webSearch.plan(config,searchOnce,require('./ux-rules.js').split(message,attachmentLayout).question,selectedOnly)
         const backupsForTurn=config.fallback?config.fallbacks:
           library.modeSettings?.[mode()]?.fallback==null&&mode()===0&&generation.fallback?[generation.fallback]:[]
-        const state={selectedOnly,searchPlan,searchPrefs:config,pdfCost:pdfDelivery?.cost,freefall:freefallTurn,automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),primary:originalModel,switched:!!temporary,temporary:!!temporary,
+        const queueSearch=!automated&&!selectedOnly&&!webReport&&!freefallTurn&&['smart','explicit'].includes(config.webPolicy)
+        const state={selectedOnly,queueSearch,searchPlan,searchPrefs:config,pdfCost:pdfDelivery?.cost,freefall:freefallTurn,automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),primary:originalModel,switched:!!temporary,temporary:!!temporary,
           targets:retrieval?.downloadBatch||temporary||pdfDelivery||freefallTurn||automated||resume||webReport?[]:backupsForTurn.map(modelInfo).filter(m=>m&&!matches(activeModel,m))}
         const citations=[]
         if(automated&&retrieval?.ids?.length)

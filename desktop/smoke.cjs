@@ -1882,7 +1882,7 @@ exports.check=async win=>{
     await js("call('restore',info.library.trash[0].id).then(refreshLibrary)")
     await wait("$('.project-toggle span')?.textContent==='项目别名' && !!projectPin(info.library.folders[1]) && !visibleChats().length")
     await clickMode(1)
-    await wait("ready && chat.mode===1 && !info.library.chats.length && chat.folder.endsWith('desktop') && $('.project-toggle span').textContent==='桌面项目' && !projectPin(chat.folder)")
+    await wait("ready && chat.mode===1 && !info.library.chats.length && chat.folder.endsWith('desktop') && $('.project-toggle span').textContent==='项目别名' && !projectPin(chat.folder)")
     await js("input.value='review-only';submit()")
     await wait("!busy && visibleChats().length===1")
     const instructions=()=>lastRequest.messages.filter(m=>['system','developer'].includes(m.role)).map(m=>m.content)

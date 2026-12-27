@@ -874,7 +874,18 @@ function createAttachments(){
     }))
     d.showModal()
   }
-  const searchOnce=new Map()
+  const searchOnce=new Map(),searchRevision=new Map()
+  const searchChoice=id=>({key:searchOnce.get(id),revision:searchRevision.get(id)})
+  function setSearch(id,key){
+    if(key==='inherit'||!key){searchOnce.delete(id);searchRevision.delete(id)}
+    else {searchOnce.set(id,key);searchRevision.set(id,crypto.randomUUID())}
+  }
+  function consumeSearch(id,choice){
+    if(choice&&choice.key===searchOnce.get(id)&&choice.revision===searchRevision.get(id)){
+      setSearch(id,null)
+      if(id===chat?.id)displayScope()
+    }
+  }
   const searchNames={inherit:'跟随模式',search:'本次搜索',skip:'本次不搜索',compare:'多源核对 · Bing 和 SearXNG'}
   function chooseSearch(){
     const id=chat.id,{d,body}=panel('联网搜索')
@@ -882,8 +893,7 @@ function createAttachments(){
     for(const [key,name] of Object.entries(searchNames)){
       const b=button((searchOnce.get(id)||'inherit')===key?'check':'globe',name,()=>{
         if(chat.id!==id)return d.close()
-        if(key==='inherit')searchOnce.delete(id)
-        else searchOnce.set(id,key)
+        setSearch(id,key)
         displayScope();d.close();input.focus()
       })
       body.append(row(b))
@@ -901,7 +911,7 @@ function createAttachments(){
     scopeBar.replaceChildren()
     if(search){
       const restricted=selection?.only||preferencesUI.active().webPolicy==='off'
-      const reset=button('x','',()=>{searchOnce.delete(chat.id);displayScope()})
+      const reset=button('x','',()=>{setSearch(chat.id,null);displayScope()})
       reset.ariaLabel='取消本次搜索设置'
       scopeBar.append(button('globe',restricted?'本次不搜索':searchNames[search],chooseSearch),reset)
     }
@@ -1474,5 +1484,5 @@ function createAttachments(){
     terminal.set(id,text)
     if(terminal.size>8)terminal.delete(terminal.keys().next().value)
   }
-  return {searchOnce,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  return {searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }

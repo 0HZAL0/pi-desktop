@@ -1,6 +1,7 @@
 import {providerConfig} from './provider-runtime.mjs'
 import providerHeaders from './provider-headers.cjs'
 // Receive credentials once over the private IPC pipe, outside CLI args and tool environments.
+import webSearch from './web-search.cjs'
 import workflowOps from './workflow-resources.cjs'
 import workflowProject from './workflow-project.cjs'
 import summaryRoute from './summary-route.cjs'
@@ -42,7 +43,7 @@ export default async function(pi){
     keys:Type.Optional(Type.String()),path:Type.Optional(Type.String()),query:Type.Optional(Type.String()),text:Type.Optional(Type.String())
   },{additionalProperties:false})
   const {freefallTool}=await import('./freefall-tool.mjs')
-  let services=[]
+  let services=[],seenQuestion=false
   const requests=new Map()
   browser.register(pi,Type,requests,()=>generation.budget)
   pi.registerTool({
@@ -115,6 +116,7 @@ export default async function(pi){
     defaultActive:false,
     parameters:Type.Object({operation:Type.String(),argument:Type.Optional(Type.String())}),
     async execute(id,input){
+      if(!services.length)throw Error('本轮未启用工作工具')
       if(input.operation==='list')return {content:[{type:'text',text:services.join('\n')}],details:{}}
       if(!process.connected)throw Error('桌面端连接不可用')
       const result=await new Promise((resolve,reject)=>{
@@ -189,6 +191,16 @@ export default async function(pi){
   pi.on('message_end',({message})=>{
     updates.record(message)
     if(message.role!=='user')return
+    if(visible(message)){
+      if(seenQuestion&&(generation.queueSearch||services.includes('search'))&&!generation.budget?.automated){
+        const plan=generation.queueSearch&&webSearch.plan(generation.queueSearch,null,attachments.text(message),false)
+        services=services.filter(s=>s!=='search')
+        if(plan)services.push('search')
+        generation.memory=plan?webSearch.guidance(plan)+'\n':undefined
+        memoryAnchor=undefined
+      }
+      seenQuestion=true
+    }
     if(pdfDelivery?.sent)pdfDelivery=undefined
     const pending=attachmentRecord
     attachmentRecord=undefined
@@ -383,6 +395,14 @@ export default async function(pi){
     const api=ctx.model?.api
     const gemini=api?.startsWith('google-')
     const target=gemini?(payload.config??={}):payload
+    if(!services.length&&Array.isArray(target.tools)&&target.tools.some(t=>
+      (t.function?.name??t.name)==='desktop_resource'||t.functionDeclarations?.some(d=>d.name==='desktop_resource'))){
+      const keep=t=>(t.function?.name??t.name)!=='desktop_resource'
+      target.tools=target.tools.map(t=>Array.isArray(t.functionDeclarations)?
+        {...t,functionDeclarations:t.functionDeclarations.filter(keep)}:t)
+        .filter(t=>keep(t)&&t.functionDeclarations?.length!==0)
+      if(!target.tools.length){delete target.tools;delete target.tool_choice;delete target.toolConfig}
+    }
     if(generation.topK!=null)target[gemini?'topK':'top_k']=generation.topK
     if(generation.stop)target[gemini?'stopSequences':api==='anthropic-messages'?'stop_sequences':'stop']=generation.stop
     for(const k of ['frequency','presence'])if(generation[k]!=null)target[k+(gemini?'Penalty':'_penalty')]=generation[k]
@@ -445,16 +465,20 @@ export default async function(pi){
     }
     if(type==='resources'||type==='generation')restoreTools()
     if(type==='resources'){
-      const active=pi.getActiveTools()
-      if(!!next.length!==active.includes('desktop_resource'))
-        pi.setActiveTools(next.length?[...active,'desktop_resource']:active.filter(t=>t!=='desktop_resource'))
       services=next
     }
     else if(type==='generation'){
       budgetError=undefined
       if(!next.memory||next.budget?.runId!==generation.budget?.runId)memoryAnchor=undefined
       if(next.budget?.runId!==generation.budget?.runId)pdfDelivery=undefined
+      if(next.budget?.runId!==generation.budget?.runId)seenQuestion=false
       generation=next
+      const resourceTools=pi.getActiveTools()
+      // The agent snapshots tools before processing follow-ups. Keep the handler
+      // registered and expose its schema only for turns with enabled services.
+      const enabled=!!services.length||!!generation.queueSearch
+      if(enabled!==resourceTools.includes('desktop_resource'))
+        pi.setActiveTools(enabled?[...resourceTools,'desktop_resource']:resourceTools.filter(t=>t!=='desktop_resource'))
       const registered=pi.getActiveTools()
       if(registered.includes('freefall'))pi.setActiveTools(registered.filter(t=>t!=='freefall'))
       const active=pi.getActiveTools()
