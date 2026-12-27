@@ -389,10 +389,32 @@ function start(node){
  const navigate=value=>{if(selected&&value)window.piNavigate(value)}
  q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)navigate(q.value.trim())}
 }
+function sideKey(owner,anchor){
+ return anchor?favoritesUI.version(owner+'|'+anchor.entryId,anchor.text):owner
+}
 function sidePage(node,owner,initial){
- let data=sideChats.get(owner)
- if(!data){data={history:[],draft:'',running:false};sideChats.set(owner,data)}
- if(initial)data.draft=[data.draft,initial].filter(Boolean).join('\n')
+ const anchor=initial?.anchor,key=sideKey(owner,anchor),text=initial?.text??initial
+ let data=sideChats.get(key)
+ if(!data){data={owner,anchor,history:[],draft:'',running:false};sideChats.set(key,data)}
+ if(text)data.draft=[data.draft,text].filter(Boolean).join('\n')
+ const scope=el('input',''),hint=el('label',''),branch=button('git-branch','转为分支')
+ scope.type='checkbox';scope.checked=!!data.include
+ scope.onchange=()=>{data.include=scope.checked}
+ hint.append(scope,'带入截至来源消息的对话')
+ hint.title='本次带入当前分支可容纳的文字，不带入之后的消息和附件原件'
+ branch.onclick=async()=>{
+   if(owner!==chat.id||busy||data.running||submitting||opening||!chat.title)return note('请等待主会话和旁问空闲')
+   branch.disabled=true
+   try{
+     const tokens=data.history.filter(t=>t.role==='reply').map(t=>t.token)
+     const {id}=await call('messageBranch',{id:owner,action:'side-branch',entryId:data.anchor?.entryId,anchor:data.anchor,tokens})
+     if(chat.id===owner)await openChat(id,0,info.root,false,true,{navigate:true})
+   }catch(e){data.error=providerError(e)}
+   finally{draw()}
+ }
+ const tools=box('work-line',hint,branch)
+ data.syncSource=()=>{hint.hidden=!data.anchor;scope.checked=!!data.include}
+ data.syncSource()
  const log=box('side-log'),field=el('textarea','side-text'),send=button('arrow-up','发送')
  field.placeholder='在侧边聊天中提问…';field.value=data.draft
  field.oninput=()=>data.draft=field.value
@@ -408,6 +430,8 @@ function sidePage(node,owner,initial){
  }
  log.onscroll=track
  const draw=()=>{
+   branch.disabled=data.running||!data.history.some(t=>t.role==='reply')||!chat.title
+   scope.disabled=data.running
    const selection=getSelection()
    const follow=!paused&&preferencesUI.active().follow!=='never'&&log.scrollHeight-log.clientHeight-log.scrollTop<24&&!(selection&&!selection.isCollapsed&&log.contains(selection.anchorNode))
    log.querySelector('.side-error')?.remove()
@@ -421,7 +445,9 @@ function sidePage(node,owner,initial){
      log.append(p)
      if(m.role==='reply')log.append(button('quote','引用到主对话',()=>{
        if(owner!==chat.id)return
-       input.value=[input.value,m.text].filter(Boolean).join('\n');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()
+       const selection=getSelection()
+       const part=selection&&p.contains(selection.anchorNode)&&p.contains(selection.focusNode)&&selection.toString().trim()
+       input.value=[input.value,part||m.text].filter(Boolean).join('\n');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()
      }))
    }
    if(data.error)log.append(el('p','work-muted side-error',data.error))
@@ -436,13 +462,14 @@ function sidePage(node,owner,initial){
    const text=field.value.trim(),message=[...data.history.map(m=>(m.role==='reply'?'助手':'用户')+'：'+m.text),'用户：'+text].join('\n\n')
    data.running=true;data.error='';data.history.push({role:'user',text});field.value=data.draft='';draw()
    try{
-     const answer=await call('sideRequest',{id:owner,kind:'btw',message,images:[],attachments:[],isolated:true})
-     data.history.push({role:'reply',text:answer})
+     const answer=await call('sideRequest',{id:owner,kind:'btw',message,images:[],attachments:[],isolated:true,
+       sideQuestion:text,sourceAnchor:data.anchor,includeSource:!!data.include})
+     data.history.push({role:'reply',text:answer.reply,token:answer.token})
    }catch(e){data.error=providerError(e);data.history.pop();data.draft=[text,data.draft].filter(Boolean).join('\n');if(data.field)data.field.value=data.draft}
    finally{data.running=false;data.draw?.()}
  }
  field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!data.running){e.preventDefault();send.click()}}
- data.field=field;node.append(log,jump,box('side-compose',field,send));draw()
+ data.field=field;node.append(tools,log,jump,box('side-compose',field,send));draw()
 }
 async function filePage(node,owner,name){
  const api=(op,args)=>call('workbench',{op,id:owner,...args})
@@ -511,14 +538,15 @@ function launch(kind,data){
  if(kind==='context')return setOverview('context')
  if(kind==='memory')return studio.open('memory')
  if(!blank(selected))return
- const previous=[...tabPages].find(([id,p])=>p.kind===kind&&p.owner===chat.id&&id!==selected.id)
+ const previous=[...tabPages].find(([id,p])=>p.kind===kind&&p.owner===chat.id&&id!==selected.id&&
+   (kind!=='side'||p.sideKey===sideKey(chat.id,data?.anchor)))
  if(previous&&!data)return openWeb('show',{id:previous[0]})
  const node=box('local-page')
  node.dataset.kind=kind
  const entry={owner:chat.id,kind,node}
  tabPages.set(selected.id,entry)
  const error=e=>node.append(el('p','work-muted',providerError(e)))
- if(kind==='side')sidePage(node,chat.id,data)
+ if(kind==='side'){entry.sideKey=sideKey(chat.id,data?.anchor);sidePage(node,chat.id,data)}
  if(kind==='file')filePage(node,chat.id,data).catch(error)
  if(kind==='star')favorites(node).catch(error)
  if(kind==='log'){
@@ -570,6 +598,7 @@ let queuedTool,activeOwner,workspacePinned=false
 
 window.pi.listen(e=>{
  if(e.type!=='workspace-forgotten')return
+ for(const [key,data] of sideChats)if(data.owner===e.owner)sideChats.delete(key)
  const pages=pagesByOwner.get(e.owner)
  if(!pages)return
  for(const page of pages.values())page.dispose?.()
@@ -675,17 +704,18 @@ function syncAttachments(){
  if(!chat||chat.id!==activeOwner||web.space!==chat.id)return
  for(const entry of tabPages.values())if(entry.draft&&!files.includes(entry.previewKey))entry.close()
 }
-function side(text){
+function side(text,anchor){
+ const key=sideKey(chat.id,anchor)
  if(workspacePinned&&web.space!==chat.id)pin.click()
  setOverview('')
- const existing=[...tabPages].find(([,p])=>p.owner===chat?.id&&p.kind==='side')
+ const existing=[...tabPages].find(([,p])=>p.owner===chat?.id&&p.kind==='side'&&p.sideKey===key)
  if(existing){
-   const data=sideChats.get(chat.id)
+   const data=sideChats.get(key)
    data.draft=[data.draft,text].filter(Boolean).join('\n')
    data.field.value=data.draft
    return openWeb('show',{id:existing[0]})
  }
- queuedTool={kind:'side',data:text,owner:chat.id}
+ queuedTool={kind:'side',data:{text,anchor},owner:chat.id}
  return openWeb('new',{persistent:true}).catch(e=>{queuedTool=null;fail(e)})
 }
 function url(value,background=false){

@@ -2097,7 +2097,11 @@ function messageActions(n,m,text){
       }
       input.focus()
     })
-    add('messages-square','在侧边聊天中打开',()=>window.piWorkspace.side(excerpt()))
+    if(m.entryId)n.sideAnchor={entryId:m.entryId,role:m.role,timestamp:m.timestamp,text:n.authored??text}
+    add('messages-square','在侧边聊天中打开',()=>{
+      const chosen=excerpt(),body=n.authored??text
+      return window.piWorkspace.side(user&&chosen===text?body:chosen,n.sideAnchor)
+    })
     if(m.entryId&&(!user||n.authored?.trim()))add('pin','压缩时保留原文',()=>{
       const selected=excerpt()
       window.piWorkspace.preserve(m.entryId,user&&selected===text?n.authored:selected)

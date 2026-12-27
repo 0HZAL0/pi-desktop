@@ -38,7 +38,7 @@ const contentTools=(()=>{
     action('file-code-2','复制 Markdown',()=>copy([fence+language,text,fence].join('\n')))
     action('scroll-text','套用提示词模板',()=>slashMenu.library(chat.mode,part||text))
     action('quote','引用到输入框',()=>quote(part||text))
-    action('messages-square','在侧边聊天中打开',()=>piWorkspace.side(part||text))
+    action('messages-square','在侧边聊天中打开',()=>piWorkspace.side(part||text,pre.closest('[data-message-key]')?.sideAnchor))
     const nums=pre.closest('.code-body')
     action('list-ordered','切换此块行号',()=>{
       nums.dataset.numberOverride='true'

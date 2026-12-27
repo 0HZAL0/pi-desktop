@@ -158,6 +158,7 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     record(c,{provider,model,usage,timestamp},{operationId,provisional:true},'compaction')
   }
   function record(c,m,timing={},kind='assistant',items){
+    if(m.desktopSideCopy===true&&m.usage?.totalTokens===0)return // Billed on the original side request.
     const t=number(m.timestamp)??Date.parse(m.timestamp)
     if(!Number.isFinite(t)||t<=since)return
     const counts=usageCounts(m)

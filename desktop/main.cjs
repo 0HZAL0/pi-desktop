@@ -266,7 +266,7 @@ function invalidatePredictions(id){
   for(const runtime of windows.values())runtime.cancelPrediction(id)
   broadcast({type:'prediction-clear',chatId:id})
 }
-function createRuntime(win,initialId,deliver){
+function createRuntime(win,initialId,deliver,sideLedger){
   const prediction=predictions.scheduler()
   let piSessionId
   const browser=require('./browser/host.cjs').host(win)
@@ -1247,6 +1247,7 @@ function createRuntime(win,initialId,deliver){
       pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
   let workPlan,workExpiry,workAck
   function clearWorkPlan(){workPlan=null;clearTimeout(workExpiry)}
+  const sideHistory=require('./side-history.cjs')
   let syncPlan,sideJob,cuJob,freefallTurn,profilePlan,lastSyncNotice
   const profileSync=require('./profile-sync.cjs')
   function syncProfiles(dir,scope,options){
@@ -1485,7 +1486,7 @@ function createRuntime(win,initialId,deliver){
       })
     },
     cancelSide(id){if(current?.id===id)sideJob?.abort()},
-    async sideRequest({id,kind,message,images,attachments,isolated=false}){
+    async sideRequest({id,kind,message,images,attachments,isolated=false,sourceAnchor,includeSource,sideQuestion}){
       const owner=current,target=activeModel,sessionId=piSessionId
       if(!owner||owner.id!==id||!target||stale||unlinked(owner.folder))throw Error('请重新打开会话并选择模型')
       if(sideJob)throw Error('请等待当前独立请求结束')
@@ -1498,10 +1499,16 @@ function createRuntime(win,initialId,deliver){
         if(local&&!custom)throw Error('模型不可用')
         job.signal.throwIfAborted()
         if(current!==owner||activeModel!==target)throw Error('会话或模型已变化')
-        const history=owner.title&&!isolated?historyBackup.offlineMessages(data,owner):[]
-        return await require('./side-request.cjs').run({kind,message,images,attachments,model:target,history,
+        const history=includeSource&&sourceAnchor&&kind==='btw'?sideHistory.through(counters.entriesFor(data,owner),sourceAnchor):
+          owner.title&&!isolated?historyBackup.offlineMessages(data,owner):[]
+        if(kind==='btw'&&isolated&&sideQuestion&&!message.endsWith('用户：'+sideQuestion))throw Error('旁问内容不一致')
+        const reply=await require('./side-request.cjs').run({kind,message,images,attachments,model:target,history,
           budget,headers,sessionId,custom,env:environment(owner),test,signal:job.signal,
           record:metrics=>{try{ledger.record(owner,metrics,{},kind)}catch{send({type:'meter-error'})}}})
+        if(kind==='btw'&&isolated&&sideQuestion){
+          return sideLedger.remember(owner.id,sideQuestion,reply,target,sourceAnchor)
+        }
+        return reply
       }finally{sideJob=null}
     },
     setGoal({id,text}){
@@ -2664,7 +2671,8 @@ function createRuntime(win,initialId,deliver){
       if(switchingVersions.has(id)||[...windows.values()].some(r=>r.writing(id)))throw Error('请等待回复完成后再创建分支')
       let snapshot,branchTitle=entry.title
       const fork=operation?.fork&&(operation.action==='edit'&&operation.role==='user'||operation.action==='retry'&&operation.role==='assistant')
-      if(operation&&!fork&&!['branch','restore-context'].includes(operation.action))throw Error('请使用当前会话的消息操作')
+      const side=operation?.action==='side-branch'
+      if(operation&&!fork&&!side&&!['branch','restore-context'].includes(operation.action))throw Error('请使用当前会话的消息操作')
       if(operation){
         if(current?.id!==id||stale||unlinked(entry.folder))throw Error('请重新打开已关联的会话')
         const entries=historyBackup.transcript(data,entry)
@@ -2676,8 +2684,16 @@ function createRuntime(win,initialId,deliver){
           if(plan.risk&&!operation.confirmed)return {confirm:true}
           snapshot.replay.forkReplay=true
           snapshot.replay.forkRisk=plan.risk
+        }else if(side){
+          if(sideJob||journal.busy(id))throw Error('请等待旁问或主会话空闲')
+          if(operation.entryId){
+            if(operation.anchor?.entryId!==operation.entryId)throw Error('来源消息不一致')
+            sideHistory.through(counters.entriesFor(data,entry),operation.anchor)
+          }
+          snapshot=sideLedger.branch(id,operation.tokens,operation.anchor)
+          branchTitle=entry.title.slice(0,106)+' · 旁问'
         }else snapshot=require('./message-branch.cjs')(entries,operation)
-        if(entries.some(versions.marker)){
+        if(!side&&entries.some(versions.marker)){
           snapshot.entries=versions.selected(snapshot.entries,entry.fallbacks,entries)
           branchTitle=versions.readingTitle(entry,entries,snapshot.entries)
         }
@@ -2696,13 +2712,13 @@ function createRuntime(win,initialId,deliver){
         assistantId:entry.assistantId,assistantHistory:entry.assistantHistory,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,sessionSampling:entry.sessionSampling,
         quickWindows:entry.quickWindows,sessionPermission:entry.sessionPermission,
         titleSource:entry.titleSource,title:branchTitle.slice(0,115)+(operation?.action==='restore-context'?' · 压缩前':' · 分支')}
-      if(fork){
+      if(fork||side){
         const fresh={folder:branch.folder,mode:branch.mode}
         edits.inheritPolicy(fresh)
         branch.sessionPermission=fresh.sessionPermission
       }
-      if(entry.fallbacks)branch.fallbacks={...entry.fallbacks}
-      if(entry.interruptions){
+      if(!side&&entry.fallbacks)branch.fallbacks={...entry.fallbacks}
+      if(!side&&entry.interruptions){
         const ids=snapshot&&new Set(snapshot.entries.map(e=>e.id))
         branch.interruptions=Object.fromEntries(Object.entries(entry.interruptions).filter(([key])=>!ids||ids.has(key)))
         if(branch.interruptions[operation?.entryId]?.paused||!snapshot&&entry.paused)branch.paused=true
@@ -2886,7 +2902,8 @@ async function createWindow(initialId){
   win.webContents.on('will-frame-navigate',e=>{
     if(!e.isMainFrame&&(!frames.has(e.url)||e.initiator?.parent))e.preventDefault()
   })
-  const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver),{
+  const sideLedger=require('./side-history.cjs').ledger()
+  const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver,sideLedger),{
     initialId,library,save,root,identity:portable?.identity,ledger,scheduler,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
     emit:event=>{if(!win.isDestroyed())win.webContents.send('pi-event',event)}
   })
