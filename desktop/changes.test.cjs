@@ -103,3 +103,57 @@ test('workbench respects read-only, file conflicts and checkpoint restore',async
   m.revert(c,m.list(c)[0].id)
   assert.equal(fs.readFileSync(file,'utf8'),'start')
 })
+
+test('旧版完全访问需要重新确认跨目录权限，且只向同项目新会话继承',async t=>{
+  const {manager:m,chat:c,events}=setup(t)
+  const action={id:'scope',name:'write',input:{path:'../outside.txt',content:'x'}}
+  m.setPolicy(c,'full')
+  await assert.rejects(m.authorize(c,action),/项目目录外/)
+  m.setPolicy(c,'full',true)
+  assert.equal(await m.authorize(c,action),true)
+  assert.equal(events.at(-1).type,'checkpoint-unavailable')
+  m.finish('scope')
+  const next={id:'new',folder:c.folder,mode:2}
+  m.inheritPolicy(next)
+  assert.equal(next.sessionPermission.crossDirectory,true)
+  m.setPolicy(c,'read')
+  await assert.rejects(m.authorize(c,action),/只读/)
+})
+
+test('工作流独立确认，普通完全访问保持原范围，历史重试仅允许单次审批',async t=>{
+  const {manager:m,chat:c,events}=setup(t)
+  m.setPolicy(c,'full',true)
+  const action={id:'one',name:'write',input:{path:'inside.txt',content:'x'}}
+  for(const workflow of [true,false]){
+    const job=m.authorize(c,action,false,!workflow,workflow)
+    assert.equal(events.at(-1).workflow,workflow)
+    assert.equal(events.at(-1).recheck,!workflow)
+    m.answer({id:action.id,choice:'session'})
+    await assert.rejects(job,/未授权/)
+  }
+  await assert.rejects(m.authorize(c,{...action,input:{path:'../outside.txt'}},false,false,true),/项目目录外/)
+  const retry=m.authorize(c,{...action,input:{path:'../outside.txt',content:'new'}},false,true)
+  assert.equal(events.at(-1).path,'../outside.txt')
+  assert.equal(events.at(-1).untracked,true)
+  m.answer({id:action.id,choice:'deny'})
+  await assert.rejects(retry,/未授权/)
+  assert.equal(await m.authorize(c,action),true)
+  m.finish(action.id)
+})
+
+test('降权立即停用相关计划，恢复项目权限不会恢复旧工作流的授权',t=>{
+  const {manager:m,library,chat:c}=setup(t)
+  const step={folder:c.folder,tools:'full',mode:2}
+  const projects=require('./workflow-project.cjs')
+  library.projectsByMode={2:{folders:[c.folder],projectMeta:{}}}
+  const root=path.dirname(c.folder)
+  m.setPolicy(c,'full',true)
+  projects.check(library,root,step,true)
+  library.workflows=[{enabled:true,steps:[step]},{enabled:true,steps:[{...step,tools:'edit'}]}]
+  m.setPolicy(c,'read')
+  assert.deepEqual(library.workflows.map(t=>t.enabled),[false,true])
+  m.setPolicy(c,'full',true)
+  assert.throws(()=>projects.check(library,root,step),/撤销/)
+  projects.check(library,root,step,true)
+  assert.doesNotThrow(()=>projects.check(library,root,step))
+})

@@ -1,11 +1,11 @@
 // Extended configuration is always inside the password-protected backup.
-const {validate}=require('./workflows.cjs')
+const {validate,pending}=require('./workflows.cjs')
 const {endpoint,github}=require('./studio.cjs')
 const {localSpec}=require('./mcp-local.cjs')
 const uuid=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)
 function check(condition){if(!condition)throw Error('工作资料格式无效')}
 function snapshot({library:l,storage},restore){
-  const data=structuredClone({notes:l.notes||[],workflows:l.workflows||[],resources:l.resources||{},
+  const data=structuredClone({knowledgeBases:l.knowledgeBases||[],notes:l.notes||[],workflows:l.workflows||[],resources:l.resources||{},
     generation:l.generation||{},systemPrompts:l.systemPrompts||require('./system-prompts.cjs').defaults})
   if(restore){data.portable=l.portable;return data}
   const unpack=encoded=>storage.decryptString(Buffer.from(encoded,'base64'))
@@ -19,7 +19,14 @@ function snapshot({library:l,storage},restore){
 function prepare(ctx,next,raw,{overwrite,restore},plan){
   const data=structuredClone(raw)
   if(restore){
-    for(const k of ['notes','generation','resources','systemPrompts','workflows'])next[k]=data[k]
+    if(ctx.library.executions?.some(pending))throw Error('请先处理待恢复的工作流，再恢复配置')
+    for(const t of data.workflows||[]){
+      t.enabled=false
+      for(const s of t.steps)if(s.tools==='full')s.tools='command'
+    }
+    next.documentSources=[]
+    next.documentPolicies={}
+    for(const k of ['knowledgeBases','notes','generation','resources','systemPrompts','workflows'])next[k]=data[k]
     if(ctx.portable&&data.portable?.id!==ctx.library.portable?.id){
       for(const task of next.workflows)task.enabled=false
       if(data.portable)ctx.portable.restoreNotes?.(next.notes,data.portable)
@@ -39,10 +46,27 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
   }
   const prompts=require('./system-prompts.cjs').validate(data.systemPrompts)
   if(overwrite||!next.systemPrompts)next.systemPrompts=prompts
+  for(const b of data.knowledgeBases||[]){
+    check(uuid(b.id)&&typeof b.name==='string'&&b.name.length<=80&&Array.isArray(b.links)&&b.links.every(l=>typeof l==='string'&&/^(mode:[012]$|assistant:|project:[12]:)/.test(l)))
+    b.links=b.links.map(l=>{
+      const m=/^project:([12]):(.+)$/s.exec(l)
+      if(!m)return l
+      const g=next.projectsByMode[m[1]]
+      const folder=g.folders.find(f=>g.projectMeta[f]?.unlinked===m[2])
+      return folder?'project:'+m[1]+':'+folder:l
+    })
+  }
+  if(overwrite)next.documentPolicies={}
+  if(overwrite&&next.documentSources)next.documentSources=next.documentSources.map(s=>({...s,auto:false,includeNew:false}))
+  next.knowledgeBases=rows(next.knowledgeBases,data.knowledgeBases||[])
   for(const n of data.notes){
     if(n.scope==='assistant:undefined')n.scope='assistant:'
     check(typeof n.body==='string'&&n.body.length<=200000&&typeof n.title==='string'&&
-      /^(global$|project:[12]:.|assistant:)/.test(n.scope))
+      (/^(global$|mode:[012]$|project:[12]:.|assistant:)/.test(n.scope)||n.doc&&next.knowledgeBases.some(b=>'kb:'+b.id===n.scope)))
+    if(n.revisions!=null)check(Array.isArray(n.revisions)&&n.revisions.every(r=>typeof r?.title==='string'&&typeof r.body==='string'&&r.body.length<=200000&&Number.isFinite(r.at)))
+    if(n.tags!=null)n.tags=require('./memory-admin.cjs').tags(n.tags)
+    for(const r of n.revisions||[])if(r.sections!=null)check(Array.isArray(r.sections)&&r.sections.every(s=>Array.isArray(s)&&s.length===2&&s.every(t=>typeof t==='string'))&&r.sections.map(s=>s[1]).join('\n')===r.body)
+    if(n.deletedAt!=null)check(Number.isFinite(n.deletedAt))
     if(n.sections)check(n.sections.every(s=>Array.isArray(s)&&s.length===2&&s.every(t=>typeof t==='string')))
     const match=/^project:([12]):(.+)$/s.exec(n.scope)
     if(match){
@@ -51,11 +75,14 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
       if(f)n.scope='project:'+match[1]+':'+f
     }
   }
-  next.notes=require('./memory.cjs').checked(rows(next.notes,data.notes))
+  next.notes=require('./document-retention.cjs').withinQuota(next,require('./memory.cjs').checked(rows(next.notes,data.notes)))
   const tasks=data.workflows.map(t=>{
-    if(ctx.library.executions?.some(r=>r.taskId===t.id&&r.pending))throw Error('请先处理待恢复的工作流')
+    if(ctx.library.executions?.some(r=>r.taskId===t.id&&pending(r)))throw Error('请先处理待恢复的工作流')
     const task=validate(t)
-    for(const step of task.steps)step.model.provider=provider(step.model.provider)
+    for(const step of task.steps){
+      if(step.tools==='full')step.tools='command'
+      step.model.provider=provider(step.model.provider)
+    }
     check(['CNY','USD'].includes(t.currency))
     return {...task,id:t.id,currency:t.currency,revision:task.id}
   })
