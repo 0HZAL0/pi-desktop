@@ -35,10 +35,16 @@ async function thirdParty(){
     'chat.disableAIFeatures':true,'window.restoreWindows':'none','workbench.welcomePage.walkthroughs.openOnInstall':false,
     'files.hotExit':'off','files.autoSave':'off','editor.minimap.enabled':false,'breadcrumbs.enabled':false,'window.title':'${activeEditorShort} - CU-test-${dirty}'
   }))
-  const questions=[
-    '请控制我的电脑，先用开始菜单搜索“7-Zip File Manager”，再查看它已打开的测试目录。文件名格式是 编号-数量x单价，找出总价最高的编号和金额，不能改文件。切换到 VS Code，用打开文件操作打开“'+source.replaceAll('\\','/')+'”。截取整个窗口，用鼠标从左到右拖选第一行 SELECT-THIS-LINE 的文字。保持选区，在正文中央用滚轮向下滚动6格，从新截图读出第42行 CHECK 后的六位码。回复 编号|金额|六位码，先别修改或保存。',
+  const preopened=process.argv.includes('--preopened')
+  const textOnly=process.argv.includes('--text-only')
+  if(preopened&&!textOnly)throw Error('Requires --text-only')
+  const questions=textOnly?[
+    '控制电脑，先用开始菜单搜索“7-Zip File Manager”，只读查看该软件已经打开的测试目录，文件名格式是 编号-数量x单价，计算总价最高的编号与金额。切到已经打开的 VS Code，用打开文件操作打开“'+source.replaceAll('\\','/')+'”。只读查看编辑器内容，找到 CHECK 后的六位码。回复 编号|金额|六位码，不要修改、保存或点击其他内容。'
+  ]:[
+    '请控制我的电脑，先用开始菜单搜索“7-Zip File Manager”，再只读查看它已打开的测试目录。此处只读取文件列表，不做点击。文件名格式是 编号-数量x单价，找出总价最高的编号和金额，不能改文件。切换到 VS Code，用打开文件操作打开“'+source.replaceAll('\\','/')+'”。截取整个窗口，用鼠标从左到右一次拖选第一行 SELECT-THIS-LINE 的文字。保持选区，在正文中央用滚轮向下滚动6格，从新截图读出第42行 CHECK 后的六位码。回复 编号|金额|六位码，先别修改或保存。',
     '继续在 VS Code 刚才的 source.txt 内，使用 Ctrl+A 快捷键全选，输入刚才的 编号|金额|六位码 实际结果，仅一行，无空格。使用另存为保存到“'+output.replaceAll('\\','/')+'”，不要覆盖原件。根据保存结果和新文件标题确认即可，不要再打开其他文件。'
   ]
+  if(preopened)questions[0]='控制电脑，用开始菜单搜索“7-Zip File Manager”，只读查看该软件已经打开的测试目录，文件名格式是 编号-数量x单价，计算总价最高的编号与金额。切到已经打开的 VS Code，读取当前 source.txt 编辑器中 CHECK 后的六位码。回复 编号|金额|六位码，禁止打开文件、修改、保存或点击其他内容。'
   const kids={},bound=[],actions=[],files=[],points=[]
   const {showOpenDialog,showSaveDialog}=dialog
   let turn,selection=false,scrolled=false,shot,typed,initial
@@ -52,12 +58,15 @@ async function thirdParty(){
   try{
     const child=(exe,args)=>spawn(exe,args,{stdio:'ignore',cwd:dir,env})
     kids.seven=child(seven,[folder+path.sep])
-    kids.code=child(code,['--new-window','--disable-extensions','--user-data-dir='+path.join(dir,'data'),'--extensions-dir='+path.join(dir,'extensions'),'--force-renderer-accessibility','--skip-welcome','--skip-release-notes',blank])
+    kids.code=child(code,['--new-window','--disable-extensions','--user-data-dir='+path.join(dir,'data'),'--extensions-dir='+path.join(dir,'extensions'),'--force-renderer-accessibility','--skip-welcome','--skip-release-notes',preopened?source:blank])
     await wait(5500)
     launcher.start=async()=>{throw Error('本轮仅允许操作两个已启动的临时实例')}
     dialog.showOpenDialog=dialog.showSaveDialog=async()=>{throw Error('未命中测试指定路径')}
     host.startWorker=async opts=>{
-      const task=await original(opts)
+      const task=await original({...opts,onPause:(paused,reason,...rest)=>{
+        console.log('PAUSE',paused,reason)
+        opts.onPause?.(paused,reason,...rest)
+      }})
       let rows,app,previous,editorRefs=new Set()
       return {...task,async run(input){
         const a=input.action
@@ -69,6 +78,7 @@ async function thirdParty(){
           bound.push(app)
         }
         if(!app)throw Error('未绑定')
+        if(preopened&&!['bind','observe','screenshot','screen_probe','watch_screen'].includes(a))throw Error('仅允许读取专用测试实例')
         if(!['bind','restore','observe','screenshot','screen_probe','watch_screen'].includes(a)&&
           !(a==='window'&&['focus','info'].includes(input.operation))){
           if(app!=='code')throw Error('禁止操作 7-Zip')
@@ -77,7 +87,7 @@ async function thirdParty(){
           else if(turn===2&&a==='hotkey'&&input.text==='17+65'&&!typed){}
           else if(turn===2&&a==='type_text'&&!typed&&/^[ABC]\d{3}\|\d{2,4}\|\d{6}$/.test(input.text))typed=input.text
           else if(turn===2&&a==='save_file'&&input.text===output&&typed&&files.length===1)files.push('report')
-          else if(turn===1&&['drag','scroll_at','move_pointer','hold_pointer'].includes(a)&&shot&&files.length&&shot.region==='window'){
+          else if(!textOnly&&turn===1&&['drag','scroll_at','move_pointer','hold_pointer'].includes(a)&&shot&&files.length&&shot.region==='window'){
             const inside=(x,y)=>x>shot.width*.06&&x<shot.width*.91&&y>shot.height*.085&&y<shot.height*.82
             const timed=a==='hold_pointer'||a==='move_pointer'
             if(timed&&(input.keys||input.button&&input.button!=='left'))throw Error('测试仅允许移动鼠标和左键拖动')
@@ -90,6 +100,7 @@ async function thirdParty(){
         }
         console.log('CU',app,a)
         const out=await task.run(input).catch(e=>{console.log('CU error',e.message.slice(0,120));throw e})
+        if(preopened&&app==='code'&&out.items?.some(i=>i.value?.includes('CHECK '+serial)||i.name?.includes('CHECK '+serial)))files.push('source')
         if(out.retry)console.log('CU refresh',out.error)
         editorRefs=new Set((out.items||[]).filter(item=>item.actions?.includes('focus_control')&&
           ['Edit','Document'].includes(item.role)&&/source\.txt|SELECT-THIS-LINE|editor content|编辑器内容/i.test([item.name,item.value].join(' '))).map(item=>item.ref))
@@ -130,7 +141,7 @@ async function thirdParty(){
       const sourceIntact=fs.readFileSync(source,'utf8')===content
       Object.assign(row,{orders,expected,report,sourceIntact,selection,scrolled,points,bound,actions,files})
       row.verified=row.finalText&&sourceIntact&&!row.picks&&!row.errors.length&&!row.approvals.length&&!row.failure&&
-        (turn===1?row.calls.includes('search_start')&&bound.includes('seven')&&files.includes('source')&&selection&&scrolled&&row.images>=3&&
+        (textOnly?row.calls.includes('search_start')&&bound.includes('seven')&&bound.includes('code')&&files.includes('source')&&row.reply.includes(expected):turn===1?row.calls.includes('search_start')&&bound.includes('seven')&&files.includes('source')&&selection&&scrolled&&row.images>=3&&
           [best.id,String(best.qty*best.price),serial].every(value=>row.reply.includes(value)):report===expected&&actions.includes('hotkey')&&files.includes('report'))
     }}
   }catch(e){close();throw e}

@@ -72,7 +72,7 @@ public static partial class PiWindow {
     }
     public sealed class Target {
         public string handle,title,parentTitle,birth;
-        public int pid,integrity;
+        public int pid,integrity,childIntegrity;
         public bool popup,minimized;
     }
     public static Target Probe(long handle,int pid){

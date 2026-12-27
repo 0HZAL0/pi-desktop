@@ -15,6 +15,10 @@ small{display:block;color:#546a82;font-size:12px;line-height:16px;text-wrap:pret
 button{display:flex;align-items:center;gap:6px;flex:none;cursor:pointer;border:none;border-radius:8px;
   padding:7px 12px;background:#066ed1;color:white;font:inherit;font-weight:600}
 button::before{content:"";border-block:5px solid transparent;border-left:7px solid currentColor}
+#stop{color:#a12d24;background:transparent;padding-inline:4px}
+#stop::before{display:none}
+#stop:hover{background:#fee9e7}
+small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 button:hover{background:#005dbb}
 button:active{background:#004d9a}
 button:disabled{opacity:.55;cursor:default}
@@ -22,5 +26,5 @@ button:disabled{opacity:.55;cursor:default}
 <body><main>
 <span class="mark" aria-hidden="true"></span>
 <div role="status"><strong>请接管电脑</strong><small id="hint"></small></div>
-<button id="resume" disabled>继续</button>
+<button id="resume" disabled>继续</button><button id="stop" disabled>停止</button>
 </main></body></html>

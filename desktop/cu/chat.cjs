@@ -1,6 +1,6 @@
 const {choose}=require('./choose.cjs')
 const {showIndicator}=require('./indicator.cjs')
-const {resolveWindow,fileExt,withoutSource,names,normalize,contains}=require('./window-match.cjs')
+const {documentScope,resolveWindow,fileExt,withoutSource,names,normalize,contains}=require('./window-match.cjs')
 const launch=require('./launch.cjs')
 const apps=require('./apps.cjs')
 const visual=require('./vision.cjs')
@@ -28,15 +28,16 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   const settings=perception.preference(vision)
   let reading,webView
   let job,task,hide,selected,view,busy=false,stopped=false
-  let batchStep,pauseCount=0,state='observe',framesSinceFull=0
+  let pauseReason='',pauseToken,batchStep,pauseCount=0,state='observe',framesSinceFull=0
   const {tracker,writes}=require('./progress.cjs')
   const track=tracker(previous)
   let reviewWindow,assistance=false
   function progress(){
-    if(!stopped&&hide)controls?.progress?.({app:clean(selected?.app),activity:state,batchStep,paused:!!waiting})
+    if(!stopped&&hide)controls?.progress?.({app:clean(selected?.app),activity:state,batchStep,paused:!!waiting,pauseReason,pauseToken})
   }
   function activity(value){
     state=value
+    hide?.target?.(clean(selected?.app))
     hide?.activity?.(value)
     progress()
   }
@@ -53,12 +54,30 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   // Avoid retaining raw typed text and clipboard signatures for long tasks.
   // Only uncertain receipts survive ordinary progress. A transport interruption
   // additionally guards recent history until a distinct action succeeds.
-  const dispatchedKeys=new Set(),unresolved=new Set()
+  const dispatchedKeys=new Set(),unresolved=new Map()
+  let pendingKey
+  function uncertain(action,target=selected){
+    if(!currentKey)return
+    pendingKey=currentKey
+    unresolved.set(currentKey,{action,reviewable:false,handle:target?.handle,pid:target?.pid})
+  }
   let interrupted=false,currentKey,reviewClick,reviewed
   const addressNavigation=new Map()
-  function blocked(signature){
+  async function blocked(signature){
     const key=digest(signature)
-    return unresolved.has(key)||key===reviewClick||interrupted&&dispatchedKeys.has(key)
+    if(key===reviewClick||interrupted&&dispatchedKeys.has(key))return true
+    const receipt=unresolved.get(key)
+    if(!receipt)return false
+    // A fresh ref alone proves nothing. Require separate progress and explicit verification.
+    if(addressNavigation.has(key)||!selected||!receipt.reviewable||receipt.handle!==selected.handle||receipt.pid!==selected.pid)return true
+    const {response}=await promptUser(()=>confirm({title:'电脑操作',type:'question',
+      message:'已核对上次结果，允许再次执行相同操作？',
+      detail:clean(selected.app)+' · '+clean(activeTitle||selected.title)+' · '+receipt.action+'\n上次结果不明，请先核实，避免重复提交。',
+      buttons:['取消','已核对，允许一次'],defaultId:0,cancelId:0,signal:job.signal}))
+    check()
+    if(response!==1||waiting||afterPause)return true
+    unresolved.delete(key)
+    return false
   }
   function duplicate(reason){
     return Object.assign(Error(reason+'。未派发，请用 observe 或 screenshot 核实结果，勿直接重放'),{duplicate:true})
@@ -76,6 +95,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
   let controls,waiting,release,afterPause=false,activeTitle,privilege
   function onPause(paused,reason,manual=false){
     if(stopped||paused===!!waiting)return
+    pauseReason=paused?reason:''
+    pauseToken=paused?require('node:crypto').randomUUID():undefined
     if(paused){
       addressNavigation.clear()
       followed=reviewWindow=undefined
@@ -97,6 +118,11 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     progress()
     status(paused?'电脑操作已暂停。'+reason+'。':'已继续，将重新核对窗口')
   }
+  function resumePause(token){
+    if(stopped||!waiting||!token||token!==pauseToken)return
+    pauseToken=undefined
+    task.resume()
+  }
   async function untilResumed(){
     while(waiting)await waiting
     check()
@@ -107,7 +133,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     try{return await showDialog()}finally{if(!waiting)activity('observe')}
   }
   const dragIntent=/(?:拖动|拖放|拖拽|拖入|拖到|拖进|拖至|拖给|拖往|\bdrag\b|\bdrop\b)/i.test(instruction)&&
-    !/(?:不要|禁止|不许|别)(?:再|自动)?拖|(?:don't|do not|never) (?:drag|drop)/i.test(instruction)
+    !/(?:不要|禁止|不许|别)[^，。；！？、\r\n]{0,16}拖|(?:don't|do not|never) (?:drag|drop)/i.test(instruction)
   function stop(keep=false){
     if(stopped)return
     if(keep!==true)delete memory.window
@@ -170,7 +196,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     const result=await task.run({...input,target:'window'})
     check()
     if(result.uncertain){
-      if(currentKey)unresolved.add(currentKey)
+      uncertain(input.action)
       const rebound=['title','popup','returned','refreshed'].includes(result.transition)
       if(level==='full'&&!afterPause&&!result.error&&(rebound||!result.transition&&result.dispatched===true)&&
         ['hotkey','click','click_at','double_click_at','right_click_at'].includes(input.action))reviewWindow=selected
@@ -191,10 +217,10 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       const dir=await open()
       check()
       task=await start({dir,execPath,scenario:{live:true,full:level==='full',admin:level==='full'?admin:'off',minutes:30},mode:'confirm',signal:job.signal,
-        onPointer:point=>{if(!waiting)hide?.pointer(point)},onStop:stop,onPause,onStatus:status,
+        onPointer:point=>{if(!waiting){controls?.target?.(point);hide?.pointer(point)}},onStop:stop,onPause,onStatus:status,
         onActivity:state=>{if(!waiting)activity(state)}})
       check()
-      if(panel)controls=await panel({signal:job.signal,resume:()=>task.resume(),stop})
+      if(panel)controls=await panel({signal:job.signal,resume:()=>resumePause(pauseToken),stop})
       check()
       await indicate()
     }
@@ -204,10 +230,46 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     check()
     return registry.search(startOnly?inventory.filter(a=>a.startMenu):inventory,instruction,query).filter(registry.eligible)
   }
+  // A search term or a prohibition is not consent to inspect a private window.
+  const modeText=normalize(instruction)
+  const privateMode=/隐身|无痕|隐私(?:窗口|模式)|\b(?:incognito|inprivate|private (?:window|browsing))\b/
+  const mentionsPrivate=privateMode.test(modeText)
+  const uncertainMode=/勿|禁|停用|避免|别|不|无需|非\s*(?:无痕|隐身)|普通|常规|正常模式|访客|是否|如果|或|还是|[?？]|\b(?:no|not|never|without|avoid|disable|stop|normal|regular|guest|if|or)\b|n['’]t\b/
+  // Match the whole request prefix. A suffix match on 用 also accepts 停用、禁用.
+  const useMode=/^(?:请\s*|请帮我\s*|帮我\s*|please\s+)?(?:然后|再)?(?:使用|用|打开|开启|启用|切换到|新建|新开|进入|在|use\b|open\b|launch\b|switch to\b)\s*(?:一个|\b(?:a|an|the)\b)?\s*(?:新的?|已有的?|当前的?|\bnew\b)?\s*(?:(?:google chrome|chrome|谷歌浏览器|浏览器|edge|firefox|火狐)\s*(?:的|中|in)?)?$/
+  function requestsPrivateMode(text){
+    if(uncertainMode.test(text)||/取消|撤回|撤销|算了|改用|改成|改为|关闭|放弃|停止|退出|默认窗口|[吗么呢]|如何|怎么|什么|能否|可否|为何|有何|\b(?:cancel|instead|undo|forget|revoke|close|why|what|how|safe)\b/.test(text))return false
+    // Require one affirmative mode request and only explicit browser commands
+    // around it. Unrecognized follow-ups must not inherit earlier consent.
+    let found=false
+    for(const part of text.split(/[,。;!]/).map(s=>s.trim()).filter(Boolean)){
+      const match=privateMode.exec(part)
+      if(!match){
+        if(!/^(?:请|然后|再)?(?:打开|访问|搜索|查找|点开|点击|直接控制|进入|浏览|新建|open\b|search\b|visit\b|click\b).+/.test(part))return false
+        continue
+      }
+      if(found)return false
+      const before=part.slice(0,match.index).trim()
+      const after=part.slice(match.index+match[0].length).trim()
+      // Apply the same query check to shorthand and explicit mode requests.
+      const shorthand=/^(?:(?:请\s*)?(?:帮我\s*)?(?:通过|以)\s*)?(?:google chrome|chrome|谷歌浏览器)\s*的?$/.test(before)
+      if(!shorthand&&!useMode.test(before))return false
+      const search=/^(?:浏览(?:模式|窗口)?|模式|窗口|标签页)\s*[里中]?\s*(?:请\s*)?(?:帮我\s*)?(?:搜索|搜|查询|查(?!看|找))\s*(?:一下|一查|一搜)?(.*)$/.exec(after)
+      if(search){
+        const query=search[1].trim()
+        if(!/[\p{L}\p{N}]/u.test(query)||/为例|举例|示例|的(?:风险|方法|步骤|教程|原理)|安全吗|可行性|会留下|会保存|能保护|有风险/.test(query))return false
+        found=true
+        continue
+      }
+      if(shorthand)return false
+      if(!/^(?:式)?(?:模式|窗口|浏览|标签页|mode\b|window\b)?\s*(?:(?:并|然后)?(?:打开|搜索|访问|查找|进入|新建).+|in (?:google )?chrome|(?:to |and )(?:open|search|visit) .+)?\.?$/.test(after))return false
+      found=true
+    }
+    return found
+  }
+  const privateIntent=mentionsPrivate&&requestsPrivateMode(modeText)
   // Only follow windows created by a user-requested browser shortcut. The
   // renderer/model cannot supply a process, handle, foreground bit or title.
-  const privateIntent=/(隐身|无痕|隐私(?:窗口|模式)|incognito|inprivate|private (?:window|browsing))/i.test(instruction)&&
-    !/(不要|禁止|不使用|别|不用|without|not |never ).{0,10}(隐身|无痕|隐私|incognito|inprivate|private)/i.test(instruction)
   function opening(keys){
     if(!browser.browser(selected.app)||view?.popup||privilege==='administrator'||fileExt.test(instruction)||
        !resolveWindow([selected],instruction,selected.app.replace(/\.exe$/i,'')).window)return false
@@ -240,9 +302,10 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(!added[0]?.foreground)continue
         const next=await select(source.app.replace(/\.exe$/i,''),true,false,{...source,...added[0],epoch})
         if(!selected||next.error){
-          if(currentKey)unresolved.add(currentKey)
+          uncertain('hotkey',source)
           return {...next,uncertain:true,dispatched:null}
         }
+        unresolved.delete(currentKey)
         followed=selected
         reviewWindow=undefined
         return {...next,transition:'new_window',dispatched:true,uncertain:false,
@@ -263,7 +326,9 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     selected=view=frame=activeTitle=privilege=undefined
     const privateChrome=level==='full'&&privateIntent&&access.ruleFor(prefs.apps,'chrome.exe')==='inherit'&&!fileExt.test(instruction)&&
       names('chrome').some(name=>contains(normalize(instruction),name))&&(!query||names('chrome').includes(normalize(query)))
-    const windows=await call(privateChrome?{action:'list',privateChrome:true}:{action:'list'})
+    const preferred=created||followed
+    const windows=await call(privateChrome?{action:'list',privateChrome:true,
+      privateTarget:preferred&&{pid:preferred.pid,handle:preferred.handle}}:{action:'list'})
     const prev=memory.window
     const hint=normalize(query)
     const matches=!hint||prev&&[normalize(prev.app),normalize(prev.title),...names(prev.app)].includes(hint)
@@ -276,16 +341,26 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       const doc=clipboard.title.split(/\s+[-–—|]\s+/)[0].replace(/^\*/,'').trim()
       if(fileExt.test(doc))scope=withoutSource(scope,doc)
     }
+    if(!dragIntent&&!clipboard)scope=documentScope(scope,query)
     const match=level==='full'?resolveWindow(windows,scope,query,{dragSourceWindow:dragIntent&&!dragSource}):{}
-    if(requirePrevious&&(!same||match.window!==same))throw Error('未能唯一核实上轮目标，未发送输入，请重新选择窗口')
     const needsDocument=fileExt.test(scope)
     let choice=match.titleOnly?undefined:match.window||(!match.choose&&!needsDocument&&same)
-    if(privateChrome&&!choice&&match.choose&&!created){
+    let needsPicker=false
+    if(privateChrome&&!created){
+      const chrome=windows.filter(w=>/^chrome(\.exe)?$/i.test(w.app))
       const otherNamed=!hint&&windows.some(w=>w.app&&!/^chrome(\.exe)?$/i.test(w.app)&&
         names(w.app).some(n=>contains(normalize(scope),n)))
-      const privateRows=windows.filter(w=>w.incognito&&/^chrome(\.exe)?$/i.test(w.app))
-      if(!otherNamed&&privateRows.length===1)choice=privateRows[0]
+      const privateRows=chrome.filter(w=>w.incognito===true)
+      // A page title cannot establish privacy mode. A sole verified normal
+      // window can still be used to open a new incognito window.
+      const known=chrome.every(w=>typeof w.incognito==='boolean')
+      if(!otherNamed&&known&&privateRows.length===1)choice=privateRows[0]
+      else if(chrome.length&&(otherNamed||!known||chrome.length>1)){
+        needsPicker=true
+        choice=undefined
+      }
     }
+    if(requirePrevious&&(!same||choice!==same||match.window!==same))throw Error('未能唯一核实上轮目标，未发送输入，请重新选择窗口')
     // A newly created target must pass every check again, even when the original closed.
     if(created)choice=undefined
     const target=created||followed
@@ -300,8 +375,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       delete memory.window
       return {items:[],error:'新窗口状态已变化，请重新 select 核对，禁止重复开窗'}
     }
-    let key=!choice&&!needsDocument&&level==='full'&&launch.requested(scope,query,windows)
-    if(!choice&&!needsDocument&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
+    let key=!choice&&!needsPicker&&!needsDocument&&level==='full'&&launch.requested(scope,query,windows)
+    if(!choice&&!needsPicker&&!needsDocument&&level==='full'&&(!key||!launch.compatibilityPath(key))&&instruction.trim()){
       const results=await lookup(query)
       if(results.length===1&&apps.explicit(results[0],instruction,query)){
         const item=results[0]
@@ -347,6 +422,10 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       check()
       if(!choice)return {...pending,launched:true,dispatched:true}
     }
+    // Also guard the ordinary single-window, remembered and app-launch paths.
+    if(mentionsPrivate&&!privateIntent&&browser.browser(choice?.app||''))choice=undefined
+    // A page-title query cannot bypass the Chrome mode check above.
+    if(privateIntent&&!privateChrome&&/^chrome(\.exe)?$/i.test(choice?.app))choice=undefined
     if(!choice){
       if(!windows.length)throw Error('没有可用窗口，请先打开目标软件')
       choice=await promptUser(()=>pick(win,job.signal,{windows,model:recipient,query,level}))
@@ -398,7 +477,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       try{sequence.validateWait(step)}catch(e){return fail(e.message)}
     }
     const signature=JSON.stringify([action,url||webView?.tab,item?.id,item?.name,item?.role,text,step.direction,action==='web_switch'?ref:null])
-    if(browser.writes.includes(action)&&blocked(signature))return fail('恢复时发现重复网页动作，请先核对结果')
+    if(browser.writes.includes(action)&&await blocked(signature))return fail('恢复时发现重复网页动作，请先核对结果')
     await initialize()
     await indicate()
     check()
@@ -491,16 +570,23 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           buttons:['停止','已核对，继续'],defaultId:0,cancelId:0,signal:job.signal}))
         check()
         if(response!==1){stop();throw Error('已取消恢复')}
+        if(unresolved.has(pendingKey))unresolved.get(pendingKey).reviewable=true
         track.acknowledge()
         reviewWindow=undefined
       }
     }
+    if(writes.has(step.action))pendingKey=undefined
     currentKey=undefined
     const reviewing=(reviewWindow||reviewed)===selected&&!!selected
     const result=await perform(step)
     const response=track.record(step,result,clean(selected?.app))
     const last=track.summary().last
     if(currentKey&&!last.failed&&last.dispatched!==false){
+      if(last.dispatched===true&&selected){
+        for(const receipt of unresolved.values()){
+          if(receipt.handle===selected.handle&&receipt.pid===selected.pid)receipt.reviewable=true
+        }
+      }
       interrupted=false
       reviewed=undefined
       reviewClick=reviewing&&['click_at','double_click_at','right_click_at'].includes(step.action)?currentKey:undefined
@@ -588,7 +674,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           const tab=view?.items?.find(i=>i.ref===ref&&i.actions.includes(action))
           if(!tab)return JSON.stringify({error:'请先用 tabs 获取当前浏览器的标签引用'})
           const signature=JSON.stringify([selected.handle,action,tab.name])
-          if(blocked(signature))return JSON.stringify({error:'先调用 tabs 核实当前标签，避免重复切换'})
+          if(await blocked(signature))return JSON.stringify({error:'先调用 tabs 核实当前标签，避免重复切换'})
           record(signature)
           dispatched=true
         }
@@ -603,7 +689,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(selected.minimized&&!['info','restore'].includes(operation))return JSON.stringify({error:'请先还原最小化窗口'})
         const signature=JSON.stringify([selected.handle,action,operation,display,x,y,width,height])
         dispatched=operation!=='info'
-        if(dispatched&&blocked(signature))throw duplicate('恢复时发现重复的窗口操作，请先核对')
+        if(dispatched&&await blocked(signature))throw duplicate('恢复时发现重复的窗口操作，请先核对')
         if(dispatched)record(signature)
         frame=undefined
         view=await call({action,operation,display,x,y,width,height})
@@ -661,7 +747,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         if(!dragSource||!sourceRef||dragSource.ref!==sourceRef)
           return JSON.stringify({error:'缺少本轮最新的源文件引用，请先 pick_file'})
         if(dragSource.handle===selected.handle)return JSON.stringify({error:'请先切换到另一个目标窗口'})
-        if(blocked(dropSignature()))
+        if(await blocked(dropSignature()))
           throw duplicate('恢复时发现重复拖放，请核对目标')
         if(x===undefined&&y===undefined){
           if(!view?.items?.some(i=>i.ref&&i.ref===ref&&i.actions.includes('drop_file')))
@@ -693,7 +779,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         }catch(e){return fail(e.message)}
         if(gesture){
           const signature=JSON.stringify([selected.handle,action,plan.kind>=2?frame.region:null,plan])
-          if(blocked(signature))return fail('恢复时检测到重复持续操作，请核对目标，禁止重放')
+          if(await blocked(signature))return fail('恢复时检测到重复持续操作，请核对目标，禁止重放')
           record(signature)
           dispatched=true
         }
@@ -735,7 +821,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           if(action==='scroll_at'&&(!['up','down','left','right'].includes(direction)||!Number.isInteger(amount)||amount<1||amount>12))
             return JSON.stringify({error:'请指定滚动方向和 1–12 格滚轮刻度'})
           const signature=JSON.stringify([selected.handle,action,frame.region,x,y,action==='drag'?x2:null,action==='drag'?y2:null])
-          if(blocked(signature))throw duplicate('恢复时检测到重复点击，请核对窗口')
+          if(await blocked(signature))throw duplicate('恢复时检测到重复点击，请核对窗口')
           record(signature)
           dispatched=true
         }
@@ -776,7 +862,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
         const signature=JSON.stringify([selected.handle,selected.pid,pasting?'paste':action,pasting?clipboard.handle:value])
         const enter=action==='hotkey'&&keys==='enter'&&browser.browser(selected.app)
         const key=enter&&digest(signature)
-        if(blocked(signature))throw duplicate('恢复时检测到重复输入，请核对窗口')
+        if(await blocked(signature))throw duplicate('恢复时检测到重复输入，请核对窗口')
         if(enter&&view?.addressFocused&&!view.popup)addressNavigation.set(key,digest(activeTitle||selected.title))
         else if(enter)addressNavigation.delete(key)
         record(signature)
@@ -816,7 +902,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           throw Error('请输入不超过 1500 字的普通文本')
         if(action==='scroll'&&!['up','down'].includes(text))throw Error('请指定 up 或 down')
         const signature=JSON.stringify([selected.handle,action,item.role,item.id,item.name,action==='click'?'':text])
-        if(blocked(signature))throw duplicate('恢复时检测到重复操作')
+        if(await blocked(signature))throw duplicate('恢复时检测到重复操作')
         const detail=[clean(selected.app)+' · '+clean(activeTitle||selected.title)+' · PID '+selected.pid,
           clean(item.role)+' · '+clean(item.name||item.id||ref),
           ...(action==='fill'?['原内容预览 · '+(clean(item.value)||'空白')]:[]),
@@ -824,7 +910,8 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
           action==='fill'?'替换为 '+JSON.stringify(text):action==='scroll'?(text==='up'?'向上':'向下'):''].join('\n')
         const sensitive=/删除|付款|支付|发送|转账|购买|覆盖|提交|确认订单|\b(delete|pay|send|purchase|submit|overwrite)\b/i.test(item.name||'')
         const strict=rule==='ask'||view.popup||sensitive
-        if(sensitive||level!=='full'&&(strict||(!granted&&rule!=='allow'))){
+        const askControl=level==='full'?sensitive:strict||(!granted&&rule!=='allow')
+        if(askControl){
           const buttons=['取消','允许一次']
           if(!strict){
             buttons.push('本轮允许此窗口')
@@ -885,7 +972,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       throw e
     }
   }
-  return {run,stop,checkpoint:track.checkpoint,pause(){if(!stopped&&hide&&!waiting)task.pause()},recover(){
+  return {run,stop,checkpoint:track.checkpoint,resumePause,pause(){if(!stopped&&hide&&!waiting)task.pause()},recover(){
     addressNavigation.clear()
     followed=reviewWindow=undefined
     interrupted=true

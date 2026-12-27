@@ -9,7 +9,7 @@ const {setTimeout:delay}=require('node:timers/promises')
 const admin=require('./admin.cjs')
 const web=require('./web.cjs')
 const motion=require('./motion.cjs')
-const {plan,waitForIdle}=require('./coordination.cjs')
+const {plan,waitForIdle,privateCandidates,resumeFileOpen}=require('./coordination.cjs')
 let activity
 function indicate(state){
   if(state===activity)return
@@ -95,8 +95,10 @@ while ($null -ne ($line=[Console]::ReadLine())) {
       $result=[PiWindow]::Displays()
     }elseif($r.action -eq 'probe'){
       $result=[PiWindow]::Probe($r.handle,$r.pid)
-      if($r.childPid -and ([PiWindow]::Hosted($r.handle,$r.pid) -ne $r.childPid -or [PiWindow]::Integrity($r.childPid) -ne $result.integrity)){
-        throw '托管应用的进程或权限不一致'
+      if($r.childPid){
+        if([PiWindow]::Hosted($r.handle,$r.pid) -ne $r.childPid){throw '托管应用的进程已变化'}
+        $result.birth += '/' + [PiWindow]::Birth($r.childPid)
+        $result.childIntegrity=[PiWindow]::Integrity($r.childPid)
       }
     }elseif($r.action -eq 'privateChrome'){
       $result=@{incognito=[PiWindow]::ChromePrivate($r.handle,$r.pid)}
@@ -173,7 +175,7 @@ async function visibleWindows(){
     (w.isOnScreen&&!w.minimized||full&&(w.minimized||
       w.onCurrentSpace===true&&w.bounds?.width>0&&w.bounds?.height>0&&watcher.visible(w.windowId))))
 }
-async function list(privateChrome=false){
+async function list(privateChrome=false,privateTarget){
   selected=root=scope=undefined
   visual.invalidate()
   if(adminPolicy!=='turn'){
@@ -186,7 +188,7 @@ async function list(privateChrome=false){
   const result=rows.map(({appName:app,pid,title,windowId,minimized},index)=>({app,pid,title,index,handle:String(windowId),minimized:!!minimized}))
   if(full&&privateChrome){
     const chrome=result.filter(w=>/^chrome(\.exe)?$/i.test(w.app))
-    if(chrome.length<=8)for(const w of chrome){
+    for(const w of privateCandidates(chrome,privateTarget)){
       w.incognito=(await native({action:'privateChrome',pid:w.pid,handle:w.handle})).incognito
     }
   }
@@ -203,6 +205,10 @@ async function list(privateChrome=false){
 }
 async function probe(){
   const state=await native({action:'probe',handle:String(root.windowId),pid:root.pid,childPid:root.childPid})
+  if(root.childPid){
+    admin.checkHosted(state,root.childIntegrity)
+    root.childIntegrity=state.childIntegrity
+  }
   const needsHelper=admin.needsHelper(state,full,adminPolicy,root.childPid)
   if(root.birth&&(root.birth!==state.birth||root.integrity!==state.integrity))
     throw Error('应用进程或权限已改变，停止当前授权')
@@ -251,6 +257,11 @@ function describe(state){
   }
   if(state.point&&activity==='background')send({type:'pointer',point:state.point})
   delete state.point
+  for(const item of state.items||[]){
+    if(item.role!=='CheckBox'||!['On','Off','Indeterminate'].includes(item.state))continue
+    item.checked=item.state==='Indeterminate'?null:item.state==='On'
+    item.stateLabel=item.checked===null?'不确定':item.checked?'已勾选（开）':'未勾选（关）'
+  }
   return {...state,privilege:root.elevated?'administrator':'standard',popup:scope.popup,
     activeTitle:scope.title,rootTitle:scope.parentTitle}
 }
@@ -342,7 +353,7 @@ async function run(input){
     return (await visibleWindows()).filter(w=>w.pid===root.pid&&w.appName===root.appName)
       .map(w=>({handle:String(w.windowId),foreground:watcher.focused(w.windowId),title:w.title}))
   }
-  if(input.action==='list'){managed?.invalidate();return list(input.privateChrome)}
+  if(input.action==='list'){managed?.invalidate();return list(input.privateChrome,input.privateTarget)}
   if(input.action==='displays'){
     const {displays}=await native({action:'displays'})
     displayKeys=new Map(displays.map(d=>[d.display,d.key]))
@@ -396,6 +407,30 @@ async function run(input){
       }
       guardDispatch()
       indicate(mode)
+      // Acquiring focus is a preflight, not a file operation. No Ctrl+O has
+      // been sent at this point. Only resume a named, non-elevated open after
+      // the user returns this exact unchanged window to the foreground.
+      if(input.action==='open_file'&&input.text&&!scope.popup&&!selected.elevated&&!watcher.focused(selected.windowId)){
+        try{await route(selected,{action:'focus'})}
+        catch(error){
+          if(!/未能将目标窗口切到前台/.test(error.message)||watcher.paused||refresh)throw error
+          watcher.pause('请将目标窗口置于前台，点击继续后将打开指定文件')
+          await ready()
+          if(!refresh)throw error
+          const blocked=await resumeFileOpen({...scope},{
+            probe,quiet,focused:()=>watcher.focused(selected.windowId),
+            bind:next=>rebind(next,'resumed',false)
+          })
+          if(blocked?.transition==='minimized'){
+            visual.invalidate()
+            refresh=false
+            return describe({items:[],transition:'minimized',uncertain:false,dispatched:false})
+          }
+          if(blocked)return await rebind(blocked.next,blocked.transition,false)
+          guardDispatch()
+          indicate(mode)
+        }
+      }
       attempted=true
       let state
       if(mode==='background'&&input.action==='hotkey'){

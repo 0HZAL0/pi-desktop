@@ -1,6 +1,6 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
-const {resolveWindow,withoutSource}=require('./cu/window-match.cjs')
+const {resolveWindow,withoutSource,documentScope}=require('./cu/window-match.cjs')
 const {createSession}=require('./cu/chat.cjs')
 const note={app:'Notepad.exe',title:'alpha.txt - 记事本',handle:'11',pid:1,index:0}
 const second={...note,title:'beta.txt - 记事本',handle:'12',index:1}
@@ -107,4 +107,21 @@ test('完整会话只在完全访问模式自动绑定，切换应用时不沿�
     assert.deepEqual(binds,[0,2])
     assert.equal(picks.length,level==='full'?0:2)
   }
+})
+
+test('明确切换应用后，目标文件只约束目标窗口',()=>{
+  const text='查看 7-Zip File Manager。切到已经打开的 VS Code，读取当前 source.txt 编辑器'
+  assert.equal(documentScope(text,'7-Zip File Manager'),'查看 7-Zip File Manager')
+  assert.equal(documentScope(text,'VS Code'),text)
+  assert.equal(documentScope(text,'无关软件'),text)
+  assert.equal(documentScope('查看 7-Zip File Manager。切到某处 source.txt','7-Zip File Manager'),'查看 7-Zip File Manager。切到某处 source.txt')
+  const code={app:'Code.exe',title:'source.txt - CU-test-'}
+  assert.equal(resolveWindow([code],text,'VS Code').window,code)
+  assert.ok(resolveWindow([{...code,title:'other.txt - CU-test-'}],text,'VS Code').choose)
+})
+
+test('引号和路径内的操作词属于完整文件名',()=>{
+  const code={app:'Code.exe',title:'source.txt - VS Code'}
+  for(const name of ['“读取当前 source.txt”','C:/work/读取当前 source.txt'])
+    assert.ok(resolveWindow([code],'在 VS Code 查看 '+name,'VS Code').choose)
 })

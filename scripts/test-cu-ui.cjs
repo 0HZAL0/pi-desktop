@@ -21,7 +21,17 @@ pools.createPool=(factory,config)=>{
   windows.push({pool,config})
   return pool
 }
-async function checkSessionLock(js,wait){
+async function browserContext(win,actions){
+  const host=require('../desktop/browser/host.cjs').host(win)
+  const originalUI=host.ui
+  let context
+  try{
+    host.ui=(...args)=>{context=args[4];return originalUI(...args)}
+    await actions.browser({op:'preferences'})
+    return context
+  }finally{host.ui=originalUI}
+}
+async function checkSessionLock(win,js,wait){
   const {pool,config}=windows[0]
   const {actions}=pool
   await actions.saveProvider({protocol:'gpt',name:'CU local',url:'http://127.0.0.1:12345/v1',models:[{id:'cu-local'}]})
@@ -116,8 +126,9 @@ smoke.check=async win=>{
     win.webContents.send('pi-event',{type:'cu-progress',budget:{activity:'background',app:'Excel'}})
     await wait("!by('cu-progress').hidden&&!by('cu-pause').hidden")
     assert.match(await js("by('cu-progress').innerText"),/正在后台操作.*Excel/)
-    win.webContents.send('pi-event',{type:'cu-progress',budget:{paused:true,activity:'paused'}})
+    win.webContents.send('pi-event',{type:'cu-progress',budget:{paused:true,activity:'paused',pauseToken:'fixture'}})
     await wait("by('cu-pause').hidden&&by('cu-progress').innerText.includes('已暂停')")
+    await wait("!by('cu-continue').hidden&&!by('cu-continue').disabled")
     win.webContents.send('pi-event',{type:'cu-progress',budget:null})
     await wait("by('cu-progress').hidden")
     // Exercise the playback route without playing a sound during the UI suite.
@@ -127,8 +138,10 @@ smoke.check=async win=>{
     await js("remindersUI.play=window.savedPlay;delete window.savedPlay;delete window.testTone")
     console.log('PASS chat takeover controls and notification volume')
     await js('settings()')
-    await delay(350)
-    await js("Array.from(by('list').querySelectorAll('button')).find(b=>b.innerText.includes('内置浏览器')).click()")
+    await wait("document.querySelector('#pref-tabs [value=chat]')")
+    await js("document.querySelector('#pref-tabs [value=chat]').click()")
+    await js("Array.from(by('prefrail').querySelectorAll('button')).find(b=>b.textContent.includes('联网与浏览器')).click()")
+    await js("Array.from(by('list').querySelectorAll('button.jump')).find(b=>b.textContent.startsWith('内置浏览器')).click()")
     await wait("document.querySelector('.browser-preferences .segments [value=ask][aria-pressed=true]')")
     const browserUI=(op,extra={})=>windows[0].pool.actions.browser({op,...extra})
     for(const level of ['read','auto','full','ask']){
@@ -160,6 +173,7 @@ smoke.check=async win=>{
     await js("by('back').click()")
     await wait("by('heading').textContent==='设置'")
     console.log('PASS browser settings without a tab and all levels')
+    await js("settings('extensions')")
     const out=process.env.PI_TEST_OUTPUT||path.resolve('dist','cu-ui')
     fs.mkdirSync(out,{recursive:true})
     await js("Array.from(by('list').querySelectorAll('button')).find(b=>b.innerText.includes('插件市场')).click()")
@@ -252,7 +266,20 @@ smoke.check=async win=>{
     assert.equal((await windows[0].pool.actions.computerSettings()).level,'read')
     assert.equal(await js("by('permission').hidden"),true)
     await wait("!modal.open")
-    await checkSessionLock(js,wait)
+    const size=win.getSize()
+    win.setSize(1060,720)
+    await js("by('web-toggle').click()")
+    await wait("!by('pi-browser').hidden")
+    await js("by('pi-browser').querySelector('[data-op=jobs]').click()")
+    await wait("document.querySelector('.wb-create .wb-primary')")
+    await delay(250)
+    assert.ok(await js("document.querySelector('.wb-center nav').offsetHeight<150"))
+    assert.ok(await js("document.querySelector('.wb-create .wb-primary').getBoundingClientRect().bottom<=innerHeight"))
+    await checkBrowserControls(win,js,wait)
+    await js("by('pi-browser').querySelector('[data-op=hide]').click()")
+    await wait("by('pi-browser').hidden")
+    win.setSize(...size)
+    await checkSessionLock(win,js,wait)
     await js("settings();Array.from(by('list').querySelectorAll('button')).find(b=>b.innerText.includes('插件市场')).click()")
     await click('disable')
     await wait(select('enable'))
@@ -328,4 +355,93 @@ async function checkComputerChat(js,wait){
     assert.ok(!wire[2].tools?.some(t=>t.function.name==='computer_use'))
     console.log('PASS disabling CU removes it from the next model request')
   }finally{host.startWorker=original;delete smoke.onRequest}
+}
+
+async function checkBrowserControls(win,js,wait){
+  const server=require('node:http').createServer((_,res)=>res.end('<title>Local page</title><p>Ready</p><button onclick="this.textContent=Number(this.textContent)+1">0</button>'))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const url='http://127.0.0.1:'+server.address().port
+  const owner=await js('chat.id'),host=require('../desktop/browser/host.cjs').host(win)
+  const ui=(op,args={})=>host.ui({op,...args},owner,0)
+  const jobs=()=>js("by('pi-browser').querySelector('[data-op=jobs]').click()")
+  let finish
+  const result=new Promise(resolve=>{finish=resolve})
+  try{
+    await ui('access',{cmd:'rule',type:'private',url,value:'allow'})
+    await js("document.querySelector('.wb-sections button:last-child').click()")
+    await ui('go',{url})
+    await wait("!document.querySelector('.wb-screen').hidden&&by('pi-browser').querySelector('input').value.includes('127.0.0.1')")
+    await delay(300)
+    const view=win.contentView.children.find(c=>c.webContents?.getURL()===url+'/')
+    assert.ok(view,'manual page attached')
+    const divider=()=>js("(()=>{const r=document.querySelector('.wb-divider').getBoundingClientRect();return {x:Math.round(r.left+3),y:Math.round(r.height/2)}})()")
+    const point=await divider()
+    assert.ok(view.getBounds().x>point.x+2,'native page overlaps separator')
+    const driver=win.webContents.debugger
+    driver.attach('1.3')
+    try{
+      const input=(type,x)=>driver.sendCommand('Input.dispatchMouseEvent',{type,x,y:point.y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:type==='mouseMoved'?0:1})
+      await input('mousePressed',point.x)
+      await wait("by('pi-browser').classList.contains('wb-resizing')")
+      // The renderer sends bounds asynchronously. Wait until the native view has moved away.
+      for(let i=0;i<100&&win.contentView.children.includes(view);i++)await delay(20)
+      assert.ok(!win.contentView.children.includes(view),'native page still attached during drag')
+      await input('mouseMoved',point.x+32)
+      await delay(120)
+      await input('mouseReleased',point.x+32)
+    }finally{driver.detach()}
+    await wait("!by('pi-browser').classList.contains('wb-resizing')")
+    assert.ok((await divider()).x>point.x+10,'drag did not resize')
+    await js("document.querySelector('.wb-divider').dispatchEvent(new MouseEvent('dblclick'))")
+    console.log('PASS manual native view and middle separator drag')
+    const snapshot=()=>({model:'fixture',vision:'fixture',plan:()=>result})
+    await host.request({action:'agent',url,text:'读取标题'},{owner,mode:0,snapshot,valid:()=>true,call:crypto.randomUUID(),run:'ui-test'})
+    await jobs()
+    await wait("document.querySelector('.wb-jobs details summary')")
+    await js("(()=>{const s=document.querySelector('.wb-jobs summary');s.click();s.focus()})()")
+    finish(JSON.stringify({summary:'本机任务已完成'}))
+    await wait("document.querySelector('.wb-jobs')?.innerText.includes('本机任务已完成')")
+    assert.ok(await js("document.activeElement===document.querySelector('.wb-jobs details[open] summary')"))
+    console.log('PASS job status refresh with expanded focused evidence')
+    const request=async action=>JSON.parse((await host.request(action,{owner,mode:0,valid:()=>true,call:crypto.randomUUID(),run:'direct-test'})).text)
+    const [completed]=(await request({action:'tasks'})).tasks
+    await wait("by('web-progress').querySelector('[data-web=show]').textContent==='查看结果'")
+    await request({action:'observe',tab:completed.tab})
+    const pause="by('web-progress').querySelector('[data-web=pause]')"
+    await wait("!by('web-progress').hidden&&['pause','take','stop'].every(op=>!by('web-progress').querySelector('[data-web='+op+']').hidden)")
+    await js(pause+'.click()')
+    await wait(pause+".textContent==='继续'")
+    await js(pause+'.click()')
+    await wait(pause+".textContent==='暂停'")
+    assert.equal((await request({action:'tasks'})).tasks[0].summary,'本机任务已完成')
+    console.log('PASS direct tab reuse, pause/resume and retained task result')
+    const {actions}=windows[0].pool
+    const context=await browserContext(win,actions)
+    assert.equal(context.owner,owner)
+    const tab=completed.tab
+    const click=async page=>JSON.parse((await host.request({action:'click',tab,ref:page.elements.find(e=>e.role==='button').ref},
+      {...context,valid:()=>true,run:'direct-test',call:crypto.randomUUID()})).text)
+    await actions.setComputerEnabled({id:owner,on:true})
+    await actions.setComputerLevel('full')
+    try{
+      await ui('access',{cmd:'preset',value:'full'})
+      const page=await request({action:'observe',tab})
+      const clicked=await click(page)
+      assert.ok(clicked.elements.some(e=>e.label==='1'))
+      assert.equal(await js("!!document.querySelector('.wb-request')"),false)
+      await ui('access',{cmd:'rule',url,type:'write',value:'deny'})
+      await assert.rejects(click(clicked),/拒绝/)
+      await ui('access',{cmd:'rule',url,type:'write',value:'ask'})
+      await ui('access',{cmd:'preset',value:'ask'})
+      const pending=assert.rejects(click(clicked),/未授权/)
+      await wait("document.querySelector('.wb-request strong')?.textContent.includes('操作')")
+      await js("document.querySelector('.wb-request button').click()")
+      await pending
+      assert.ok((await request({action:'observe',tab})).elements.some(e=>e.label==='1'))
+      console.log('PASS full click without toast, explicit deny and ask after downgrade')
+    }finally{
+      await actions.setComputerLevel('read')
+      await actions.setComputerEnabled({id:owner,on:false})
+    }
+  }finally{finish(JSON.stringify({summary:'结束'}));server.close()}
 }

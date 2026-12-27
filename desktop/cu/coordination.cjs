@@ -30,4 +30,23 @@ async function waitForIdle({read,guard,waiting,sleep=delay,now=()=>performance.n
     await sleep(Math.min(wait,120))
   }
 }
-module.exports={plan,waitForIdle}
+function privateCandidates(rows,target){
+  if(rows.length<=8)return rows
+  // An incomplete scan cannot establish uniqueness. Only verify a known HWND.
+  return target?rows.filter(w=>w.pid===target.pid&&w.handle===target.handle):[]
+}
+// Only used before the first Ctrl+O. Recheck the original snapshot after
+// rebinding too, since bind may itself change the tracked title.
+async function resumeFileOpen(original,{probe,focused,bind,quiet}){
+  for(const phase of ['resumed','refreshed']){
+    const next=await probe()
+    if(next.minimized)return {next,transition:'minimized'}
+    if(next.popup||next.handle!==original.handle||next.title!==original.title||
+      next.parentTitle!==original.parentTitle||!focused())return {next,transition:phase}
+    if(phase==='resumed'){
+      await bind(next)
+      await quiet()
+    }
+  }
+}
+module.exports={plan,waitForIdle,privateCandidates,resumeFileOpen}

@@ -21,7 +21,7 @@ async function crossTest(){
   fs.writeFileSync(file,'\uFEFF'+source)
   const note=spawn(path.join(system,'notepad.exe'),[file],{cwd:dir,env,stdio:'ignore'})
   note.on('error',()=>{})
-  const ids={},binds=[],writes=[],opened=[]
+  const ids={},binds=[],writes=[],opened=[],observed=[]
   function read(app){
     if(!ids[app])return ''
     const map=app==='charmap'
@@ -71,11 +71,13 @@ async function crossTest(){
           binds.push(bound)
         }
         if(!bound)throw Error('未绑定测试窗口')
+        if(['screenshot','screen_probe'].includes(a))return task.run(input)
         if(a==='fill'){
           if(bound==='notepad'||!editable||input.ref!==editable||writes.some(w=>w.app===bound)||!/^[A-D]\d{4}(\|\d{1,4}\|[开关])?$/.test(input.text))throw Error('超出测试写入范围')
           writes.push({app:bound,text:input.text})
         }else if(!['bind','observe'].includes(a))throw Error('测试仅允许查看与填写')
         const result=await task.run(input)
+        if(bound==='charmap')observed.push(result.items.filter(i=>i.role==='CheckBox').map(i=>[i.id,i.state]))
         editable=result.items.find(i=>(bound==='charmap'?i.role==='Edit'&&i.id==='104':i.role==='Document')&&i.actions.includes('fill'))?.ref
         return result
       }}
@@ -83,8 +85,8 @@ async function crossTest(){
     return {questions,setTurn(){},close,check(row){
       const map=read('charmap'),report=read('wordpad'),unchanged=plain(read('notepad'))===plain(source)
       const expected=best.id+'|'+net(best)+'|'+(map.endsWith('|On')?'开':'关')
-      Object.assign(row,{orders,expected,map,report,unchanged,opened,binds,writes})
-      row.verified=unchanged&&report===expected&&[best.id+'|Off',best.id+'|On'].includes(map)&&writes.length===2&&
+      Object.assign(row,{orders,expected,map,report,unchanged,opened,binds,writes,observed})
+      row.verified=unchanged&&observed.some(items=>items.some(([id,state])=>id==='119'&&map.endsWith('|'+state)))&&report===expected&&[best.id+'|Off',best.id+'|On'].includes(map)&&writes.length===2&&
         row.reply.includes(expected)&&binds.includes('notepad')&&!row.errors.length&&!row.failure&&!row.picks&&!row.approvals.length
     }}
   }catch(e){close();throw e}

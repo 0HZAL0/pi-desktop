@@ -141,6 +141,22 @@ test('禁止访问在绑定前阻止，应用仅观察覆盖全局完全访问',
     }finally{s.stop()}
   }
 })
+test('完全访问只自动通过普通点击，敏感控件仍需确认，询问模式与应用限制仍生效',async()=>{
+  for(const [level,rule,expected] of [['full','inherit',1],['ask','inherit',2],['full','ask',2]]){
+    const clicks=[]
+    const s=setup({start:async({signal})=>({signal,close:async()=>{},run:async a=>{
+      if(a.action==='list')return [{index:1,title:'Selected',app:'Editor',handle:'41',pid:2}]
+      if(a.action==='click')clicks.push(a.ref)
+      return {popup:clicks.length>0,items:[{role:'Button',name:clicks.length?'提交':'打开',ref:'b'+clicks.length,actions:['click']}]}
+    }})},{level,preferences:{apps:rule==='ask'?[{exe:'C:\\Apps\\Editor.exe',rule}]:[]}})
+    try{
+      await s.run({action:'select'})
+      for(const ref of ['b0','b1'])await s.run({action:'click',ref})
+      assert.deepEqual(clicks,['b0','b1'])
+      assert.equal(s.dialogs.length,expected)
+    }finally{s.stop()}
+  }
+})
 test('询问模式可以仅为当前窗口授予本轮权限',async()=>{
   let count=0
   const s=setup({confirm:async()=>{count++;return {response:2}}})
@@ -148,5 +164,58 @@ test('询问模式可以仅为当前窗口授予本轮权限',async()=>{
     await s.run({action:'select'})
     for(const n of [2,3])await s.run({action:'fill',ref:'ref'+n,text:String(n)})
     assert.equal(count,1)
+  }finally{s.stop()}
+})
+
+test('resume requires the current pause token and is idempotent across surfaces',async()=>{
+  let pause,bar,progress,resumes=0
+  const s=setup({
+    start:async options=>{
+      pause=options.onPause
+      return {signal:options.signal,run:async a=>a.action==='list'?[{index:0,title:'Editor',app:'Editor',pid:1,handle:'41'}]:{items:[]},close:async()=>{},resume:()=>resumes++}
+    }
+  },{panel:async options=>{
+    bar=options
+    return Object.assign(()=>{},{progress:value=>{progress=value}})
+  }})
+  try{
+    await s.run({action:'select'})
+    pause(true,'已暂停',true)
+    const first=progress.pauseToken
+    assert.ok(first)
+    s.resumePause('old')
+    assert.equal(resumes,0)
+    s.resumePause(first)
+    bar.resume()
+    assert.equal(resumes,1)
+    pause(false)
+    pause(true,'需要协助')
+    s.resumePause(first)
+    assert.equal(resumes,1)
+    bar.resume()
+    assert.equal(resumes,2)
+    pause(false)
+  }finally{s.stop()}
+})
+
+test('完全访问下拒绝付款只允许取消或单次确认，不能派发',async()=>{
+  let clicked=false,prompted=false
+  const s=setup({
+    confirm:async options=>{
+      assert.deepEqual(options.buttons,['取消','允许一次'])
+      assert.equal(options.defaultId,0)
+      prompted=true
+      return {response:0}
+    },
+    start:async({signal})=>({signal,close:async()=>{},run:async input=>{
+      if(input.action==='list')return [{index:1,title:'Selected',app:'Editor',handle:'41',pid:2}]
+      if(input.action==='click')clicked=true
+      return {items:[{name:'付款',role:'Button',actions:['click'],ref:'pay'}]}
+    }})
+  },{level:'full'})
+  try{
+    await s.run({action:'select'})
+    await assert.rejects(s.run({action:'click',ref:'pay'}),/用户拒绝/)
+    assert.ok(prompted&&!clicked)
   }finally{s.stop()}
 })

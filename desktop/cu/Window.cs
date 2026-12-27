@@ -92,7 +92,11 @@ public static partial class PiWindow {
         }
         item.click=Pattern(node,InvokePattern.Pattern)??Pattern(node,TogglePattern.Pattern)??
             Pattern(node,SelectionItemPattern.Pattern)??Pattern(node,ExpandCollapsePattern.Pattern);
-        if(item.click is TogglePattern)item.state=((TogglePattern)item.click).Current.ToggleState.ToString();
+        // Win32 checkboxes may expose both Invoke and Toggle. Keep the action
+        // provider unchanged, but always read state from the Toggle provider.
+        var toggle=item.click as TogglePattern;
+        if(toggle==null && c.ControlType==ControlType.CheckBox)toggle=Pattern(node,TogglePattern.Pattern) as TogglePattern;
+        if(toggle!=null)item.state=toggle.Current.ToggleState.ToString();
         if(item.click is SelectionItemPattern)item.state=((SelectionItemPattern)item.click).Current.IsSelected?"selected":"unselected";
         if(item.click is ExpandCollapsePattern)item.state=((ExpandCollapsePattern)item.click).Current.ExpandCollapseState.ToString();
         if(item.click!=null)item.actions.Add("click");

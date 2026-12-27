@@ -4,6 +4,7 @@ const shapes=['Rectangle','Diamond','Ellipse','Line','Arrow']
 const region={x:470,y:210,width:560,height:370}
 
 export function parseDrag(raw){
+  if(typeof raw==='string')raw=raw.trim().replace(/ *[,，] */g,',')
   if(typeof raw!=='string'||!/^\d{1,4}(,\d{1,4}){3}$/.test(raw))throw Error('请提供 x1,y1,x2,y2')
   const [x,y,X,Y]=raw.split(',').map(Number)
   if(Math.min(x,X)<region.x||Math.max(x,X)>=region.x+region.width||
@@ -50,7 +51,7 @@ export async function drawing(page,check,close,input,cursor){
     const pixels=canvas.getContext('2d').getImageData(x,y,width,height).data
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',pixels))).join(',')
   },region)
-  return {close,async observe(){
+  return {close,preflight(item,text){if(item.kind==='drag')parseDrag(text)},async observe(){
     await clean()
     const active=await chosen()
     if(receipt){
