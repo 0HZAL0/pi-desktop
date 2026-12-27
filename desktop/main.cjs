@@ -1953,7 +1953,7 @@ function createRuntime(win,initialId,deliver){
       portable?.check(dest)
       const same=existingFolder(dest)===folder
       if(!fs.statSync(dest).isDirectory())throw Error('请选择有效目录')
-      if(same&&group.projectMeta[folder]?.removedAt){
+      if(same&&group.projectMeta[folder]?.unlinked===folder){
         const meta={...group.projectMeta[folder],folded:false}
         delete meta.unlinked
         delete meta.removedAt

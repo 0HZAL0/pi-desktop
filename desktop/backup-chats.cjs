@@ -239,6 +239,7 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
     if(p.mode!==0&&(!match||restore&&p.meta?.unlinked||group.projectMeta[folder]?.unlinked)){
       meta.title||=path.basename(p.original)||'未关联项目'
       meta.unlinked=p.original
+      if(restore&&p.meta?.unlinked&&Number.isSafeInteger(p.meta.removedAt)&&p.meta.removedAt>0)meta.removedAt=p.meta.removedAt
     }
     folders.set(projectKey(p.mode,p.folder),{folder,meta})
     if(folder===root||p.deleted&&payload.trash.some(t=>t.kind==='project'&&t.folder===p.folder&&t.mode===p.mode))continue

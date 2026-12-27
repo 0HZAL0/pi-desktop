@@ -808,3 +808,16 @@ test('异常重复标识拒绝导出，不允许覆盖其他模式同标识会�
   src.library.chats.push({...c,mode:2})
   await assert.rejects(chats.snapshot(src,{...all,modes:[0]},async()=>{}),/标识重复/)
 })
+
+test('恢复点保留已移除项目分组、原路径与离线会话',async t=>{
+  const ctx=create(t),progress=async()=>{},folder=path.join(ctx.root,'history-only')
+  const c=add(ctx,folder,2),stamp=Date.now()
+  ctx.library.projectsByMode[2].projectMeta[folder]={title:'历史项目',unlinked:folder,removedAt:stamp}
+  const payload=await chats.snapshot(ctx,{...all,recovery:true},progress)
+  ctx.library.projectsByMode[2].projectMeta[folder]={}
+  await chats.apply(ctx,payload,'overwrite',progress,true)
+  const meta=ctx.library.projectsByMode[2].projectMeta[folder]
+  assert.equal(meta.removedAt,stamp)
+  assert.equal(meta.unlinked,folder)
+  assert.ok(ctx.library.chats.some(x=>x.id===c.id&&x.folder===folder))
+})

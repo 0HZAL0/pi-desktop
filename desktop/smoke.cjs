@@ -1607,7 +1607,7 @@ exports.check=async win=>{
     await wait("$('.project-empty')?.offsetHeight===32 && !$('.project-empty').getAnimations().length")
     await libraryPage('项目与会话管理')
     await js("document.querySelector('[data-tab=project]').click()")
-    await libraryButton('删除项目')
+    await libraryButton('项目和会话移入回收站')
     await wait('confirmation.open')
     await js("by('confirm-enter').click()")
     await wait("!libraryPending && info.library.folders.length===1 && info.library.trash.length===2 && chat.folder===info.root && !info.library.chats.length")
@@ -1668,7 +1668,7 @@ exports.check=async win=>{
         win.webContents.sendInputEvent({...point,type,button:'right',clickCount:1})
       }
       const project=selector==='.project-toggle'
-      await wait(`$('#session-menu:popover-open')?.children.length===${project?9:10} && !by('session-menu').getAnimations().length`)
+      await wait(`$('#session-menu:popover-open')?.children.length===10 && !by('session-menu').getAnimations().length`)
       if(!await js(`(()=>{
         const m=by('session-menu'),r=m.getBoundingClientRect()
         return [${project?'2,5,7':'4,7'}].every(i=>m.children[i].tagName==='HR') &&
