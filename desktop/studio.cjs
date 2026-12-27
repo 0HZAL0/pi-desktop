@@ -75,7 +75,7 @@ async function skillFolder(folder){
   if(!body.trim()||body.length>200000)throw Error('技能内容为空或超出上限')
   return {id:randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||path.basename(folder),body,on:false}
 }
-function studio({library,save,owner,pick,test,root,storage,documents}){
+function studio({library,save,owner,pick,test,root,storage,documents,admit}){
   const persist=(key,value)=>{
     const old=library[key]
     library[key]=value
@@ -94,7 +94,7 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
       ...s.mcp.filter(t=>t.on).flatMap(t=>(t.tools||[]).filter(tool=>t.allowed?.includes(tool.title)).map(tool=>'mcp/'+t.id+'/'+tool.title+' '+tool.body.slice(0,500)))]
   }
   const api={
-    memory:require("./memory.cjs").memory({library,owner,persist,pick,root,documents}),
+    memory:require("./memory.cjs").memory({library,owner,persist,pick,root,documents,save,admit}),
     async resources({id,op,key,value,url,q,tool,args,token,command,server,title,body:content}){
       const c=owner()
       if(!c||id!==c.id)throw Error('请重新打开当前会话')
@@ -240,7 +240,11 @@ function studio({library,save,owner,pick,test,root,storage,documents}){
     const service=s.mcp.find(t=>t.id===key)
     const skill=s.skills.find(t=>t.id===key)
     const target=kind==='search'?s.search:kind==='read'?endpoint(argument).href:service?.url||skill?.title
-    if(!await confirm(target,operation,argument)||owner()!==c||settings(c)!==s)throw Error('已拒绝或授权发生变化')
+    const approved=await confirm(target,operation,argument)
+    const now=settings(c)
+    // Operation logs are append-only metadata. Concurrent completions must not revoke an unchanged approval.
+    const changed=[...new Set([...Object.keys(s),...Object.keys(now)])].some(k=>k!=='log'&&s[k]!==now[k])
+    if(!approved||owner()!==c||changed)throw Error('已拒绝或授权发生变化')
     if(skill)return skill.body.slice(0,24000)
     const results=await api.resources({id:c.id,op:kind==='search'?'query':kind==='read'?'web':'tools',q:argument,url:target,server:key,tool,args:argument})
     return results.map(t=>[t.title,t.source||target,t.body].join('\n')).join('\n\n').slice(0,24000)
