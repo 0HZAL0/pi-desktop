@@ -23,7 +23,8 @@ async function build(version='1.0.0',name=id,invalid=false){
 }
 function setup(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'pi-market-test-'))
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:100}))
+  // Windows may still be releasing a crashed worker's directory handle.
+  t.after(()=>fs.promises.rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100}))
   const local=path.join(root,'feed')
   fs.mkdirSync(local)
   const events=[]
