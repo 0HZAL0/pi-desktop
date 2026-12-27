@@ -7,6 +7,7 @@ function check(condition){if(!condition)throw Error('工作资料格式无效')}
 function snapshot({library:l,storage},restore){
   const data=structuredClone({knowledgeBases:l.knowledgeBases||[],notes:l.notes||[],workflows:l.workflows||[],resources:l.resources||{},
     generation:l.generation||{},systemPrompts:l.systemPrompts||require('./system-prompts.cjs').defaults})
+  if(l.modePreferenceVersion)for(const p of Object.values(data.generation))delete p.fallback
   if(restore){data.portable=l.portable;return data}
   const unpack=encoded=>storage.decryptString(Buffer.from(encoded,'base64'))
   for(const group of Object.values(data.resources)){
@@ -112,7 +113,6 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
     }
     if(p.stop){check(Array.isArray(p.stop)&&p.stop.every(t=>typeof t==='string'));out.stop=p.stop}
     if(p.usage===true)out.usage=true
-    if(p.fallback)out.fallback={provider:provider(p.fallback.provider),id:p.fallback.id}
     for(const k of ['headers','params'])if(p[k]){
       check(provider(source)===source&&typeof p.pin==='string')
       require('./parameters.cjs').validateJSON(p[k],k==='headers')

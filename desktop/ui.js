@@ -1119,7 +1119,7 @@ function manageFeatures(){
       features.catalog.every(f=>features.enabled(f.id)===f.defaultOn)
   }
   function change(save){
-    try{save()}catch{refresh();summary.textContent='无法保存，请检查本机存储';return}
+    try{const result=save();if(result?.then)return result.then(refresh)}catch{refresh();summary.textContent='无法保存，请检查本机存储';return}
     applyFeatures()
     refresh()
   }
@@ -1158,7 +1158,12 @@ function manageFeatures(){
     else list.append(b)
     if(id==='recent')pickerDrawer()
   }
-  by('reset-features').onclick=()=>change(features.reset)
+  by('reset-features').onclick=()=>change(async()=>{
+    features.reset()
+    const defaults=modeSettings.defaults(chat.mode)
+    const keys=['send','predict','syntax','lineNumbers','codeWrap','reasoning','log','foldTools','tokens','speed','cost','codeFold']
+    await preferencesUI.save(chat.mode,Object.fromEntries(keys.map(k=>[k,defaults[k]])))
+  })
   refresh()
   if(!modal.open)modal.showModal()
   resized()
@@ -2373,10 +2378,6 @@ window.pi.listen(async e=>{
   if(e.type==='attachment-settled'){void window.piAsk?.settle(e.id,e.failed||e.aborted);return attachmentUI.recover(e.id,e.failed)}
   if(e.type==='prediction-clear')return composerPrediction.invalidate(e.chatId)
   if(e.chatId&&e.chatId!==chat?.id)return
-  if(e.type==='prediction-model-changed'){
-    if(e.snapshot)preferencesUI.load(e.snapshot)
-    return by('prediction-model-settings')?.sync(await call('predictionPreference'))
-  }
   if(e.type==='cu-progress'){
     showComputerProgress(e.budget)
     if(busy&&slashMenu.mode()!=='btw')by('send').ariaLabel=e.budget?'停止生成':'停止生成 Esc'
@@ -2961,6 +2962,8 @@ async function init(){
     remindersUI.sync(await call('reminderSettings'))
     showUpdateStatus(await call('updateStatus'))
     info=await call('info')
+    const drafts=localStorage.getItem('saveDrafts')
+    preferencesUI.load(await call('migratePreferences',{values:features.legacy(),drafts:drafts===null?undefined:drafts!=='0'}))
     computerUI.init()
     call('pluginList',false).then(state=>pluginStore.receive({type:'plugin-state',state})).catch(()=>{})
     await personal.init()

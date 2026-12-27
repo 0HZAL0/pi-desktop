@@ -149,19 +149,17 @@ async function connectProvider(add=false){
   await manageProviders()
   if(add&&modal.open)by('provider-new')?.click()
 }
-function auxiliaryModelSettings(initial,prediction=false){
+function titleModelSettings(initial){
   let preference=initial
-  const prefix=prediction?'prediction-model':'title-model'
-  const name=prediction?'输入预测模型':'会话标题'
-  const fallback=prediction?'跟随当前对话模型':'使用首条消息'
-  const entry=button(prediction?'sparkles':'heading',name,open)
+  const prefix='title-model',name='会话标题',fallback='使用首条消息'
+  const entry=button('heading',name,open)
   const detail=el('em','')
   entry.lastChild.append(detail)
   entry.id=prefix+'-settings'
   function summary(){
     const item=models.find(m=>m.provider===preference?.provider&&m.id===preference.id)
     return !preference?fallback:item&&preference.available?
-      (item.name||item.id)+' · '+item.group:preference.id+(prediction?' 不可用，已暂停预测':' 不可用，暂用首条消息')
+      (item.name||item.id)+' · '+item.group:preference.id+' 不可用，暂用首条消息'
   }
   entry.sync=next=>{preference=next;detail.textContent=summary()}
   entry.sync(initial)
@@ -169,8 +167,7 @@ function auxiliaryModelSettings(initial,prediction=false){
     const resize=motion.measure(modal)
     const panel=providerPanel(name,manageProviders)
     panel.id=entry.id
-    const hint=el('small','title-model-hint',prediction?
-      '在「功能与偏好」开启智能输入预测后，每轮回复可能额外计费。所选提供商会收到近期对话文字和压缩摘要。请留意跨提供商传输。':
+    const hint=el('small','title-model-hint',
       '选择模型后，聊天、查阅和编程的新会话会在首轮成功后额外请求一次，可能产生费用。仅发送首条提问的前 2,000 个字符，不附带附件、回答或工具记录。')
     const search=el('input','')
     search.type='search'
@@ -180,7 +177,7 @@ function auxiliaryModelSettings(initial,prediction=false){
     status.setAttribute('role','status')
     const local=button('text',fallback,()=>choose(null,local))
     local.id=prefix+'-off'
-    local.lastChild.append(el('em','',prediction?'使用本轮对话模型生成建议':'不额外调用模型'))
+    local.lastChild.append(el('em','','不额外调用模型'))
     function mark(b,selected){
       b.ariaPressed=String(selected)
       b.querySelector('svg:last-child')?.remove()
@@ -190,7 +187,7 @@ function auxiliaryModelSettings(initial,prediction=false){
       if(b.ariaPressed==='true'||panel.inert)return
       panel.inert=true
       try{
-        const next=await call(prediction?'setPredictionModel':'setTitleModel',item&&{id:item.id,provider:item.provider})
+        const next=await call('setTitleModel',item&&{id:item.id,provider:item.provider})
         if(panel.isConnected)panel.sync(next)
       }catch(e){status.textContent=providerError(e)}
       finally{panel.inert=false;if(panel.isConnected)b.focus({preventScroll:true})}
@@ -233,7 +230,7 @@ async function manageProviders(){
   try{data=await call('providers')}catch(e){fail(e);return}
   if(!modal.open||previous!==by('list').firstChild)return
   const resized=motion.measure(modal)
-  const returning=!!by('provider-name')||!!by('title-model-search')||!!by('prediction-model-search')
+  const returning=!!by('provider-name')||!!by('title-model-search')
   const refreshing=!!by('provider-new')
   const panel=providerPanel('模型服务',settings)
   const status=el('small','provider-status')
@@ -263,8 +260,8 @@ async function manageProviders(){
       return [open,toggle]
     },next=>save({order:next.map(p=>p.id)})),add,
     info.portable?el('small','','便携版仅使用自定义提供商，不读取本机 Pi 登录。'):providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),button('database','模型数据库',catalogPanel),
-    auxiliaryModelSettings(data.titleModel),auxiliaryModelSettings(data.predictionModel,true),
-    button('sliders-horizontal','生成参数、备用模型与对比',()=>{modal.close();studio.open('models')}),
+    titleModelSettings(data.titleModel),
+    button('sliders-horizontal','生成参数与并行对比',()=>{modal.close();studio.open('models')}),
     button('refresh-cw','刷新模型配置',()=>{modal.close();openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)}),status)
   }catch(e){status.textContent=providerError(e)}
   if(returnToComposer())return

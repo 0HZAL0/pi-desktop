@@ -11,6 +11,9 @@ function clean({ui,insights,quickWindows,attachmentMB,concurrency,modeSettings})
     if(!modeSettings[i])continue
     const p=require('./mode-settings.js').clean(i,modeSettings[i])
     // A model selection must be verified on this device before sending predictions.
+    delete p.defaultModel
+    delete p.fallback
+    delete p.fallbacks
     delete p.summaryModel
     delete p.prediction
     delete p.predict

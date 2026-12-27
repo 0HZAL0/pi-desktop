@@ -5,7 +5,7 @@ const features = (() => {
     {id:'recent', icon:'history', name:'侧栏置顶、项目与最近会话', detail:'隐藏后，仍可通过搜索和会话管理查看历史。', defaultOn:true},
     {id:'attachments', icon:'paperclip', name:'文件与图片附件', detail:'允许选择、拖入文件或粘贴图片。', defaultOn:true},
     {id:'enter', icon:'corner-down-left', name:'回车发送', detail:'关闭后，Enter 换行，Ctrl + Enter 发送。', defaultOn:true},
-    {id:'predictions',icon:'sparkles',name:'智能输入预测',detail:'Tab 填入，Esc 忽略。回复后会将近期对话发给预测模型，可能额外计费。可在「模型服务」选模型。',defaultOn:false},
+    {id:'predictions',icon:'sparkles',name:'智能输入预测',detail:'Tab 填入，Esc 忽略。回复后会将近期对话发给预测模型，可能额外计费。可在当前模式的「输入与发送」中选择模型。',defaultOn:false},
     {id:'syntax', icon:'braces', name:'代码语法高亮', detail:'按代码块标注的语言为关键字、字符串和注释等着色。', defaultOn:true},
     {id:'lineNumbers', icon:'list-ordered', name:'显示行号', detail:'在代码块左侧显示行号，复制时只保留代码。', defaultOn:true},
     {id:'codeWrap', icon:'wrap-text', name:'代码块默认自动换行', detail:'长行按窗口宽度折行，也可以在每个代码块上单独切换。', defaultOn:false},
@@ -20,6 +20,8 @@ const features = (() => {
     {id:'assistantRows',name:'助手'}
   ]
   const key='pi.desktop.features.v1'
+  const deviceKeys=new Set(['motion','recent','attachments','contextRing','runStatus','foldLines','modelRows','assistantRows'])
+  const device=raw=>Object.fromEntries(Object.entries(raw).filter(([id])=>deviceKeys.has(id)))
   function read(){
     try{
       const saved=JSON.parse(localStorage.getItem(key))
@@ -27,10 +29,10 @@ const features = (() => {
     }catch{}
     return {}
   }
-  let values=read()
+  let values=device(read())
   window.addEventListener('storage',event=>{
     if(event.key!==key&&event.key!==null)return
-    values=read()
+    values=device(read())
     if(!enabled('predictions'))composerPrediction.invalidate()
   })
   function enabled(id){
@@ -40,11 +42,12 @@ const features = (() => {
     return !!entry && (typeof values[id]==='boolean'?values[id]:entry.defaultOn)
   }
   function save(next){
+    next=device(next)
     localStorage.setItem(key,JSON.stringify(next))
     values=next
   }
   return {
-    catalog,enabled,stored:()=>({...values}),
+    catalog,enabled,legacy:read,stored:()=>({...values}),
     pickerSettings,pickerCounts,defaultPickerRows,
     pickerRows(id){
       return pickerCounts.includes(values[id])?values[id]:defaultPickerRows
@@ -64,6 +67,12 @@ const features = (() => {
     replace:save,
     set(id,on){
       if(!catalog.some(item=>item.id===id)||typeof on!=='boolean')throw Error('无效的功能开关')
+      if(!deviceKeys.has(id)){
+        const k=({enter:'send',predictions:'predict',publicSummary:'reasoning',toolLog:'log'})[id]||id
+        const v=({enter:on?'enter':'ctrl',publicSummary:on?'collapsed':'hidden',toolLog:on?'compact':'status',
+          lineNumbers:on?'on':'off',codeWrap:on?'on':'off'})[id]??on
+        return preferencesUI.save(chat.mode,{[k]:v})
+      }
       save({...values,[id]:on})
     },
     reset:()=>save({})

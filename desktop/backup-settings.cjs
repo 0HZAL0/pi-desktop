@@ -27,7 +27,7 @@ function settings(ctx,ui){
   const insights=l.insights&&{...l.insights}
   if(insights)delete insights.continuity
   const state={ui:uiValues(ui),modeSettings:l.modeSettings,concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
-    updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,predictionModel:l.predictionModel??null,
+    updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,predictionModel:l.modePreferenceVersion?null:l.predictionModel??null,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},quickWindows:cleanQuick(l.quickWindows),
     folders:l.projectsByMode.flatMap((g,mode)=>g.folders.filter(f=>f!==root).map(folder=>({mode,key:folderKey(folder),folded:!!g.projectMeta[folder]?.folded})))}
@@ -117,9 +117,9 @@ async function prepare(ctx,payload,opts){
     if((overwrite&&modes.length===3)||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
     next.retentionByMode=Object.fromEntries(s.retention.map((d,i)=>[i,!modes.includes(i)?old.retention[i]:overwrite?d:l.retentionByMode?.[i]??d]))
     const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
-    if(restore)next.modeSettings={}
+    next.modeSettings=restore?{}:{...l.modeSettings}
+    if(overwrite)for(const i of [-1,...modes])delete next.modeSettings[i]
     if(s.modeSettings){
-      next.modeSettings=restore?{}:{...l.modeSettings}
       for(const i of [-1,0,1,2]){
         if(!s.modeSettings[i])continue
         const patch=require('./mode-settings.js').clean(i,s.modeSettings[i])
@@ -132,12 +132,26 @@ async function prepare(ctx,payload,opts){
         next.modeSettings[i]=overwrite?patch:{...patch,...l.modeSettings?.[i]}
       }
     }
-    if(overwrite||!Object.hasOwn(l,'predictionModel')){
-      const m=s.predictionModel
-      if(m!=null&&(typeof m.provider!=='string'||typeof m.id!=='string'||typeof m.pin!=='string'||!/^[0-9a-f]{64}$/.test(m.pin)))
+    // Preserve the legacy endpoint pin, even if a provider ID was remapped.
+    const legacy=require('./preference-migration.cjs').legacy(JSON.parse(uiValues(s.ui)['pi.desktop.features.v1']||'{}'))
+    const m=s.predictionModel
+    if(m!=null){
+      if(typeof m.provider!=='string'||typeof m.id!=='string'||typeof m.pin!=='string'||!/^[0-9a-f]{64}$/.test(m.pin))
         throw Error('输入预测模型配置无效')
-      // A remapped endpoint needs a fresh selection. Never silently fall back.
-      next.predictionModel=m?{provider:provider(m.provider),id:m.id,pin:m.pin}:null
+      legacy.prediction={provider:provider(m.provider),id:m.id,pin:m.pin}
+    }
+    if(!l.modePreferenceVersion&&(overwrite||!Object.hasOwn(l,'predictionModel')))next.predictionModel=legacy.prediction??null
+    if(Object.keys(legacy).length){
+      next.modeSettings={...next.modeSettings}
+      for(const i of modes){
+        const explicit=s.modeSettings?.[i]?next.modeSettings[i]:overwrite?{}:l.modeSettings?.[i]
+        next.modeSettings[i]={...legacy,...explicit}
+      }
+    }
+    if(modes.includes(0)&&(opts.includeWork||restore)&&payload.work?.generation){
+      const chat={...next.modeSettings[0]}
+      require('./preference-migration.cjs').importFallbacks(chat,payload.work.generation,provider)
+      if(Object.keys(chat).length)next.modeSettings[0]=chat
     }
     const models={},efforts={}
     for(const [mode,m] of Object.entries(s.lastModelByMode)){

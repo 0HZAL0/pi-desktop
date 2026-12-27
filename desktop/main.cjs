@@ -368,16 +368,28 @@ function createRuntime(win,initialId,deliver,sideLedger){
     if(config.retrieval==='manual'||retrieval?.skip||config.retrieval!=='smart'&&!retrieval?.ids?.length)return memory
     return require('./knowledge-bases.cjs').retrieve(library,current,root,q,retrieval?.ids,citations,retrieval?.documents)+memory
   }
-  const predictionFor=(i=mode())=>Object.hasOwn(library.modeSettings?.[i]||{},'prediction')?
-    library.modeSettings[i].prediction:library.predictionModel
+  const predictionFor=()=>profile().prediction
+  function migratePreferences(input){
+    const changes=require('./preference-migration.cjs').upgrade(library,input)
+    if(changes){
+      changeChat(library,changes)
+      settingsRevision++
+      broadcast({type:'mode-preferences',snapshot:settingsSnapshot()},win)
+    }
+    return settingsSnapshot()
+  }
   function settingsSnapshot(){
-    const data=structuredClone(library.modeSettings||{})
+    const data=structuredClone(library.modeSettings||{}),predictionIssues={}
     for(const i of [0,1,2]){
       if(data[i]?.summaryModel)data[i].summaryModel=modelKey(data[i].summaryModel)
-      const m=predictionFor(i)
-      if(m)data[i]={...data[i],prediction:{provider:m.provider,id:m.id}}
+      const m=data[i]?.prediction
+      if(m){
+        const target=modelInfo(m)
+        if(!titles.matches(target,m))predictionIssues[i]=target?'changed':'missing'
+        data[i]={...data[i],prediction:{provider:m.provider,id:m.id}}
+      }
     }
-    return {data,revision:settingsRevision}
+    return {data,predictionIssues,revision:settingsRevision}
   }
   function updatePreferences({scope,patch,revision}){
     if(revision!==settingsRevision)throw Error('设置已在其他窗口更新，请重新打开设置')
@@ -675,7 +687,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     const titleSessionId=piSessionId
     if(cancelled||e.aborted||budgetError||reply?.errorMessage||['error','aborted'].includes(reply?.stopReason))
       rememberInterruption(budgetError)
-    const predictionId=retry?.runId&&!retry.selectedOnly&&!retry.automated&&!retry.webReport&&!cancelled&&!e.aborted&&!budgetError&&
+    const predictionId=profile().predict&&retry?.runId&&!retry.selectedOnly&&!retry.automated&&!retry.webReport&&!cancelled&&!e.aborted&&!budgetError&&
       !current.paused&&!reply?.errorMessage&&reply?.stopReason==='stop'&&windows.get(win)?.foreground(owner)&&
       !journal.any(journal.saved(owner))?prediction.offer(retry.runId,reply.timestamp):null
     settled(budgetError?'error':e.aborted?null:'done')
@@ -890,7 +902,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     if(e.type==='message_start'&&e.message?.role==='assistant'){
       // Do this once per foreground turn, without a renderer round trip.
       // A failed warm-up must never interrupt the main response.
-      if(retry?.warmPrediction&&writingId&&!cancelled&&!stale&&windows.get(win)?.foreground(writingId)){
+      if(retry?.warmPrediction&&profile().predict&&writingId&&!cancelled&&!stale&&windows.get(win)?.foreground(writingId)){
         retry.warmPrediction=false
         try{predictions.warm(environment(current))}catch{}
       }
@@ -1179,10 +1191,6 @@ function createRuntime(win,initialId,deliver,sideLedger){
   const titlePreference=()=>library.titleModel?{provider:library.titleModel.provider,id:library.titleModel.id,
     available:titles.matches(modelInfo(library.titleModel))}:null
   const modelKey=m=>({provider:m.provider,id:m.id})
-  const predictionPreference=()=>{
-    const m=predictionFor()
-    return m?{...modelKey(m),available:titles.matches(modelInfo(m),m)}:null
-  }
   const matches=(m,key)=>m?.provider===key.provider&&m?.id===key.id
   const selectModel=({provider,id})=>rpc('set_model',{provider,modelId:id})
   function assistantDefaults(){
@@ -1467,7 +1475,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
         const owner=current,source=activeModel,pref=predictionFor()
         const target=pref?modelInfo(pref):source
         const valid=()=>!signal.aborted&&owner?.id===id&&current===owner&&activeModel===source&&
-          predictionFor()===pref&&!stale&&!writingId&&!compressing&&!sideJob&&!owner.paused&&
+          profile().predict&&predictionFor()===pref&&!stale&&!writingId&&!compressing&&!sideJob&&!owner.paused&&
           !backups.locked()&&!unlinked(owner.folder)&&windows.get(win)?.foreground(id)&&
           !switchingVersions.has(id)&&!journal.any(journal.saved(id))
         if(!source||!target||pref&&!titles.matches(target,pref)||!valid())return null
@@ -1708,11 +1716,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       const key=JSON.stringify([provider,id])
       if(values){
         const prefs=params.encode(values,modelInfo({provider,id}),library.generation?.[key],safeStorage)
-        if(values.fallback){
-          const backup=modelInfo(values.fallback)
-          if(!backup||matches(backup,{provider,id}))throw Error('请选择其他可用模型')
-          prefs.fallback=modelKey(backup)
-        }
+        if(values.fallback)throw Error('请在对应模式的模型与生成中设置备用模型')
         for(const [name,max] of Object.entries({temperature:2,topP:1,output:1000000})){
           const v=values[name]
           if(v==null)continue
@@ -2084,15 +2088,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(tone==='custom'&&library.reminderFile)return fs.readFileSync(toneFile)
       throw Error('请选择提示音文件')
     },
-    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records(),titleModel:titlePreference(),predictionModel:predictionPreference()}),
-    predictionPreference,
-    setPredictionModel(choice){
-      const target=choice===null?null:modelInfo(choice)
-      if(choice!==null&&!target)throw Error('请选择已启用的预测模型')
-      updatePreferences({scope:mode(),patch:{prediction:target?modelKey(target):null},revision:settingsRevision})
-      broadcast({type:'prediction-model-changed',snapshot:settingsSnapshot()})
-      return predictionPreference()
-    },
+    providers:()=>({items:providers.list(),showPi:!portable&&!!library.showPi,catalog:catalog.records(),titleModel:titlePreference()}),
     titlePreference,
     setTitleModel(choice){
       const target=choice===null?null:modelInfo(choice)
@@ -2144,7 +2140,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(updater.apply(true))setImmediate(()=>app.quit())
     },
     info,
-    preferences:settingsSnapshot,updatePreferences,
+    preferences:settingsSnapshot,updatePreferences,migratePreferences,
     search:query=>search(data,library.chats.filter(inMode),query),
     async findChats({query,mode:target,owner,role,start,end,archive,context,key,tag}){
       if(typeof query!=='string'||!query.trim()||query.length>500)throw Error('请使用 1 至 500 个字符搜索')
@@ -2351,8 +2347,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
         const webSearch=require('./web-search.cjs')
         const searchPlan=automated?undefined:freefallTurn||webReport||resume||version||forkReplay?null:
           webSearch.plan(config,searchOnce,require('./ux-rules.js').split(message,attachmentLayout).question,selectedOnly)
-        const backupsForTurn=config.fallback?config.fallbacks:
-          library.modeSettings?.[mode()]?.fallback==null&&mode()===0&&generation.fallback?[generation.fallback]:[]
+        const backupsForTurn=config.fallback?config.fallbacks:[]
         const queueSearch=!automated&&!selectedOnly&&!webReport&&!freefallTurn&&['smart','explicit'].includes(config.webPolicy)
         const state={selectedOnly,queueSearch,searchPlan,searchPrefs:config,pdfCost:pdfDelivery?.cost,freefall:freefallTurn,automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),primary:originalModel,switched:!!temporary,temporary:!!temporary,
           targets:retrieval?.downloadBatch||temporary||pdfDelivery||freefallTurn||automated||resume||webReport?[]:backupsForTurn.map(modelInfo).filter(m=>m&&!matches(activeModel,m))}

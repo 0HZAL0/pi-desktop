@@ -16,16 +16,7 @@ window.preferencesUI=(()=>{
     ['tools','blocks','工具与权限','quickTools']
   ]
   const common=()=>modeSettings.read(snapshot?.data,-1)
-  function profile(i){
-    const v=features.stored(),legacy={restore:localStorage.getItem('saveDrafts')!=='0'}
-    if(typeof v.enter==='boolean')legacy.send=v.enter?'enter':'ctrl'
-    if(typeof v.predictions==='boolean')legacy.predict=v.predictions
-    for(const k of ['syntax','tokens','speed','cost','foldTools','codeFold'])if(typeof v[k]==='boolean')legacy[k]=v[k]
-    for(const k of ['lineNumbers','codeWrap'])if(typeof v[k]==='boolean')legacy[k]=v[k]?'on':'off'
-    if(v.publicSummary===false)legacy.reasoning='hidden'
-    if(v.toolLog===false)legacy.log='status'
-    return {...modeSettings.defaults(i),...legacy,...snapshot?.data?.[i]}
-  }
+  const profile=i=>modeSettings.read(snapshot?.data,i)
   const active=()=>profile(chat?.mode??0)
   const prefs=()=>scope<0?common():profile(scope)
   const visible=()=>modeSettings.visible(models,active())
@@ -58,6 +49,7 @@ window.preferencesUI=(()=>{
   function load(next){
     if(!next||snapshot&&snapshot.revision>next.revision)return
     const clear=[0,1,2].map(i=>!snapshot||profile(i).restore)
+    if(snapshot&&snapshot.revision!==next.revision)undo=null
     snapshot=next
     syncKeyHints()
     if(clear.some((was,i)=>was&&!profile(i).restore))void personal.syncModes().catch(fail)
@@ -70,12 +62,14 @@ window.preferencesUI=(()=>{
   async function save(i,patch,remember=false){
     if(pending)return
     const old=i<0?common():profile(i)
+    // Restoring an unverified model by ID would implicitly trust a changed endpoint.
+    const canUndo=remember&&!(snapshot.predictionIssues?.[i]&&Object.hasOwn(patch,'prediction'))
     pending=true
     if(view)view.inert=true
     try{
       const next=await call('updatePreferences',{scope:i,patch,revision:snapshot.revision})
       load(next)
-      undo=remember?{scope:i,patch:Object.fromEntries(Object.keys(patch).map(k=>[k,old[k]]))}:null
+      undo=canUndo?{scope:i,patch:Object.fromEntries(Object.keys(patch).map(k=>[k,old[k]]))}:null
       flash=remember?'已应用所选设置':'已保存'
       if(view)draw(true)
       return true
@@ -226,7 +220,7 @@ window.preferencesUI=(()=>{
     toggle('advanced','只覆盖填写的参数，留空时跟随模型设置。')
     if(p.advanced){number('temperature',0,2,.01);number('topP',0,1,.01);number('output',1,1000000)}
     if(scope===0&&chat?.mode===0)jump('sliders-horizontal','仅此会话的生成参数','留空跟随助手和聊天模式，不改写默认值',editSessionSampling)
-    toggle('fallback','按顺序尝试。每次向其他提供商发送内容之前都需要确认。','repeat')
+    toggle('fallback',!p.fallback&&p.fallbacks.length?'已保留 '+p.fallbacks.length+' 个候选模型。开启后适用于本模式的所有主模型，跨提供商发送前需逐次确认。':'按顺序尝试。每次向其他提供商发送内容之前都需要确认。','repeat')
     if(p.fallback){
       pick('fallbacks','添加备用模型',visible.filter(m=>!p.fallbacks.some(x=>modeSettings.key(x)===modeSettings.key(m))),
         m=>m&&set('fallbacks',[...p.fallbacks,m]),'拖动调整优先级，自动跳过当前模型。')
@@ -328,7 +322,11 @@ window.preferencesUI=(()=>{
         choice('send',['enter','ctrl'],'空闲时发送消息，Shift + Enter 换行。','corner-down-left')
         choice('during',['followUp','steering'],'Ctrl + Enter 临时'+(p.during==='followUp'?'追加指令':'排队发送')+'，不改变默认行为。','list-plus')
         toggle('predict','将近期对话发给预测模型，可能额外计费。Tab 填入，Esc 忽略。','sparkles')
-        if(p.predict)pick('prediction','跟随当前模型',models,m=>set('prediction',m))
+        if(p.predict){
+          const issue=snapshot.predictionIssues?.[scope]
+          pick('prediction','跟随当前模型',models,m=>set('prediction',m),issue?'预测已暂停，请检查模型服务或另选模型。':'仅对本模式生效。指定模型不可用时暂停预测。')
+          if(issue==='changed')item('shield','提供商地址或协议已变更','确认后，近期对话将发送到当前配置的服务。',button('check','确认使用新配置',()=>set('prediction',p.prediction)))
+        }
         toggle('restore','关闭后清除本模式已保存的文字和附件核对信息，保留当前窗口草稿。临时图片不保存。','history');break
       case 'read':
         choice('density',density,'','text')
@@ -382,7 +380,7 @@ window.preferencesUI=(()=>{
         launch('web','search','搜索接口与网页读取');break
       case 'tools':
         launch('mcp','blocks','MCP');launch('skills','sparkles','Skills')
-        jump('puzzle','插件与电脑操作','查看插件权限与启用状态',pluginStore.open)
+        jump('puzzle','插件市场','与通用设置共用。管理电脑操作、FreeFall 等插件。',pluginStore.open)
         break
     }
   }
@@ -453,6 +451,11 @@ window.preferencesUI=(()=>{
     function render(){
       const plan=reset?{next:modeSettings.defaults(target),skipped:[]}:modeSettings.compatible(profile(source),current,target,models)
       next=plan.next
+      if(!reset&&snapshot.predictionIssues?.[source]){
+        next.prediction=current.prediction
+        next.predict=current.predict
+        plan.skipped.push('预测模型需重新确认')
+      }
       list.replaceChildren()
       if(plan.skipped.length)list.append(el('p','','已跳过 '+plan.skipped.join('、')))
       const sync=()=>{

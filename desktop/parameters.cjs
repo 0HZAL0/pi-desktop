@@ -46,7 +46,7 @@ function encode(values,model,old,storage){
   return out
 }
 function decode(prefs,model,storage,publicOnly=false){
-  const {headers,params,pin:signature,...rest}=prefs
+  const {headers,params,pin:signature,fallback:legacyFallback,...rest}=prefs
   if(publicOnly)return {...rest,cap:capabilities(model),hasCustom:!!(headers||params)}
   if((headers||params)&&signature!==pin(model))throw Error('模型地址或协议已变更，请重新配置自定义参数')
   for(const [k,v] of Object.entries({headers,params}))if(v)rest[k]=JSON.parse(storage.decryptString(Buffer.from(v,'base64')))

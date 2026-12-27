@@ -1,7 +1,7 @@
 // Keep file bytes, paths and slash tags in memory. Only reattach a file the user selects again.
 const personal=(()=>{
   const drafts=new Map()
-  const store=(mode=chat?.mode??0)=>window.preferencesUI?.restoreFor(mode)??(localStorage.getItem('saveDrafts')!=='0')
+  const store=(mode=chat?.mode??0)=>window.preferencesUI?.restoreFor(mode)??true
   const owners=new Map()
   function modeOf(id){
     if(!id.startsWith('new.'))return owners.get(id)
@@ -38,7 +38,7 @@ const personal=(()=>{
     else if(current===null||current===draft.saved)saveText(id,draft)
   }
   window.addEventListener('storage',event=>{
-    if(event.key==='saveDrafts'||event.newValue!==null&&/^draft(?:-files)?\./.test(event.key)){
+    if(event.newValue!==null&&/^draft(?:-files)?\./.test(event.key)){
       const id=event.key.replace(/^draft(?:-files)?\./,'')
       if(![0,1,2].includes(modeOf(id)))void syncModes().catch(fail)
       else if(!store(modeOf(id)))localStorage.removeItem(event.key)

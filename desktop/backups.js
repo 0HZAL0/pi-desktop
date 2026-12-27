@@ -21,7 +21,9 @@ function restoreBackupLocal(result,withTemplates,raw){
   return [...warnings].join('、')
 }
 function backupUI(){
-  return Object.fromEntries(Object.entries(localStorage).filter(([key])=>backupUIKey(key)))
+  const ui=Object.fromEntries(Object.entries(localStorage).filter(([key])=>backupUIKey(key)))
+  if(ui[featureKey])ui[featureKey]=JSON.stringify(features.stored())
+  return ui
 }
 function applyBackupUI(ui){
   for(const key of Object.keys(localStorage))if(backupUIKey(key)&&!(key in ui))localStorage.removeItem(key)
