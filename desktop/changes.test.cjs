@@ -205,3 +205,17 @@ test('新代码文件仅允许独占创建，重名不覆盖，可从检查点�
   m.revert(c,checkpoint)
   assert.equal(fs.existsSync(file),false)
 })
+
+test('手动保存落盘失败保留原文并清理临时文件，拒绝路径歧义',async t=>{
+  const {workbench}=require('./workbench.cjs')
+  const {manager:m,chat:c,file}=setup(t)
+  fs.writeFileSync(file,'原始内容')
+  m.setPolicy(c,'ask')
+  const update={op:'write',name:'sample.md',original:'原始内容',content:'替换'}
+  const sync=t.mock.method(fs,'fsyncSync',()=>{throw Error('磁盘已满')})
+  await assert.rejects(workbench(c,m,update),/磁盘已满/)
+  sync.mock.restore()
+  assert.equal(fs.readFileSync(file,'utf8'),'原始内容')
+  assert.deepEqual(fs.readdirSync(c.folder),['sample.md'])
+  await assert.rejects(workbench(c,m,{op:'view',name:' sample.md'}),/特殊字符/)
+})

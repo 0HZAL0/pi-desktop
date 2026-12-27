@@ -104,3 +104,33 @@ test('无会话助手可以恢复，保留配置并处理重名、并发操作�
   assert.equal(api.assistant(id).name,'新名')
   assert.throws(()=>api.restoreAssistant(retry),/其他窗口/)
 })
+
+test('助手副本区分不关联、共享和独立资料，写入失败回滚',()=>{
+  const library={}
+  const id=edit(library,()=>{},{name:'阅读',pinned:true,includeChat:true,text:'原始提示',sampling:{temperature:0.3}})
+  const entry=library.assistants[0]
+  library.knowledgeBases=[{id:'a',name:'笔记',links:['assistant:'+id,'mode:1']},{id:'b',name:'其他',links:['mode:0']}]
+  library.notes=[{id:'d',doc:true,body:'原文',scope:'kb:a',revisions:[{body:'旧文'}]}]
+  let fail=false
+  const api=actions({library,save(){if(fail)throw Error('磁盘')},changed(){}})
+  const first=api.copyAssistant({entry})
+  assert.equal(library.knowledgeBases[0].links.includes('assistant:'+first),false)
+  const shared=api.copyAssistant({entry,bases:'share'})
+  assert.ok(library.knowledgeBases[0].links.includes('assistant:'+shared))
+  assert.deepEqual(library.knowledgeBases[1].links,['mode:0'])
+  const copy=api.copyAssistant({entry,bases:'clone'})
+  assert.equal(!!api.assistant(copy).pinned,false)
+  assert.deepEqual(api.assistant(copy).sampling,entry.sampling)
+  assert.equal(api.assistant(copy).includeChat,true)
+  const base=library.knowledgeBases[2]
+  assert.deepEqual(base.links,['assistant:'+copy])
+  assert.equal(library.notes[1].scope,'kb:'+base.id)
+  assert.notEqual(library.notes[1].id,'d')
+  library.notes[1].revisions[0].body='副本'
+  assert.equal(library.notes[0].revisions[0].body,'旧文')
+  const before=structuredClone(library)
+  fail=true
+  assert.throws(()=>api.copyAssistant({entry,bases:'clone'}),/磁盘/)
+  assert.throws(()=>api.copyAssistant({entry:{...entry,revision:'stale'}}),/重新打开/)
+  assert.deepEqual(library,before)
+})

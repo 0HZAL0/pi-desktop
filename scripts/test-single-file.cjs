@@ -52,6 +52,9 @@ smoke.check=async win=>{
     await js(confirm)
     await until("document.querySelector('.single-editor small').textContent.includes('已保存')")
     assert.equal(fs.readFileSync(path.join(folder,'keep.txt'),'utf8'),'replacement')
+    await js(`area.value='{"id":9007199254740993,"k":1,"k":2}';area.dispatchEvent(new Event('input'));Array.from(document.querySelectorAll('.single-editor button')).find(b=>b.textContent==='格式化 JSON').click()`)
+    assert.equal(await js("area.value.replace(/\\s/g,'')"),'{"id":9007199254740993,"k":1,"k":2}')
+    assert.ok(await js("piWorkspace.dirtyOwners().includes(chat.id)"))
     console.log('PASS single editor, create, external edit guard and confirmed overwrite')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}

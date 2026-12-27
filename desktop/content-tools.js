@@ -33,7 +33,7 @@ const contentTools=(()=>{
     const {text,language}=block(pre)
     const items={}
     const action=(glyph,title,fn)=>{items[glyph]=[glyph,title,fn]}
-    const fence=String.fromCharCode(96).repeat(Math.max(3,...(text.match(/\x60+/g)||[]).map(s=>s.length+1)))
+    const fence=String.fromCharCode(96).repeat((text.match(/\x60+/g)||[]).reduce((n,s)=>Math.max(n,s.length+1),3))
     if(part)action('copy','复制选区',()=>copy(part))
     action('file-code-2','复制 Markdown',()=>copy([fence+language,text,fence].join('\n')))
     action('scroll-text','套用提示词模板',()=>slashMenu.library(chat.mode,part||text))
@@ -55,7 +55,7 @@ const contentTools=(()=>{
     for(const [id,entry] of Object.entries(items))entry[2]=()=>{
       const s=window.getSelection()
       const part=s&&pre.contains(s.anchorNode)&&pre.contains(s.focusNode)?s.toString():''
-      choices(pre,part)[id][2]()
+      choices(pre,part)[id]?.[2]()
     }
     toolPins.attach('code',anchor,items)
   }
@@ -95,7 +95,8 @@ const contentTools=(()=>{
       const key=crypto.randomUUID()
       const rows=Array.from(t.rows,r=>Array.from(r.cells,c=>c.innerText||c.textContent))
       if(!rows.length||!rows[0].length)continue
-      const columns=Math.max(...rows.map(r=>r.length))
+      const columns=rows.reduce((n,r)=>Math.max(n,r.length),0)
+      if(rows.length*columns>200000)continue
       for(const row of rows)while(row.length<columns)row.push('')
       const toggle=button('chevron-up','',()=>{
         const collapsed=box.classList.toggle('compact')

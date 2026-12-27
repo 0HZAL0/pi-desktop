@@ -330,6 +330,7 @@ const insights=(()=>{
         n.onclick=show
         n.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show()}}
       }
+      bar.showResponseStats=show
       if(duration)trigger(duration)
       if(time)trigger(time)
       if(labels.length){

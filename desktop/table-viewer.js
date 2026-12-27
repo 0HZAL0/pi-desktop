@@ -36,7 +36,8 @@ const tableViewer=(()=>{
       for(const [k,v] of Object.entries({xlsx:'Excel',csv:'CSV',md:'Markdown',json:'JSON'}))format.add(new Option(v,k))
       let sort=-1,asc=true,list,anchor,end,drag=false,grid
       entry.media=true;entry.sheet=true
-      entry.dirty=()=>truncated||history.length>0
+      let editing
+      entry.dirty=()=>truncated||history.length>0||!!editing?.()
       let truncated=false
       const undo=button('undo-2','撤销',()=>{
         const changes=history.pop()
@@ -99,8 +100,9 @@ const tableViewer=(()=>{
               if(drag&&e.buttons===1){end=[i,j];stats()}
             }
             td.onfocus=()=>{if(!drag&&!td.classList.contains('chosen')){anchor=end=[i,j];stats()}}
-            td.ondblclick=()=>{td.contentEditable='plaintext-only';td.focus()}
+            td.ondblclick=()=>{td.contentEditable='plaintext-only';td.focus();editing=()=>td.textContent!==row[j]}
             td.onkeydown=e=>{
+              if(e.isComposing)return
               if(e.key==='Escape'&&td.isContentEditable){td.textContent=row[j];td.blur()}
               if(e.key==='Enter'){
                 e.preventDefault()
@@ -110,10 +112,11 @@ const tableViewer=(()=>{
             }
             td.onblur=()=>{
               if(!td.isContentEditable)return
-              td.contentEditable='false'
+              editing=null;td.contentEditable='false'
               if(row[j]!==td.textContent){commit([[row,j,td.textContent]]);stats()}
             }
             td.onpaste=e=>{
+              if(!e.clipboardData?.types.includes('text/plain'))return e.preventDefault()
               if(td.isContentEditable)return
               e.preventDefault()
               const text=e.clipboardData.getData('text/plain')

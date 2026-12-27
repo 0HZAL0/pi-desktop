@@ -827,7 +827,7 @@ exports.check=async win=>{
     win.webContents.sendInputEvent({type:'mouseMove',x:360,y:200})
     await wait("!$('#tooltip:popover-open') && !by('tooltip').getClientRects().length")
     if(await js('tipFades.length'))throw Error('Tooltip animated with motion disabled')
-    await wait("by('history-list').hidden && by('add').hidden && document.body.matches('.hide-copy.hide-code-copy:not(.syntax):not(.line-numbers)')")
+    await wait("by('history-list').hidden && by('add').hidden && document.body.matches(':not(.hide-copy):not(.hide-code-copy):not(.syntax):not(.line-numbers)')")
     await js("addFiles([new File(['abc'],'file.txt')])")
     if(!await js("!files.length && input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))"))throw Error('Disabled inputs still active')
     await reload()

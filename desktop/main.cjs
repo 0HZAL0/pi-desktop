@@ -866,7 +866,7 @@ function createRuntime(win,initialId,deliver){
       const m=e.message
       const text=Array.isArray(m.content)?m.content.filter(p=>p.type==='text').map(p=>p.text).join('\n'):m.content
       if(!Object.hasOwn(current.fallbacks||{},text)){
-        if(turnSeen)tools.clear()
+        if(turnSeen){tools.clear();if(retry)retry.attempts=0}
         send({type:'turn-start',timestamp:m.timestamp,queued:turnSeen?text:undefined})
         turnSeen=true
       }
@@ -1271,6 +1271,11 @@ function createRuntime(win,initialId,deliver){
     if(size>attachmentLimit().bytes)throw Error('附件超过当前大小限制')
     if(replay.images.length&&!target.input?.includes('image'))throw Error('当前模型不支持图片')
     replay.attachmentBytes=size
+  }
+  async function preventDraftLoss(ids){
+    const owners=await Promise.all([...windows.keys()].map(w=>
+      w.webContents.executeJavaScript('window.piWorkspace?.dirtyOwners?.()??[]')))
+    if(owners.some(list=>list.some(id=>ids.includes(id))))throw Error('会话中有未保存的文件、表格或作品，请先保存或关闭对应标签页')
   }
   const actions={
     browser:arg=>browser.ui(arg,[0,2].includes(mode())?current?.id:null,mode(),mode()===2&&current?.folder!==root&&!unlinked(current?.folder)?current?.folder:null,webContext()),
@@ -2358,7 +2363,13 @@ function createRuntime(win,initialId,deliver){
         }
         const result=await rpc('prompt',{message,images})
         if(webReport)browser.ack(current.id,webReport)
-        if(result?.disposition==='handled')settled()
+        if(result?.disposition==='handled'&&retry===state&&writingId===current.id){
+          if(temporary){
+            try{await selectModel(originalModel);await activateModel(originalModel)}catch{activeModel=null}
+            send({type:'primary-restored',model:activeModel})
+          }
+          if(retry===state)settled()
+        }
         return result
       }catch(e){
         // Never replay a prompt already accepted by Pi even if the RPC acknowledgement failed.
@@ -2508,7 +2519,8 @@ function createRuntime(win,initialId,deliver){
       changeChat(findChat(id),{title:title.trim(),titleSource:'manual'})
       titles.cancel(id)
     },
-    organizeChats(args){
+    async organizeChats(args){
+      if(args.action==='trash')await preventDraftLoss(args.ids)
       const target=mode()
       if(args.mode!==target)throw Error('模式已切换，请重新选择')
       require('./chat-organizer.cjs').organize(library,target,args,save,(id,action)=>
@@ -2633,7 +2645,10 @@ function createRuntime(win,initialId,deliver){
       else delete entry.archivedAt
       try{save()}catch(error){entry.archivedAt=previous;throw error}
     },
-    remove(item){
+    async remove(item){
+      const target=mode()
+      if(!item.keepHistory||item.kind==='chat')await preventDraftLoss(item.kind==='chat'?[item.key]:library.chats.filter(c=>c.folder===item.key).map(c=>c.id))
+      if(target!==mode())throw Error('模式已切换，请重新选择')
       if(item.kind==='chat')findChat(item.key)
       if([...windows.values()].some(r=>r.uses(item,mode())))throw Error('请先退出其他窗口中的该项目或会话')
       const ids=library.chats.map(c=>c.id)

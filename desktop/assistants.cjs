@@ -179,6 +179,46 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo})
       try{save()}catch(error){library.assistants=before;throw error}
       changed()
     },
+    copyAssistant({entry,bases='none'}){
+      const original=assistant(entry.id)
+      if(original.revision!==entry.revision)throw Error('助手已在其他窗口更改，请重新打开')
+      if(!['none','share','clone'].includes(bases))throw Error('资料库复制方式无效')
+      const draft={...library}
+      function unique(label,limit,list){
+        const used=new Set(list.map(x=>x.name))
+        for(let i=1;;i++){
+          const suffix=' · 副本'+(i===1?'':' '+i)
+          let name=label
+          while(name.length+suffix.length>limit)name=name.slice(0,-1)
+          name=name.replace(/[\uD800-\uDBFF]$/,'')+suffix
+          if(!used.has(name))return name
+        }
+      }
+      const name=unique(entry.name.trim(),32,library.assistants)
+      const id=edit(draft,()=>{},{...entry,id:null,name,pinned:false})
+      const link='assistant:'+id,linked=b=>b.links.includes('assistant:'+original.id)
+      const all=library.knowledgeBases||[]
+      if(bases==='share')draft.knowledgeBases=all.map(b=>linked(b)?{...b,links:[...b.links,link]}:b)
+      if(bases==='clone'){
+        const notes=library.notes||[],copies=[],next=[...all]
+        for(const source of all.filter(linked)){
+          const base={id:randomUUID(),name:unique(source.name,80,next),links:[link]}
+          next.push(base)
+          for(const t of notes)if(t.doc&&t.scope==='kb:'+source.id)
+            copies.push({...structuredClone(t),id:randomUUID(),scope:'kb:'+base.id})
+        }
+        draft.knowledgeBases=next
+        if(copies.length)draft.notes=require('./document-retention.cjs').withinQuota(library,require('./memory.cjs').checked([...notes,...copies]))
+      }
+      const before={...library}
+      Object.assign(library,draft)
+      try{save()}catch(e){
+        for(const k of ['assistants','knowledgeBases','notes'])if(Object.hasOwn(before,k))library[k]=before[k];else delete library[k]
+        throw e
+      }
+      changed()
+      return id
+    },
     saveAssistant({entry,remove,override}){
       if(override&&mode()!==0)throw Error('请切换至聊天模式')
       const c=override&&findChat(override.id),previous=c?.assistantPrompt

@@ -318,7 +318,11 @@ async function assistantEditor(entry,defaults,managing=false){
   if(a.id){
     const copy=button('copy','',async()=>{
       try{
-        const id=await call('saveAssistant',{entry:{...a,id:null,name:Array.from(a.name).slice(0,27).join('')+' · 副本'}})
+        const field=el('select')
+        field.ariaLabel='助手关联的资料库'
+        for(const [value,label] of [['none','不关联资料库'],['share','关联原资料库'],['clone','创建独立资料库副本']])field.add(new Option(label,value))
+        if(!await ask('copyAssistant',a.name,{field})||!d.open)return
+        const id=await call('copyAssistant',{entry:a,bases:field.value})
         if(id)status.textContent='已创建助手副本'
       }catch(e){status.textContent=providerError(e)}
     })

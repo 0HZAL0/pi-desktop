@@ -62,18 +62,43 @@ const singleFile=(()=>{
       }
       function replaceAll(){
         if(!find.value||!editor.value.includes(find.value))return locate()
-        const next=editor.value.split(find.value).join(replace.value)
+        const value=editor.value,needle=find.value,text=replace.value
+        let size=value.length
+        if(text.length>needle.length){
+          for(let at=value.indexOf(needle);at!==-1;at=value.indexOf(needle,at+needle.length)){
+            size+=text.length-needle.length
+            if(size>2097152)return note('替换结果超过 2 MB，未修改')
+          }
+        }
+        const next=value.replaceAll(needle,()=>text)
+        if(new Blob([next]).size>2097152)return note('替换结果超过 2 MB，未修改')
         editor.select();insert(next)
       }
       function format(){
         try{
-          const result=JSON.stringify(JSON.parse(editor.value),null,2)
+          // Validate syntax separately so formatting never converts numbers or merges duplicate keys.
+          const source=editor.value
+          JSON.parse(source)
+          let result='',depth=0,previous=''
+          const newline=()=>'\n'+'  '.repeat(depth)
+          for(const [token] of source.matchAll(/"(?:\\.|[^"\\])*"|[^\s"{}[\],:]+|[{}[\],:]/g)){
+            const closing=token==='}'||token===']',opened=previous==='{'||previous==='['
+            if(closing)depth--
+            if((opened&&!closing)||(!opened&&closing)||previous===',')result+=newline()
+            result+=token===':'?': ':token
+            if(token==='{'||token==='[')depth++
+            if(depth>256||result.length>2097152)return note('格式化结果过大或嵌套过深，未修改')
+            previous=token
+          }
+          if(new Blob([result]).size>2097152)return note('格式化结果超过 2 MB，未修改')
+          JSON.parse(result)
           editor.select();insert(result)
         }catch{status.textContent='不是有效的 JSON，未修改'}
       }
       async function save(){
         if(saving||!active())return
-        const path=name.value.trim()
+        const path=name.value
+        if(path.trim()!==path)return note('路径首尾不能包含空格')
         if(!path||/^[@~\\/]|[:\x00-\x1f]/.test(path)||path.split(/[\\/]/).some(p=>!p||p==='..'||p==='.'||p.toLowerCase()==='.git'))return note('请输入项目内相对文件路径')
         const api=(op,args)=>call('workbench',{id:owner,name:path,op,...args})
         saving=true;editor.readOnly=true;name.readOnly=true

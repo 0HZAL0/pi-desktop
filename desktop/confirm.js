@@ -11,6 +11,7 @@ function ask(kind,detail,plan={}){
   dialog.setAttribute('aria-describedby','confirm-warning confirm-path')
   document.body.append(dialog)
   const [symbol,title,warning,detailIcon,label,action,tone]={
+    copyAssistant:['copy','复制助手？','复制当前配置。共享库会同步内容变化，独立副本只复制已有文档。模式级资料仍按原设置生效。','copy','原助手','创建副本'],
     discardTool:['pencil','放弃未保存的编辑？','返回可继续编辑当前内容。','file','当前页面','放弃修改','danger'],
     discardFile:['file-pen','放弃未保存的修改？','文件会保留磁盘上的版本。','file','文件','放弃修改','danger'],
     manualWrite:['file-pen','保存项目文件？','将先创建检查点。若文件已有外部更改，将中止保存。','file','文件','确认保存'],
@@ -81,6 +82,7 @@ function ask(kind,detail,plan={}){
     </footer>
   </form>`
   dialog.querySelector('#confirm-path').textContent=detail
+  if(plan.field)dialog.querySelector('footer').before(plan.field)
   if(plan.summary)dialog.querySelector('#confirm-warning').prepend(plan.summary+'。',document.createElement('br'))
   if(plan.danger)dialog.dataset.tone='danger'
   if(kind==='closeDrafts')dialog.querySelector('#confirm-cancel').textContent='返回编辑'

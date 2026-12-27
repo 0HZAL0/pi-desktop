@@ -115,6 +115,7 @@ const messageLayout=(()=>{
             if(!order.includes(id))row.append(tool('pin','固定到操作栏',()=>{save([...order,id]);draw()}))
             d.append(row)
           }
+          if(bar.showResponseStats)d.append(button('chart-no-axes-column','查看回答统计',()=>{close();bar.showResponseStats()}))
           d.append(button('sliders-horizontal','管理已固定的操作',()=>{manage=true;draw()}))
         }
         position()

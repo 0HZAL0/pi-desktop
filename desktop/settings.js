@@ -275,7 +275,7 @@ window.preferencesUI=(()=>{
           select.onchange=()=>features.setPickerRows(id,Number(select.value))
           item('sliders-horizontal',name+'滑块显示数量','',select)
         }
-        for(const k of ['attachments','copy','codeCopy','contextRing','runStatus']){
+        for(const k of ['attachments','contextRing','runStatus']){
           const x=features.catalog.find(v=>v.id===k)
           switched(x.name,k,features.enabled(k),on=>{
             if(k==='attachments'&&!on&&(files.length||personal.hasFiles())){flash='请先移除或发送各模式的待发附件';draw(true);return}

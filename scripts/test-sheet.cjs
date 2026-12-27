@@ -29,6 +29,12 @@ smoke.check=async win=>{
     assert.ok(await js("sheet.textContent.includes('合计 50')&&piWorkspace.dirtyMedia()&&!sample.textContent.includes('丙')"))
     await js("Array.from(sheet.querySelectorAll('button')).find(b=>b.textContent==='撤销').click()")
     assert.ok(await js("sheet.textContent.includes('合计 14')&&!piWorkspace.dirtyMedia()"))
+    await js("const cell=sheet.querySelector('td');cell.dispatchEvent(new ClipboardEvent('paste',{clipboardData:new DataTransfer()}))")
+    assert.equal(await js("piWorkspace.dirtyMedia()"),false)
+    await js("cell.ondblclick();cell.textContent='草稿';cell.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true}))")
+    assert.ok(await js("cell.isContentEditable&&piWorkspace.dirtyMedia()"))
+    await js("cell.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+    assert.equal(await js("piWorkspace.dirtyMedia()"),false)
     console.log('PASS sheet sort, search, paste, statistics, undo and original isolation')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}

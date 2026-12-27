@@ -6,8 +6,6 @@ const features = (() => {
     {id:'attachments', icon:'paperclip', name:'文件与图片附件', detail:'允许选择、拖入文件或粘贴图片。', defaultOn:true},
     {id:'enter', icon:'corner-down-left', name:'回车发送', detail:'关闭后，Enter 换行，Ctrl + Enter 发送。', defaultOn:true},
     {id:'predictions',icon:'sparkles',name:'智能输入预测',detail:'Tab 填入，Esc 忽略。回复后会将近期对话发给预测模型，可能额外计费。可在「模型服务」选模型。',defaultOn:false},
-    {id:'copy', icon:'copy', name:'复制回答', detail:'最新回答下方显示复制按钮，悬停可复制历史回答。', defaultOn:true},
-    {id:'codeCopy', icon:'code', name:'复制代码', detail:'在代码块右上角显示随滚动停靠的复制按钮。', defaultOn:true},
     {id:'syntax', icon:'braces', name:'代码语法高亮', detail:'按代码块标注的语言为关键字、字符串和注释等着色。', defaultOn:true},
     {id:'lineNumbers', icon:'list-ordered', name:'显示行号', detail:'在代码块左侧显示行号，复制时只保留代码。', defaultOn:true},
     {id:'codeWrap', icon:'wrap-text', name:'代码块默认自动换行', detail:'长行按窗口宽度折行，也可以在每个代码块上单独切换。', defaultOn:false},

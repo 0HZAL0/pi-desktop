@@ -740,6 +740,7 @@ document.addEventListener('keydown',e=>{
  }
 },true)
 updateOverviewButton()
-const dirtyMedia=()=>[...pagesByOwner.values()].some(pages=>[...pages.values()].some(p=>p.media&&p.dirty()))
-return {browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,context:()=>setOverview('context')}
+const dirtyOwners=()=>[...pagesByOwner].filter(([,pages])=>[...pages.values()].some(p=>p.media&&p.dirty())).map(([id])=>id)
+const dirtyMedia=()=>dirtyOwners().length>0
+return {browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
 })()

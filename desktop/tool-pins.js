@@ -64,7 +64,7 @@ const toolPins=(()=>{
     anchor.syncPins()
   }
   function apply(scope){
-    for(const a of document.querySelectorAll('[data-pin-scope]'))if(!scope||a.dataset.pinScope===scope)a.syncPins()
+    for(const a of document.querySelectorAll('[data-pin-scope]'))if((!scope||a.dataset.pinScope===scope)&&typeof a.syncPins==='function')a.syncPins()
   }
   function init(){
     const anchor=by('studio')

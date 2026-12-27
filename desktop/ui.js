@@ -1012,8 +1012,6 @@ function applyFeatures(){
   insights.sync()
   by('history-list').hidden=!features.enabled('recent')
   by('add').hidden=!features.enabled('attachments')
-  document.body.classList.toggle('hide-copy',!features.enabled('copy'))
-  document.body.classList.toggle('hide-code-copy',!features.enabled('codeCopy'))
   document.body.classList.toggle('syntax',features.enabled('syntax'))
   document.body.classList.toggle('line-numbers',features.enabled('lineNumbers'))
   for(const button of article.querySelectorAll('.code-wrap'))syncCodeLayout(button)
