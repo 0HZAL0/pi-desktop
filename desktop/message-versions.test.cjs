@@ -201,3 +201,13 @@ test('新会话重试只复制当前版本前文，原历史与后续分支不�
   assert.doesNotMatch(JSON.stringify(selected),/old|prior result|private followup|later answer/)
   assert.deepEqual(entries,before)
 })
+
+test('限定资料的历史提问不可经新会话编辑或重新生成绕开来源限制',()=>{
+  const {entries,add}=fixture(),record=require('./attachment-record.cjs')
+  const map={...require('./ux-rules.js').layout('限定问题',[]),selectedOnly:true}
+  entries.push({type:'custom',id:'scope',parentId:null,customType:record.type,data:record.prepare('限定问题',[],map)})
+  const question=add('user','限定问题'),answer=add('assistant','限定回答')
+  for(const operation of [{...question,action:'edit',text:'修改'},{...answer,action:'retry'}]){
+    assert.throws(()=>v.plan(entries,{...operation,fork:true}),/限定了资料范围/)
+  }
+})
