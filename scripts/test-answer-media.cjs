@@ -33,6 +33,15 @@ smoke.check=async win=>{
       markdown(node,'$$a*b*c$$ 和 '+String.fromCharCode(92)+'$x'+String.fromCharCode(92)+'$')
       await new Promise(r=>setTimeout(r,300))
       if(node.querySelectorAll('.media-block').length!==1||node.querySelector('.media-inline'))throw Error('escaped math')
+      const saved={live,stream,output}
+      try{
+        live=node;stream='行内公式 $x^2$'
+        node.replaceChildren()
+        output=streamOutput(node,true)
+        output.finish()
+        await new Promise(r=>setTimeout(r,400))
+        if(!node.querySelector('.media-inline'))throw Error('formula after last delta')
+      }finally{live=saved.live;stream=saved.stream;output=saved.output}
       await answerMedia.editor('test','html','<h1>hello</h1><script>parent.postMessage({check:typeof window.pi},"*")</script>')
       return true
     })()`)

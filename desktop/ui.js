@@ -1818,7 +1818,7 @@ function streamOutput(node,restored=false){
   }
   function finish(){
     // Even without a pending delta, code still needs its final syntax highlighting.
-    if(timer||node.querySelector('pre'))paint(true)
+    if(timer||node.querySelector('pre,table,span[data-equation]'))paint(true)
     cancel()
   }
   return {schedule,cancel,finish}
@@ -2681,7 +2681,7 @@ async function submit(replay,extra=[],instruction){
     if(!replay&&!request.freefallToken&&!request.annotationIds?.length)pendingSubmissions.set(owner,submission)
     const r=await call('prompt',request)
     if(submission.switching)await submission.switching
-    if(!replay){personal.clear(draftId,draft);attachmentUI.retrieval.delete(owner)}
+    if(!replay){personal.clear(draftId,draft);attachmentUI.retrieval.delete(owner);attachmentUI.displayScope()}
     if(submission.detached){
       if(r?.disposition==='handled')attachmentUI.recover(owner,false)
       return true

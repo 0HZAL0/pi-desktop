@@ -2284,7 +2284,7 @@ function createRuntime(win,initialId,deliver){
         const citations=[]
         if(automated&&retrieval?.ids?.length)
           state.memory=require('./knowledge-bases.cjs').retrieve(library,current,root,message,retrieval.ids,citations)
-        if(!automated&&!webReport&&!freefallTurn&&!resume&&!computerEnabled&&!version){
+        if(!automated&&!webReport&&!freefallTurn&&!resume&&(!computerEnabled||retrieval?.ids?.length)&&!version){
           const q=require('./ux-rules.js').split(message,attachmentLayout).question
           state.memory=messageReferences(q,retrieval,citations)
         }

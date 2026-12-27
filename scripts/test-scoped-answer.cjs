@@ -26,10 +26,13 @@ smoke.check=async win=>{
       for(const title of ['指定记录 A123','其他记录 B456'])await run('attachment',{scope:base.scope,title,body:title+' 海拔高度'})
       const doc=(await run('get')).items.find(t=>t.title.includes('A123'))
       attachmentUI.retrieval.set(chat.id,{only:true,ids:[base.id],documents:[doc.id]})
+      attachmentUI.displayScope()
+      if(!document.querySelector('.retrieval-scope')?.textContent.includes('仅依据所选资料'))throw Error('缺少资料限定提示')
       input.value='海拔高度？'
       await submit()
     })()`)
     await wait('!busy&&!submitting')
+    assert.ok(await js("document.querySelector('.retrieval-scope').hidden"))
     const request=calls.find(r=>JSON.stringify(r).includes('A123'))
     assert.ok(request,'限定提问未发送 '+await js("by('notice').textContent+' '+article.textContent.slice(-200)"))
     assert.doesNotMatch(JSON.stringify(request),/B456|A019/)

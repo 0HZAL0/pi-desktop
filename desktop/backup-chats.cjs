@@ -103,8 +103,22 @@ async function snapshot({library,root,data,portable},opts,progress){
       if(entries.some(e=>records.marker(e)&&(e.data?.map?.files?.length||e.data?.map?.images?.length)||
         Array.isArray(e.message?.content)&&e.message.content.some(p=>p.type==='image')))
         entries=recovery.withoutDerived(entries)
-      for(const e of entries)omitAttachments(e,byId.get(e.parentId))
-      for(const e of entries)if(require('./attachment-record.cjs').marker(e))delete e.data
+      // Keep the retry restriction, never the original paths or citations.
+      const restrictions=new Map()
+      for(const e of entries){
+        const parent=byId.get(e.parentId)
+        const scoped=records.read(e,parent)?.selectedOnly===true
+        omitAttachments(e,parent)
+        if(scoped){
+          const text=records.text(e.message)
+          const map={...require('./ux-rules.js').layout(text,[]),selectedOnly:true}
+          restrictions.set(parent.id,records.prepare(text,[],map))
+        }
+      }
+      for(const e of entries)if(records.marker(e)){
+        if(restrictions.has(e.id))e.data=restrictions.get(e.id)
+        else delete e.data
+      }
     }
     const header=entries[0]
     const parent=header?.parentSession&&path.basename(path.dirname(header.parentSession))

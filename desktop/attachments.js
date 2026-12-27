@@ -98,6 +98,7 @@ function createAttachments(){
   },{passive:false})
   const pictureCard=f=>f.image||f.pending&&kind(f.name)==='image'
   function cards(added=[]){
+    displayScope()
     window.piWorkspace?.syncAttachments()
     for(let i=files.length-1;i>=0;i--)if(files[i].duplicate)files.splice(i,1)
     const issues=files.filter(t=>!t.pending&&problem(t)).length
@@ -856,6 +857,21 @@ function createAttachments(){
     d.showModal()
   }
   const retrieval=new Map()
+  const scopeBar=el('div','retrieval-scope')
+  scopeBar.hidden=true
+  tray.before(scopeBar)
+  function displayScope(){
+    const selection=retrieval.get(chat?.id)
+    scopeBar.hidden=!selection
+    scopeBar.replaceChildren()
+    if(!selection)return
+    const count=selection.documents?.length?selection.documents.length+' 篇文档':selection.ids?.length+' 个库'
+    const text=selection.skip?'本次不检索':(selection.only?'仅依据所选资料':'本次检索')+' · '+count
+    const open=button('book-open',text,knowledge)
+    const clear=button('x','',()=>{retrieval.delete(chat.id);displayScope()})
+    clear.ariaLabel='取消本次资料限定'
+    scopeBar.append(open,clear)
+  }
   function knowledge(){
     const id=chat.id,{d,body,footer,error}=panel('从知识库引用')
     const q=el('input',''),list=el('div','')
@@ -887,7 +903,7 @@ function createAttachments(){
     function choose(only){
       const ids=documents.size?[...new Set(available.filter(t=>documents.has(t.id)).map(t=>t.scope.slice(3)))]:[...targets]
       if(!ids.length){error.textContent='请先选择知识库或文档';return}
-      retrieval.set(id,{ids,documents:[...documents],only})
+      retrieval.set(id,{ids,documents:[...documents],only});displayScope()
       d.close()
       note((only?'仅依据所选资料回答 · ':'本次检索 · ')+(documents.size?documents.size+' 篇文档':ids.length+' 个知识库'))
     }
@@ -950,9 +966,9 @@ function createAttachments(){
     body.append(bases,filters,picker,list);body.before(q)
     footer.append(button('book-open','仅依据所选资料回答',()=>choose(true)))
     if(preferencesUI.active().retrieval!=='manual'){
-      footer.append(button('search','本次检索所选资料',()=>choose(false)),button('search-x','本次不检索',()=>{retrieval.set(id,{skip:true});d.close();note('本次不检索知识库')}))
+      footer.append(button('search','本次检索所选资料',()=>choose(false)),button('search-x','本次不检索',()=>{retrieval.set(id,{skip:true});displayScope();d.close();note('本次不检索知识库')}))
     }
-    if(retrieval.has(id))footer.append(button('x','取消本次限定',()=>{retrieval.delete(id);d.close();note('已恢复默认检索')}))
+    if(retrieval.has(id))footer.append(button('x','取消本次限定',()=>{retrieval.delete(id);displayScope();d.close();note('已恢复默认检索')}))
     footer.append(button('library','管理资料',()=>{d.close();studio.open('memory')}),addBtn)
     d.showModal();load().catch(e=>error.textContent=providerError(e))
   }
@@ -1315,5 +1331,5 @@ function createAttachments(){
     terminal.set(id,text)
     if(terminal.size>8)terminal.delete(terminal.keys().next().value)
   }
-  return {retrieval,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  return {retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }

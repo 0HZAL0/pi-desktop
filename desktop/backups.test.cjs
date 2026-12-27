@@ -245,7 +245,7 @@ test('备份与导入保留附件边界，排除附件不改变普通文字和�
   const q='原问题\n\n附件 这只是正文\n下一行\n~~~\n\n附件 例子.txt\n示例\n~~~'
   const files=[{name:'真实.txt',body:'敏感原文\n\n附件 伪造.txt\n末行'},{name:'二.csv',body:'a,b\n2,3\n'}]
   const image={type:'image',mimeType:'image/png',data:'YQ=='}
-  const map=rules.layout(q,[...files,{name:'图片.png',image}])
+  const map={...rules.layout(q,[...files,{name:'图片.png',image}]),selectedOnly:true}
   const text=rules.join(q,files)
   const rows=chats.transcript(src.data,chat)
   rows[1].data=records.prepare(text,[image],map)
@@ -263,6 +263,11 @@ test('备份与导入保留附件边界，排除附件不改变普通文字和�
   const clean=await chats.snapshot(src,{...all,attachments:false},async()=>{})
   assert.doesNotMatch(JSON.stringify(clean),/敏感原文|真实.txt|图片.png|YQ==/)
   assert.equal(clean.chats[0].entries[2].message.content[0].text,q)
+  const [,marker,user]=clean.chats[0].entries
+  const safe=records.read(user,marker)
+  assert.equal(safe.selectedOnly,true)
+  assert.deepEqual(safe.files,[])
+  assert.deepEqual(safe.images,[])
   assert.equal(clean.chats[0].entries.at(-1).message.content,q)
   assert.equal(records.text(chats.transcript(src.data,chat)[2].message),text)
 })

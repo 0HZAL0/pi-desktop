@@ -198,3 +198,7 @@ dialog.att-panel.attachment-preview{margin:auto 12px auto auto;width:min(840px,c
 .image-info{position:absolute;top:58px;left:50%;transform:translateX(-50%);background:var(--popover-bg);padding:6px 10px;border-radius:var(--radius-inner);max-width:92%;overflow-wrap:anywhere}
 dialog.image-preview.image-full{width:100vw;height:100vh;max-width:100vw;max-height:100vh;background:var(--dialog-bg)}
 .image-preview.image-full img{max-width:98vw;max-height:calc(100vh - 120px)}
+
+.retrieval-scope{display:flex;width:fit-content;max-width:100%;border-radius:var(--radius-control);background:var(--hover);align-items:center;margin:4px 0}
+.retrieval-scope button{display:flex;align-items:center;gap:5px;padding:5px 8px;font-size:13px;color:var(--soft);border-radius:var(--radius-inner)}
+.retrieval-scope svg{width:15px;height:15px}

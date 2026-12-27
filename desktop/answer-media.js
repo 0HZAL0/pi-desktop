@@ -74,6 +74,7 @@ const answerMedia=(()=>{
     return call('exportContent',[{text,language}]).catch(fail)
   }
   async function editor(key,kind,source,copy=''){
+    if(Array.isArray(key)&&!key[0])return note('请等待本轮回答结束再编辑作品')
     const owner=chat.id
     const params={id:owner,source,kind,message:Array.isArray(key)?key[0]:key,position:Array.isArray(key)?key[1]:0,copy}
     let record
@@ -191,7 +192,7 @@ const answerMedia=(()=>{
     // The final streaming paint precedes history reconciliation. Read identity on click.
     const key=()=>{
       const position=index++
-      return ()=>[node.dataset.messageKey||node.dataset.liveId||'',position]
+      return ()=>[node.dataset.messageKey||'',position]
     }
     function inline(kind,text,display,holder,open){
       draw(kind,text,display).then(result=>{
