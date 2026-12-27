@@ -330,11 +330,14 @@ async function assistantEditor(entry,defaults,managing=false){
       }catch(e){status.textContent=providerError(e)}
     })
     download.ariaLabel=download.dataset.tip='导出助手 JSON（包含提示词）'
-    const remove=button('trash-2','',()=>confirmAction(remove,'delete','删除',()=>persist(()=>d.close(),true)))
+    const remove=button('trash-2','',()=>confirmAction(remove,'delete','移入助手回收站',()=>persist(()=>d.close(),true)))
     remove.ariaLabel=remove.dataset.tip='删除助手，保留历史会话'
     extra.append(copy,download,remove)
     call('dependencies',{assistant:a.id}).then(({tasks,notes,tools})=>{
-      if(tasks.length||notes||tools)status.textContent='删除会影响 '+tasks.length+' 个工作流、'+notes+' 条资料、'+tools+' 项工具配置。请先调整关联。'
+      if(tasks.length){
+        remove.disabled=true
+        status.textContent='请先到工作流与任务中处理引用助手的工作流（'+tasks.join('、')+'）'
+      }else if(notes||tools)status.textContent='移入回收站后保留历史会话、'+notes+' 条资料和 '+tools+' 项工具配置。'
     }).catch(()=>{})
   }
   footer.append(extra,button(null,'取消',()=>leave(()=>d.close())),save)
@@ -442,6 +445,17 @@ function manageAssistants(back){
         panel.append(row)
       }
     }
+    const deleted=info.assistants.filter(a=>a.deleted)
+    if(deleted.length){
+      panel.append(el('strong','','已删除助手 · '+deleted.length),el('small','','恢复时可以修改名称，原会话和资料关联保持不变。'))
+      for(const a of deleted){
+        const name=studio.field('恢复后的名称',a.name)
+        name.maxLength=32
+        const restore=button('rotate-ccw','恢复',()=>change(()=>call('restoreAssistant',{id:a.id,revision:a.revision,name:name.value})))
+        restore.ariaLabel='恢复助手 '+a.name
+        panel.append(studio.row(assistantAvatar(a),name,restore))
+      }
+    }
   }
   draw()
 }
@@ -507,7 +521,8 @@ const assistantHistory=(()=>{
     for(const [id,items] of Map.groupBy(chats,c=>c.assistantId||'')){
       const key='assistant-history-fold.'+(id||'default')
       const folded=localStorage.getItem(key)==='1'
-      const header=button(folded?'chevron-right':'chevron-down',assistantTitle(id)+' · '+items.length,()=>{
+      const deleted=info.assistants.some(a=>a.id===id&&a.deleted)
+      const header=button(folded?'chevron-right':'chevron-down',(deleted?'已删除助手 · ':'')+assistantTitle(id)+' · '+items.length,()=>{
         localStorage.setItem(key,folded?'0':'1')
         recent()
       })

@@ -50,14 +50,12 @@ function edit(l,save,raw,remove=false){
   if(raw.id&&(!old||old.deleted||old.revision!==raw.revision))throw Error('助手已在其他窗口更改，请重新打开')
   if(remove&&!old)throw Error('无法删除默认助手')
   if(remove&&(l.workflows||[]).some(t=>t.steps.some(s=>s.assistantId===old.id)))throw Error('请先编辑引用此助手的工作流，再删除助手')
-  const entry=remove?{...old,deleted:true}:{...validate(raw),id:old?.id||randomUUID()}
+  const entry=remove?{...old,deleted:true,deletedAt:Date.now()}:{...validate(raw),id:old?.id||randomUUID()}
   entry.revision=randomUUID()
   if(!remove&&(entry.name==='默认助手'||list.some(a=>!a.deleted&&a.id!==entry.id&&a.name===entry.name)))throw Error('助手名称已存在')
   const before=l.lastAssistant
   if(remove&&before===entry.id)l.lastAssistant=''
-  // Keep deleted profiles only while referenced by a live, archived or trashed chat.
-  const used=()=>l.chats.some(c=>c.assistantId===entry.id)||l.trash.some(t=>t.chats.some(c=>c.assistantId===entry.id))
-  l.assistants=old?list.flatMap(a=>a!==old?[a]:remove&&!used()?[]:[entry]):list.concat(entry)
+  l.assistants=old?list.map(a=>a===old?entry:a):list.concat(entry)
   try{save()}catch(e){l.assistants=list;l.lastAssistant=before;throw e}
   return entry.id
 }
@@ -142,6 +140,20 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo})
   }
   return {
     assistant,
+    restoreAssistant({id,revision,name}){
+      const old=find(library,id),before=library.assistants
+      if(!old?.deleted||old.revision!==revision)throw Error('助手已在其他窗口更改，请刷新后再试')
+      const restored={...old,name:name??old.name,revision:randomUUID()}
+      restored.name=validate(restored).name
+      if(restored.name==='默认助手'||before.some(a=>!a.deleted&&a.name===restored.name))
+        throw Error('助手名称已存在，请修改名称后再恢复')
+      delete restored.deleted
+      delete restored.deletedAt
+      library.assistants=before.map(a=>a===old?restored:a)
+      try{save()}catch(e){library.assistants=before;throw e}
+      changed()
+      return restored.id
+    },
     organizeAssistants({order,op,id,target,group,name}){
       const before=library.assistants||[],list=before.filter(a=>!a.deleted)
       if(JSON.stringify(order)!==JSON.stringify(list.map(a=>a.revision)))throw Error('助手列表已变化，请刷新后再试')

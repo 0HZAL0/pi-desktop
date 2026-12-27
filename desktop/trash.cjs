@@ -115,10 +115,7 @@ module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
     const changes={trash:remaining,pendingPurge:[...new Set([...(library.pendingPurge||[]),...deleted])]}
     if(library.queueJournal)changes.queueJournal=Object.fromEntries(Object.entries(library.queueJournal).filter(([id])=>!deleted.has(id)))
     if(library.comparisons)changes.comparisons=library.comparisons.filter(t=>!t.ids.some(id=>deleted.has(id)))
-    if(library.assistants?.some(a=>a.deleted)){
-      const used=new Set(library.chats.concat(remaining.flatMap(t=>t.chats)).map(c=>c.assistantId))
-      changes.assistants=library.assistants.filter(a=>!a.deleted||used.has(a.id))
-    }
+    // The assistant recycle bin is independent of conversation retention.
     commit(changes)
     sweep()
     return true

@@ -148,3 +148,13 @@ test('project confirmation checks the current mode, chat set and archive count b
   assert.equal(library.chats.length,3)
   assert.equal(fs.readFileSync(source,'utf8'),'original')
 })
+
+test('清空会话回收站不会清空独立的助手回收站',t=>{
+  const {trash,library,chats}=fixture(t)
+  const assistant={id:randomUUID(),name:'已删除角色',deleted:true,deletedAt:Date.now()}
+  library.assistants=[assistant]
+  chats[0].assistantId=assistant.id
+  trash.remove({kind:'chat',key:chats[0].id})
+  trash.purge([library.trash[0].id])
+  assert.deepEqual(library.assistants,[assistant])
+})

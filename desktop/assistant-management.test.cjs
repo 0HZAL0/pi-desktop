@@ -80,3 +80,27 @@ test('按单项使用会话、助手、模式偏好并遵守当前模型能力',
   assert.throws(()=>sampling({topP:1.1}),/范围/)
   assert.equal(l.assistants[0].sampling.topP,0.8)
 })
+
+test('无会话助手可以恢复，保留配置并处理重名、并发操作及写入失败',()=>{
+  const library={assistants:[],chats:[],trash:[]},noop=()=>{}
+  const api=actions({library,save:noop,changed:noop})
+  const id=edit(library,noop,{name:'旧名',text:'保留角色',group:'写作'})
+  const entry=library.assistants[0]
+  library.workflows=[{steps:[{assistantId:id}]}]
+  assert.throws(()=>api.saveAssistant({entry,remove:true}),/工作流/)
+  library.workflows=[]
+  api.saveAssistant({entry,remove:true})
+  const deleted=library.assistants[0]
+  assert.ok(deleted.deleted&&deleted.deletedAt)
+  assert.equal(prompt(library,{mode:0,assistantId:id},''),'保留角色')
+  edit(library,noop,{name:'旧名'})
+  assert.throws(()=>api.restoreAssistant(deleted),/已存在/)
+  const retry={id,revision:deleted.revision,name:'新名'}
+  const bad=actions({library,save(){throw Error('磁盘写入失败')},changed:noop})
+  assert.throws(()=>bad.restoreAssistant(retry),/写入失败/)
+  assert.equal(library.assistants[0],deleted)
+  assert.equal(api.restoreAssistant(retry),id)
+  assert.equal(api.assistant(id).group,'写作')
+  assert.equal(api.assistant(id).name,'新名')
+  assert.throws(()=>api.restoreAssistant(retry),/其他窗口/)
+})
