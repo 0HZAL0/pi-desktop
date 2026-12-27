@@ -167,7 +167,8 @@ body:not(.hide-tool-log) .tool-live~.status{display:none}
 .approval pre{white-space:pre-wrap}
 .approval>:is(.approval-folder,bdi){display:block;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
 .approval small,.approval div:not(.tool-actions){color:var(--soft)}
-.approval .tool-actions{justify-content:flex-end;margin-top:12px}
+.approval-reason{box-sizing:border-box;width:100%;margin-top:10px;padding:9px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;border-radius:8px;resize:vertical}
+.approval .tool-actions{flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
 .approval .tool-actions button:first-child{margin-right:auto;color:var(--danger)}
 .change-summary{font-size:13px;color:var(--soft);margin-block:12px;border:1px solid var(--line)}
 .change-summary small{margin-left:8px}

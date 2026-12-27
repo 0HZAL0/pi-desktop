@@ -864,10 +864,41 @@ function createAttachments(){
     const filters=el('div','att-row'),bases=el('details','')
     bases.append(el('summary','','本会话知识库'))
     const targets=new Set(retrieval.get(id)?.ids||[])
+    const documents=new Set(retrieval.get(id)?.documents||[])
+    const picker=el('details',''),choices=el('div','knowledge-filter att-row')
+    const summary=el('summary')
+    picker.append(summary,choices)
+    let available=[]
+    function refresh(){
+      const docs=available.filter(t=>!targets.size||targets.has(t.scope.slice(3)))
+      for(const key of documents)if(!docs.some(t=>t.id===key))documents.delete(key)
+      picker.hidden=!docs.length
+      summary.textContent=documents.size?'已选 '+documents.size+' 篇文档':'限定文档范围'
+      choices.replaceChildren()
+      for(const t of docs){
+        const pick=button('file-text',t.title,()=>{
+          if(documents.has(t.id))documents.delete(t.id);else documents.add(t.id)
+          selected.clear();addBtn.disabled=true;refresh();search()
+        })
+        pick.ariaPressed=String(documents.has(t.id))
+        choices.append(pick)
+      }
+    }
+    function choose(only){
+      const ids=documents.size?[...new Set(available.filter(t=>documents.has(t.id)).map(t=>t.scope.slice(3)))]:[...targets]
+      if(!ids.length){error.textContent='请先选择知识库或文档';return}
+      retrieval.set(id,{ids,documents:[...documents],only})
+      d.close()
+      note((only?'仅依据所选资料回答 · ':'本次检索 · ')+(documents.size?documents.size+' 篇文档':ids.length+' 个知识库'))
+    }
     let seq=0,timer
     async function load(){
       const result=await call('memory',{id,op:'get'})
       if(!d.open||id!==chat.id)return
+      const enabled=result.bases.filter(b=>b.enabled)
+      for(const key of targets)if(!enabled.some(b=>b.id===key))targets.delete(key)
+      available=result.items.filter(t=>t.doc&&t.on&&enabled.some(b=>b.scope===t.scope))
+      refresh()
       filters.replaceChildren();bases.replaceChildren(el('summary','','本会话知识库'))
       for(const b of result.bases){
         bases.append(providerSwitch(b.name,b.enabled,async on=>{
@@ -881,7 +912,7 @@ function createAttachments(){
           const pick=button('book',b.name,()=>{
             if(targets.has(b.id))targets.delete(b.id);else targets.add(b.id)
             pick.ariaPressed=String(targets.has(b.id))
-            selected.clear();addBtn.disabled=true;search()
+            selected.clear();addBtn.disabled=true;refresh();search()
           })
           pick.ariaPressed=String(targets.has(b.id));filters.append(pick)
         }
@@ -893,7 +924,7 @@ function createAttachments(){
     async function search(){
       const version=++seq
       try{
-        const rows=await call('memory',{id,op:'rank',q:q.value,budget:20000,baseIds:[...targets]})
+        const rows=await call('memory',{id,op:'rank',q:q.value,budget:20000,baseIds:[...targets],documentIds:[...documents]})
         if(!d.open||version!==seq)return
         list.replaceChildren()
         for(const t of rows){
@@ -916,13 +947,12 @@ function createAttachments(){
     })
     addBtn.disabled=true
     filters.classList.add('knowledge-filter')
-    body.append(bases,filters,list);body.before(q)
+    body.append(bases,filters,picker,list);body.before(q)
+    footer.append(button('book-open','仅依据所选资料回答',()=>choose(true)))
     if(preferencesUI.active().retrieval!=='manual'){
-      footer.append(button('search','本次检索所选库',()=>{
-        if(!targets.size){error.textContent='请先选择知识库';return}
-        retrieval.set(id,{ids:[...targets]});d.close();note('本次仅检索所选的 '+targets.size+' 个知识库')
-      }),button('search-x','本次不检索',()=>{retrieval.set(id,{skip:true});d.close();note('本次不检索知识库')}))
+      footer.append(button('search','本次检索所选资料',()=>choose(false)),button('search-x','本次不检索',()=>{retrieval.set(id,{skip:true});d.close();note('本次不检索知识库')}))
     }
+    if(retrieval.has(id))footer.append(button('x','取消本次限定',()=>{retrieval.delete(id);d.close();note('已恢复默认检索')}))
     footer.append(button('library','管理资料',()=>{d.close();studio.open('memory')}),addBtn)
     d.showModal();load().catch(e=>error.textContent=providerError(e))
   }

@@ -97,6 +97,7 @@ function point(chat,m,latest){
 }
 
 function prepare(chat,rows,id,started){
+  if(rows.findLast(m=>m.role==='user')?.attachmentLayout?.selectedOnly)throw Error('请重新选择资料后发送新提问')
   const last=tail(rows)
   const target=last&&point(chat,last,true)
   if(!target||target.id!==id||!rows.some(m=>m.role==='user'))throw Error('续接位置已变化，请重新打开会话')
@@ -107,14 +108,14 @@ function decorate(chat,rows){
   const last=tail(rows),out=[]
   let hasUser=false
   for(const m of rows){
-    if(m.role==='user')hasUser=true
+    if(m.role==='user')hasUser=!m.attachmentLayout?.selectedOnly
     const resumePoint=hasUser&&relevant(m)&&point(chat,m,m===last)
     if(m.customType===type){
       const {end,resumed}=m.details||{}
       if(Number.isSafeInteger(end)&&Number.isSafeInteger(resumed)&&end>0&&resumed>=end)
         out.push({role:'continuation',end,resumed})
     }else out.push(m)
-    if(!resumePoint)continue
+    if(!resumePoint){delete m.resumePoint;continue}
     if(failed(m))m.resumePoint=resumePoint
     else{
       // Stopping in a tool or before the first token may leave no aborted assistant entry.

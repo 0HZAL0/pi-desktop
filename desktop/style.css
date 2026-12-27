@@ -934,3 +934,22 @@ dialog.chat-search[open][aria-labelledby=heading]{
 .organize-groups>button{max-width:90%;margin-left:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .library-row input[type=checkbox]{accent-color:var(--accent)}
 .finder-nav details [aria-current=true]{background:var(--selected)}
+
+/* Long-answer navigation uses the same controls, colors and spacing as the message menu. */
+.answer>.section-hidden{display:none!important}
+.answer> :is(h1,h2,h3,h4,h5,h6):has(.section-toggle){position:relative;scroll-margin-top:12px}
+.section-toggle,.outline-dock>button{display:grid;place-items:center;width:26px;height:26px;color:var(--soft);border-radius:var(--radius-inner)}
+.section-toggle{position:absolute;right:100%;top:0;opacity:0}
+:hover>.section-toggle,.section-toggle:focus-visible,.section-toggle[aria-expanded=false]{opacity:1}
+.section-toggle[aria-expanded=false] svg{transform:rotate(-90deg)}
+.outline-dock{position:sticky;top:8px;z-index:3;height:0;width:26px;margin-left:auto}
+.outline-dock>button{background:var(--popover-bg);box-shadow:0 0 0 1px var(--line)}
+.answer-outline{position:fixed;inset:auto;margin:0;width:min(288px,100vw - 16px);max-height:min(420px,65vh);padding:var(--menu-pad);border:1px solid var(--line);border-radius:var(--radius-control);background:var(--popover-bg);color:var(--ink);box-shadow:var(--menu-shadow);font:13px/1.5 "Segoe UI","Microsoft YaHei UI"}
+.answer-outline:popover-open{display:flex;flex-direction:column}
+.answer-outline>div:first-child{display:flex;align-items:center;padding:4px;gap:4px}
+.answer-outline strong{margin-right:auto}
+.answer-outline button{font:inherit;padding:5px;color:var(--soft)}
+.outline-links{overflow:auto;overscroll-behavior:contain}
+.outline-links button{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.outline-links button[aria-current=location]{color:var(--accent);background:var(--hover)}
+@container (width > 780px){.outline-dock{left:100%;transform:translateX(32px)}}

@@ -60,11 +60,14 @@ function manage(library,c,root,save,checked,{op,title,key:id,scope,on}){
     throw e
   }
 }
-function retrieve(library,c,root,q,selected,citations){
+function retrieve(library,c,root,q,selected,citations,documents){
   const enabled=new Map(list(library,c,root).filter(b=>b.enabled&&(!selected||selected.includes(b.id))).map(b=>[b.scope,b.name]))
   if(selected&&enabled.size!==new Set(selected).size)throw Error('所选知识库已停用，请重新选择')
+  const wanted=new Set(documents||[])
+  const eligible=(library.notes||[]).filter(t=>t.doc&&t.on&&enabled.has(t.scope)&&(!wanted.size||wanted.has(t.id)))
+  if(wanted.size&&new Set(eligible.map(t=>t.id)).size!==wanted.size)throw Error('所选文档已变更或停用，请重新选择')
   if(!enabled.size||!q.trim())return ''
-  const docs=(library.notes||[]).filter(t=>t.doc&&t.on&&enabled.has(t.scope)).map(t=>({...t,title:enabled.get(t.scope)+' / '+t.title}))
+  const docs=eligible.map(t=>({...t,title:enabled.get(t.scope)+' / '+t.title}))
   const hits=rank(docs,q,4500)
   if(!hits.length)return ''
   if(citations)for(const hit of hits)if(hit.citation&&hit.text.includes('\n'))citations.push(hit.citation)

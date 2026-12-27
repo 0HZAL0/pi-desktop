@@ -195,6 +195,7 @@ function changes({data,library,save,send,storage,identity}){
         send({type:'approval',id:e.id,tool:e.name,folder:root,path:untracked?e.input.path:file,untracked,preview:sanitize(preview),recheck,workflow})
       })
       pending.delete(e.id)
+      if(answer?.denied)throw Error(answer.denied)
       if(!['once','session'].includes(answer)||onceOnly&&answer!=='once'||rev!==revision||turn!==item||policy(c)!==level)throw Error('未授权执行')
       if(answer==='session'&&!onceOnly)grants.add(scope)
     }
@@ -284,7 +285,7 @@ function changes({data,library,save,send,storage,identity}){
     return list(c)
   }
   return {list,review,begin,end,authorize,finish,policy,inheritPolicy,setPolicy,cancel,view,revert,
-    answer:({id,choice})=>pending.get(id)?.(choice),
+    answer:({id,choice,feedback})=>pending.get(id)?.(choice==='deny'&&feedback?{denied:'用户拒绝执行。补充要求：'+String(feedback).slice(0,1000)}:typeof choice==='string'?choice:'deny'),
     file(c,id,index){return resolve(c.folder,path.join(c.folder,read(c,id).files[index].name))}}
 }
 module.exports={changes,permissionFor,resolve,capture,scan}

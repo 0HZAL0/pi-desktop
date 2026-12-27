@@ -177,3 +177,15 @@ test('命令会话授权绑定原始命令、参数和项目路径',async t=>{
   m.answer({id:'moved',choice:'deny'})
   await assert.rejects(moved,/未授权/)
 })
+
+test('拒绝时将补充要求返回模型，不产生会话授权',async t=>{
+  const {manager,chat,events}=setup(t)
+  const e={id:'denied',name:'bash',input:{command:'echo test'}}
+  const first=manager.authorize(chat,e)
+  manager.answer({id:e.id,choice:'deny',feedback:'请先说明计划'})
+  await assert.rejects(first,/请先说明计划/)
+  const next=manager.authorize(chat,e)
+  assert.equal(events.filter(e=>e.type==='approval').length,2)
+  manager.answer({id:e.id,choice:'deny'})
+  await assert.rejects(next,/未授权/)
+})

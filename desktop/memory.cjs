@@ -58,7 +58,7 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
   const manageSource=sources.manager({library,documents,save,checked:admit?bounded:checked,owner,admit})
   let pending,expiry
   function clearImport(){clearTimeout(expiry);pending=null}
-  return async({id,op,scope,title,body,key,source,on,includeNew,length,baseIds,action,rows,values,stamp,left,right,preview,token,q='',budget=3000})=>{
+  return async({id,op,scope,title,body,key,source,on,includeNew,length,baseIds,documentIds,action,rows,values,stamp,left,right,preview,token,q='',budget=3000})=>{
     const c=owner()
     if(id!==c?.id)throw Error('会话已切换')
     function storeDocuments(items,finish=()=>{},valid=()=>true){
@@ -201,7 +201,7 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
       return key
     }
     if(op==='get')return {sources:sources.summary(library),choices,docScopes,bases:allBases,links:bases.choices(c,root),used:usedSize(list),trash:trash.map(t=>({id:t.id,scope:t.scope,title:t.title,deletedAt:t.deletedAt,stamp:admin.version(t)})),items:items.map(item=>{const {sections,revisions,...t}=item;return {...t,stamp:admin.version(item),revisionCount:revisions?.length||0,body:t.body.slice(0,300)}})}
-    const searchable=items.filter(t=>baseIds?.length?t.doc&&baseIds.some(id=>t.scope==='kb:'+id)&&enabled.has(t.scope):!t.scope.startsWith('kb:')||enabled.has(t.scope))
+    const searchable=items.filter(t=>!documentIds?.length||t.doc&&t.on&&documentIds.includes(t.id)).filter(t=>baseIds?.length?t.doc&&baseIds.some(id=>t.scope==='kb:'+id)&&enabled.has(t.scope):!t.scope.startsWith('kb:')||enabled.has(t.scope))
     if(op==='referenceSearch'){
       const docs=searchable.filter(t=>t.doc&&t.on).map(t=>({...t,title:[available[t.scope],t.title].filter(Boolean).join(' / ')}))
       const text=String(q||'').trim().slice(0,500)

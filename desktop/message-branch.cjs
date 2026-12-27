@@ -68,7 +68,9 @@ function messageBranch(entries,{role,timestamp,entryId,action,text,images:edited
   if(!message.trim()&&!images.length)throw Error('原消息为空')
   const records=require('./attachment-record.cjs')
   const i=path.indexOf(user),parent=path[i-1]
-  const map=action==='edit'?attachmentLayout:records.read(user,parent)
+  const original=records.read(user,parent)
+  if(original?.selectedOnly)throw Error('原提问限定了资料范围，请重新选择资料后发送新提问')
+  const map=action==='edit'?attachmentLayout:original
   const replay={message,images}
   if(map)replay.attachmentLayout=records.prepare(message,images,map).map
   return {entries:[header,...path.slice(0,records.marker(parent)?i-1:i)],replay}

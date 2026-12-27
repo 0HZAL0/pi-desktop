@@ -133,3 +133,18 @@ test('切换中另一窗口取消排队，目标打开失败仍保留原运行�
   assert.deepEqual(released,['new'])
   p.stop()
 })
+
+test('排队期间权限和工具变化时重新检查目录锁，独立只读任务可以通过',async()=>{
+  let busy=true,locked=true
+  const q=createScheduler({full:()=>busy,occupied:()=>locked,changed(){}})
+  const started=[]
+  let folder=null
+  const writer=q.schedule({info:{},resolveFolder:()=>folder},()=>started.push('write'))
+  folder='shared'
+  busy=false
+  await q.schedule({info:{},resolveFolder:()=>null},()=>started.push('read'))
+  assert.deepEqual(started,['read'])
+  assert.match(q.list()[0].queued,/同一目录/)
+  locked=false;q.pump();await writer
+  assert.deepEqual(started,['read','write'])
+})

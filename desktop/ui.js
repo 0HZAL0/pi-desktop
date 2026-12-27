@@ -1679,6 +1679,7 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     node.dataset.tip=node.title
     node.removeAttribute('title')
   }
+  answerOutline.detach(n)
   if(n.querySelector('.code-block'))updateMarkdown(n,content,streaming)
   else n.replaceChildren(content)
   for(const pre of n.querySelectorAll('pre')){
@@ -1729,6 +1730,7 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     bar.ariaLabel=languageNames.get(lang.toLowerCase())||lang
   }
   if(!streaming)contentTools.tables(n)
+  if(renderer===answerRenderer)answerOutline.render(n,t)
 }
 let pausedFollow=false
 const jumpLatest=button('arrow-down','回到最新',()=>{
@@ -2509,12 +2511,14 @@ async function continueTask(point=pausedPoint){
   finally{continuing=false;update()}
 }
 async function dispatchDraft(action){
+  if(busy&&attachmentUI.retrieval.has(chat?.id))return note('请等待当前回答结束，或取消本次资料限定后再排队')
   if(window.piAsk?.pending().length){
     if(busy)return note('请等当前任务结束后再发送网页标注')
     if(slashMenu.mode()||slashMenu.tags.length)return note('请单独发送网页标注或斜杠指令')
   }
   const mode=slashMenu.mode(),tags=slashMenu.tags,owner=chat,draft=input.value
   if(!ready||submitting||!owner)return
+  if(attachmentUI.retrieval.get(owner.id)?.only&&(mode||tags.length||window.piAsk?.pending().length))return note('限定资料提问请移除斜杠指令、标签和网页标注')
   const command=!mode&&draft.match(/^[/／](?:compact|压缩)(?:\s+([\s\S]*))?$/i)
   if(command){
     slashMenu.close()
@@ -2546,7 +2550,7 @@ async function dispatchDraft(action){
     const payload='\n\n附件 '+name+'\n'+body
     extra.push({name,body,payload,size:new TextEncoder().encode(payload).length})
   }
-  if(owner.goal)add('会话目标.md',owner.goal)
+  if(owner.goal&&!attachmentUI.retrieval.get(owner.id)?.only)add('会话目标.md',owner.goal)
   const skills=tags.filter(t=>t.skill)
   if(skills.length){
     const enabled=await call('resources',{op:'slashSkills',id:owner.id,value:skills.map(t=>t.skill)})
@@ -2580,7 +2584,7 @@ async function submit(replay,extra=[],instruction){
   if(chat?.unlinked)return note('请先右键项目关联文件夹')
   const draftId=chat&&personal.key(chat)
   const draft=input.value
-  if(!replay&&!instruction&&freefallUI.route(draft))return
+  if(!replay&&!instruction&&!attachmentUI.retrieval.get(chat?.id)?.only&&freefallUI.route(draft))return
   const originalTags=slashMenu.tags
   if(!replay&&window.piAsk?.staleReference())return note('引用的网页已关闭或发生变化，请移除后重新引用')
   const web=replay?undefined:window.piAsk?.prepare()

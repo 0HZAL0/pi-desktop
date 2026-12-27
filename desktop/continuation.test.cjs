@@ -80,3 +80,11 @@ test('连续切换备用模型应计入系统记录，且不越过工具输出�
   assert.equal(api.fallbackHistory([user,success,sys,failed]),null)
   assert.equal(api.fallbackHistory([sys,failed]),null)
 })
+
+test('限定资料提问不能以普通权限续接，后续普通提问正常恢复',()=>{
+  const scoped={...user,attachmentLayout:{selectedOnly:true}}
+  const rows=[scoped,{...abort}]
+  assert.ok(!api.decorate({},rows).some(m=>m.resumePoint))
+  assert.throws(()=>api.prepare({},rows,'a1',4000),/重新选择资料/)
+  assert.ok(api.decorate({},[...rows,user,{...abort,entryId:'a2'}]).at(-1).resumePoint)
+})

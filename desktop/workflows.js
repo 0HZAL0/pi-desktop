@@ -3,7 +3,7 @@ window.pi.listen(e=>{
   if(e.type!=='workflow-test-approval')return
   const node=testApprovals.get(e.testId)
   if(!node?.isConnected)return
-  changeUI.event(e.request,{node,approve:(id,choice)=>call('approveTest',{id,choice,testId:e.testId,chatId:e.chatId})})
+  changeUI.event(e.request,{node,approve:(id,choice,feedback)=>call('approveTest',{id,choice,feedback,testId:e.testId,chatId:e.chatId})})
 })
 studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d,protect})=>{
   const {field,row,select}=studio

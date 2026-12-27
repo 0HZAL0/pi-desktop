@@ -16,8 +16,13 @@ function createScheduler({full,occupied,changed,now=Date.now}){
     let dirty=false
     for(const item of [...pending]){
       if(item.cancelled?.()){remove(item,'任务已暂停');dirty=true}
-      else if(!full()&&(!item.folder||!occupied(item.folder))){
-        remove(item);dirty=true
+      else if(!full()){
+        // Permissions and extensions may change while a task waits for a slot.
+        if(item.resolveFolder){
+          try{item.folder=item.resolveFolder()}
+          catch(error){pending.splice(pending.indexOf(item),1);item.reject(error);dirty=true;continue}
+        }
+        if(!item.folder||!occupied(item.folder)){remove(item);dirty=true}
       }
     }
     if(!pending.length){clearInterval(timer);timer=null}

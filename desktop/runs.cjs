@@ -148,12 +148,13 @@ function createPool(create,config){
     publish()
     return result
   }
+  const writesProject=args=>['edit','command','full'].includes(args.tools)||args.operations?.some(op=>op.startsWith('mcp/'))
   let closed=false
   function runSingle(args){
     if(closed)return Promise.reject(Object.assign(Error('窗口已关闭'),{code:'TASK_CANCELLED'}))
     if(!scheduler)return startSingle(args)
     const target=require('./workflow-project.cjs').check(library,config.root,args,false,config.identity)
-    const folder=['edit','command','full'].includes(args.tools)?target:null
+    const folder=writesProject(args)?target:null
     return scheduler.schedule({pool,folder,scheduled:args.scheduled,cancelled:args.cancelled,
       info:{title:args.title||'后台任务',mode:args.mode||0,automated:true}},()=>startSingle(args))
   }
@@ -163,7 +164,7 @@ function createPool(create,config){
     if(!running.size)throw Error('窗口已关闭')
     if(config.count()>=limit())throw Error('已达到并发上限')
     if(assistantId&&!library.assistants?.some(a=>!a.deleted&&a.id===assistantId))throw Error('助手不可用')
-    const r=spawn(),job={text:'',testId:args.testId,folder:['edit','command','full'].includes(tools)?project:null}
+    const r=spawn(),job={text:'',testId:args.testId,folder:writesProject(args)?project:null}
     const completion=new Promise(resolve=>{job.finish=resolve})
     jobs.set(r,job)
     try{
@@ -201,10 +202,10 @@ function createPool(create,config){
   for(const key of Object.keys(current.actions))actions[key]=arg=>current.actions[key](arg)
   Object.assign(actions,{
     open,
-    approveTest({id,choice,testId,chatId}){
+    approveTest({id,choice,feedback,testId,chatId}){
       const r=testId&&[...jobs.keys()].find(r=>r.id()===chatId&&jobs.get(r)?.testId===testId)
       if(!r||!['once','deny'].includes(choice))throw Error('单步测试审批已失效')
-      return r.actions.approve({id,choice})
+      return r.actions.approve({id,choice,feedback})
     },
     async compare({id,message,models,fallback}){
       if(id!==current.id()||!message.trim()||message.length>50000||models.length!==2)throw Error('请输入要对比的内容')
@@ -262,7 +263,7 @@ function createPool(create,config){
       try{
         if(scheduler){
           if(scheduler.hasChat(owner.id())||owner.busy()||config.writing?.(owner.id()))throw Error('会话已有任务')
-          return await scheduler.schedule({pool,owner,folder:owner.writeFolder(),info:{...owner.describe(),title:owner.describe().title||arg.title}},launch)
+          return await scheduler.schedule({pool,owner,resolveFolder:()=>owner.writeFolder(arg),info:{...owner.describe(),title:owner.describe().title||arg.title}},launch)
         }
         if(config.count()>=limit())throw Error('已达到并发上限，请等待其他会话完成或调整并发数')
         return await launch()

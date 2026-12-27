@@ -89,15 +89,29 @@ const changeUI=(()=>{
     if(e.path)panel.append(el('bdi','',e.path))
     if(e.untracked)panel.append(el('small','','此目标无法建立项目检查点，写入后不能在这里撤销。'))
     panel.append(action,el('small','',e.workflow?'工作流仅获准执行本次操作。请核对目标和参数。':e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权仅适用于当前项目中的相同命令和参数，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    const reason=el('textarea','approval-reason')
+    reason.hidden=true
+    reason.maxLength=1000
+    reason.placeholder='告诉模型接下来怎么做'
+    reason.setAttribute('aria-label','拒绝后补充要求')
+    footer.before(reason)
+    const explain=button(null,'拒绝并补充要求',()=>{
+      reason.hidden=!reason.hidden
+      explain.textContent=reason.hidden?'拒绝并补充要求':'取消补充'
+      if(!reason.hidden)reason.focus()
+      else reason.value=''
+    })
     for(const [value,text] of [['deny','拒绝'],['session','本会话允许'],['once','本次允许']]){
       if((resource||e.recheck||e.workflow)&&value==='session')continue
       const b=button(null,text,async()=>{
         for(const n of footer.children)n.disabled=true
-        try{await (inline?inline.approve(e.id,value):call('approve',{id:e.id,choice:value}));panel.remove()}
+        const feedback=value==='deny'?reason.value.trim():''
+        try{await (inline?inline.approve(e.id,value,feedback):call('approve',{id:e.id,choice:value,feedback}));panel.remove()}
         catch(error){for(const n of footer.children)n.disabled=false;fail(error)}
       })
       if(value==='once')b.className='primary'
       footer.append(b)
+      if(value==='deny')footer.append(explain)
     }
     if(inline){inline.node.append(panel);panel.scrollIntoView({block:'nearest'});return}
     if(status?.isConnected)status.before(panel)
