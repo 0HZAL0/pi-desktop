@@ -17,7 +17,7 @@ function registry(win,downloads,tabs){
   function attach(owner,files){
     for(const f of (files||[]).slice(0,32))try{register(owner,f,'聊天附件')}catch{}
   }
-  const visible=(x,owner,job)=>owner&&x.owner===owner&&(!job||!x.job||x.job===job)
+  const visible=(x,owner,job)=>owner&&x.owner===owner&&(x.kind==='批量下载'?!!job&&job===x.job:!job||!x.job||x.job===job)
   const list=(owner,job)=>[...entries.values()].filter(x=>visible(x,owner,job)).slice(-80).map(({ref,name,size,kind})=>({ref,name,size,kind}))
   function resolve(owner,ref,job){
     const x=entries.get(ref)

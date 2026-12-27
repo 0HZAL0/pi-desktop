@@ -33,6 +33,8 @@ smoke.check=async win=>{
     await js("document.querySelector('input[aria-label=输入]').value='1.2';by('provider-save').click()")
     await until("!!by('provider-new')")
     assert.equal(await js("call('providers').then(r=>r.items.find(i=>i.name==='本地计费验收').billing.price.input)"),1.2)
+    await until("ready&&!opening")
+    await new Promise(r=>setTimeout(r,300))
     console.log('PASS provider billing switch, monthly amount, currency, shared save and custom override')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}

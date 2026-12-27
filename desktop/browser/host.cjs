@@ -30,6 +30,14 @@ function host(win){
         running:!!t.job?.running&&t.job.t===t,jobId:t.job?.id,jobCurrent:t.job?.t===t,phase:t.job?.phase,steps:t.job?.steps,cursor:t.cursor,target:t.target,note:t.note,busy:t.busy,crashed:t.crashed}))})
   }
   const files=require('./files.cjs').registry(win,downloads,tabs)
+  const batches=require('./download-batches.cjs').batches({
+    files,policy,enabled:()=>enabled&&!closing,
+    directory:()=>policy.data.directory||require('electron').app.getPath('downloads'),
+    choose:async()=> (await dialog.showSaveDialog(win,{defaultPath:'下载文件.zip',filters:[{name:'ZIP',extensions:['zip']}]})).filePath,
+    notify(owner,job,after,done,count){
+      if(!win.isDestroyed())win.webContents.send('pi-event',{type:'download-batch',owner,job,after,done,count})
+    }
+  })
   const people=require('./state.cjs').identities({policy,slot,win,tabs,profileFor,create})
   const delivery=require('./delivery.cjs').create(win,policy.data,slot)
   const library=require('./library.cjs').library({win,tabs,policy,emit,downloads,files,delivery,spaces,selected:()=>selected})
@@ -129,7 +137,8 @@ function host(win){
     })
     ses.setDisplayMediaRequestHandler((_,done)=>done({}))
     ses.webRequest.onBeforeRequest((d,done)=>{
-      const t=find(d.webContents)||[...tabs.values()].find(x=>x.view.webContents.id===d.webContentsId)
+      let t=find(d.webContents)||[...tabs.values()].find(x=>x.view.webContents.id===d.webContentsId)
+      if(!t)try{t=batches.requestingTab(ses,d)}catch{return done({cancel:true})}
       policy.filter(t,d).then(()=>done({}),()=>done({cancel:true}))
     })
     const download=(event,item,wc)=>library.download(event,item,find(wc))
@@ -472,6 +481,11 @@ function host(win){
     const t=tabs.get(a.id||selected)
     if(t&&!spaces.belongs(t)&&!['center','claim','recover-safe','preferences'].includes(a.op))throw Error('标签不属于当前会话')
     if(a.fromChat&&(!t||!owner||t.owner!==owner))throw Error('该网页已经离开当前对话')
+    if(a.op?.startsWith('batch-')){
+      const result=await batches.ui(owner,t,a,ctx.batchModel)
+      if(a.op==='batch-locate'){require('electron').shell.showItemInFolder(result);return true}
+      return result
+    }
     if(t&&a.op==='pick-start'){
       if(t.job?.running)throw Error('请先暂停独立任务')
       if(t.owner&&t.owner!==owner)throw Error('该标签属于其他对话')
@@ -692,7 +706,8 @@ function host(win){
     }
     sync()
   }
-  const api={ui,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
+  const api={ui,consumeBatch:batches.consume,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
+    batches.forget(owner)
     spaces.forget(owner)
     if(!win.isDestroyed())win.webContents.send('pi-event',{type:'workspace-forgotten',owner})
     jobs.forget(owner);files.forget(owner);external.forget(owner);void delivery.archived(owner,true)
@@ -712,7 +727,7 @@ function host(win){
   jobs=require('./jobs.cjs').jobs({execute,create,emit,policy,api,tabs,people,win,take,files,enabled:()=>enabled})
   hosts.set(win,api)
   win.once('closed',()=>{
-    closing=true;clearInterval(timer)
+    closing=true;clearInterval(timer);batches.forget()
     try{jobs.shutdown()}catch{}
     for(const t of [...tabs.values()])close(t)
     for(const ses of profiles.values())ses.releaseBrowser()

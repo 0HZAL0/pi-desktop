@@ -129,3 +129,8 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 .wb-screen{overflow:hidden;margin-left:6px}
 .wb-full .wb-screen{margin-left:0}
 @media(max-width:1020px){body:not(.collapsed) .wb-screen{margin-left:0}}
+
+.wb-batch-row,.wb-batch-review{overflow-wrap:anywhere;font-size:13px}
+.wb-batch-row{padding:6px 0;border-bottom:1px solid var(--line)}
+#pi-browser .wb-batch-row input[type=checkbox]{width:16px;height:16px;vertical-align:middle;margin-right:6px}
+.wb-batch-row pre,.wb-batch-row img{display:block;max-width:100%;max-height:260px;overflow:auto;white-space:pre-wrap}

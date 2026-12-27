@@ -34,6 +34,98 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
   }
   const go=async id=>{close();await call('show',{id})}
   const attach=(name,data,tab)=>ask.addReference({id:crypto.randomUUID(),tab,data:{name,...data},comment:'请参考此浏览器资料。'},chat.id)
+  const pendingDownloads=new Map(),draftTargets=new Map()
+  const batch=(op,owner,extra={})=>window.pi.call('browser',{op:'batch-'+op,owner,...extra})
+  const modelIdentity=()=>model&&JSON.stringify([model.provider,model.id])
+  async function draftDownloads(owner,job,ids,draft=files){
+    if(!features.enabled('attachments'))throw Error('附件已关闭')
+    const data=await batch('files',owner,{job,ids})
+    if(files!==draft||chat?.id!==owner||!ready||opening||submitting||chat.mode===1)throw Error('请返回原会话后手动加入')
+    if(files.length+data.length>32||data.reduce((n,x)=>n+x.data.byteLength,attachmentSize(files))>info.attachmentLimit.bytes)
+      throw Error('超出当前草稿附件限制，请分批添加')
+    const added=await attachmentUI.add(data.map(x=>new File([x.data],x.name)))
+    if(added?.length!==data.length)throw Error('部分文件未加入，请检查附件列表')
+  }
+  async function batchPanel(group,t,owner){
+    const create=group('批量下载')
+    create.className='wb-create'
+    const links=add(create,'textarea')
+    links.placeholder='每行一个同站点文件直链，最多 16 个'
+    links.ariaLabel='下载链接'
+    const after=select(create,'完成后',[['notice','仅通知'],['draft','加入原会话草稿'],['analyze','原会话空闲后继续分析']], 'notice')
+    add(create,'small','单文件最多 16 MB，每批最多 64 MB。自动分析仅支持合计 64 KB 内的 UTF-8 文本，会将文件内容发送给所选模型并可能产生费用。')
+    const review=add(create,'div','','wb-batch-review')
+    const reset=()=>review.replaceChildren()
+    links.oninput=after.onchange=reset
+    button(create,'核对清单',()=>{
+      reset()
+      const urls=links.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
+      if(!urls.length||urls.length>16)throw Error('请填写 1–16 个文件直链')
+      const origin=new URL(t.url).origin,selection=after.value,identity=modelIdentity()
+      if(!/^https?:\/\//.test(origin))throw Error('请从目标站点的网页打开下载面板')
+      const validated=urls.map(s=>{
+        const u=new URL(s)
+        if(u.origin!==origin||u.username||u.password)throw Error('请只选择当前站点的文件链接')
+        return u.href
+      })
+      for(const url of validated)add(review,'p',url)
+      add(review,'small',urls.length+' 项 · '+after.selectedOptions[0].textContent+(selection==='analyze'?' · '+(model?.name||model?.id||'未选择模型')+' · 可能产生费用':''))
+      button(review,'确认下载',async()=>{
+        if(current()?.id!==t.id||chat?.id!==owner)throw Error('请重新核对会话与标签页')
+        const draft=files
+        const id=await batch('start',owner,{id:t.id,origin,links:validated,after:selection,model:identity})
+        if(selection==='draft')draftTargets.set(id,{owner,draft:new WeakRef(draft)})
+        if(page==='文件'&&chat?.id===owner)await open(page)
+      })
+    })
+    const tasks=await batch('list',owner)
+    for(const task of tasks){
+      const job=task.id,done=task.rows.filter(r=>r.status==='已保存')
+      const g=group(new Date(task.time).toLocaleTimeString()+' · '+task.origin+' · '+done.length+'/'+task.rows.length)
+      const chosen=new Set()
+      for(const row of task.rows){
+        const ready=row.status==='已保存'&&!task.running
+        const wrap=add(g,'div','','wb-batch-row')
+        const label=add(wrap,'label')
+        if(ready){
+          const checkbox=add(label,'input')
+          checkbox.type='checkbox'
+          checkbox.onchange=()=>checkbox.checked?chosen.add(row.id):chosen.delete(row.id)
+        }
+        label.append(document.createTextNode(row.name+' · '+(row.error||row.status)))
+        if(ready){
+          button(wrap,'位置',()=>batch('locate',owner,{job,row:row.id}))
+          if(/\.(txt|csv|tsv|md|json|png|jpg|jpeg|gif|webp)$/i.test(row.name))button(wrap,'预览',async()=>{
+            const [x]=await batch('files',owner,{job,ids:[row.id]})
+            if(chat?.id!==owner||!g.isConnected)return
+            const previous=wrap.querySelector('pre,img')
+            if(previous){previous.remove();return}
+            if(/\.(png|jpg|jpeg|gif|webp)$/i.test(row.name)){
+              const img=add(wrap,'img'),url=URL.createObjectURL(new Blob([x.data]))
+              img.onload=img.onerror=()=>URL.revokeObjectURL(url)
+              img.src=url
+            }else add(wrap,'pre',new TextDecoder().decode(x.data.slice(0,64000)))
+          })
+        }
+      }
+      const refresh=async op=>{
+        await batch(op,owner,{job})
+        if(page==='文件'&&chat?.id===owner)await open(page)
+      }
+      if(task.running)button(g,'取消下载',()=>refresh('cancel'))
+      else{
+        if(done.length<task.rows.length)button(g,'重试失败项',()=>refresh('retry'))
+        if(done.length){
+          const ids=()=>{if(!chosen.size)throw Error('请先选择文件');return [...chosen]}
+          button(g,'加入草稿',()=>draftDownloads(owner,job,ids()))
+          button(g,'打包 ZIP',()=>batch('zip',owner,{job,ids:ids()}))
+        }
+      }
+      if(pendingDownloads.has(job)||task.running&&task.after!=='notice')button(g,'取消后续处理',()=>{
+        pendingDownloads.delete(job);draftTargets.delete(job);return refresh('stop-auto')
+      })
+    }
+  }
   async function open(key){
     page=key;const rev=++revision
     settings.hidden=true;screen.hidden=true;box.hidden=false;box.replaceChildren()
@@ -76,6 +168,7 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
       const g=group('本聊天可用文件')
       button(g,'添加授权文件',async()=>{await call('pick-files');await open(key)})
       for(const file of (await call('center'))?.files||[])add(g,'p',file.name+' · '+Math.ceil(file.size/1024)+' KB · '+file.kind)
+      if(chat?.mode!==1&&chat?.id&&rev===revision)await batchPanel(group,t,chat.id).catch(error)
       const h=group('下载')
       for(const x of state().downloads.filter(x=>!x.owner||x.owner===chat?.id)){
         const item=add(h,'div',x.name+' · '+x.status+' · '+(x.origin||''))
@@ -317,6 +410,23 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
     }
   }
   window.pi.listen(e=>{
+    if(e.type==='workspace-forgotten'){
+      for(const [id,x] of pendingDownloads)if(x.owner===e.owner)pendingDownloads.delete(id)
+      for(const [id,x] of draftTargets)if(x.owner===e.owner)draftTargets.delete(id)
+    }
+    if(e.type==='download-batch'){
+      if(e.after==='notice')draftTargets.delete(e.job)
+      if(e.after!=='notice'&&e.count===e.done)pendingDownloads.set(e.job,e)
+      const toast=add(document.body,'button','批量下载 · 已完成 '+e.done+'/'+e.count,'wb-toast')
+      toast.onclick=async()=>{
+        toast.remove()
+        if(chat?.id!==e.owner)await openChat(e.owner)
+        if(chat?.id===e.owner){await call('show');await open('文件')}
+      }
+      setTimeout(()=>toast.remove(),7000)
+      if(page==='文件'&&chat?.id===e.owner&&!box.querySelector('.wb-create textarea')?.value)void open(page)
+      return
+    }
     if(e.type==='web-consent-dismiss'){
       document.querySelector('.wb-request[data-consent="'+CSS.escape(e.id)+'"]')?.remove()
       layout()
@@ -349,6 +459,29 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
   const idle=owner=>chat?.id===owner&&ready&&!busy&&!submitting&&!opening&&model&&!document.getElementById('input').value&&!files.length&&!ask.pending().length&&!chat.unlinked&&!document.querySelector('dialog[open]')
   setInterval(async()=>{
     const owner=chat?.id
+    if(!sending&&pendingDownloads.size&&ready&&!submitting&&!opening){
+      const task=[...pendingDownloads.values()].find(x=>x.owner===owner&&(x.after==='draft'||idle(owner)))
+      if(task){
+        sending=true
+        try{
+          const list=await batch('list',owner)
+          if(chat?.id!==owner||task.after==='analyze'&&!idle(owner)||!pendingDownloads.has(task.job))return
+          pendingDownloads.delete(task.job)
+          const j=list.find(x=>x.id===task.job)
+          if(!j||j.after!==task.after||j.running||j.delivered)return
+          if(task.after==='draft'){
+            const draft=draftTargets.get(j.id)
+            draftTargets.delete(j.id)
+            if(draft&&draft.draft.deref()!==files)throw Error('原草稿已切换，请从下载任务中手动加入文件')
+            await draftDownloads(owner,j.id,j.rows.map(r=>r.id))
+          }
+          else if(task.after==='analyze'){
+            await submit({message:'请逐项分析本次下载的 '+j.rows.length+' 份文件，并汇总要点。',images:[],attachmentBytes:0,retrieval:{only:true,downloadBatch:j.id}})
+          }
+        }catch(e){pendingDownloads.delete(task.job);draftTargets.delete(task.job);error(e)}finally{sending=false}
+        return
+      }
+    }
     if(sending||!waiting.has(owner)||!idle(owner))return
     sending=true
     try{
