@@ -201,6 +201,7 @@ function plan(entries,operation,fallbacks={}){
     op={action,entryId:user.id,role:'user',timestamp:user.message.timestamp}
   }
   const snapshot=require('./message-branch.cjs')(entries,op)
+  if(operation.fork)return {snapshot,risk:risks.has(t.group)}
   const parent=snapshot.entries.length>1?snapshot.entries.at(-1).id:null
   const token=row(parent,{kind,source:t.id,old})
   const rows=[token]

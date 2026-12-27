@@ -2244,7 +2244,7 @@ function createRuntime(win,initialId,deliver){
       if(portable&&current.mode===2&&!portable.hasBash())warning+=' 内置 Git Bash 缺少文件，仍可读写文件。请从便携版压缩包恢复完整的 App 文件夹。'
       return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
-    async prompt({message,images,originals,title,retrieval,attachmentBytes=0,attachmentLayout,resumeId,annotationIds,webFiles,webReport,cuMotion,versionToken,freefallToken,warmPrediction},automated=false,onDispatch,workflowTools,workflowAccess){
+    async prompt({message,images,originals,title,retrieval,attachmentBytes=0,attachmentLayout,resumeId,annotationIds,webFiles,webReport,cuMotion,versionToken,forkReplay,forkRisk,freefallToken,warmPrediction},automated=false,onDispatch,workflowTools,workflowAccess){
       const version=preparedVersion
       if(versionToken!==version?.id||version&&version.chat!==current.id||!version&&switchingVersions.has(current.id))
         throw Error('消息版本已变化，请重新打开会话')
@@ -2310,7 +2310,7 @@ function createRuntime(win,initialId,deliver){
         const citations=[]
         if(automated&&retrieval?.ids?.length)
           state.memory=require('./knowledge-bases.cjs').retrieve(library,current,root,message,retrieval.ids,citations)
-        if(!automated&&!webReport&&!freefallTurn&&!resume&&(!computerEnabled||retrieval?.ids?.length)&&!version){
+        if(!automated&&!webReport&&!freefallTurn&&!resume&&(!computerEnabled||retrieval?.ids?.length)&&!version&&!forkReplay){
           const q=require('./ux-rules.js').split(message,attachmentLayout).question
           state.memory=messageReferences(q,retrieval,citations)
         }
@@ -2320,7 +2320,7 @@ function createRuntime(win,initialId,deliver){
           state.memory=reference+(state.memory||'')
         }
         state.warmPrediction=!selectedOnly&&warmPrediction===true&&!automated&&!webReport
-        state.revisit=!!version
+        state.revisit=!!version||forkReplay===true
         if(automated){
           if(workflowTools==='full'){
             require('./workflow-project.cjs').requireFull(library,{...current,tools:workflowTools},portable?.identity)
@@ -2329,7 +2329,7 @@ function createRuntime(win,initialId,deliver){
           generation.budget.workflowTools=workflowTools||'none'
           state.workflowAccess=workflowAccess||{}
         }
-        state.recheckWrites=!!version?.risk
+        state.recheckWrites=!!version?.risk||forkRisk===true
         retry=state
         await preflight(generation,state)
         if(cancelled)throw Error('本轮已停止')
@@ -2563,6 +2563,7 @@ function createRuntime(win,initialId,deliver){
       const file=historyBackup.sessionFile(data,entry)
       if(!file)throw Error('未找到会话记录')
       const entries=require('./context-recovery.cjs').parse(fs.readFileSync(file,'utf8'))
+      if(operation.fork)throw Error('请通过新会话发送')
       const {rows,replay,risk}=versions.plan(entries,operation,entry.fallbacks)
       if((replay||action==='continue')&&!activeModel)throw Error('请先选择模型')
       const temporary=operation.temporaryModel
@@ -2600,11 +2601,20 @@ function createRuntime(win,initialId,deliver){
       const entry=findChat(id)
       if(switchingVersions.has(id)||[...windows.values()].some(r=>r.writing(id)))throw Error('请等待回复完成后再创建分支')
       let snapshot,branchTitle=entry.title
-      if(operation&&!['branch','restore-context'].includes(operation.action))throw Error('请使用当前会话的消息操作')
+      const fork=operation?.fork&&(operation.action==='edit'&&operation.role==='user'||operation.action==='retry'&&operation.role==='assistant')
+      if(operation&&!fork&&!['branch','restore-context'].includes(operation.action))throw Error('请使用当前会话的消息操作')
       if(operation){
         if(current?.id!==id||stale||unlinked(entry.folder))throw Error('请重新打开已关联的会话')
         const entries=historyBackup.transcript(data,entry)
-        snapshot=require('./message-branch.cjs')(entries,operation)
+        if(fork){
+          if(!activeModel||benchBusy||journal.busy(id))throw Error('请等待会话空闲并选择模型')
+          const plan=versions.plan(entries,operation,entry.fallbacks)
+          snapshot=plan.snapshot
+          checkReplay(snapshot.replay,activeModel)
+          if(plan.risk&&!operation.confirmed)return {confirm:true}
+          snapshot.replay.forkReplay=true
+          snapshot.replay.forkRisk=plan.risk
+        }else snapshot=require('./message-branch.cjs')(entries,operation)
         if(entries.some(versions.marker)){
           snapshot.entries=versions.selected(snapshot.entries,entry.fallbacks,entries)
           branchTitle=versions.readingTitle(entry,entries,snapshot.entries)
@@ -2616,10 +2626,19 @@ function createRuntime(win,initialId,deliver){
           branchTitle=snapshot.title
         }
       }
+      if(fork&&operation.action==='edit'&&entry.titleSource!=='manual'&&!snapshot.entries.some(e=>e.message?.role==='user')){
+        const {message,attachmentLayout:map}=snapshot.replay
+        branchTitle=(map?.implicitPrompt?'':map?.plain??message.slice(0,map?.question)).trim().slice(0,42)||'会话'
+      }
       const branch={id:randomUUID(),parentChat:id,parentEntry:operation?.entryId,usageRoot:entry.usageRoot||entry.parentChat||id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
         assistantId:entry.assistantId,assistantHistory:entry.assistantHistory,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,sessionSampling:entry.sessionSampling,
         quickWindows:entry.quickWindows,sessionPermission:entry.sessionPermission,
         titleSource:entry.titleSource,title:branchTitle.slice(0,115)+(operation?.action==='restore-context'?' · 压缩前':' · 分支')}
+      if(fork){
+        const fresh={folder:branch.folder,mode:branch.mode}
+        edits.inheritPolicy(fresh)
+        branch.sessionPermission=fresh.sessionPermission
+      }
       if(entry.fallbacks)branch.fallbacks={...entry.fallbacks}
       if(entry.interruptions){
         const ids=snapshot&&new Set(snapshot.entries.map(e=>e.id))
@@ -2637,7 +2656,7 @@ function createRuntime(win,initialId,deliver){
       }else file=copyHistory(entry,branch.id,branch.folder)
       library.chats.unshift(branch)
       try{save()}catch(e){library.chats.shift();fs.unlinkSync(file);throw e}
-      return operation?{id:branch.id}:branch.id
+      return fork?{id:branch.id,replay:snapshot.replay}:operation?{id:branch.id}:branch.id
     },
     messageBranch(operation){
       return actions.branch(operation.id,operation)

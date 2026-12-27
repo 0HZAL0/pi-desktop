@@ -5,7 +5,7 @@ const messageLayout=(()=>{
   const label=b=>b.ariaLabel.split(' · ')[0]
   const ids={'引用消息':'quote','编辑消息':'edit','编辑回答':'edit','重新发送':'retry','重新生成':'retry',
     '保存为记忆':'memory','压缩时保留原文':'keep','在侧边聊天中打开':'side','收藏与标签':'bookmark',
-    '创建分支':'branch','查看分支':'branches','使用其他模型重新生成':'temporary','比较回答版本':'compare','知识库引用':'references'}
+    '在新会话中重新生成':'forkRetry','创建分支':'branch','查看分支':'branches','使用其他模型重新生成':'temporary','比较回答版本':'compare','知识库引用':'references'}
   function read(role,mode){
     try{
       const saved=JSON.parse(localStorage.getItem(keyFor(role,mode)))

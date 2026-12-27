@@ -123,12 +123,12 @@ const sentAttachments=(()=>{
       update()
     }
     draw()
-    return ()=>{
+    return (fork=false)=>{
       if(save.disabled)return
       if(pictures().length&&!model?.input?.includes('image')){warning.textContent='请先切换为支持图片的模型';return}
       const {message,attachmentLayout:layout}=uxRules.compose(question(),parts)
       if(autoPrompt&&!field.value)layout.implicitPrompt=true
-      branchMessage(m,'edit',message,pictures(),layout)
+      branchMessage(m,'edit',message,pictures(),layout,fork)
     }
   }
   return {render,editor}

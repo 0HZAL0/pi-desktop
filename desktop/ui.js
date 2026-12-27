@@ -1940,19 +1940,27 @@ async function changeVersion(operation,anchor){
   if(result.replay)await submit(result.replay)
   return result
 }
-async function branchMessage(m,action,text,images,attachmentLayout){
+async function branchMessage(m,action,text,images,attachmentLayout,fork=false){
   if(!ready||busy||opening||chat.unlinked)return
-  if(action==='retry'||action==='edit'){
+  if(!fork&&(action==='retry'||action==='edit')){
     const anchor=[...article.querySelectorAll('[data-entry]')].find(n=>n.dataset.entry===m.entryId)
     return changeVersion({role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text,images,attachmentLayout},anchor)
   }
+  if(fork&&(submitting||insights.working||!model||assistantUI.missing()))return note('请等待会话空闲并选择可用的助手和模型')
+  const source=chat
   opening=true;ready=false;update()
   let result
   try{
-    result=await call('messageBranch',{id:chat.id,role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text,images,attachmentLayout})
+    const request={id:source.id,role:m.role,timestamp:m.timestamp,entryId:m.entryId,action,text,images,attachmentLayout,fork}
+    result=await call('messageBranch',request)
+    if(result.confirm){
+      if(!await ask('retryTools',source.title)||chat!==source){ready=true;return}
+      result=await call('messageBranch',{...request,confirmed:true})
+    }
   }catch(e){ready=true;fail(e);return}
   finally{opening=false;update()}
-  await openChat(result.id,chat.mode,chat.folder,true)
+  await openChat(result.id,source.mode,source.folder,true)
+  if(result.replay&&chat?.id===result.id&&ready&&!busy&&!submitting)await submit(result.replay)
 }
 function editMessage(n,bar,m,text){
   if(!ready||busy||chat.unlinked)return
@@ -1971,7 +1979,15 @@ function editMessage(n,bar,m,text){
   footer.append(el('span','','原版本会保留'),cancel,save)
   form.append(field,footer)
   const send=user?sentAttachments.editor(m,text,form,field,save):()=>branchMessage(m,'edit',field.value)
-  form.onsubmit=e=>{e.preventDefault();if(!save.disabled)send()}
+  if(user){
+    const choices=el('select','edit-destination')
+    choices.ariaLabel='发送位置'
+    choices.add(new Option('当前会话','current'))
+    choices.add(new Option('在新会话中发送','fork'))
+    footer.insertBefore(choices,cancel)
+    save.textContent='保存并发送'
+    form.onsubmit=e=>{e.preventDefault();if(!save.disabled)send(choices.value==='fork')}
+  }else form.onsubmit=e=>{e.preventDefault();if(!save.disabled)send()}
   if(!user){
     field.oninput=()=>{save.disabled=!field.value.trim()||field.value===text}
     field.oninput()
@@ -2100,6 +2116,7 @@ function messageActions(n,m,text){
     }
     d.showModal()
   })
+  if(!user&&text)add('refresh-cw','在新会话中重新生成',()=>branchMessage(m,'retry',undefined,undefined,undefined,true))
   if(!user&&text)add('git-branch','创建分支',()=>branchMessage(m,'branch'))
   if(m.entryId){
     const children=info.library.chats.filter(c=>c.parentChat===chat.id&&c.parentEntry===m.entryId)
@@ -2695,6 +2712,8 @@ async function submit(replay,extra=[],instruction){
     motion.reveal(question,first?16:7,first?240:165)
     request={message,images,originals,title,cuMotion:features.enabled('motion'),attachmentBytes,attachmentLayout,owner,webReport:replay?.webReport,webFiles:selected.filter(f=>f.allowBrowser&&!f.pathOnly&&!f.originalTarget&&f.chosen?.size===f.rows?.length).map(f=>f.path).filter(p=>p&&!p.startsWith('pi-attachment:/')),annotationIds:replay?.annotationIds??web?.ids}
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
+    if(replay?.forkReplay)request.forkReplay=true
+    if(replay?.forkRisk)request.forkRisk=true
     if(replay?.versionToken)request.versionToken=replay.versionToken
     if(!replay)request.freefallToken=freefallUI.take(owner)
     request.retrieval=replay?replay.retrieval:attachmentUI.retrieval.get(owner)
@@ -2727,7 +2746,7 @@ async function submit(replay,extra=[],instruction){
       return fail(e)
     }
     const reason=providerError(e)
-    if(/已取消排队/.test(reason)){
+    if(/已取消排队/.test(reason)&&!replay?.forkReplay){
       for(const n of optimistic)n.remove()
       by('pending-slot')?.remove()
       chat.title=originalTitle;active(originalTitle)
