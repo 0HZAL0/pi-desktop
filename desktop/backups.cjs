@@ -29,8 +29,8 @@ function createBackups(ctx){
     if(!points(kind).includes(id))throw Error('找不到恢复点')
     return path.join(dir,id)
   }
-  async function checkpoint(job,kind,ui,progress){
-    const payload=kind==='config'?await config.snapshot(ctx,{includeProviders:true,includeKeys:true,includeAssistants:true,restore:true,ui}):await chat.snapshot(ctx,{...all,recovery:true},progress)
+  async function checkpoint(job,kind,ui,progress,templates){
+    const payload=kind==='config'?await config.snapshot(ctx,{includeProviders:true,includeKeys:true,includeAssistants:true,restore:true,ui,templates}):await chat.snapshot(ctx,{...all,recovery:true},progress)
     if(ctx.portable&&kind==='chat')payload.portable=ctx.library.portable
     const password=randomBytes(32).toString('hex')
     const key=await storage.encryptStringAsync(password)
@@ -75,7 +75,7 @@ function createBackups(ctx){
         await fs.promises.mkdir(temp)
         try{
           await step('整理配置与工作资料')
-          const settings=await config.snapshot(ctx,{ui:opts.ui,includeProviders:true,includeKeys:!!opts.includeKeys,includeAssistants:true,includeWork:true})
+          const settings=await config.snapshot(ctx,{ui:opts.ui,templates:opts.templates,includeProviders:true,includeKeys:!!opts.includeKeys,includeAssistants:true,includeWork:true})
           const write=async(type,payload,name)=>{
             const bytes=await runWorker(job,'pack',type,payload,opts.password,version)
             await fs.promises.writeFile(path.join(temp,name),bytes,{flag:'wx',mode:0o600,flush:true})
@@ -95,19 +95,30 @@ function createBackups(ctx){
       }
       if(op==='export'){
         const ext=opts.format
+        if(opts.migration&&(kind!=='config'||ext!=='piconfig'||typeof opts.password!=='string'||opts.password.length<8))
+          throw Error('迁移包必须使用至少 8 位密码加密')
         if(!extensions[kind].includes(ext))throw Error('导出格式无效')
         if(kind==='chat'&&!opts.modes?.length)throw Error('请选择对话模式')
         const folder=await ctx.pick(win,'destination')
         if(!folder)return
         await step('整理数据')
         const payload=await module.snapshot(ctx,{...opts,recovery:false},tick)
+        if(opts.migration){
+          const modes=[...new Set(opts.modes||all.modes)]
+          if(!modes.length||!modes.every(i=>all.modes.includes(i)))throw Error('请选择迁移模式')
+          payload.migrationModes=modes
+          payload.settings=config.scopedSettings(payload.settings,modes)
+          await step('整理选定会话与附件')
+          payload.migration=await chat.snapshot(ctx,{...all,modes,scope:opts.projects?.length?'projects':'all',projects:opts.projects,
+            archived:opts.archived!==false,trash:!!opts.trash,attachments:opts.attachments!==false,format:'pichat',password:opts.password,reading:opts.reading},tick)
+        }
         if(kind==='chat'&&!payload.chats.length&&!payload.projects.some(p=>p.folder!==root))throw Error('没有可导出的项目或会话')
         await step('生成文件')
         const bytes=ext===extensions[kind][0]?await runWorker(job,'pack',kind,payload,opts.password||'',version):await runWorker(job,'readable',payload,ext)
         await step('写入备份')
         const now=new Date()
         const stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().replace(/[-:]/g,'').replace('T','-').slice(0,15)
-        const name='Pi-'+(kind==='chat'?'Chat':'Config')+'-'+stamp
+        const name='Pi-'+(opts.migration?'Migration':kind==='chat'?'Chat':'Config')+'-'+stamp
         let file=path.join(folder,name+'.'+ext)
         for(let i=2;fs.existsSync(file);i++)file=path.join(folder,name+'-'+i+'.'+ext)
         const temp=file+'.'+randomUUID()+'.tmp'
@@ -140,6 +151,10 @@ function createBackups(ctx){
         await step('解析备份')
         const {payload,version,date}=await runWorker(job,'unpack',bytes,kind,opts.password||'')
         const summary=kind==='config'?config.preview(payload):chat.preview(ctx,payload)
+        if(kind==='config'&&payload.migration){
+          if(bytes[5]!==1)throw Error('迁移包必须加密')
+          summary.migration=chat.preview(ctx,payload.migration)
+        }
         await tick()
         const token=randomUUID()
         previews.set(win,{payload,kind,token})
@@ -162,10 +177,35 @@ function createBackups(ctx){
       await step('检查冲突')
       const overwrite=restore||opts.policy==='overwrite'
       if(!restore&&!(kind==='config'?['merge','overwrite']:['skip','copy','overwrite']).includes(opts.policy))throw Error('请选择导入方式')
+      if(!restore&&kind==='config'&&opts.includeChats){
+        if(!payload.migration||!['skip','copy','overwrite'].includes(opts.chatPolicy))throw Error('请选择重复会话处理方式')
+        const hasConfig=opts.includeSettings||opts.includeProviders||opts.includeKeys||opts.includeAssistants||opts.includeWork
+        await step('创建迁移前恢复点')
+        await checkpoint(job,'chat',opts.ui,tick)
+        if(hasConfig)await checkpoint(job,'config',opts.ui,tick,opts.templates)
+        await step('迁移会话与配置')
+        let result={imported:0,skipped:0,secrets:0}
+        const finish=hasConfig?async (mapping,mapScope)=>{
+          const source={...payload}
+          if(opts.includeWork&&payload.work){
+            source.work=structuredClone(payload.work)
+            for(const n of source.work.notes)n.scope=mapScope(n.scope)
+            for(const b of source.work.knowledgeBases||[])b.links=b.links.map(mapScope)
+            for(const n of source.work.notes)if(n.origin&&mapping.has(n.origin.chat))n.origin.chat=mapping.get(n.origin.chat)
+          }
+          const commit=await config.prepare(ctx,source,{...opts,restore:false,overwrite})
+          if(job.cancel||win.isDestroyed())throw Error('操作已取消')
+          result=commit()
+        }:null
+        const chats=await chat.apply(ctx,payload.migration,opts.chatPolicy,tick,false,finish)
+        previews.delete(win)
+        ctx.changed(kind,result.ui)
+        return {...result,chats:chats.imported,reading:chats.reading,skipped:result.skipped+chats.skipped}
+      }
       const commit=kind==='config'?await config.prepare(ctx,payload,{...opts,restore,overwrite,...(restore?{includeSettings:true,includeProviders:true,includeKeys:true,includeAssistants:!!payload.assistants}:{})}):null
       if(overwrite){
         await step('创建本地恢复点')
-        await checkpoint(job,kind,opts.ui,tick)
+        await checkpoint(job,kind,opts.ui,tick,opts.templates)
       }
       await step('正在写入')
       const result=commit?commit():await chat.apply(ctx,payload,restore?'overwrite':opts.policy,tick,restore)

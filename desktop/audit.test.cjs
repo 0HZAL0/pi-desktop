@@ -32,7 +32,7 @@ test('editing retains task identity, disables schedule and detects stale editors
   const library={}
   const w=workflows({library,locked:()=>false,save(){}})
   const key=(await w.action({op:'add',entry})).tasks[0].id
-  await w.action({op:'enable',key})
+  await w.action({op:'enable',key,enabled:true})
   const edit=()=>w.action({op:'edit',key,entry:{...entry,name:'edited'}})
   const [t]=(await edit()).tasks
   assert.equal(t.id,key);assert.equal(t.name,'edited');assert.equal(t.enabled,false)

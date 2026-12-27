@@ -30,7 +30,7 @@ test('only terminal workflow history may expire',async()=>{
   const opts={library,save(){},locked:()=>false,previousText:()=> 'one',pool:()=>({runSingle:async a=>{sent.push(a.message);return {id:'id',cost:.1,text:'one'}}})}
   const engine=workflows(opts),step={model:{provider:'p',id:'m'},message:'first'}
   const key=(await engine.action({op:'add',entry:{name:'A',budget:1,time:'08:00',steps:[step,{...step,message:'second'}]}})).tasks[0].id
-  await engine.action({op:'enable',key})
+  await engine.action({op:'enable',key,enabled:true})
   const running=engine.action({op:'run',key})
   await engine.action({op:'pause',key});await running
   const b=(await engine.action({op:'add',entry:{name:'B',budget:1,steps:[{...step,message:'other'}]}})).tasks[0].id

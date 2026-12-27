@@ -26,7 +26,7 @@ function settings(ctx,ui){
   // Trial consent is local to this installation.
   const insights=l.insights&&{...l.insights}
   if(insights)delete insights.continuity
-  const state={ui:uiValues(ui),concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
+  const state={ui:uiValues(ui),modeSettings:l.modeSettings,concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
     updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,predictionModel:l.predictionModel??null,
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},quickWindows:cleanQuick(l.quickWindows),
@@ -34,9 +34,28 @@ function settings(ctx,ui){
   if(l.reminderFile&&fs.existsSync(toneFile))state.tone={name:l.reminderFile,bytes:fs.readFileSync(toneFile).toString('base64')}
   return state
 }
+// Mode-scoped exports must not carry overrides from other modes.
+function scopedSettings(source,modes){
+  if(!Array.isArray(modes)||!modes.length||!modes.every(i=>[0,1,2].includes(i)))throw Error('迁移模式无效')
+  const keep=(obj,mode=k=>Number(k))=>Object.fromEntries(Object.entries(obj||{}).filter(([k])=>modes.includes(mode(k))))
+  const s=structuredClone(source)
+  s.modeSettings=keep(s.modeSettings,k=>k==='-1'?modes[0]:Number(k))
+  s.lastModelByMode=keep(s.lastModelByMode)
+  s.efforts=keep(s.efforts,k=>JSON.parse(k)[0])
+  s.folders=s.folders.filter(p=>modes.includes(p.mode))
+  s.retention=s.retention.map((v,i)=>modes.includes(i)?v:0)
+  if(!modes.includes(s.mode))s.mode=modes[0]
+  if(s.insights?.windows?.modes)s.insights.windows.modes=keep(s.insights.windows.modes)
+  for(const k of Object.keys(s.ui||{}))if(k.startsWith('sidebar.fold.')&&!modes.includes(Number(k.split('.')[2])))delete s.ui[k]
+  return s
+}
 async function snapshot(ctx,opts){
   const out={settings:settings(ctx,opts.ui)}
   if(opts.includeWork||opts.restore)out.work=require('./backup-work.cjs').snapshot(ctx,opts.restore)
+  if(out.work&&opts.templates!==undefined){
+    const all=require('./backup-templates.cjs').clean(opts.templates)
+    out.work.templates=opts.migration?require('./backup-templates.cjs').selected(all,opts.modes??[0,1,2]):all
+  }
   if(opts.includeAssistants)out.assistants=(ctx.library.assistants||[]).filter(a=>opts.restore||!a.deleted)
   if(opts.includeProviders)Object.assign(out,await ctx.providers.backup(opts.includeKeys))
   return out
@@ -44,7 +63,7 @@ async function snapshot(ctx,opts){
 function preview(payload){
   if(!payload?.settings||payload.providers&&!Array.isArray(payload.providers)||payload.keys&&!Array.isArray(payload.keys))throw Error('软件配置格式无效')
   const list=payload.providers||[]
-  return {work:payload.work?{notes:payload.work.notes.length,tasks:payload.work.workflows.length}:null,assistantCount:payload.assistants?.length||0,providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
+  return {work:payload.work?{notes:payload.work.notes.length,tasks:payload.work.workflows.length,templates:payload.work.templates?.length||0}:null,assistantCount:payload.assistants?.length||0,providers:list.map(p=>({name:p.name,protocol:p.protocol,url:p.url,models:p.models.length})),
     models:list.reduce((n,p)=>n+p.models.length,0),keys:payload.keys?.length||0,hasProviders:!!payload.providers}
 }
 function mergeUI(local,incoming){
@@ -60,8 +79,11 @@ async function prepare(ctx,payload,opts){
   if(includeProviders&&!payload.providers||includeKeys&&!payload.keys)throw Error('备份不包含所选内容')
   const plan=includeProviders||includeKeys?await providers.prepareImport(payload,opts):null
   const old=settings(ctx,opts.ui)
-  const s=payload.settings
+  const modes=payload.migrationModes??[0,1,2]
+  const s=payload.migrationModes?scopedSettings(payload.settings,modes):payload.settings
+  const unselected=(obj,mode=k=>Number(k))=>Object.fromEntries(Object.entries(obj||{}).filter(([k])=>!modes.includes(mode(k))))
   const ui=includeSettings?overwrite?uiValues(s.ui):mergeUI(old.ui,uiValues(s.ui)):null
+  if(ui)for(const [k,v] of Object.entries(old.ui))if(k.startsWith('sidebar.fold.')&&!modes.includes(Number(k.split('.')[2])))ui[k]=v
   const next={...l}
   if(opts.includeAssistants){
     next.assistants=restore?payload.assistants:require('./assistants.cjs').merge(l.assistants||[],payload.assistants,overwrite)
@@ -72,6 +94,16 @@ async function prepare(ctx,payload,opts){
     })
   }
   if((opts.includeWork||restore)&&payload.work)require('./backup-work.cjs').prepare(ctx,next,payload.work,opts,plan)
+  let templates,skippedTemplates=[]
+  if((opts.includeWork||restore)&&payload.work?.templates!==undefined){
+    const tools=require('./backup-templates.cjs')
+    if(restore)templates=tools.clean(payload.work.templates)
+    else{
+      const result=tools.apply(opts.templates||[],payload.work.templates,overwrite,modes)
+      templates=result.templates
+      skippedTemplates=result.skipped
+    }
+  }
   let audio,rules
   if(includeSettings){
     if(![0,1,2].includes(s.mode)||!Number.isInteger(s.attachmentMB)||s.attachmentMB<1||s.attachmentMB>100||
@@ -82,9 +114,24 @@ async function prepare(ctx,payload,opts){
     }
     if(overwrite||l.attachmentMB==null)next.attachmentMB=s.attachmentMB
     if(overwrite||l.showPi==null)next.showPi=!!s.showPi
-    if(overwrite||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
-    next.retentionByMode=Object.fromEntries(s.retention.map((d,i)=>[i,overwrite?d:l.retentionByMode?.[i]??d]))
+    if((overwrite&&modes.length===3)||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
+    next.retentionByMode=Object.fromEntries(s.retention.map((d,i)=>[i,!modes.includes(i)?old.retention[i]:overwrite?d:l.retentionByMode?.[i]??d]))
     const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
+    if(restore)next.modeSettings={}
+    if(s.modeSettings){
+      next.modeSettings=restore?{}:{...l.modeSettings}
+      for(const i of [-1,0,1,2]){
+        if(!s.modeSettings[i])continue
+        const patch=require('./mode-settings.js').clean(i,s.modeSettings[i])
+        for(const k of ['defaultModel','prediction','summaryModel','order','hidden','fallbacks']){
+          const remap=m=>({...m,provider:provider(m.provider)})
+          if(patch[k])patch[k]=Array.isArray(patch[k])?patch[k].map(remap):remap(patch[k])
+        }
+        if(patch.summaryModel)patch.summaryModel.pin=s.modeSettings[i].summaryModel.pin
+        if(patch.prediction)patch.prediction.pin=s.modeSettings[i].prediction.pin
+        next.modeSettings[i]=overwrite?patch:{...patch,...l.modeSettings?.[i]}
+      }
+    }
     if(overwrite||!Object.hasOwn(l,'predictionModel')){
       const m=s.predictionModel
       if(m!=null&&(typeof m.provider!=='string'||typeof m.id!=='string'||typeof m.pin!=='string'||!/^[0-9a-f]{64}$/.test(m.pin)))
@@ -120,8 +167,12 @@ async function prepare(ctx,payload,opts){
           modes:{...windows.modes,...local.modes},models:{...windows.models,...local.models}}}
       }
     }
-    next.lastModelByMode=overwrite?models:{...models,...l.lastModelByMode}
-    next.efforts=overwrite?efforts:{...efforts,...l.efforts}
+    if(overwrite&&modes.length<3&&next.insights?.windows){
+      next.insights=structuredClone(next.insights)
+      Object.assign(next.insights.windows.modes,unselected(l.insights?.windows?.modes))
+    }
+    next.lastModelByMode=overwrite?{...unselected(l.lastModelByMode),...models}:{...models,...l.lastModelByMode}
+    next.efforts=overwrite?{...unselected(l.efforts,k=>JSON.parse(k)[0]),...efforts}:{...efforts,...l.efforts}
     if(overwrite||!l.reminders){
       next.reminders=alerts.preferences(s.reminders)
       if(s.tone){
@@ -167,8 +218,8 @@ async function prepare(ctx,payload,opts){
       if(includeSettings){catalog.importSettings(old.catalog);updater.importSettings(old.updates)}
       throw error
     }
-    return {ui,imported:plan?.imported||0,secrets:plan?.secrets||0,skipped:plan?.skipped||0}
+    return {ui,...(templates?{templates,skippedTemplates}:{}),imported:plan?.imported||0,secrets:plan?.secrets||0,skipped:plan?.skipped||0}
   }
   return commit
 }
-module.exports={uiValues,snapshot,prepare,preview}
+module.exports={scopedSettings,uiValues,snapshot,prepare,preview}
