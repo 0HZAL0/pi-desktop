@@ -1,0 +1,165 @@
+# 设置和工作面板验收清单
+
+以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列已更新本地集成分支截至 33d9066 的修复。单项测试成功不自动提升整组状态。
+
+| 初评 | 组数 | 判定依据 |
+| --- | ---: | --- |
+| 已验收 | 9 | 已有覆盖该组的验收记录 |
+| 待验收 | 39 | 已找到实现，仍需核对体验或边界条件 |
+| 部分完成 | 87 | 仅覆盖部分要求，或已修复但尚未完成整组复验 |
+| 未实现 | 5 | 未找到相应实现 |
+| 外部待验 | 1 | 本地模拟已过，仍需真实服务验证 |
+
+## 发布前优先项
+
+先复核 06.3.4.2 授权、09.9 指定资料范围、14.3 目录互斥与调度。允许只读并发前，需覆盖电脑操作、MCP、FreeFall 等写入路径和任务启动时的权限变化。
+
+补齐 06.5.5.2 交互作品与版本、06.6.3 数学公式、06.6.4.3 图片批量下载及转换、06.6.5 Mermaid 和 06.6.8 回答目录与多级折叠。10.3 仍需核对真实提供商。
+
+[旧候选包记录](settings-release-review.md)及表内历史日志仅代表当时的构建。output 下的本地证据未纳入源码提交。本轮通过 676 项单测及项目保留、草稿隐私、面板固定、批量附件、任务队列、工作资料同步六组专项回归。尚未重新打包。
+
+## 逐组核对
+
+| 编号 | 需求 | 初评 | 代码或证据 | 修复与待验事项 |
+| --- | --- | --- | --- | --- |
+| 01 | 通用设置与跨模式复制 | 已验收 | desktop/mode-settings.js compatible、desktop/settings.js transfer，output/implementation/mode-settings-workspace-rc.log、output/implementation/release-c8395a2f/unit.log 442–445 | 保留多窗口并发保存回归 |
+| 02 | 设置窗口导航 | 已验收 | desktop/settings.js open、draw，scripts/test-mode-settings.cjs 逐个打开四个范围的所有分类，output/implementation/mode-settings-workspace-rc.log 通过 | 窄屏布局另见 06.5.6.5 |
+| 03.1 | 共享服务与模式模型列表 | 待验收 | desktop/settings.js modelPage 按提供商批量显隐，desktop/mode-settings.js visible 排序，desktop/providers.cjs 共享连接 | 核对批量隐藏、全隐藏、拖动后重启与模式隔离 |
+| 03.2 | 服务预设与自定义连接 | 部分完成 | desktop/providers.js editProvider、chooseRemote 和测试连接，desktop/providers.cjs normalize | 协议与地址提示已接入，缺完整官方预设自动填充及高级项目归并 |
+| 03.3 | 模型能力匹配与覆盖 | 部分完成 | desktop/providers.js matchModel、rematch、reset，desktop/providers.cjs supportedLevels | 缺按提供商定义能力覆盖规则，逐项恢复和更新后覆盖保留需联测 |
+| 03.4 | 共享计费规则 | 部分完成 | desktop/providers.js priceEditor、desktop/prices.js、desktop/usage.cjs | 缺提供商级倍率、包月、免费与仅用量等完整计费策略及未知费用验收 |
+| 04.1 | 新会话模型与旧会话保留 | 已验收 | desktop/mode-settings.js select、desktop/main.cjs lastModelByMode，output/implementation/release-c8395a2f/unit.log 444、output/implementation/release-c8395a2f/packaged-app-test.log 模型记忆与备用恢复通过 | 继续保留模型停用时的重新选择用例 |
+| 04.2 | 模式默认思考强度 | 待验收 | desktop/settings.js modelPage、desktop/main.cjs sessionEffort 和 activateModel | 验证不同模型可用强度、既有会话独立恢复及助手优先级 |
+| 04.3 | 高级生成参数 | 部分完成 | desktop/settings.js modelPage、desktop/main.cjs generationFor、desktop/assistants.cjs generation | 温度、topP、回复上限已按模式提供，核查自定义请求头和特殊参数是否均归入服务高级设置 |
+| 04.4 | 多备用模型与故障切换 | 待验收 | desktop/settings.js sortable、desktop/main.cjs completeTurn，output/implementation/mode-settings-workspace-rc.log 通过备用顺序和主模型恢复 | 补测跨服务拒绝与同意、失败原因可见、主操作产生副作用后不重放 |
+| 05.1 | 发送快捷键 | 待验收 | desktop/mode-settings.js sendKey、desktop/ui.js 输入键盘事件，output/implementation/release-c8395a2f/unit.log 442 默认及反转通过 | 补测输入法选词、指令、引用选择、Shift 换行及三模式切换 |
+| 05.2 | 模式独立输入预测 | 待验收 | desktop/settings.js send 分类、desktop/main.cjs predictionFor、desktop/ui.js composerPrediction.key | 验证旧版开关迁移、Tab 与 Esc、隐藏预测模型时的发送目标 |
+| 05.3 | 独立草稿与附件恢复 | 部分完成 | desktop/personal.js、scripts/test-recovery-privacy.cjs | 已按模式清理关闭恢复前持久化的文字与附件记录，并测试延迟写入。需复核双窗口与真实重启。 |
+| 05.4 | 输入伸缩与大编辑器 | 待验收 | desktop/ui.js watchComposerSize、desktop/settings.js editor 原节点迁移，output/implementation/release-c8395a2f/packaged-app-test.log 与 output/implementation/mode-settings-workspace-rc.log | 补验撤销重做、附件与引用混排后查找及收起光标位置 |
+| 05.5 | 输入栏工具固定与排序 | 部分完成 | desktop/attachments.js 加号菜单、desktop/slash-menu.js 常用模板、desktop/workspace.js 新标签入口 | 输入栏通用工具按模式固定与拖动排序不完整，需测窄屏收纳和停止入口 |
+| 05.6 | 单击长按及滚轮切换 | 待验收 | desktop/ui.js trigger.onwheel、desktop/settings.js wheel，output/implementation/release-c8395a2f/packaged-app-test.log 助手长按和滚轮通过 | 三种滚轮档分别覆盖模型、思考强度与助手 |
+| 05.7.1 | 忙时排队和临时反转 | 已验收 | desktop/mode-settings.js sendKey、desktop/ui.js dispatchDraft，output/implementation/release-c8395a2f/unit.log 442 和 output/implementation/mode-settings-workspace-rc.log 忙时反转通过 | 维持 Ctrl+Enter 只反转本次发送 |
+| 05.7.2 | 内嵌队列与暂停排队 | 待验收 | desktop/inline-queue.js render、resume，scripts/test-mode-settings.cjs 已验关闭、恢复、引导和删除 | 补测拖动、移动、侧边打开、跨窗口同时编辑及中途崩溃 |
+| 05.7.3 | 任务暂停与中断继续 | 部分完成 | desktop/ui.js 停止与 continueButton、desktop/navigation.js 任务列表、desktop/inline-queue.js 队列暂停 | 常规主任务状态栏暂停及继续未统一，需区分关闭排队与中断恢复 |
+| 06.1 | 三种模式工作记录 | 部分完成 | desktop/ui.js render、desktop/tool-activity.js create、desktop/workspace.js summaryRows | 查阅来源和编程验证未形成完整差异化记录，需逐模式对照审核稿 |
+| 06.2 | 公开推理摘要四种显示 | 待验收 | desktop/settings.js reasoning、desktop/insights.js detail 与 summary-end | 补测多段摘要、无摘要不占位、重试及重载后的展开状态 |
+| 06.3.1 | 工作记录详细度与折叠 | 部分完成 | desktop/settings.js log、desktop/ui.js turn-process、desktop/insights.css hide-tool-log | 精简和完整主要区分展开状态，仅状态样式隐藏工具日志，失败与授权保留需专项验证 |
+| 06.3.2 | 工作阶段合并与净差异 | 部分完成 | desktop/tool-activity.js boundary、heading、place 分组计数，desktop/changes.cjs 检查点 | 核对跨操作阶段合并、同文件多次修改后显示最终净差异 |
+| 06.3.3 | 短结果展开与长记录查看 | 部分完成 | desktop/tool-activity.js settle 结果就地显示、desktop/workspace.js 控制台和差异页 | 缺长输出与工具详情的一致右侧跳转及历史和磁盘差异标识 |
+| 06.3.4.1 | 内嵌授权及高风险确认 | 部分完成 | desktop/changes.js approval、desktop/workspace.js 运行中心、desktop/browser/center.js | 普通授权仍可能插在状态或消息区，高风险单独确认与后台焦点需统一 |
+| 06.3.4.2 | 授权范围及拒绝补充 | 部分完成 | desktop/changes.cjs、desktop/changes.js | 命令的会话授权已限定项目、命令及参数，完全访问保持原行为。还需补拒绝时填写要求的入口。 |
+| 06.3.4.3 | 过程错误与恢复提示 | 部分完成 | desktop/chat-errors.js 中文诊断、desktop/ui.js errorDisclosure 与 retryDetails | 需统一工作记录内已恢复弱化、针对原因的操作和脱敏细节验收 |
+| 06.4 | 回答统计预设及自定义 | 部分完成 | desktop/settings.js tokens、speed、cost 及 desktop/insights.js | 缺五种显示预设及详细字段、展示时机组合配置 |
+| 06.5.1 | 代码主题与即时预览 | 部分完成 | desktop/settings.js codeTheme、preview，desktop/settings.css data-code-theme | 仅自动和明暗两套样式，终端、差异和语法配色未统一 |
+| 06.5.2 | 代码工具栏操作与排序 | 部分完成 | desktop/ui.js code-toolbar、desktop/content-tools.js code，output/implementation/release-c8395a2f/packaged-app-test.log 吸附工具栏通过 | 缺按模式固定、取消及拖拽，需验证窄屏收纳 |
+| 06.5.3.1 | 行号与视觉换行 | 部分完成 | desktop/ui.js markLineStarts、setCodeWrap 及 desktop/content-tools.js 行号开关 | desktop/settings.js feature 把自动行号等同开启，自动换行等同关闭，缺自适应行为 |
+| 06.5.3.2 | 长代码智能折叠 | 部分完成 | desktop/ui.js syncCodeFold 依据视口高度折叠，代码操作保留原文 | 缺折叠部分预览和底部收起，需验滚动位置 |
+| 06.5.4 | 代码复制、ZIP 与保存项目 | 部分完成 | desktop/content-tools.js code、batch 及 desktop/content-export.cjs | 已支持多选 ZIP 和指定行复制，缺从回答直接保存到项目、覆盖差异及撤销串联 |
+| 06.5.5.1 | 右侧单文件编辑 | 部分完成 | desktop/workspace.js filePage 与 desktop/workbench.js 项目文件编辑 | 工作台与右侧查看分离，缺 AI 代码副本、查找替换、格式化闭环 |
+| 06.5.5.2 | 交互作品与版本 | 未实现 | desktop/settings.js 代码与作品分类只配置显示，desktop/workspace.js launches 无作品工具 | 缺作品卡片、隔离预览、分屏编辑与历史版本恢复 |
+| 06.5.5.3.1 | 分模式代码执行 | 部分完成 | desktop/workbench.js shell 执行及查阅项目只读限制 | 未接入聊天隔离环境、编程隔离或本地选择及隔离失败保护 |
+| 06.5.5.3.2 | 代码输出与右侧控制台 | 部分完成 | desktop/workspace.js launch 的 log 页面及 desktop/workbench.js 一次性 PowerShell | 日志来自当前页面，缺程序交互输入、独立停止和结构化结果预览 |
+| 06.5.5.3.3 | 执行环境检测和安装 | 部分完成 | desktop/main.cjs portable.pythonError 与 hasBash、desktop/portable 便携运行支持 | 缺项目虚拟环境识别、按需安装、诊断和缓存管理 |
+| 06.5.6.1 | 摘要入口与新标签页 | 待验收 | desktop/workspace.js summaryRows、start、quickTools，output/implementation/mode-settings-workspace-rc.log 摘要与工作面板通过 | 按最新版工作面板审核稿复测各模式固定排序、角标、搜索和标签状态 |
+| 06.5.6.2 | 功能独立宽度与复位 | 待验收 | desktop/browser/panel.js resize、divider.ondblclick 和 desktop/workspace.js ovResize、updateTabs | 已测摘要详情返回保宽，需逐个核对面板拖动、双击复位、不串改 |
+| 06.5.6.3 | 会话独立工作区与图钉 | 部分完成 | desktop/workspace.js enter、desktop/browser/spaces.cjs，output/implementation/release-c8395a2f/pinned-workspace-allow.log 已验切换和解锁 | 本地工具页存在内存 pagesByOwner，重启恢复有缺口，跨窗口固定仍需复测 |
+| 06.5.6.4 | 收起、关闭与未保存状态 | 部分完成 | desktop/browser/panel.js hide 和 close、desktop/workspace.js guardClose，output/implementation/release-c8395a2f/attachment-panel-allow.log 通过 | 附件的关闭保护已接入，真实文件未保存状态及工具栏运行和授权标记需补齐 |
+| 06.5.6.5 | 自动布局与窄屏覆盖 | 待验收 | desktop/settings.js layout、desktop/workspace.css data-layout 与 desktop/settings.css 响应规则 | 四种布局逐档验证窄屏分类下拉、底栏和手动偏好保留 |
+| 06.6.1 | 阅读密度与预览 | 部分完成 | desktop/settings.js preview、desktop/settings.css data-reading | 已控制段落列表间距，标题和嵌套列表未统一覆盖 |
+| 06.6.2 | 表格副本与导出 | 部分完成 | desktop/content-tools.js table、tables 弹窗支持搜索、排序、编辑、撤销及三种下载 | 缺右侧查看、选区统计、Excel 导出、列宽和固定首列等操作 |
+| 06.6.3 | 本地数学公式 | 未实现 | desktop/ui.js Markdown 渲染及 desktop/content-tools.js 无公式处理，package.json 无对应依赖 | 需本地公式渲染、编辑、复制、导出与失败回退 |
+| 06.6.4.1 | 图片智能排版 | 部分完成 | desktop/sent-attachments.js card 长宽比处理、desktop/tool-activity.js thumbnails | 单图和工具图已有布局，缺多图比例与可用空间组合验收 |
+| 06.6.4.2 | 图片悬浮、右侧及全屏 | 部分完成 | desktop/image-preview.js preview、desktop/workspace.js sentPreview | 已发图片默认先进入侧栏，缺旋转、多图导航、全屏及完整信息查看 |
+| 06.6.4.3 | 图片批量下载及格式转换 | 未实现 | desktop/image-preview.js 仅查看，desktop/content-tools.js batch 仅面向代码 | 缺图片复制、拖出、批量保存及 ZIP、转换与重名处理 |
+| 06.6.4.4 | 图片裁剪与标注 | 部分完成 | desktop/attachment-crop.js、desktop/attachments.js 裁剪，output/implementation/release-c8395a2f/attachment-crop-allow.log 合成截图通过 | 缺统一画笔、形状、遮挡、编号和区域描述，需验遮挡后原图隔离 |
+| 06.6.5 | Mermaid 图表 | 未实现 | desktop/ui.js 和 desktop/content-tools.js 未见 Mermaid 渲染路径，package.json 无配套依赖 | 需本地渲染、编辑预览、缩放导出、版本与源码回退 |
+| 06.6.6.1 | 网页打开方式 | 部分完成 | desktop/settings.js link、desktop/ui.js 链接点击和 desktop/workspace.js auxclick | 缺显式右键打开方式及悬停复用信息，核对每次询问和后台打开权限 |
+| 06.6.6.2 | 网页来源汇总及双向定位 | 部分完成 | desktop/workspace.js sources、renderDetail 已有去重、检索、复制和反向滚动 | 缺行内聚合标签、原文片段、双向高亮、来源多选追问和网页落点 |
+| 06.6.6.3 | 本地文件链接与编辑器 | 部分完成 | desktop/workspace.js filePage 可预览项目文件，desktop/workbench.js 可浏览项目目录 | 缺按模式编辑器偏好、行定位、上下文菜单、歧义处理和缺失重定位 |
+| 06.6.6.4 | 消息引用及上下文回跳 | 部分完成 | desktop/attachments.js references、desktop/workspace.js favorites 和 desktop/document-links.cjs | 已支持消息引用和文档关联，缺跨会话右侧前后文及逐级返回 |
+| 06.6.7 | 增量渲染 | 部分完成 | desktop/ui.js 流式正文和代码高亮，output/implementation/release-c8395a2f/packaged-app-test.log 流式刷新及收尾通过 | 公式、Mermaid 尚未接入，逐行表格、链接完整性、选区稳定性需复验 |
+| 06.6.8 | 回答目录与多级折叠 | 未实现 | desktop/navigation.js 现有目录按对话消息，desktop/ui.js 无回答内多级标题折叠 | 需长回答悬浮目录、动态章节定位、父级展开及独立折叠状态 |
+| 06.7.1 | 消息操作栏显隐 | 部分完成 | desktop/style.css 的 .message-actions 和 .complete-answer 控制透明度、焦点及悬停。 | 窄屏仍换行，需将溢出项收进更多并验收触屏入口和菜单常显。 |
+| 06.7.2 | 按模式定制消息按钮 | 部分完成 | desktop/ui.js 的消息栏直接添加复制、引用、编辑、重试，navigation.js 追加收藏等操作。 | 缺少分模式按钮布局、更多菜单、固定、排序与复位。 |
+| 06.8.1 | 编辑消息保留版本 | 部分完成 | desktop/ui.js 的 editMessage、changeVersion 及 desktop/message-versions.cjs 维护原会话版本，packaged-app-test.log 有编辑回归。 | 编辑器只有发送和取消，仍缺在新会话发送的选择。 |
+| 06.8.2 | 临时指定重生成模型 | 部分完成 | desktop/ui.js 的 branchMessage 将 retry 交给当前会话的 changeVersion。 | 缺少使用其他模型重新生成入口及单轮模型恢复验证。 |
+| 06.8.3 | 重生成与新会话分支 | 部分完成 | desktop/ui.js 区分 retry 和 branch，desktop/navigation.js 支持版本对比和切换。 | 缺少在新会话重新生成的独立入口。 |
+| 06.9.1 | 多消息与跨会话引用 | 部分完成 | desktop/ui.js 将选区或全文作为引文插入，desktop/attachments.js 的 references 可查当前会话。 | 需补跨会话搜索、按版本定位、引用卡片排序与占用提示，避免子串误去重。 |
+| 06.9.2 | 跨会话收藏 | 部分完成 | desktop/navigation.js 管理消息书签，desktop/workspace.js 的 favorites 搜索并跳转。 | 缺少片段收藏、备注、独立标签筛选和多选引用。 |
+| 06.9.3 | 多级分支树 | 部分完成 | desktop/assistants.js 的 tree 支持分支计数和折叠，desktop/ui.js 按 parentEntry 定位父子消息。 | 查阅和编程仍直接渲染 sessionRow，需补项目下的多级树。 |
+| 06.9.4 | 独立侧边聊天 | 部分完成 | desktop/workspace.js 的 sidePage 按会话保存草稿和历史，调用独立 sideRequest 并可引用回复。 | 对照 workspace/side.png 缺少带入主会话开关、选段回引和旁问转分支。 |
+| 06.10.1 | 分模式阅读跟随 | 待验收 | desktop/ui.js 的 following、jumpLatest 和 desktop/workspace.js 的 track 独立处理跟随与选区保护。 | 验证三模式在工具流、生成结束、手动滚底、选择文本时均按规则跟随。 |
+| 06.10.2 | 回到会话默认显示最新 | 待验收 | desktop/navigation.js 默认调用 bottom，desktop/ui.js 和 desktop/chat-finder.js 保留定向跳转。 | 验证冷启动、重开历史、引用返回和指定消息定位优先级。 |
+| 06.11.1 | 正文和代码字体 | 待验收 | desktop/settings.js 使用 queryLocalFonts、字体输入及 preview，空值回退系统字体。 | 检查系统字体权限拒绝、中文英文混排预览和三模式同步。 |
+| 06.11.2 | 全局字号与阅读密度 | 待验收 | desktop/settings.js 分别写入 --message-font-size、--code-size 和模式阅读密度。 | 验证调节时预览和已打开消息、代码块的即时更新。 |
+| 06.11.3 | 按模式设内容宽度 | 待验收 | desktop/settings.js 将三档宽度映射到 --column，scripts/test-mode-settings.cjs 包含宽版切换。 | 验收侧栏展开收起、窗口缩放和输入框对齐。 |
+| 07.1 | 上下文圆环和占用明细 | 部分完成 | desktop/insights.js 使用 contextUsage 计算比例，desktop/attachments.js 的 meter 补充草稿和附件估计。 | 圆环仍按历史用量绘制，需按预计输入合计更新比例，拆分系统、技能及工具结果占用。 |
+| 07.2 | 三种压缩策略 | 待验收 | desktop/main.cjs 的 generationFor、preflight 读取各模式策略，desktop/context-runtime.mjs 根据 nextToolTokens 预估。 | 验收仅提醒的硬限制、按需压缩和智能提前压缩在真实多步工具任务中的差异。 |
+| 07.3 | 手动压缩和单次重点 | 部分完成 | desktop/insights.js 的 runCompact、confirmCompact 与 desktop/ui.js 的 /compact 支持单次重点。 | 核对容量不足提示的独立压缩入口及命令失败后草稿保护。 |
+| 07.4 | 结构化摘要和原文保护 | 部分完成 | desktop/context-compaction.mjs 实现 retention、priorRequests，desktop/context-notes.cjs 支持保留片段并限定分支。 | 仍需按题号和修订关系核对结构化决策，并验收多次压缩时的三模式重点和约束保真。 |
+| 07.5 | 独立压缩模型 | 待验收 | desktop/settings.js 设置 summaryModel，desktop/main.cjs 和 desktop/summary-route.cjs 核对模型、地址与容量。 | scripts/test-summary-route.cjs 覆盖手动压缩，还需同一候选包三模式自动和手动路由全覆盖。 |
+| 07.6 | 摘要管理和纠正 | 部分完成 | desktop/insights.js 有压缩记录和恢复分支，desktop/workspace.js、desktop/context-notes.cjs 支持追加和撤销纠正。 | 上下文面板仍缺独立的决策来源与待办查看。 |
+| 07.7.1 | 压缩故障安全重试 | 待验收 | desktop/summary-route.cjs 的 attempt 限制重试，unit.log 记录明确拒绝及连接未建立的重试用例通过。 | 核对真实中断时各类队列、工具及草稿保留，验证多段部分完成后不重复发送。 |
+| 07.7.2 | 压缩后仍超限处理 | 部分完成 | desktop/main.cjs 的 preflight 复算 fit 并调用 requireFit，desktop/context-policy.cjs 区分必要内容与历史超限。 | 需核对清理工具结果后最多一次追加压缩的完整执行链，补齐缺口详情和重新检查入口。 |
+| 07.7.3 | 中断续接策略 | 部分完成 | desktop/continuation.cjs 记录中断锚点，desktop/ui.js 通过 continue 操作手动续接。 | 对照 v2/context.png 缺少三模式续接策略选择和按授权自动续接。 |
+| 07.8.1 | 模型切换容量预检 | 待验收 | desktop/main.cjs 的 previewModel 和 desktop/ui.js 的 explainModelFit 提示缺口并在压缩后复查。 | 验证预览不收费、压缩失败不切换、草稿附件和队列保持不变。 |
+| 07.8.2 | 模型切换能力预检 | 部分完成 | desktop/ui.js 的 chooseModel 检查图片和 PDF 原件授权，desktop/main.cjs 校验目标模型窗口及历史图片。 | 仍需识别待续任务工具要求、确认改用 OCR 或仅讨论，并区分历史图片与当前必要图片。 |
+| 08.1 | 助手仅限聊天模式 | 已验收 | desktop/assistants.cjs 的 profile 和 desktop/settings.js 的 scope 限定聊天模式，packaged-app-test.log 记录助手隔离与三模式提示词检查通过。 | 已覆盖本地三模式切换，后续改动需保持项目工具隔离。 |
+| 08.2 | 助手继承聊天提示词 | 已验收 | desktop/assistants.cjs 的 prompt 按 includeChat 拼接聊天要求与角色，unit.log 记录继承、各自关闭及旧配置兼容通过。 | 继续保留旧助手的默认行为。 |
+| 08.3 | 按模式追加系统提示 | 部分完成 | desktop/system-prompts.cjs 的 resolve 保留查阅提示和动态原生提示，desktop/system-prompts.js 包含独立编辑与重置。 | 完全自定义与关闭仍需按设计折入高级选项，展示收起后的当前生效方式。 |
+| 08.4 | 集中助手管理 | 待验收 | desktop/settings.js 的助手管理入口、desktop/assistants.js 选择器与 desktop/assistants.cjs 的 organizeAssistants 共享分组置顶。 | 核对跨组拖动、快速编辑返回原位置及默认助手跳转提示词页。 |
+| 08.5.1 | 助手模型三种规则 | 待验收 | desktop/main.cjs 的 assistantDefaults、rememberAssistant 和 desktop/mode-settings.js 的 select 优先读取历史模型。 | 验收临时与自动切换不改写助手偏好，检查无上次记录时的回退。 |
+| 08.5.2 | 分层思考强度 | 待验收 | desktop/main.cjs 读取 sessionEffort、助手偏好和模式偏好，rememberAssistant 记录手动选择。 | 核对首次选用不兼容模型后切回、压缩或故障转移时原始强度仍保留。 |
+| 08.5.3 | 逐项生成参数覆盖 | 待验收 | desktop/assistants.cjs 的 generation 合并温度、Top P 和输出上限，unit.log 记录参数优先级与能力过滤通过。 | 需对实际提供商请求核对逐项清空继承、模型默认值和请求头隔离。 |
+| 08.6.1 | 切换助手新建会话 | 待验收 | desktop/assistants.js 的选择器与 desktop/ui.js 的 openChat 处理切换，packaged-app-test.log 有助手和草稿隔离记录。 | 核对未首次发送时不新增历史，尤其是新建、切回助手和重启。 |
+| 08.6.2 | 助手历史三种视图 | 待验收 | desktop/assistants.js 的 render 和 tree 使用 assistant-history-view 与 assistant-history-fold 保存视图和展开状态。 | 需覆盖三种视图下分支树、历史定位和重启后的助手归属。 |
+| 08.7.1 | 助手打包分享和迁移 | 待验收 | desktop/assistants.js 的 assistantTransfer 提供预览与按组选择，desktop/assistants.cjs 的 packageRows 筛选字段。 | 复核批量排序、重名和缺失模型提示，检查分享包无敏感字段。 |
+| 08.7.2 | 助手独立副本 | 部分完成 | desktop/assistants.js 使用 saveAssistant 和新 ID 复制角色及偏好。 | 复制入口尚未提供共享原知识库或另建独立库的选择。 |
+| 08.7.3 | 助手回收站及关联处理 | 部分完成 | desktop/assistants.cjs、desktop/trash.cjs | 已支持无会话助手软删除、重名恢复及工作流引用保护。仍需补转交与关联会话联动回收、恢复。 |
+| 08.8.1 | 模板和斜杠指令统一管理 | 待验收 | desktop/slash-menu.js 的 templates 和 template-library 管理模式、分类、搜索、置顶及排序。 | 验证通用模板修改同步、按模式另存和跨模式复制，确认插入不自动发送。 |
+| 08.8.2 | 模板变量和快捷调用 | 待验收 | desktop/slash-menu.js 支持命名变量、默认值和候选项，desktop/navigation.js 有选区模板入口。 | 验收同名变量去重、代码选区填入、应用内快捷键冲突和模式固定入口。 |
+| 09.1 | 长期记忆作用域 | 已验收 | desktop/memory.cjs 的 scopes 将模式编码到项目键，unit.log 中模式隔离、助手优先和共享知识库不泄露记忆测试通过。 | 继续回归同一目录切换查阅及编程的隔离。 |
+| 09.2 | 四种记忆写入方式 | 待验收 | desktop/settings.js 按模式设置 memoryWrite，desktop/memory.js 的 scan 和 refresh 识别偏好、展示消息回执并支持撤销。 | 自动提取仅覆盖有限句式，需验证敏感内容、否定句和跨模式范围。 |
+| 09.3 | 按需调用长期记忆 | 部分完成 | desktop/memory.cjs 的 recall 过滤作用域、启用状态及调用方式，按当前问题排序。 | 相关性主要依赖当前提问，需补会话上下文匹配和手动引用入口核验。 |
+| 09.4 | 去重、冲突和写入回执 | 部分完成 | desktop/memory-match.cjs 识别常见主题，desktop/memory.js 在消息下展示回执并支持撤销，unit.log 有合并、替换和范围优先回归。 | 冲突识别限少量主题，明确要求替换仍经提示，需核对同义、互补和版本恢复。 |
+| 09.5 | 独立记忆管理 | 部分完成 | desktop/memory-manager.js 和 desktop/memory-admin.cjs 提供全局管理、标签筛选和批量操作，memory-admin-allow.log 记录搜索与批量调用验证。 | 对照 v2/memory.png 和工作面板，补齐当前会话记忆专用视图及回执到管理的闭环。 |
+| 09.6 | 记忆回收和会话联动 | 部分完成 | desktop/memory-admin.cjs 的 batch 支持移入回收站、恢复、彻底删除，desktop/memory.cjs 的 recall 排除已删除项。 | 会话删除和恢复未提供仅限单来源记忆的联动选择，需验证多来源及冲突处理。 |
+| 09.7 | 回收站分层保留期 | 部分完成 | desktop/trash.cjs 的 period 读取模式值和通用值，retention 按模式保存。 | 未按会话、项目、助手及长期记忆提供分类例外和完整继承优先级。 |
+| 09.8 | 多知识库关联和会话例外 | 待验收 | desktop/knowledge-bases.cjs 的 list、manage 支持多对象关联、独立复制和会话覆盖，unit.log 有共享和隔离用例。 | 确认重启后可恢复会话覆盖、默认关联和同一知识库多路径去重。 |
+| 09.9 | 按需检索与限制来源 | 部分完成 | desktop/attachments.js 的 knowledge 支持多选摘录和跳过检索，desktop/knowledge-bases.cjs 的 retrieve 按启用库检索。 | 指定范围以库为粒度，需补指定文档和仅依据所选资料回答时的外部工具限制。 |
+| 09.10 | 文档导入及来源更新 | 部分完成 | desktop/memory.js 支持预览和同名处理，desktop/document-sources.cjs 管理本地更新，document-sources-allow.log 验证选择更新与解除关联。 | 公开网页、浏览器选段入库、手动更新和独立授权的定期检查尚未贯通。 |
+| 09.11 | 文档历史版本与恢复 | 已验收 | desktop/document-links.cjs 与 desktop/memory-manager.js 提供旧版定位、任意版本对比及恢复，unit.log 和 document-links-allow.log 验证中间版本、两次替换、引用高亮与非破坏恢复。 | 本地文档回归已覆盖，网页来源能力另见 09.10。 |
+| 09.12 | 知识库存储与清理 | 部分完成 | desktop/document-retention.cjs 和 desktop/memory-manager.js 有限额和保留策略，document-retention-allow.log 验证引用保护与选定清理。 | 当前按索引记录字节计量，需补实际磁盘核算、物理去重、缓存清理与迁移校验。 |
+| 09.13 | 跨模式会话搜索 | 待验收 | desktop/chat-finder.js 和 desktop/search.cjs 支持聚合、过滤、预览及定位，chat-finder-allow.log 有跨模式、草稿和返回测试。 | 补验归档、日期边界、多级分支、项目路径和后台生成中的搜索返回。 |
+| 09.14 | 会话多选与分组整理 | 待验收 | desktop/chat-organizer.js 和 desktop/chat-organizer.cjs 提供筛选、多选、分组拖动与批量操作，chat-organizer-allow.log 覆盖归档、恢复和导出选择。 | 验收不同项目或助手间移动时模型、记忆、知识库和分支归属保持不变。 |
+| 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | 需补 PDF、多分支 ZIP、选中消息导出、逐项内容预览与敏感清单。 |
+| 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 系统与内置选择器仍为两项，菜单内仍保留管理附件。分模式固定排序和实机多屏截图待核对。 |
+| 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | PDF 原件限视觉 Responses 模型，已用本地回环服务核对。真实提供商接收、费用和多种媒体编码待验。 |
+| 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 缺少重启后按实际发送内容复用、跨范围授权查找、仅本会话和另存原件清理。 |
+| 10.5 | 项目跨模式可见性 | 部分完成 | desktop/main.cjs 的 projects、replaceGroup 使用 projectsByMode，desktop/library.js 以路径取得项目标题。 | 查阅和编程可选同目录，尚缺共享项目名、单一关联记录、三档可见性和双向打开。 |
+| 10.6 | 移除项目与历史保留 | 部分完成 | desktop/library.js、desktop/main.cjs、desktop/backup-chats.cjs、项目保留回归 | 已验证默认保留历史、离线分组、原目录重新关联和恢复点还原，另有整组回收入口。需核对搜索、导出与工作流引用。 |
+| 11.1 | 分模式联网策略 | 部分完成 | desktop/settings.js 的 web 页面跳转 desktop/studio.js，后者有 SearXNG 地址、正文读取和工作工具自动申请开关。 | 尚缺四档搜索策略、输入框单次覆盖和指定知识库时的严格外搜限制。 |
+| 11.2 | 主备搜索与多源核对 | 部分完成 | desktop/studio.js 配置单一 SearXNG 接口，desktop/workflow-resources.cjs 的 options 可列出搜索和网页正文读取。 | 缺免配置搜索来源、主备来源授权与切换、多源核对选取、结果去重和分歧展示。 |
+| 11.3 | 会话浏览空间与身份 | 部分完成 | desktop/browser/host.cjs、desktop/browser/preferences.js、desktop/browser/spaces.cjs | 已按设置目标模式保存身份，隔离当前会话覆盖。还需验收按身份清理。 |
+| 11.4 | 网页引用与分级授权 | 部分完成 | desktop/browser/ask.js 支持区域标注截图，desktop/browser/preferences.js 有站点和身份规则，desktop/browser/host.cjs 控制交还及持久身份授权。 | 查阅目前缺少指定标签只读授予通道，整页截图引用及各类任务结束后的临时授权回收待逐项验证。 |
+| 11.5 | 后台批量下载 | 部分完成 | desktop/browser/center.js 按会话展示下载，支持定位、取消和单项重试，desktop/browser/files.cjs 登记文件引用。 | 缺清单确认、批量任务汇总、ZIP、多选回填和三档授权后续处理。 |
+| 11.6 | 外部浏览器扩展 | 部分完成 | desktop/browser/center.js 与 desktop/browser/external.cjs 提供配对、逐标签授权和撤销、读取及逐次确认操作。 | 缺将外部选区、正文或链接一次性引用到草稿的完整入口。需补查阅按标签只读并实测 Chrome 与 Edge。 |
+| 12.1 | 电脑操作授权 | 部分完成 | desktop/main.cjs 的 prefsKey、enabled、computerLevel 和 desktop/computer-use.js 提供聊天与编程默认值、会话开关、观察、询问和完全访问。 | 查阅模式当前锁定电脑操作，未实现按次只读观察。还需核对自动操作的任务与应用边界。 |
+| 12.2 | 电脑视觉及隐私 | 部分完成 | desktop/computer-use.js 的视觉模式、辅助模型和 desktop/main.cjs 的 visionSetting、visionModels 支持控件、OCR 和自动选择。 | 缺发送前手动遮挡、多屏范围提示、按应用收紧和查阅单次识别。截图使用还依赖完全访问。 |
+| 12.3–12.4 | 编程权限与完全访问 | 部分完成 | desktop/changes.js、desktop/changes.cjs 的 setPolicy、crossDirectory。mixed-workflow-full.log 证实授权后修改项目无需二次审批。 | 现为只读、逐项确认、自动编辑和完全访问。缺替我审批及自定义权限细则，需补检查点失败时的不可撤销提示验收。 |
+| 12.5 | 编程权限继承 | 待验收 | desktop/changes.cjs 的 inheritPolicy 与 setPolicy 分离会话权限和项目默认值。unit.log 第 166、171 行覆盖旧会话、回收站、跨项目及完全访问继承。 | 需联测新会话继承后临时站点、窗口和应用授权均不延续。 |
+| 13.1 | 统一扩展管理与作用域 | 部分完成 | desktop/settings.js 的扩展中心跳转插件市场、MCP 和 Skills，desktop/studio.js 按助手或模式启用工具，desktop/slash-menu.js 保留快捷入口。 | 未实现完整的安装一次、模式独立启停、项目或助手覆盖、会话独立覆盖和恢复跟随。 |
+| 13.2 | 扩展安装、依赖与回退 | 部分完成 | desktop/plugin-market.cjs 支持安装、更新、回滚和卸载，desktop/studio.js 支持本地或 GitHub 技能和 MCP 地址、JSON 导入。 | 缺统一依赖检测与安装、版本锁定、批量及可信自动更新、新增权限复核和远程 MCP 配置回退。 |
+| 13.3 | 扩展调用与细粒度授权 | 部分完成 | desktop/studio.js 有自动申请开关及 MCP 工具选择，desktop/workflow-resources.cjs 的 options、verify 限制已启用工具和操作签名。 | 现有手动或逐次申请未覆盖三模式独立的三档策略，缺已确认只读工具智能调用与单工具收紧规则。 |
+| 14.1 | 工作流编辑与触发 | 部分完成 | desktop/workflows.js 支持分步编辑、拖动排序、单步测试，desktop/workflow-schedule.cjs 有手动、一次、每日、工作日、每周、间隔与完成后联动。 | 缺从对话提炼模板、自然语言草稿、流程图、独立完整试运行、目录与下载触发及条件分支。 |
+| 14.2 | 混合模式工作流授权 | 部分完成 | desktop/workflow-project.cjs、desktop/workflow-resources.cjs 和 desktop/runs.cjs 的 startSingle 限定各步项目、模型、资源与工具。mixed-workflow 和 workflow-tools 专项通过。 | 自动步骤未接入浏览器和电脑操作。还需验证可写扩展审批、等待提示及跨步骤授权隔离。 |
+| 14.3 | 并发调度和运行中心 | 部分完成 | desktop/task-scheduler.cjs、desktop/runs.cjs、desktop/workspace.js 实现优先插队、超时提权、按目录互斥、取消与排序。task-scheduler.test.cjs 有跨窗口用例。 | desktop/main.cjs 的 writeFolder 对只读编程会话仍返回目录，阻碍同目录只读并发。需验收授权等待和后台切换。 |
+| 14.4 | 安全重试、恢复与预算 | 待验收 | desktop/workflows.cjs 的 execute 限定派发前 EAGAIN、EBUSY 重试，按步骤计费，核对历史输出、预算、汇率和恢复状态。unit.log 有重启、预算和暂停测试。 | 补齐进程中断、工具已派发且结果不明、实际服务计费边界的一体化验证。 |
+| 15.1 | 主题、字体和三档密度 | 待验收 | desktop/settings.js 的 appearance、preview 和 desktop/settings.css 的 data-spacing、data-reading、data-code-theme 分离全局外观与模式阅读配置。 | 实测主题跟随系统、浅深分别切换、字体预览和恢复后的一致性，并核对不同密度下各工具栏和菜单。 |
+| 15.2 | 全局提醒与游戏模式 | 待验收 | desktop/reminders.js、desktop/reminders.cjs、desktop/navigation.js 和 desktop/workspace.js 提供游戏策略、声音、隐私和待授权标识。unit.log 有静音和退出汇总测试。 | 需验证真实全屏游戏与系统通知不抢焦点、不同模式和多窗口待授权提示。 |
+| 15.3 | 统一快捷键设置 | 部分完成 | desktop/settings.js 的 keySettings 支持搜索、组合键录入、清除和恢复，desktop/mode-settings.js 的 sendKey 分离发送规则。 | 当前仅 8 个通用命令。缺工具和编辑器完整映射、模板和面板跨作用域冲突检测及范围提示。 |
+| 16.1 | 模式复制、重置与撤销 | 待验收 | desktop/settings.js 的 transfer、save 和 desktop/mode-settings.js 的 compatible 支持差异选择、跳过和撤销。mode-settings-review.log 有复制预览，unit.log 有兼容性验证。 | 需联测全选、分类、逐项与重置撤销的组合，核对多个窗口下已有会话模型、授权和源模式保持原样。 |
+| 16.2 | 加密迁移与换机 | 部分完成 | desktop/backups.js、desktop/backups.cjs 支持配置与聊天包、加密合并迁移、覆盖恢复点及重复会话处理。profiles.log 验证双配置迁移。 | 缺按项目精细筛选、导入逐项比较和换机向导的批量目录关联、失效模型替换、扩展依赖核对。 |
+| 16.3 | 偏好双向同步与加密资料 | 部分完成 | desktop/profile-sync.cjs、desktop/work-sync.cjs 和 desktop/workflows.js 支持偏好自动同步、冲突选择及加密资料手动同步。work-sync-allow.log 验证模板恢复。 | 敏感资料缺自动双向同步。跨设备冲突、保留两份和接收端重新启用工作流需实机验收。 |
+| 17.1 | 重复设置合并与保留项 | 部分完成 | desktop/settings.js | 并发上限已统一到「交互与限制」，其他入口跳转定位。继续核对其他重复项与明确保留的手动选项。 |
+| 17.2 | 跨提供商备用模型逐次确认 | 已验收 | desktop/main.cjs 的备用模型循环在跨提供商前核对一次性授权，默认及关闭均拒绝。scripts/test-mode-settings.cjs 和 output/implementation/mode-settings-review.log 覆盖拒绝、允许一次、再次拒绝及主模型还原。 | 现有授权测试使用本机模拟服务。若提供商路由或重试机制变更，复测拒绝后不外发和多候选顺序。 |
