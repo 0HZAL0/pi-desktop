@@ -43,6 +43,8 @@ const uxRules=(()=>{
     const shift=trimmed?Math.max(0,question.indexOf(trimmed))-draft.indexOf(trimmed):0
     const files=parts.filter(t=>!t.image).map(t=>{
       const entry={name:t.name,length:t.body.length}
+      if(t.originalTarget||t.pdfOriginal)entry.pdfOriginal=true
+      if(t.citations?.length)entry.citations=t.citations
       if(Number.isSafeInteger(t.size)&&t.size>=0)entry.size=t.size
       if(Number.isSafeInteger(t.offset))entry.offset=Math.max(0,Math.min(question.length,t.offset+shift))
       return entry
@@ -122,8 +124,10 @@ const uxRules=(()=>{
           !Number.isSafeInteger(t.offset)||t.offset<0||t.offset>question.length)return full
         try{mention(t.path)}catch{return full}
         const item={name:t.name,path:t.path,body:t.body,offset:t.offset}
+        if(t.pdfOriginal)item.pdfOriginal=true
         if(t.pathOnly)item.pathOnly=true
         if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
+        if(Array.isArray(t.citations))item.citations=t.citations
         items.push(item)
         continue
       }
@@ -132,6 +136,7 @@ const uxRules=(()=>{
       pos+=header.length
       if(t.length>text.length-pos)return full
       const item={name:t.name,body:text.slice(pos,pos+t.length)}
+      if(Array.isArray(t.citations))item.citations=t.citations
       if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
       if(Number.isSafeInteger(t.offset)&&t.offset>=0&&t.offset<=map.question)item.offset=t.offset
       items.push(item)

@@ -71,7 +71,7 @@ function paragraphs(data){
   visit(xml(data,true))
   return lines
 }
-function office(file){
+function office(file,structured=false){
   const type=ext(file.name)
   const entries=archive(file.bytes,n=>/^(word\/document|xl\/(sharedStrings|workbook|worksheets\/sheet\d+)|ppt\/slides\/slide\d+)\.xml$|^xl\/_rels\/workbook.xml.rels$/.test(n))
   const names=[...entries.keys()].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
@@ -88,16 +88,25 @@ function office(file){
   let total=0
   return names.filter(n=>n.includes('worksheets/')).flatMap(n=>{
     const sheet=labels.get(n)||path.basename(n,'.xml')
-    return arr(get(n).worksheet?.sheetData?.row).map((r,i)=>{
+    let last=0
+    return arr(get(n).worksheet?.sheetData?.row).map(r=>{
+      const refs=arr(r.c).map(c=>c['@_r']).filter(Boolean)
+      const number=Number(r['@_r']??refs[0]?.match(/\d+$/)?.[0]??last+1)
+      if(!Number.isInteger(number)||number<=last||number>1048576||
+        refs.some(ref=>!(/^[A-Z]{1,3}\d+$/.test(ref))||Number(ref.match(/\d+$/)[0])!==number))throw Error('工作表行坐标异常')
+      last=number
       const cells=[]
       for(const c of arr(r.c)){
         const col=c['@_r']?.match(/^[A-Z]{1,3}/)?.[0]
         const index=col?[...col].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1:cells.length
+        if(index>16383||index in cells)throw Error('工作表列坐标异常')
         const value=c['@_t']==='s'?shared[+c.v]||'':text(c.is??c.v??c.f)
         if((total+=value.length+Math.max(0,index-cells.length)+1)>limit)throw Error('表格内容过大')
         cells[index]=value
       }
-      return [sheet+' · 行 '+(r['@_r']||i+1),cells.join('\t')]
+      const record=[sheet+' · 行 '+number,cells.join('\t')]
+      if(structured)record.push(cells)
+      return record
     })
   })
 }
