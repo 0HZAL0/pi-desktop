@@ -2,6 +2,24 @@ const {randomUUID}=require('node:crypto')
 const fs=require('node:fs'),path=require('node:path')
 const uuid=id=>typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)
 const levels=['off','low','medium','high','xhigh','max']
+function sampling(raw={}){
+  const result={}
+  for(const [key,min,max] of [['temperature',0,2],['topP',0,1],['output',1,1000000]]){
+    const v=raw?.[key]
+    if(v==null)continue
+    if(!Number.isFinite(v)||v<min||v>max||key==='output'&&!Number.isInteger(v))throw Error('生成参数超出允许范围')
+    result[key]=v
+  }
+  return result
+}
+function generation(l,c,config,model,cap){
+  const mode=config.advanced?sampling(config):{}
+  const overrides=c?.mode===0?{...sampling(profile(l,c)?.sampling),...sampling(c.sessionSampling)}:{}
+  const result={...mode,...overrides}
+  if(!cap.sampling){delete result.temperature;delete result.topP}
+  if(result.output!=null)result.output=Math.min(result.output,model.maxTokens||Infinity)
+  return result
+}
 function validate(raw){
   const name=typeof raw?.name==='string'?raw.name.trim():''
   if(/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)||!name.replace(/[\p{Cf}\s]/gu,'')||Array.from(name).length>32)throw Error('请输入 1–32 个字符的助手名称')
@@ -11,7 +29,12 @@ function validate(raw){
     throw Error('请使用单个 Emoji 或裁剪后的头像')
   if(typeof text!=='string'||text.length>100000||typeof enabled!=='boolean'||typeof allowOverride!=='boolean')throw Error('助手提示词无效或超过 10 万字符')
   if(model!==null&&(typeof model?.id!=='string'||typeof model.provider!=='string')||level!==''&&!levels.includes(level))throw Error('助手模型配置无效')
-  return {name,avatar,text,enabled,allowOverride,model:model?{provider:model.provider,id:model.id}:null,level}
+  const description=raw.description??''
+  if(typeof description!=='string'||description.length>500)throw Error('简介不能超过 500 字')
+  const group=raw.group?.trim?.()||''
+  if(group.length>32||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(group)||['未分组','已置顶'].includes(group))throw Error('请使用不超过 32 字的有效分组名称')
+  return {name,avatar,text,enabled,allowOverride,...(raw.sampling?{sampling:sampling(raw.sampling)}:{}),...(description?{description}:{}),...(raw.pinned===true?{pinned:true}:{}),...(group?{group}:{}),...(raw.includeChat===true?{includeChat:true}:{}),...(raw.rememberModel===true?{rememberModel:true}:{}),
+    ...(raw.rememberEffort===true?{rememberEffort:true}:{}),model:model?{provider:model.provider,id:model.id}:null,level}
 }
 function find(l,id){return id&&l.assistants?.find(a=>a.id===id)}
 function profile(l,c){return c?.mode===0?find(l,c.assistantId):null}
@@ -19,9 +42,8 @@ function prompt(l,c,fallback){
   if(c.mode!==0||!c.assistantId)return fallback
   const a=profile(l,c)
   if(!a)throw Error('请先为此会话选择一个本地助手')
-  if(!a.enabled)return ''
-  if(a.allowOverride&&typeof c.assistantPrompt==='string')return c.assistantPrompt
-  return a.text.trim()?a.text:''
+  const role=!a.enabled?'':a.allowOverride&&typeof c.assistantPrompt==='string'?c.assistantPrompt:a.text.trim()?a.text:''
+  return a.includeChat?[fallback,role].filter(Boolean).join('\n\n'):role
 }
 function edit(l,save,raw,remove=false){
   const list=l.assistants||[],old=find(l,raw.id)
@@ -103,7 +125,16 @@ function migrate(l,root,data,save,sessionFile){
     throw e
   }
 }
-function actions({library,save,pick,changed,findChat,changeChat,mode}){
+function packageRows(items,kind){
+  if(!['share','migration'].includes(kind)||!Array.isArray(items)||!items.length||items.length>500)throw Error('请选择 1 至 500 个助手')
+  return items.map(item=>{
+    const {name,avatar,text,description}=item
+    if(kind==='migration')return validate(item)
+    const clean=validate({name,avatar,text,description})
+    return {name:clean.name,avatar:clean.avatar,text:clean.text,description:clean.description||''}
+  })
+}
+function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo}){
   function assistant(id){
     const a=find(library,id)
     if(!a||a.deleted)throw Error('未找到助手')
@@ -111,8 +142,33 @@ function actions({library,save,pick,changed,findChat,changeChat,mode}){
   }
   return {
     assistant,
+    organizeAssistants({order,op,id,target,group,name}){
+      const before=library.assistants||[],list=before.filter(a=>!a.deleted)
+      if(JSON.stringify(order)!==JSON.stringify(list.map(a=>a.revision)))throw Error('助手列表已变化，请刷新后再试')
+      const update=(item,patch)=>{
+        const value={...item,...patch}
+        validate(value)
+        return {...value,revision:randomUUID()}
+      }
+      if(op==='group'){
+        if(!group||typeof name!=='string'||!list.some(a=>a.group===group))throw Error('请选择分组')
+        if(name.trim()&&list.some(a=>a.group===name.trim()&&a.group!==group))throw Error('分组已存在')
+        library.assistants=before.map(a=>!a.deleted&&a.group===group?update(a,{group:name.trim()}):a)
+      }else{
+        const a=list.find(x=>x.id===id),b=list.find(x=>x.id===target)
+        if(!a||!['pin','move'].includes(op)||op==='move'&&(!b||a===b))throw Error('请选择助手')
+        if(op==='pin')library.assistants=before.map(x=>x===a?update(x,{pinned:!a.pinned}):x)
+        else{
+          const next=before.filter(x=>x!==a)
+          next.splice(before.indexOf(b),0,update(a,{group:b.group||'',pinned:!!b.pinned}))
+          library.assistants=next
+        }
+      }
+      try{save()}catch(error){library.assistants=before;throw error}
+      changed()
+    },
     saveAssistant({entry,remove,override}){
-      if(mode()!==0)throw Error('请切换至聊天模式')
+      if(override&&mode()!==0)throw Error('请切换至聊天模式')
       const c=override&&findChat(override.id),previous=c?.assistantPrompt
       if(c){
         if(remove||!entry.id||entry.id!==c.assistantId||!entry.allowOverride||override.text!=null&&
@@ -132,6 +188,41 @@ function actions({library,save,pick,changed,findChat,changeChat,mode}){
       changeChat(c,{assistantId:assistantId||'',assistantPrompt:undefined})
       changed()
     },
+    async readAssistantPack(){
+      const file=await pick('assistant')
+      if(!file)return
+      if(fs.statSync(file).size>32*1024*1024)throw Error('文件不能超过 32 MB')
+      const raw=JSON.parse(fs.readFileSync(file,'utf8'))
+      const items=raw?.format==='pi-assistants-v1'?packageRows(raw.items,raw.kind):packageRows(Array.isArray(raw)?raw:[raw],'migration')
+      return items.map(a=>({entry:a,missing:!!a.model&&!modelInfo?.(a.model)}))
+    },
+    async writeAssistantPack({ids,revisions,kind}){
+      const items=packageRows(ids.map((id,i)=>{
+        const a=assistant(id)
+        if(a.revision!==revisions[i])throw Error('助手已更新，请重新预览')
+        return a
+      }),kind)
+      const data=JSON.stringify({format:'pi-assistants-v1',kind,items},null,2)
+      if(Buffer.byteLength(data)>32*1024*1024)throw Error('导出超过 32 MB，请分批选择')
+      const dest=await pick('destination')
+      if(!dest)return
+      const file='Pi-Assistants-'+Date.now()+'.json'
+      fs.writeFileSync(path.join(dest,file),data,{flag:'wx'})
+      return file
+    },
+    addAssistantPack(items){
+      const before=library.assistants||[]
+      const names=new Set(['默认助手',...before.filter(a=>!a.deleted).map(a=>a.name)])
+      const rows=packageRows(items,'migration').map(a=>{
+        if(names.has(a.name))throw Error('存在同名助手，请重新选择或修改名称')
+        names.add(a.name)
+        if(a.model&&!modelInfo?.(a.model))a.model=null
+        return {...a,id:randomUUID(),revision:randomUUID()}
+      })
+      library.assistants=before.concat(rows)
+      try{save()}catch(e){library.assistants=before;throw e}
+      changed();return rows.length
+    },
     async importAssistant(){
       const selected=await pick('assistant')
       if(!selected)return
@@ -148,4 +239,4 @@ function actions({library,save,pick,changed,findChat,changeChat,mode}){
     }
   }
 }
-module.exports={actions,uuid,validate,find,profile,prompt,edit,merge,migrate}
+module.exports={sampling,generation,packageRows,actions,uuid,validate,find,profile,prompt,edit,merge,migrate}

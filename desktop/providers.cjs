@@ -110,6 +110,8 @@ function createProviders(dir,storage,fetch,catalog){
       api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(cleanModel)}))
     let match
     return items.map(p=>{
+      // Older configurations stored drag order directly in the model array.
+      p.manualOrder??=p.models.length>1
       for(const m of p.models){
         if(m.level==='minimal')m.level='low'
         if(m.supportedLevels!==undefined)continue
@@ -177,7 +179,7 @@ function createProviders(dir,storage,fetch,catalog){
           const models=p.models.map(cleanModel)
           for(const m of models)m.supportedLevels=supportedLevels(m,p.protocol)
           if(new Set(models.map(m=>m.id)).size!==models.length||items.some(i=>i.id!==id&&i.name===p.name.trim()))throw Error('提供商名称或模型 ID 冲突')
-          item={id,name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,manualOrder:p.manualOrder===true,
+          item={id,name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,manualOrder:p.manualOrder===undefined?models.length>1:p.manualOrder===true,
             api:p.api==='responses'?'responses':'chat',models,secret:same?prev.secret:''}
           if(prev)items[items.indexOf(prev)]=item
           else items.push(item)
@@ -232,7 +234,7 @@ function createProviders(dir,storage,fetch,catalog){
       }
       const all=read()
       if(all.some(p=>p.name===name&&p.id!==arg.id))throw Error('提供商名称已存在')
-      const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,manualOrder:arg.manualOrder===true,
+      const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,manualOrder:arg.manualOrder===undefined?!!prev?.manualOrder:arg.manualOrder===true,
         url:arg.url.trim(),autoSuffix:arg.autoSuffix??prev?.autoSuffix??true,
         api:arg.api==='responses'?'responses':'chat',baseUrl,secret,models}
       if(prev)write(all.map(p=>p.id===prev.id?item:p))

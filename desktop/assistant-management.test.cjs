@@ -1,0 +1,82 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {actions,prompt,validate,edit}=require('./assistants.cjs')
+const prompts=require('./system-prompts.cjs')
+
+test('助手独立选择继承聊天提示词，旧助手保持原行为，角色和聊天可分别关闭',()=>{
+  const a={...validate({name:'分析',text:'角色',allowOverride:true}),id:'a'}
+  const l={assistants:[a]},c={mode:0,assistantId:'a'}
+  assert.equal(prompt(l,c,'聊天'),'角色')
+  a.includeChat=true
+  assert.equal(prompt(l,c,'聊天'),'聊天\n\n角色')
+  c.assistantPrompt='局部'
+  assert.equal(prompt(l,c,''),'局部')
+  a.enabled=false
+  assert.equal(prompt(l,c,'聊天'),'聊天')
+  assert.equal(prompt(l,{...c,mode:2},null),null)
+  const entries=structuredClone(prompts.defaults)
+  entries[1].extra='补充'
+  entries[2].extra='另一个补充'
+  assert.equal(prompts.resolve(prompts.validate(entries),1),entries[1].text+'\n\n补充')
+  assert.equal(prompts.resolve(prompts.validate(entries),2),null)
+  entries[1].enabled=false
+  assert.equal(prompts.resolve(entries,1),'')
+})
+test('跨组拖动保留角色，旧窗口操作被拒绝，保存失败恢复原顺序及版本',()=>{
+  const library={assistants:[]},noop=()=>{}
+  const id=edit(library,noop,{name:'甲',group:'收藏',text:'A'})
+  const target=edit(library,noop,{name:'乙',group:'工作'})
+  let fail=false
+  const {organizeAssistants:change}=actions({library,changed:noop,save(){if(fail)throw Error('写入失败')}})
+  const versions=()=>library.assistants.map(a=>a.revision)
+  const order=versions()
+  change({order,op:'move',id,target})
+  assert.equal(library.assistants[1].text,'A')
+  assert.equal(library.assistants[1].group,'工作')
+  assert.throws(()=>change({order,op:'pin',id}),/已变化/)
+  const before=structuredClone(library.assistants)
+  fail=true
+  assert.throws(()=>change({order:versions(),op:'pin',id}),/写入失败/)
+  assert.deepEqual(library.assistants,before)
+  fail=false
+  change({order:versions(),op:'group',group:'工作',name:''})
+  assert.ok(library.assistants.every(a=>!a.group))
+})
+
+test('分享不带模型、密钥或关联数据，迁移保留偏好，重名不覆盖',async()=>{
+  const {packageRows}=require('./assistants.cjs')
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-assistant-'))
+  try{
+    const library={assistants:[]},noop=()=>{}
+    const raw={name:'测试',description:'简介',text:'角色说明',pinned:true,group:'工作',includeChat:true,model:{id:'a',provider:'b'},apiKey:'never',memory:['never'],headers:{x:'never'}}
+    assert.deepEqual(packageRows([raw],'share'),[{name:'测试',description:'简介',text:'角色说明',avatar:''}])
+    assert.ok(!JSON.stringify(packageRows([raw],'migration')).includes('never'))
+    const id=edit(library,noop,raw)
+    let file
+    const ctx={library,pick:kind=>kind==='assistant'?file:dir,changed:noop,save:noop}
+    const action=actions(ctx)
+    await assert.rejects(action.writeAssistantPack({kind:'share',ids:[id],revisions:['old']}),/已更新/)
+    file=path.join(dir,await action.writeAssistantPack({kind:'migration',ids:[id],revisions:[library.assistants[0].revision]}))
+    const [{entry,missing}]=await action.readAssistantPack()
+    assert.ok(missing&&entry.pinned&&entry.includeChat)
+    assert.throws(()=>action.addAssistantPack([entry]),/同名/)
+    const target={assistants:[]}
+    actions({...ctx,library:target}).addAssistantPack([entry])
+    assert.equal(target.assistants[0].model,null)
+    assert.notEqual(target.assistants[0].id,id)
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})
+
+test('按单项使用会话、助手、模式偏好并遵守当前模型能力',()=>{
+  const {generation,sampling}=require('./assistants.cjs')
+  const l={assistants:[{id:'a',sampling:{temperature:1,topP:0.8}}]}
+  const c={assistantId:'a',mode:0,sessionSampling:{topP:0,headers:{forbidden:true}}}
+  const prefs={advanced:true,output:3000,temperature:0.1}
+  assert.deepEqual(generation(l,c,prefs,{maxTokens:2000},{sampling:true}),{temperature:1,topP:0,output:2000})
+  assert.deepEqual(generation(l,c,prefs,{},{sampling:false}),{output:3000})
+  assert.deepEqual(generation(l,{...c,mode:1},prefs,{},{sampling:true}),{temperature:0.1,output:3000})
+  assert.throws(()=>sampling({output:-1}),/范围/)
+  assert.throws(()=>sampling({topP:1.1}),/范围/)
+  assert.equal(l.assistants[0].sampling.topP,0.8)
+})

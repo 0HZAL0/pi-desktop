@@ -208,6 +208,26 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   }
 })
 
+test('旧模型列表和旧备份保留排列，新提供商自动排序，显式设置优先',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-order-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{})
+  const args={name:'legacy',protocol:'gpt',url:'http://localhost:9900/v1',models:['z','a']}
+  const id=await store.save(args)
+  assert.equal(store.list()[0].manualOrder,false)
+  const file=path.join(dir,'providers.json'),data=JSON.parse(fs.readFileSync(file,'utf8'))
+  delete data[0].manualOrder
+  fs.writeFileSync(file,JSON.stringify(data))
+  assert.equal(store.list()[0].manualOrder,true)
+  await store.save({...args,id})
+  assert.equal((await store.runtime())[0].manualOrder,true)
+  await store.save({...args,id,manualOrder:false})
+  assert.equal(store.list()[0].manualOrder,false)
+  const imported=await store.prepareImport({providers:data},{includeProviders:true,overwrite:true})
+  imported.commit()
+  assert.equal(store.list()[0].manualOrder,true)
+  assert.deepEqual(store.list()[0].models.map(m=>m.id),['z','a'])
+})
 test('empty list, migration, multiple providers, sorting, disabled state and probes',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-provider-'))
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))

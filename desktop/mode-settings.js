@@ -1,0 +1,93 @@
+// Only portable preferences belong here. Secrets, permissions and conversation data stay outside profiles.
+const modeSettings=(()=>{
+  const rules={
+    send:['enter','ctrl'],during:['followUp','steering'],predict:false,restore:true,
+    retrieval:['manual','specified','smart'],memoryWrite:['manual','ask','explicit','auto'],defaultModel:null,effort:['auto','off','low','medium','high','xhigh','max'],
+    prediction:null,hidden:[],order:[],fallbacks:[],fallback:false,
+    temperature:[0,2],topP:[0,1],output:[1,1000000],advanced:false,
+    density:['standard','compact','relaxed'],width:['standard','wide','full'],follow:['smart','manual','never'],
+    reasoning:['collapsed','auto','open','hidden'],log:['compact','full','status'],foldTools:true,
+    codeFold:false,lineNumbers:['auto','on','off'],codeWrap:['auto','on','off'],syntax:true,
+    tokens:false,speed:true,cost:false,link:['browser','system','ask'],quickTools:[],
+    codeTheme:['auto','dark','light'],summaryModel:null,compression:['inherit','remind','needed','smart','threshold'],threshold:[30,95]
+  }
+  const shared={wheel:['direct','alt','off'],layout:['auto','split','chat','manual'],density:['standard','compact','relaxed'],
+    font:'',mono:'',size:[12,24],codeSize:[11,22],accent:['default','blue','green','purple','rose'],darkAccent:['same','default','blue','green','purple','rose'],theme:['current','system','light','dark'],shortcuts:{}}
+  const keys=['new','search','hide','settings','directory','workspace','summary','editor']
+  const defaults=i=>Object.fromEntries(Object.entries(i===-1?shared:rules).map(([k,v])=>[k,
+    k==='send'&&i===2?'ctrl':Array.isArray(v)?!v.length?[]:typeof v[0]==='number'?({size:16,codeSize:14,threshold:80}[k]??null):v[0]:v]))
+  const validId=s=>typeof s==='string'&&s.trim()&&s.length<=512
+  const key=m=>JSON.stringify([m.provider,m.id])
+  const model=m=>{
+    if(!validId(m?.provider)||!validId(m.id))throw Error('无效模型')
+    return {provider:m.provider,id:m.id}
+  }
+  function clean(i,patch){
+    if(![-1,0,1,2].includes(i)||!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('设置范围无效')
+    const out={},schema=i===-1?shared:rules
+    for(const [k,v] of Object.entries(patch)){
+      if(!Object.hasOwn(schema,k))throw Error('不支持的设置项')
+      const r=schema[k]
+      if(r===null)out[k]=v===null?null:model(v)
+      else if(Array.isArray(r)&&!r.length){
+        if(!Array.isArray(v)||v.length>10000)throw Error('列表无效')
+        if(k==='quickTools'){
+          if(!v.every(x=>['side','file','star','log','memory','context'].includes(x)))throw Error('工具无效')
+          out[k]=[...new Set(v)]
+        }else out[k]=Array.from(new Map(v.map(x=>[key(model(x)),model(x)])).values())
+      }else if(k==='shortcuts'){
+        out[k]={}
+        for(const [id,s] of Object.entries(v)){
+          if(!keys.includes(id)||typeof s!=='string'||s.length>48)throw Error('快捷键无效')
+          out[k][id]=s
+        }
+      }else if(Array.isArray(r)&&typeof r[0]==='number'){
+        if(!(v===null&&['temperature','topP','output'].includes(k))&&
+          !(Number.isFinite(v)&&v>=r[0]&&v<=r[1]&&(['temperature','topP'].includes(k)||Number.isInteger(v))))throw Error('数值超出范围')
+        out[k]=v
+      }else if(Array.isArray(r)?r.includes(v):typeof v===typeof r&&(typeof v!=='string'||v.length<=100))out[k]=v
+      else throw Error('设置值无效')
+    }
+    return out
+  }
+  const read=(data,i)=>({...defaults(i),...data?.[i]})
+  function visible(all,prefs){
+    const hidden=new Set(prefs.hidden.map(key)),order=new Map(prefs.order.map((m,i)=>[key(m),i]))
+    return all.filter(m=>!hidden.has(key(m))).sort((a,b)=>(order.get(key(a))??Infinity)-(order.get(key(b))??Infinity))
+  }
+  function compatible(source,target,i,models){
+    const next=clean(i,source),skipped=[]
+    const available=new Set(models.map(key))
+    for(const k of ['defaultModel','prediction','summaryModel']){
+      if(!next[k]||available.has(key(next[k])))continue
+      skipped.push(next[k].id+' 未启用')
+      next[k]=target[k]
+      if(k==='prediction')next.predict=target.predict
+    }
+    for(const k of ['fallbacks','order','hidden']){
+      if(!next[k])continue
+      const valid=next[k].filter(m=>available.has(key(m)))
+      if(valid.length===next[k].length)continue
+      skipped.push(...next[k].filter(m=>!available.has(key(m))).map(m=>m.id+' 未启用'))
+      next[k]=valid.length?valid:target[k]
+      if(k==='fallbacks'&&!valid.length)next.fallback=target.fallback
+    }
+    if(i!==2&&next.quickTools?.includes('log')){
+      skipped.push('控制台仅适用于编程模式')
+      next.quickTools=next.quickTools.filter(k=>k!=='log')
+      if(!next.quickTools.length)next.quickTools=target.quickTools
+    }
+    return {next,skipped:[...new Set(skipped)]}
+  }
+  function select(c,profile,preset,last){
+    if(c.title&&c.selectedModel)return c.selectedModel
+    if(c.assistantId&&preset?.model)return preset.model
+    return profile.defaultModel||last||c.selectedModel
+  }
+  function sendKey(prefs,busy,ctrl){
+    if(!busy)return prefs.send==='enter'||ctrl?'send':'newline'
+    return ctrl?(prefs.during==='followUp'?'steering':'followUp'):prefs.during
+  }
+  return {read,clean,key,compatible,defaults,visible,select,sendKey}
+})()
+if(typeof module!=='undefined')module.exports=modeSettings

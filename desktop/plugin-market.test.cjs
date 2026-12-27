@@ -307,3 +307,20 @@ test('R01 迁移便携 Data 后相对路径仍可启动，应用超出兼容范�
   await newer.act(id,'uninstall')
   assert.equal(row(newer).installed,false)
 })
+
+test('插件握手退出后的临时目录占用仅重试重命名一次，不重复启动插件',async t=>{
+  const {put,start}=setup(t)
+  put(await build())
+  const rename=fs.renameSync
+  let attempts=0,probes=0
+  t.mock.method(fs,'renameSync',(from,to)=>{
+    if(path.basename(from).startsWith('.staging-')&&++attempts===1)
+      throw Object.assign(Error('busy'),{code:'EBUSY'})
+    return rename(from,to)
+  })
+  const m=start({probe:async()=>{probes++}})
+  await install(m)
+  assert.equal(probes,1)
+  assert.equal(attempts,2)
+  await m.open(id)
+})

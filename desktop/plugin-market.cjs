@@ -273,7 +273,16 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
         if(fs.existsSync(final)){
           await validate(final,item)
         }else{
-          fs.renameSync(stage,final)
+          // Windows can briefly retain native module handles after the probe exits.
+          for(let retry=0;;retry++){
+            signal.throwIfAborted()
+            if(ticket.payload!==envelope?.payload||expired())throw Error('目录已变化，请重试')
+            try{fs.renameSync(stage,final);break}
+            catch(e){
+              if(retry>=5||!['EBUSY','EPERM','EACCES'].includes(e.code)||fs.existsSync(final))throw e
+              await require('node:timers/promises').setTimeout(60*(retry+1),null,{signal})
+            }
+          }
           stage=undefined
         }
         signal.throwIfAborted()
