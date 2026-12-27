@@ -1,0 +1,108 @@
+# Pi Desktop 2.1.0 设置改造候选包验收
+
+本次在 Windows x64 上从工作区构建未签名的内部测试包。本轮以 d482030 和工作区已有修改为基线。已按文件核对并保留并行开发的改动。未执行安装器，未覆盖本机日常配置，未上传或发布。
+
+**发布判断为暂缓公开上线。** 下表反映已接入功能的本机验证结果。未交付范围仍按[需求与分组进度](settings-redesign-progress.md)追踪，未计为完成。
+
+## 当前候选包 release-c8395a2f
+
+[Windows x64 内测安装包](../output/implementation/release-c8395a2f/dist/Pi-Desktop-Setup-x64.exe) 共 199,205,910 字节，未签名。沿用当前应用标识，安装可能覆盖已有版本。SHA-256 为 `B9326630A95109EBC7A53E1064300C2114235AC50957F82E361E4882130DC7F1`。
+
+- 桌面目录和独立构建快照只在构建生成的 cu/bin/PiWindow.exe 上有差异。原工作区二进制、其他未提交修改和暂存区均保留。请使用本次快照复查，单靠提交号不能还原候选包。
+- [快照单测](../output/implementation/release-c8395a2f/unit.log) 671 项通过，[打包版冒烟](../output/implementation/release-c8395a2f/packaged-app-test.log) 27 项通过。[安装器内容](../output/implementation/release-c8395a2f/payloads.json)核对 20,539 个文件，未发现多余项。已核对[更新包及失败回退条件](../output/implementation/release-c8395a2f/updates.log)、[双配置迁移](../output/implementation/release-c8395a2f/profiles.log)、[进程恢复](../output/implementation/release-c8395a2f/recovery.log)和[本地搜索及 MCP 服务](../output/implementation/release-c8395a2f/services.log)。测试未启动安装器。
+- [批量处理与原件直传](../output/implementation/release-c8395a2f/attachment-batch-allow.log)使用本机回环 Responses 服务。核对合并转换、跳过不兼容附件、取消确认、原件字节、排队消息、重复提交、历史记录与路径授权。[管理附件截图](../output/implementation/release-c8395a2f/batch.png)。未验证真实付费模型接收、服务端保留规则或计费结果。
+- 附件全流程分别用[源码](../output/implementation/attachments-batch.log)和[解包资源](../output/implementation/release-c8395a2f/attachment-full.log)跑通 17 项检查，包含深浅色和五种窗口尺寸、图片及扫描 PDF 识别、选区、知识库引用、拖放选择器、失败恢复、仅路径授权、Git 差异和终端输出。另有 21 个解包资源专项场景通过，覆盖附件面板、资料管理、会话管理、记忆、固定面板、混合工作流、浏览器空间、同步与[原生窗口按钮区](../output/implementation/release-c8395a2f/settings-caption-allow.log)。这些检查存在覆盖重叠，不相加作为需求完成数。
+- 子智能体审查后修复局部选区丢失、引用来源丢失、重试时未携带原件、排队消息重复携带原件、历史重放提前切分支及仅路径附件注册给浏览器等问题。最终复核未发现新的阻塞缺陷。旧附件脚本曾误按旧模式切换逻辑继续提交，并点到知识库筛选控件。已按当前交互修正，保留原有功能检查。
+
+## 历史候选包 release-f32c9f78
+
+[Windows x64 内测安装包](../output/implementation/release-f32c9f78/dist/Pi-Desktop-Setup-x64.exe) 共 199,201,715 字节，未签名。应用标识与正式安装版相同，运行安装器可能更新已有版本。SHA-256 为 `7172A55D63A5E2C10664F10E57F9BF3E7D9A525477FAB62122FEBD7DCAF03C25`。
+
+- 构建目录和桌面工作区比对只有编译生成的 cu/bin/PiWindow.exe 存在差异，工作区原二进制未被覆盖。并行提交 340adec 的 11 个文件均与构建快照相同。仓库其余未提交修改也可能随包进入，不能用提交号单独重建此包。
+- [快照单测](../output/implementation/release-f32c9f78/unit-final.log) 668 项全部通过。第一次全量回归发现多术语预测把 GPU2 与 GPU 混同，已修正。独立目录第一次单测缺少 scripts 中的部分测试依赖，补齐后重新执行全部测试。验证使用临时用户数据。
+- [解包版整机冒烟测试](../output/implementation/release-f32c9f78/packaged-app-test.log) 27 项通过，涵盖设置、模型、附件、会话、消息分支与恢复。测试后工作区出现另行暂存的浏览器、FreeFall 等修改，未调整暂存区。再次比较 desktop 目录仍仅有生成的 PiWindow.exe 不同。
+- [附件面板专项](../output/implementation/release-f32c9f78/attachment-panel-final-allow.log) 覆盖多标签、隐藏面板发消息、取消和确认放弃修改、固定后跨会话隔离、只读副本、全选剪切、重复内容和原位替换。另测了[选区及混合 PDF](../output/implementation/release-f32c9f78/attachment-range-allow.log)、[裁剪](../output/implementation/release-f32c9f78/attachment-crop-allow.log)和[固定面板](../output/implementation/release-f32c9f78/pinned-workspace-allow.log)。
+- 共 20 个解包资源专项场景通过，包含上述附件、资料管理、会话管理、记忆、工作流、浏览器空间、同步及设置标题栏。重复运行的增强用例不重复计数。[原生标题栏检查](../output/implementation/release-f32c9f78/caption-native.log) 通过，[深色](../output/implementation/release-f32c9f78/caption-dark-native.png)和[浅色](../output/implementation/release-f32c9f78/caption-light-native.png)均有系统按钮截图。
+- [首次打包](../output/implementation/release-f32c9f78/build.log)时 NSIS 无法打开输出文件，保留失败存根，在原解包目录[重试成功](../output/implementation/release-f32c9f78/retry.log)。[清单核对](../output/implementation/release-f32c9f78/payloads.json)通过，共 20,538 个文件。另有 [更新校验](../output/implementation/release-f32c9f78/updates.log)、[双配置迁移](../output/implementation/release-f32c9f78/profiles.log)、[进程恢复](../output/implementation/release-f32c9f78/recovery.log)、[回环搜索和 MCP 服务](../output/implementation/release-f32c9f78/services.log)通过。更新验证使用替身接收安装请求。
+
+## 历史记录 · release-d2018c3d 及更早版本
+
+### 工作区与构建快照
+
+候选包对应 release-d2018c3d 目录中的桌面源码。安装包核对通过后，工作区的 prediction-prompt.cjs、predictions.cjs 和 prediction-next.test.cjs 又发生了修改。这三份新修改均已保留，未包含在此安装包。当前工作区另跑 [661 项单测](../output/implementation/unit-range-worktree.log) 全部通过，打包版回归仅对构建快照有效。
+
+## 附件范围与知识库版本
+
+- [表格选区](../output/implementation/release-d2018c3d/grid-range.png) 和 [PDF 逐页设置](../output/implementation/release-d2018c3d/pdf-pages.png) 在本机模拟模型中验证。测试选取 CSV 的 B2:C3、代码第二行及两页不同形式的 PDF，检查草稿与已发送历史不包含未选测试标记。批量应用时第三页保持未选。[专项日志](../output/implementation/release-d2018c3d/attachment-range-allow.log)
+- [版本清理预览](../output/implementation/release-d2018c3d/retention.png) 在临时资料库生成三版文档，最早版本受原消息引用保护。保留、取消保留及清理中间版本后，剩余版本编号为 3 和 1。[专项日志](../output/implementation/release-d2018c3d/document-retention-allow.log)
+- [版本策略测试](../desktop/document-retention.test.cjs) 使用临时会话文件验证自动规则、损坏记录、重复 ID、独立副本、配额预检和事务保护。自动规则通过直接调用处理函数测试，未连续驻留一小时。容量按索引内文档记录的序列化大小统计，未覆盖文件系统分配单元、外部备份或独立目录迁移。
+
+## 本地资料和附件专项
+
+- [关联本地来源](../output/implementation/release-d2018c3d/source-update.png) 使用临时目录验证更新、纳入新增文件、保留旧版本和解除关联。[来源专项日志](../output/implementation/release-d2018c3d/document-sources-allow.log) 记录手动检查。自动更新通过直接调用定时任务处理函数验证，未做长时间驻留测试。
+- [历史引用](../output/implementation/release-d2018c3d/document-citation.png) 自动检索后替换两次文件，重开会话仍能定位第一版并切换至第三版。[引用专项日志](../output/implementation/release-d2018c3d/document-links-allow.log)
+- [统一引用](../output/implementation/release-d2018c3d/reference-picker.png) 覆盖最近文件、消息、知识库摘录、取消后输入以及邮箱场景。在查阅模式通过 @ 与 # 分别选取第二行，检查草稿不含相邻行。[引用选择测试](../output/implementation/release-d2018c3d/reference-picker-allow.log)
+- [截图预览与裁剪](../output/implementation/release-d2018c3d/crop.png) 使用合成图模拟窗口来源，实际拖选区域后检查尺寸、加入草稿、取消再次编辑。[裁剪专项日志](../output/implementation/release-d2018c3d/attachment-crop-allow.log) 和[授权测试](../desktop/attachment-capture.test.cjs) 均未访问真实桌面。真实 Windows 多显示器、缩放、窗口最小化和受保护画面需要单独验收。
+
+## 会话与资料管理回归
+
+- [分栏搜索](../output/implementation/release-d2018c3d/finder.png) 在查阅模式保留草稿，切换到全部模式预览多条命中并定位原消息。返回搜索后保留筛选。仅标题命中时清除旧高亮。[测试日志](../output/implementation/release-d2018c3d/chat-finder-allow.log)
+- [会话管理](../output/implementation/release-d2018c3d/organizer.png) 验证标签草稿、多选分组、归档和取消归档、导出范围。单元测试另覆盖旧索引、备份同名映射、重复标识、拒绝跨模式覆盖及写入失败回滚。[测试日志](../output/implementation/release-d2018c3d/chat-organizer-allow.log)
+- [记忆管理](../output/implementation/release-d2018c3d/memory-admin.png) 验证全文搜索、标签筛选和批量修改召回方式。[文档预览](../output/implementation/release-d2018c3d/document-preview.png) 与[版本差异](../output/implementation/release-d2018c3d/document-history.png) 验证导入和恢复为新版本。[测试日志](../output/implementation/release-d2018c3d/memory-admin-allow.log)
+
+## 本轮界面与专项
+
+- [浏览器身份](../output/implementation/release-d2018c3d/identity.png) · [混合工作流](../output/implementation/release-d2018c3d/mixed.png) · [加密同步](../output/implementation/release-d2018c3d/secure-sync.png)。使用临时数据，均为解包版模块实际渲染截图。
+- [跨会话固定面板](../output/implementation/release-d2018c3d/pinned-workspace-allow.log) 验证聊天和查阅切换时保留固定内容，禁止编辑另一个会话的侧聊草稿。取消固定后分别恢复，两份草稿内容保持独立。
+- 使用仓库内 Electron 加载候选包的桌面模块，分别验证[单步审批](../output/implementation/release-d2018c3d/mixed-workflow-inline.log)、[完全访问](../output/implementation/release-d2018c3d/mixed-workflow-full.log)、[浏览器空间](../output/implementation/release-d2018c3d/browser-spaces-scratch.log)和[模板回读](../output/implementation/release-d2018c3d/work-sync-allow.log)。另用解包版可执行程序完成下表桌面回归。
+
+## 已验证的内容
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 桌面模块单元测试 | 660 项通过，包括取消对比、旧窗口修改、预算变化、切换失败、合并删除和备份回滚 | [单测日志](../output/implementation/unit-range.log) |
+| 源码与打包版桌面回归 | 各通过 27 组，使用独立临时用户目录 | [源码](../output/implementation/range-source.log) · [打包版](../output/implementation/release-d2018c3d/packaged-app-test.log) |
+| 混合工作流 | 聊天不向模型提供本地项目工具，查阅仅提供只读工具，编程按已确认范围执行。编辑器内可处理单步审批，拒绝后没有写入 | [批准](../output/implementation/mixed-workflow-smoke-rc.log) · [拒绝](../output/implementation/mixed-workflow-deny-rc.log) · [单步](../output/implementation/mixed-workflow-inline-rc.log) · [完全访问](../output/implementation/mixed-workflow-full-rc.log) |
+| 外部工具 | 按步骤启用并核对权限。模拟搜索获准后返回结果，拒绝后不返回。并发 MCP 日志不会作废无关授权 | [允许](../output/implementation/workflow-tools-smoke-rc.log) · [拒绝](../output/implementation/workflow-tools-deny-rc.log) · [单测](../desktop/workflow-resources.test.cjs) |
+| 浏览器 | 回环服务验证 Cookie 隔离、模式默认值、单会话覆盖、普通标签恢复、慢加载页面、当前页及临时标签排除。重建窗口和浏览器宿主，未重启操作系统 | [专项日志](../output/implementation/browser-spaces-scratch-rc.log) · [浏览器任务](../output/implementation/browser-workflows-review.log) |
+| 加密双向同步 | 模板界面写入和读取通过。两套临时数据验证同名助手、保留副本、失效预览、强制拉取失败和保存失败回滚 | [界面测试](../output/implementation/work-sync-smoke-rc.log) · [合并测试](../desktop/work-sync.test.cjs) |
+| 工作资料 | 模板进入加密备份和恢复点。部分模式导入保护本地快捷键和固定项。模板、书签、阅读位置同时写入失败时仍刷新清单并报告 | [用例](../desktop/backups.test.cjs) |
+| 排队 | 并发上限为 1，切换到无效目标后可取消并恢复草稿。重新发送后切换到原运行会话，槽位释放时只发一次 | [队列专项](../output/implementation/task-queue-smoke-rc.log) |
+| 压缩与上下文 | 两次 HTTP 429 后切换模型，保留草稿。相同请求更换备用模型仍有参考内容，新排队消息不继承上一条的注入内容 | [正常路径](../output/implementation/summary-route-smoke-rc.log) · [拒绝路径](../output/implementation/summary-route-retry.log) |
+| 升级与重启 | 从 1.6.0 的临时配置升级至 2.1.0 解包版模块，5 次独立启动，验证旧记录、继续发送、本地密钥读取、两套配置的往返和不完整文件拒绝 | [升级日志](../output/implementation/release-d2018c3d/profiles.log) |
+| 中断恢复 | 4 组独立子进程异常退出，覆盖排队、暂停、准备派发和已经派发。未重发结果未知的请求 | [中断日志](../output/implementation/release-d2018c3d/recovery.log) |
+| 模型协议 | 本地 HTTP 模拟 Chat Completions、Responses、Claude Messages 与 Gemini，均经桌面端发起 | [回环日志](../output/implementation/loopback-smoke-rc.log) |
+| 网络服务 | 解包版通过本地 HTTPS 搜索、重定向、正文上限及 MCP 鉴权、授权撤销、分段响应、损坏帧恢复与模式隔离 | [服务日志](../output/implementation/release-d2018c3d/services.log) |
+| 更新器 | 用当前安装包的实际字节验证 1.6.0 与 2.1.0 更新器。缺少匹配架构、预发布、截断和下载后被改动的副本都被拒绝。2.1.1 仅为模拟版本号，安装动作由测试替身接收 | [更新日志](../output/implementation/release-d2018c3d/updates.log) · [核对脚本](../scripts/gate-updates.cjs) |
+| 安装器内容 | 20,538 个文件，692,520,480 字节。核对包内大小、CRC 和解包目录，另比对桌面产品源文件。包中有 x86 提权辅助程序和终端库的 ARM64 预编译组件 | [清单](../output/implementation/release-d2018c3d/payloads.json) · [核对脚本](../scripts/check-settings-package.cjs) |
+
+## 历史候选包
+
+[Windows x64 内部测试安装包](../output/implementation/release-d2018c3d/dist/Pi-Desktop-Setup-x64.exe) 的 SHA-256 为 `B0AD36B2E9E5397D2800769CF12CAF558FFDDBD1A7ED6D3FD86B4FAB3A5CEAA4`。文件签名状态为 NotSigned。与原安装版使用相同应用标识，直接安装可能更新已有版本。检查过程中只运行解包目录中的应用，使用隔离测试参数。
+
+上一轮的 [内部包](../output/implementation/release-996f753d/dist/Pi-Desktop-Setup-x64.exe) 与中间构建均不作为本轮交付物。
+
+## 异常与复测
+
+本轮在初次源码回归期间补充了超限清理统一提交、备份写入保护和局部选区提示。最终构建目录 release-d2018c3d 已与桌面源码进行文件比对。中间构建 release-4513db43 不作为交付物。PDF 测试使用本地生成的三页样例，PDF.js 在 Node 端提示建议使用 legacy 构建。沿用既有提取路径。
+
+此前合成截图测试首次拖选仍保留了整张图。已修复拖动结束时的坐标结算，取消时还原之前选区。测试改为等待鼠标按下和移动事件生效，重新核对实际草稿图片尺寸通过。引用测试限定当前打开的对话框，防止误点退出动画中的旧按钮。
+
+上一轮源码首次回归在快捷选择器失焦时超时。原断言不变，重新启动后通过。最终候选包包含后续旧索引及跨模式保护修复，解包程序的完整回归和专项均在修复后运行。本轮排队、压缩与模型协议的独立日志沿用此前验收结果。
+
+### 历史复测
+
+- 多步工作流曾触发窗口关闭监听器过多的警告。偏好同步计时器现按窗口建立，释放后台运行时会清除尚未使用的加密同步预览。复测未再出现该警告。Electron 的同步 safeStorage API 仍有弃用提示。
+
+- 工作流审批与历史风险提示分开后，先前候选包与工作区的 changes.cjs 对比失败，已排除该包。复审中发现历史高风险写入的项目外目标路径缺失，现已显示该路径和无法撤销的提示。普通完全访问保持原有范围。
+
+- 上一轮第一次从源码目录启动打包版，拖入目录时测试等待超时。改用解包目录中的 resources/app 作为工作目录，完整回归通过。[第一次日志](../output/implementation/release-09c84ea0/packaged-error.log)
+- 文件清单第一次比较发现冒烟测试在解包目录生成 preview.png。将这张测试截图移至候选包根目录后重新检查，无额外文件。安装器本身没有修改。
+- 正常摘要测试曾在模拟服务收到压缩请求之前发生 ECONNRESET。原用例重跑通过，此后又连续复测三轮，每轮五项检查均通过。暂时未复现连接重置，原因尚未确定。不把连接中断视作可以自动重发的明确拒绝。[第一轮](../output/implementation/summary-repeat-1.log) · [第二轮](../output/implementation/summary-repeat-2.log) · [第三轮](../output/implementation/summary-repeat-3.log) [失败日志](../output/implementation/summary-route-reset.log)
+
+## 未验证的发布条件
+
+- 尚需在独立 Windows 环境验证真实安装、覆盖升级、卸载与回退。未验证 ARM64 设备，本次构建仅针对 x64。
+- 没有代码签名证书配置，未验证签名版本的系统信誉提示。构建沿用仓库现有的未启用 ASAR 配置。
+- 本次只使用回环服务和临时配置，未使用实际付费服务、真实用户密钥或跨设备云盘。真实提供商授权、计费与设备间同步仍待验收。
+- 不能从这些测试推断所有 141 组需求已完成。工作流的浏览器和电脑授权、自定义权限、敏感资料自动同步及真实设备间核验、作品运行环境等仍在未完成清单中。
