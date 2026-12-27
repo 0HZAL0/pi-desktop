@@ -65,12 +65,13 @@ function supportedLevels(m,protocol){
   // Older editor versions could add "off" to a fixed-reasoning model.
   return m.thinkingControl==='fixed'&&selected.length>1?selected.filter(l=>l!=='off'):selected
 }
-function cleanModel(m){
+function cleanModel(m,rules){
   if(typeof m==='string')m={id:m}
   const id=modelId(m.id),name=m.name?.trim()||id
   const control=m.thinkingControl??m.review?.mode
   const contextWindow=m.contextWindow??128000,maxTokens=m.maxTokens??8192
-  if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||maxTokens<1||contextWindow<maxTokens)
+  const effective=resolveCapabilities({...m,contextWindow,maxTokens},rules)
+  if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||contextWindow<1||maxTokens<1||effective.contextWindow<effective.maxTokens)
     throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
   return {id,name,contextWindow,maxTokens,images:m.images!==false,price:require('./prices.js').clean(m.price),
     supportedLevels:m.supportedLevels,
@@ -100,6 +101,34 @@ async function probe({id,baseUrl,key},api,model,fetch){
   const output=api==='openai-responses'?result?.output:id==='gemini'?result?.candidates:id==='claude'?result?.content:result?.choices
   if(result?.error||!Array.isArray(output)||!output.length)throw Error('没有收到有效的模型回复')
 }
+function cleanCapabilities(values,protocol,models){
+  if(values==null)return
+  if(typeof values!=='object'||Array.isArray(values))throw Error('提供商能力设置无效')
+  const rules={}
+  for(const k of ['contextWindow','maxTokens'])if(values[k]!=null){
+    if(!Number.isSafeInteger(values[k])||values[k]<1||values[k]>100000000)throw Error('提供商窗口和输出上限须为正整数')
+    rules[k]=values[k]
+  }
+  if(values.images!=null){
+    if(typeof values.images!=='boolean')throw Error('图片能力无效')
+    rules.images=values.images
+  }
+  if(values.supportedLevels!=null)rules.supportedLevels=supportedLevels({id:'所有模型',supportedLevels:values.supportedLevels},protocol)
+  if(!Object.keys(rules).length)return
+  for(const m of models){
+    const effective=resolveCapabilities(m,rules)
+    if(effective.maxTokens>effective.contextWindow)throw Error(m.id+' 的最大输出超过提供商合并后的上下文')
+    if(effective.thinkingControl==='fixed'&&effective.supportedLevels?.every(l=>l==='off'))throw Error(m.id+' 不能关闭思考')
+  }
+  return rules
+}
+function resolveCapabilities(model,rules){
+  // Legacy models without provenance are manual, matching the model editor.
+  if(!rules||!Array.isArray(model.manual))return model
+  const m={...model}
+  for(const key of ['contextWindow','maxTokens','images','supportedLevels'])if(rules[key]!=null&&!model.manual.includes(key))m[key]=rules[key]
+  return m
+}
 function stampRates(item,previous){
   const rules=p=>JSON.stringify([p?.billing,...(p?.models||[]).filter(m=>m.price).map(m=>[m.id,m.price]).sort(([a],[b])=>a.localeCompare(b))])
   if(rules(item)!==rules(previous))item.ratesFrom=Date.now()
@@ -112,7 +141,7 @@ function createProviders(dir,storage,fetch,catalog){
     const data=JSON.parse(fs.readFileSync(file,'utf8'))
     // Keep legacy provider identifiers so existing session preferences remain valid.
     const items=Array.isArray(data)?data:Object.entries(data).map(([id,p])=>({id,protocol:id,name:protocols[id].name,enabled:true,
-      api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(cleanModel)}))
+      api:'chat',baseUrl:p.baseUrl,secret:p.secret,models:p.models.map(m=>cleanModel(m))}))
     let match
     return items.map(p=>{
       // Older configurations stored drag order directly in the model array.
@@ -181,11 +210,12 @@ function createProviders(dir,storage,fetch,catalog){
         if(apply&&prev?.secret&&!same&&!key)throw Error('提供商「'+p.name+'」的接口发生变化，无法安全保留原密钥')
         let item=prev
         if(apply){
-          const models=p.models.map(cleanModel)
+          const models=p.models.map(m=>cleanModel(m,p.capabilities))
           for(const m of models)m.supportedLevels=supportedLevels(m,p.protocol)
           if(new Set(models.map(m=>m.id)).size!==models.length||items.some(i=>i.id!==id&&i.name===p.name.trim()))throw Error('提供商名称或模型 ID 冲突')
           item={id,billing:require('./prices.js').billing(p.billing),name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,manualOrder:p.manualOrder===undefined?models.length>1:p.manualOrder===true,
             api:p.api==='responses'?'responses':'chat',models,secret:same?prev.secret:''}
+          item.capabilities=cleanCapabilities(p.capabilities,p.protocol,models)
           stampRates(item,prev)
           if(prev)items[items.indexOf(prev)]=item
           else items.push(item)
@@ -206,7 +236,7 @@ function createProviders(dir,storage,fetch,catalog){
     },
     visionModels:()=>read().filter(p=>p.enabled&&p.protocol==='gpt').flatMap(p=>{
       const provider='desktop-'+p.id
-      return p.models.filter(m=>m.images&&apiFor(p,m)==='openai-completions').map(m=>({
+      return p.models.map(m=>resolveCapabilities(m,p.capabilities)).filter(m=>m.images&&apiFor(p,m)==='openai-completions').map(m=>({
         provider,model:m.id,key:require('./cu/perception.cjs').key(provider,m.id,p.baseUrl),
         label:p.name+' · '+m.id+' · '+new URL(p.baseUrl).origin
       }))
@@ -215,7 +245,7 @@ function createProviders(dir,storage,fetch,catalog){
       models:item.models.map(m=>({...m,supportedLevels:supportedLevels(m,item.protocol)}))})),
     discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),
     async test(arg){
-      const m=cleanModel(arg.model)
+      const m=cleanModel(arg.model,arg.capabilities)
       await probe(await resolve(arg,find(arg.id)),apiFor(arg,m),m.id,fetch)
     },
     async save(arg){
@@ -228,7 +258,8 @@ function createProviders(dir,storage,fetch,catalog){
       if(arg.id&&!prev)throw Error('提供商已移除')
       if(arg.remove)return write(read().filter(p=>p.id!==arg.id))
       if(arg.toggle&&prev)return write(read().map(p=>p.id===arg.id?{...p,enabled:!p.enabled}:p))
-      const name=arg.name.trim(),models=arg.models.map(cleanModel)
+      const rules=Object.hasOwn(arg,'capabilities')?arg.capabilities:prev?.capabilities
+      const name=arg.name.trim(),models=arg.models.map(m=>cleanModel(m,rules))
       for(const m of models)m.supportedLevels=supportedLevels(m,arg.protocol)
       if(!name)throw Error('请输入提供商名称')
       if(new Set(models.map(m=>m.id)).size!==models.length)throw Error('模型 ID 不能重复')
@@ -244,6 +275,7 @@ function createProviders(dir,storage,fetch,catalog){
         url:arg.url.trim(),autoSuffix:arg.autoSuffix??prev?.autoSuffix??true,
         billing:require('./prices.js').billing(Object.hasOwn(arg,'billing')?arg.billing:prev?.billing),
         api:arg.api==='responses'?'responses':'chat',baseUrl,secret,models}
+      item.capabilities=cleanCapabilities(rules,arg.protocol,models)
       stampRates(item,prev)
       if(prev)write(all.map(p=>p.id===prev.id?item:p))
       else write([...all,item])
@@ -254,7 +286,8 @@ function createProviders(dir,storage,fetch,catalog){
         const {baseUrl,key}=await resolve(p,p)
         const anthropic=p.protocol==='claude'
         const sdkBase=anthropic?baseUrl.replace(/\/v1$/,''):baseUrl
-        const models=p.models.map(m=>{
+        const effective=p.models.map(m=>resolveCapabilities(m,p.capabilities))
+        const models=effective.map(m=>{
           const supported=supportedLevels(m,p.protocol)
           const thinkingLevelMap={}
           for(const level of levels){
@@ -276,7 +309,7 @@ function createProviders(dir,storage,fetch,catalog){
             contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
           }
         })
-        return {provider:'desktop-'+p.id,levels:p.models.map(m=>m.level),anonymous:!key,manualOrder:p.manualOrder===true,
+        return {provider:'desktop-'+p.id,levels:effective.map(m=>{const list=supportedLevels(m,p.protocol);return list.includes(m.level)?m.level:list[0]}),anonymous:!key,manualOrder:p.manualOrder===true,
           manualAnthropic:anthropic&&sdkBase===baseUrl,
           config:{name:p.name,api:apiFor(p,{}),baseUrl:sdkBase,apiKey:key||'local',models}}
       }))

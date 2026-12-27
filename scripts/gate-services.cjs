@@ -19,7 +19,8 @@ if(!process.argv.includes('--local')){
 }
 const dir=process.argv.at(-1)
 assert.equal(path.dirname(dir),parent)
-const {studio}=require('../dist/preflight-build/x64/win-unpacked/resources/app/desktop/studio.cjs')
+const appDir=path.resolve(process.env.PI_GATE_APP||'dist/preflight-build/x64/win-unpacked/resources/app')
+const {studio}=require(path.join(appDir,'desktop','studio.cjs'))
 const events=[]
 let malformed=false
 const server=https.createServer({cert:fs.readFileSync(path.join(dir,'localhost.pem')),key:fs.readFileSync(path.join(dir,'localhost.key'))},async(req,res)=>{

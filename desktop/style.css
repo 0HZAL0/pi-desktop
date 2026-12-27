@@ -972,3 +972,7 @@ dialog.chat-search[open][aria-labelledby=heading]{
 
 .edit-actions:has(.edit-destination){flex-wrap:wrap}
 .edit-destination{font:inherit;color:inherit;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px}
+
+.provider-capabilities .provider-line{flex-wrap:wrap}
+.provider-capabilities button[aria-pressed=true]{background:var(--selected);color:var(--ink);font-weight:600}
+.catalog-match:has(select:not([hidden])){flex-wrap:wrap}

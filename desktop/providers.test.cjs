@@ -281,3 +281,34 @@ test('提供商计费规则保存、覆盖、重置和备份恢复',async t=>{
   assert.equal(store.list()[0].id,id)
   assert.deepEqual(store.list()[0].billing,billing)
 })
+
+test('提供商能力与单模型覆盖分层，恢复后自动匹配数据不丢失',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-model-cap-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{})
+  const capabilities={contextWindow:64000,maxTokens:4000,images:false,supportedLevels:['low','high']}
+  await store.save({protocol:'gpt',name:'test',url:'http://127.0.0.1:12345',capabilities,
+    models:[{id:'a',manual:[],images:true,contextWindow:32000,maxTokens:2000},
+      {id:'b',images:true,manual:['images','contextWindow','supportedLevels'],supportedLevels:['off'],contextWindow:20000,maxTokens:1000},
+      {id:'legacy',images:false,supportedLevels:['off'],contextWindow:12000,maxTokens:500}]})
+  const [p]=store.list()
+  assert.equal(p.models[0].images,true)
+  const [r]=await store.runtime()
+  const [a,b]=r.config.models
+  assert.deepEqual(a.input,['text'])
+  assert.deepEqual(b.input,['text','image'])
+  assert.deepEqual(r.levels,['low','off','off'])
+  assert.equal(r.config.models[2].contextWindow,12000)
+  assert.deepEqual([a.contextWindow,b.contextWindow,a.maxTokens,b.maxTokens],[64000,20000,4000,4000])
+  assert.equal(store.visionModels().length,1)
+  await assert.rejects(store.save({...p,capabilities:{maxTokens:33000}}),/最大输出/)
+  await store.save({...p,capabilities:{}})
+  const restored=(await store.runtime())[0].config.models[0]
+  assert.deepEqual(restored.input,['text','image'])
+  assert.equal(restored.contextWindow,32000)
+  assert.equal(restored.maxTokens,2000)
+  const mixed={...p,capabilities:{contextWindow:64000},models:[{...p.models[0],manual:['maxTokens'],maxTokens:40000}]}
+  await store.save(mixed)
+  assert.equal((await store.runtime())[0].config.models[0].maxTokens,40000)
+  await assert.rejects(store.save({...mixed,capabilities:{}}),/最大输出/)
+})

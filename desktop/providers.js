@@ -367,7 +367,7 @@ function chooseRemote(ids,existing,protocol,add,provider=''){
   d.showModal()
   query.focus()
 }
-function modelEditor(item,index,done,billingRule=()=>item.billing){
+function modelEditor(item,index,done,billingRule=()=>item.billing,rules=item.capabilities||{}){
   const d=providerDialog(index<0?'添加模型':'编辑模型')
   const m={name:'',id:'',images:true,contextWindow:128000,maxTokens:8192,level:'off',api:'',...item.models[index]}
   const fields=el('div','provider-fields')
@@ -403,7 +403,9 @@ function modelEditor(item,index,done,billingRule=()=>item.billing){
   name.value=m.name===m.id?'':m.name
   context.value=m.contextWindow
   max.value=m.maxTokens
-  const syncWindow=windowControls.advanced(advanced.firstElementChild,item,m,id,context)
+  const manual=new Set(m.manual??(index<0?[]:['name','contextWindow','maxTokens','images','supportedLevels',...(m.api?['api']:[])]))
+  const effective=(key,raw)=>manual.has(key)?raw:rules[key]??raw
+  const syncWindow=windowControls.advanced(advanced.firstElementChild,item,m,id,{get valueAsNumber(){return effective('contextWindow',context.valueAsNumber)}})
   const images=providerSwitch('图片支持',m.images,on=>{m.images=on;images.ariaChecked=String(on)})
   fields.querySelector('.model-images').append(images)
   const group=fields.querySelector('.model-level')
@@ -420,7 +422,8 @@ function modelEditor(item,index,done,billingRule=()=>item.billing){
   api.append(segments({'':'继承',chat:'Chat',responses:'Responses'},m.api,v=>m.api=v))
   const controls={name,contextWindow:context,maxTokens:max,images,supportedLevels:group,api}
   // Older provider files have no provenance. Protect existing values until the user resets them.
-  const manual=new Set(m.manual??(index<0?[]:Object.keys(controls).filter(k=>k!=='api'||m.api)))
+  const inherited=el('small','provider-inherited')
+  advanced.firstElementChild.prepend(inherited)
   const row=el('div','provider-line catalog-match'),summary=el('small','')
   summary.setAttribute('role','status')
   const rule=fields.querySelector('#model-rule')
@@ -457,10 +460,21 @@ function modelEditor(item,index,done,billingRule=()=>item.billing){
   const reset=button(null,'恢复自动',()=>{manual.clear();apply(!timer&&confirmed())})
   reset.dataset.tip='清除手动覆盖，重新填入模型库参数'
   row.append(summary,accept,reset)
+  const restoreField=formSelect('恢复单项能力',[['','恢复单项…']], '')
+  restoreField.onchange=()=>{
+    if(!manual.delete(restoreField.value))return
+    apply(!timer&&confirmed())
+  }
+  row.append(restoreField)
   id.parentElement.after(row)
   let timer,applying=false
   function describe(){
     syncWindow()
+    const labelsByField={contextWindow:'上下文',maxTokens:'最大输出',images:'图片',supportedLevels:'思考强度'}
+    const active=Object.entries(rules).filter(([k])=>!manual.has(k)).map(([k,v])=>
+      labelsByField[k]+' '+(k==='images'?(v?'支持':'不支持'):Array.isArray(v)?v.join(' / '):v))
+    inherited.hidden=!active.length
+    inherited.textContent='提供商覆盖生效 · '+active.join('，')+'。修改下方单项可覆盖提供商设置。'
     const key=id.value.trim()
     row.hidden=!key
     const candidate=key&&matchModel(key,item.protocol,confirmed())
@@ -468,7 +482,8 @@ function modelEditor(item,index,done,billingRule=()=>item.billing){
     const off=group.querySelector('[value=off]')
     off.hidden=!!key&&(!uxRules.canTurnOff(candidate)||m.thinkingControl==='fixed')
     accept.hidden=!candidate?.suggestion||confirmed()
-    reset.hidden=!manual.size
+    reset.hidden=restoreField.hidden=!manual.size
+    restoreField.setItems([['','恢复单项…'],...[...manual].map(k=>[k,({name:'显示名称',contextWindow:'上下文长度',maxTokens:'最大输出',images:'图片支持',supportedLevels:'思考强度',api:'接口类型'})[k]])],'')
     rematch.disabled=!key
     const kind=m.rule||(confirmed()?'confirmed':m.match===candidate?.match?candidate?.rule:null)
     const target=m.matchedId||candidate?.matchedId
@@ -536,7 +551,7 @@ function modelEditor(item,index,done,billingRule=()=>item.billing){
     if(!m.supportedLevels.includes(m.level))m.level=m.supportedLevels[0]
     if(!m.id||/[\s?#\\$]/.test(m.id)||m.id.length>256)return status.textContent='请输入有效的模型 ID'
     if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
-    if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||m.maxTokens>m.contextWindow)
+    if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||effective('maxTokens',m.maxTokens)>effective('contextWindow',m.contextWindow))
       return status.textContent='请检查高级参数，最大输出不能超过上下文长度'
     if(!priceEditor.valid())return status.textContent='请检查价格，单价应为非负数'
     if(!advanced.querySelector('.window-editor').valid())return status.textContent='请先确认上下文窗口大小'
@@ -598,6 +613,45 @@ function providerBilling(item){
   node.classList.add('price-box')
   return {node,read}
 }
+function capabilitySettings(item){
+  const values=item.capabilities||{},fields=el('div','price-grid')
+  function limit(label,key){
+    const row=el('label','',label),n=el('input','')
+    n.type='number';n.min=1;n.max=100000000;n.placeholder='跟随模型';n.value=values[key]??''
+    n.ariaLabel=label;row.append(n);fields.append(row)
+    return n
+  }
+  const context=limit('默认上下文长度','contextWindow'),max=limit('默认最大输出','maxTokens')
+  const image=formSelect('默认图片能力',[['','跟随模型'],['yes','支持图片'],['no','仅文字']],values.images==null?'':values.images?'yes':'no')
+  const levels=el('div','provider-line')
+  const options=['off','low','medium','high','xhigh','max'].map((v,i)=>{
+    const b=button(null,['关闭','低','中','高','超高','最高'][i],()=>{b.ariaPressed=String(b.ariaPressed!=='true')})
+    b.value=v;b.ariaPressed=String(values.supportedLevels?.includes(v)??false)
+    levels.append(b)
+    return b
+  })
+  const reset=button('rotate-ccw','恢复提供商自动匹配',()=>{
+    context.value=max.value=image.value=''
+    for(const b of options)b.ariaPressed='false'
+  })
+  const node=settingsDetails('提供商能力覆盖',el('small','','单模型手动设置优先。留空或不选思考档位时沿用模型能力。'),fields,image,el('small','','支持的思考强度'),levels,reset)
+  node.classList.add('provider-capabilities')
+  function protocol(){
+    const highest=options.at(-1)
+    highest.hidden=item.protocol==='gemini'
+  }
+  protocol()
+  function read(){
+    const result={}
+    if(context.value||context.validity.badInput)result.contextWindow=context.valueAsNumber
+    if(max.value||max.validity.badInput)result.maxTokens=max.valueAsNumber
+    if(image.value)result.images=image.value==='yes'
+    const list=options.filter(b=>!b.hidden&&b.ariaPressed==='true').map(b=>b.value)
+    if(list.length)result.supportedLevels=list
+    return result
+  }
+  return {node,read,protocol}
+}
 function editProvider(item){
   const resized=motion.measure(modal)
   const panel=providerPanel(item.id?'编辑提供商':'添加提供商',manageProviders)
@@ -623,7 +677,8 @@ function editProvider(item){
   automatic.dataset.tip='按模型名称自然排序，拖动模型后改为手动排序'
   automatic.id='provider-auto-order'
   const billing=providerBilling(item)
-  count.parentElement.before(billing.node,automatic)
+  const capabilities=capabilitySettings(item)
+  count.parentElement.before(billing.node,capabilities.node,settingsDetails('高级设置',automatic))
   const remove=by('provider-remove'),save=by('provider-save'),api=by('provider-api')
   const enabled=providerSwitch('启用提供商',item.enabled,on=>{enabled.ariaChecked=String(on);item.enabled=on})
   panel.prepend(enabled)
@@ -663,13 +718,46 @@ function editProvider(item){
   }
   api.inert=item.protocol!=='gpt'
   api.querySelector('label').append(segments(providerApis,item.api,v=>item.api=v))
-  by('provider-protocol').append(segments(providerTypes,item.protocol,v=>{
+  function clearTypedKey(){
+    if(!key.value)return
+    key.value=''
+    status.textContent='服务地址或协议已变化，请重新填写密钥'
+  }
+  url.addEventListener('input',clearTypedKey)
+  const preset=formSelect('服务预设',[['','自定义服务'],...Object.entries(providerTypes).map(([id,title])=>[id,title+' 官方'])],'')
+  preset.id='provider-preset'
+  const protocol=segments(providerTypes,item.protocol,v=>{
     if(v===item.protocol)return
+    clearTypedKey()
     item.protocol=v
+    preset.value=''
+    capabilities.protocol()
     updateSuffix()
     api.inert=v!=='gpt'
-  }))
-  const args=()=>({...item,billing:billing.read(),name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
+  })
+  by('provider-protocol').append(protocol)
+  if(!item.id){
+    const field=el('label','','服务预设')
+    field.append(preset)
+    name.parentElement.before(field)
+    preset.onchange=()=>{
+      const id=preset.value
+      if(!id){clearTypedKey();return}
+      if(item.models.length){
+        preset.value=''
+        status.textContent='请先移除已配置的模型，再切换官方服务'
+        return
+      }
+      if(key.value){key.value='';status.textContent='已清空密钥，请填写对应服务的密钥'}
+      item.protocol=id;protocol.setValue(id)
+      name.value=providerTypes[id];url.value=providerUrls[id]
+      item.autoSuffix=true;suffixSwitch.ariaChecked='true'
+      item.api='chat';api.querySelector('.segments').setValue(item.api)
+      api.inert=id!=='gpt';capabilities.protocol();updateSuffix()
+    }
+    for(const n of [name,url])n.addEventListener('input',()=>{preset.value=''})
+  }
+  const args=()=>({...item,capabilities:capabilities.read(),billing:billing.read(),name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
   async function run(action){
     panel.inert=true
     status.textContent='正在处理…'
@@ -687,7 +775,7 @@ function editProvider(item){
     rows.replaceChildren(sortable(ordered,m=>{
       const edit=button(null,m.name,()=>{
         const i=item.models.indexOf(m)
-        modelEditor(item,i,model=>{item.models[i]=model;render()},billing.read)
+        modelEditor(item,i,model=>{item.models[i]=model;render()},billing.read,capabilities.read())
       })
       if(m.name!==m.id||m.match)edit.lastChild.append(el('em','',[m.name!==m.id?m.id:null,m.match].filter(Boolean).join(' · ')))
       const test=button('activity','测试',()=>run(async()=>{
@@ -718,7 +806,7 @@ function editProvider(item){
     status.textContent=''
     finish()
   }
-  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()},billing.read))
+  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()},billing.read,capabilities.read()))
   add.id='provider-add'
   add.ariaLabel='添加自定义模型'
   fetchButton.after(add)
@@ -741,7 +829,7 @@ function editProvider(item){
   // Compare persisted fields in stable order, including model order but not UI state.
   const snapshot=()=>JSON.stringify([
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
-    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,billing.read(),
+    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,billing.read(),capabilities.read(),
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
       m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
   ])
