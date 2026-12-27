@@ -349,7 +349,9 @@ smoke.check=async win=>{
     const native=await rows()
     assert.equal(native.filter(e=>e.customType==='pi-desktop.context-state.v1').length,1)
     console.log('PASS T05 full window native trigger, no extra desktop request')
-    await history(6)
+    // Keep the pending input below the reduced window's trigger. With the
+    // current tool definitions a sixth reply already triggers preflight.
+    await history(5)
     await policy('native')
     scenario='history'
     const reduced=wire.length

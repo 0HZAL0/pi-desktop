@@ -29,7 +29,7 @@ module.exports=async({js,act,wait,sleep,library})=>{
     if(['工作工具','使用统计','项目工作台'].includes(title))assert.deepEqual(state.layout,['flex','column','hidden'])
   }
   await check('使用统计','insights.dashboard()')
-  await check('压缩上下文',"by('context-ring').click();by('context-card').querySelector('button').click()")
+  await check('压缩上下文',"by('context-ring').click();by('context-card').querySelector('.compact-actions-local button+button').click()")
   await check('工作工具',"studio.open('models')")
   await check('运行中心',"by('task-list').click()")
   await check('对话目录','navigation.directory()')

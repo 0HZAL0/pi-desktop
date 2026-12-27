@@ -58,7 +58,11 @@ smoke.check=async win=>{
     await wait("by('prediction-model-settings').querySelector('[data-model=alternate]').ariaPressed==='true'")
     await js('modal.close()')
     for(const mode of [0,1,2]){
-      if(mode)await js('openChat(null,'+mode+',info.root)')
+      if(mode){
+        await js('openChat(null,'+mode+',info.root)')
+        assert.equal(await js("call('predictionPreference')"),null)
+        await js("preferencesUI.save(chat.mode,{prediction:{provider:'fixture',id:'alternate'}})")
+      }
       await send('检查页面布局'+mode)
       await wait(visible)
       assert.deepEqual(warmBefore,Array.from({length:mode+1},(_,i)=>i))

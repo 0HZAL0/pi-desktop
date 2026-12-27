@@ -11,7 +11,7 @@ if(!process.versions.electron){
     const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--smoke','--disable-background-timer-throttling','--disable-renderer-backgrounding',work,phase],{windowsHide:true,stdio:'inherit',timeout:60000})
     if(result.status!==0)throw Error(phase+' failed '+(result.error||result.status))
   }
-  console.log('PASS five independent launches, v1.6 to v2.0, local two-profile round trip')
+  console.log('PASS five independent launches, v1.6.0 to v'+(source?require('../package.json').version:'2.0.0')+', local two-profile round trip')
   return
 }
 const {app,safeStorage}=require('electron')
@@ -21,7 +21,7 @@ const legacy=phase==='legacy',peer=['peer','verify'].includes(phase)
 const target=path.join(work,peer?'B':'A'),share=path.join(work,'share')
 const desktop=source&&!legacy?path.resolve(__dirname,'../desktop'):path.resolve('dist',legacy?'v1.6.0':'preflight-build/x64','win-unpacked/resources/app/desktop')
 const release=JSON.parse(fs.readFileSync(path.join(desktop,'../package.json'))).version
-assert.equal(release,legacy?'1.6.0':'2.0.0')
+assert.equal(release,legacy?'1.6.0':source?require('../package.json').version:'2.0.0')
 fs.mkdirSync(target,{recursive:true})
 const set=app.setPath.bind(app)
 app.setPath=(key,v)=>set(key,key==='userData'?target:v)

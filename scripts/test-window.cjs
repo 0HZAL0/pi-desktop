@@ -234,7 +234,7 @@ smoke.check=async win=>{
     await sleep(350)
     assert.equal(requests.length,2)
     assert.ok((requests[1].max_tokens??requests[1].max_completion_tokens)<=32768)
-    await act("by('context-ring').click();by('context-card').querySelector('button').click();$('.compact-dialog .primary').click()")
+    await act("by('context-ring').click();by('context-card').querySelector('.compact-actions-local button').click()")
     await wait('!insights.working')
     await sleep(450)
     console.log('SUMMARY',requests.length,await js("by('notice').innerText+' '+by('context-ring').ariaLabel"))

@@ -30,7 +30,7 @@ smoke.check=async win=>{
     for(let i=0;i<180;i++){if(await js(test))return;await delay(60)}
     throw Error('等待超时 '+test)
   }
-  const close=async()=>{await js("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");await delay(230)}
+  const close=async()=>{await js("document.querySelectorAll('dialog[open],.attachment-preview[open]').forEach(d=>d.close())");await delay(230)}
   const click=text=>js("[...document.querySelectorAll('.att-panel[open] button')].findLast(t=>t.textContent==="+JSON.stringify(text)+").click()")
   const shot=async name=>{
     await delay(320)
@@ -91,22 +91,16 @@ smoke.check=async win=>{
     assert.ok(await js("files.length===6&&input.value.includes('预算')"))
     console.log('PASS paste, drafts, mode isolation, project permission denial')
     await js("chooseModel(models.find(m=>m.id==='coding'))")
-    await js('submit()')
-    assert.ok(await js("files.length===6&&!busy&&by('notice').textContent.includes('不支持图片')"))
+    assert.ok(await js("model.id==='fixture'&&files.length===6&&!busy&&by('notice').textContent.includes('不支持原图')"))
     assert.equal(smoke.lastRequest(),undefined)
     await js("chooseModel(models.find(m=>m.id==='fixture'))")
     await js("$('.att-options').click()")
+    await wait("!!$('.attachment-preview[open]')")
     await click('识别文字')
     await wait("!!$('.att-panel[open] textarea')||!!$('.att-panel[open] .att-error').textContent")
     assert.match(await js("$('.att-panel[open] textarea')?.value||$('.att-panel[open] .att-error').textContent"),/2026/)
     await close()
     console.log('PASS unsupported vision blocked before dispatch, Windows OCR')
-    for(const [i,buttonName] of [[0,'第 2 页'],[1,'sheet2']]){
-      await js("attachmentUI.preview(files["+i+"])")
-      await js("document.querySelectorAll('.att-panel[open] .att-sections input')[1].click()")
-      await click('应用选择');await delay(220)
-    }
-    assert.ok(await js("files[0].body.includes('Page A')&&!files[0].body.includes('Page B')&&!files[1].body.includes('未选择')"))
     for(const dark of [false,true]){
       const prefix=dark?'dark-':'light-'
       await js('theme('+dark+')')
@@ -146,6 +140,14 @@ smoke.check=async win=>{
       await shot(prefix+'folder');await close()
       console.log('PASS theme, five sizes, keyboard, previews, recent, folder exclusions',prefix,scale)
     }
+    for(const [i,buttonName] of [[0,'第 2 页'],[1,'sheet2']]){
+      await js("attachmentUI.preview(files["+i+"])")
+      await js("document.querySelectorAll('.att-panel[open] .att-sections input')[1].click()")
+      await click('应用选择');await wait('!!files['+i+'].private&&!files['+i+'].pending')
+    }
+    assert.ok(await js("files[0].body.includes('Page A')&&!files[0].body.includes('Page B')&&!files[1].body.includes('未选择')"))
+    const references=await js("files.filter(f=>!f.image).map(f=>f.path)")
+    assert.ok(references.every(p=>p.startsWith('pi-attachment:/')))
     assert.equal(smoke.lastRequest(),undefined)
     let first,hold=false,held
     smoke.onRequest=(r,res)=>{
@@ -154,7 +156,7 @@ smoke.check=async win=>{
         return
       }
       first=r
-      const tool_calls=[{index:0,id:'read-doc',type:'function',function:{name:'read_attachment',arguments:JSON.stringify({path:paths[0]})}}]
+      const tool_calls=[{index:0,id:'read-doc',type:'function',function:{name:'read_attachment',arguments:JSON.stringify({path:references[0]})}}]
       res.writeHead(200,{'content-type':'text/event-stream'})
       for(const [delta,finish_reason] of [[{role:'assistant',tool_calls},null],[{},'tool_calls']])
         res.write('data: '+JSON.stringify({id:'x',model:'fixture',object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason}],
@@ -190,7 +192,7 @@ smoke.check=async win=>{
     assert.ok(!first.tools.some(t=>t.function.name==='read'))
     const content=first.messages.at(-1).content
     const [prompt,note]=content.find(p=>p.type==='text').text.split('\n\n')
-    assert.equal(prompt,'请对照附件，汇总本季度的预算。 '+paths.map(p=>/\s/.test(p)?'@"'+p+'"':'@'+p).join(' '))
+    assert.equal(prompt,'请对照附件，汇总本季度的预算。 '+references.map(p=>/\s/.test(p)?'@"'+p+'"':'@'+p).join(' '))
     assert.match(note,/^\[Image: original 3000x600, displayed at /)
     assert.match(JSON.stringify(content),/data:image\/png;base64,/)
     assert.doesNotMatch(JSON.stringify(first),/Page A|Page B|研发预算|未选择的部门|Word 正文|演示文稿|const total|DO NOT SEND/)
@@ -198,7 +200,7 @@ smoke.check=async win=>{
     assert.equal(tool.role,'tool')
     assert.match(JSON.stringify(tool),/Page A/)
     assert.doesNotMatch(JSON.stringify(tool),/Page B|未选择的部门|DO NOT SEND/)
-    console.log('PASS local paths and image on first request, selected PDF page only after read_attachment')
+    console.log('PASS local snapshots and image on first request, selected PDF page only after read_attachment')
     await js("(()=>{const dt=new DataTransfer();dt.setData('text/plain','x'.repeat(350000));input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt}))})()")
     await wait("files[0]?.editable&&!files[0].pending")
     assert.ok(await js("attachmentUI.estimate(input.value).attachments<200"))
@@ -224,10 +226,13 @@ smoke.check=async win=>{
     })()`))
     await click('保存并检索')
     await wait("!!$('dialog[open][aria-label=从知识库引用] pre')")
-    await js("$('.att-panel[open] .att-body button').click()")
+    await js("$('dialog[open][aria-label=从知识库引用] pre').previousElementSibling.click()")
     await click('引用所选片段')
     await wait("files[0]?.body?.includes('retry body')")
-    assert.ok(await js("!files[0].body.includes('未选择')"))
+    assert.ok(await js("!files[0].body.includes('未选择')&&files[0].citations.length===1"))
+    await js("attachmentUI.manage()")
+    assert.equal(await js("!!document.querySelector('dialog[open] [aria-label=批量发送方式]')"),false)
+    await close()
     console.log('PASS explicit local knowledge transfer and selected excerpt')
     await js("files=[];input.value='';attachments();switchMode(2)")
     const pick=async (condition,code)=>{
@@ -246,8 +251,8 @@ smoke.check=async win=>{
     await wait("ready&&chat.folder==="+JSON.stringify(folder))
     assert.ok(await js("call('attachmentProject',{id:chat.id,op:'view',name:'../外部.js'}).then(()=>false,()=>true)"))
     assert.ok(await js("call('attachmentProject',{id:chat.id,op:'shell',name:'x.js'}).then(()=>false,()=>true)"))
-    await js("input.dispatchEvent(new KeyboardEvent('keydown',{key:'#',cancelable:true}))")
-    await wait("!!$('.att-panel[open] .att-body button')")
+    await js("input.focus();input.dispatchEvent(new KeyboardEvent('keydown',{key:'#',cancelable:true,bubbles:true}))")
+    await wait("$('.att-panel[open]')?.innerText.includes('方案.js')")
     await click('方案.js')
     await wait("!!$('.att-panel[open] input[type=number]')")
     await js("document.querySelectorAll('.att-panel[open] input[type=number]').forEach(n=>{n.value=2;n.dispatchEvent(new Event('input'))})")
@@ -271,11 +276,13 @@ smoke.check=async win=>{
     assert.equal(await js("files[1].size"),101*1024*1024)
     assert.ok(await js("attachmentSize(files)===0&&files.every(f=>f.body==='')"))
     await js("attachmentUI.manage()")
-    assert.equal(await js("$('.att-panel[open]').innerText.split('仅发送路径').length"),3)
+    assert.equal(await js("$('dialog.att-panel[open]').innerText.split('请确认是否发送本地路径').length"),3)
     await js("$('.att-panel[open] .att-grow').click()")
     await wait("!!$('.att-panel[open] pre')")
     assert.equal(await js("$('.att-panel[open] pre').textContent"),shortcut)
-    await close()
+    await click('允许仅发送路径')
+    await js("attachmentUI.preview(files[1])")
+    await click('允许仅发送路径')
     await js("submit()")
     await wait("!busy&&article.innerText.includes('Hello Pi')")
     const request=smoke.lastRequest(),last=request.messages.at(-1).content
@@ -303,7 +310,8 @@ smoke.check=async win=>{
       await wc.debugger.sendCommand('DOM.setFileInputFiles',{backendNodeId:params.backendNodeId,files:paths.slice(0,2)})
     }finally{wc.debugger.detach()}
     await wait("files.length===2&&files.every(t=>!t.pending&&!t.error)")
-    assert.deepEqual(await js("files.map(f=>f.path)"),paths.slice(0,2))
+    assert.deepEqual(await js("files.map(f=>window.pi.filePath(f.file))"),paths.slice(0,2))
+    assert.ok(await js("files.every(f=>f.path.startsWith('pi-attachment:/'))"))
     console.log('PASS native multi-select request intercepted with two temporary files')
     await js("by('add').click();by('attachment-project').click()")
     await wait("!!$('.att-panel[open] .att-body button')")
@@ -360,7 +368,7 @@ smoke.check=async win=>{
     await click('识别本页')
     await wait("$('.att-panel[open] pre')?.textContent.includes('2026')")
     await click('应用选择')
-    assert.ok(await js("files[0].body.includes('2026')"))
+    await wait("files[0]?.body?.includes('2026')")
     console.log('PASS raster-only PDF requires explicit OCR and selection')
     const sample=JSON.stringify(pdf())
     for(let i=0;i<3;i++)assert.ok(await js("Promise.all([0,1,2].map(i=>call('attachmentParse',{name:'sample.pdf',bytes:new TextEncoder().encode("+sample+")}))).then(all=>all.every(r=>r.rows.length===2))"))
