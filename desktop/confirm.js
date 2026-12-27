@@ -11,6 +11,8 @@ function ask(kind,detail,plan={}){
   dialog.setAttribute('aria-describedby','confirm-warning confirm-path')
   document.body.append(dialog)
   const [symbol,title,warning,detailIcon,label,action,tone]={
+    removeAssistant:['trash-2','移入助手回收站？','默认保留历史会话。转交只影响后续回复，恢复助手不会撤回转交。资料库和工具授权不会转移。','message-square','关联会话与分支','继续','danger'],
+    recycleAssistantChats:['trash-2','同时移入会话回收站？','关联会话和分支会按回收站保留期限清理。清理前可一并恢复。','message-square','即将移入','确认移入','danger'],
     copyAssistant:['copy','复制助手？','复制当前配置。共享库会同步内容变化，独立副本只复制已有文档。模式级资料仍按原设置生效。','copy','原助手','创建副本'],
     discardTool:['pencil','放弃未保存的编辑？','返回可继续编辑当前内容。','file','当前页面','放弃修改','danger'],
     discardFile:['file-pen','放弃未保存的修改？','文件会保留磁盘上的版本。','file','文件','放弃修改','danger'],

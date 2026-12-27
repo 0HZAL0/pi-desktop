@@ -2250,7 +2250,12 @@ function render(messages,follow=true,completed=null,running=null){
         const reuse=completed&&m===messages.at(-1)&&text===stream
         const n=reuse?completed:el('div','answer')
         n.dataset.messageKey=messageIdentity.key(m)
-        if(final)n.authored=text
+        if(final){
+          n.authored=text
+          const author=chat?.assistantHistory?.find(a=>m.timestamp<=a.until)
+          if(author)n.dataset.originalAuthor=author.name
+          else delete n.dataset.originalAuthor
+        }
         if(!reuse)markdown(n,text)
         const choices=overrides.get(n.dataset.messageKey)||overrides.get(m.liveId)
         if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{

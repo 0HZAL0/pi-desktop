@@ -132,7 +132,7 @@ function packageRows(items,kind){
     return {name:clean.name,avatar:clean.avatar,text:clean.text,description:clean.description||''}
   })
 }
-function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo}){
+function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo,guardSessions,forgetSession}){
   function assistant(id){
     const a=find(library,id)
     if(!a||a.deleted)throw Error('未找到助手')
@@ -140,7 +140,46 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo})
   }
   return {
     assistant,
-    restoreAssistant({id,revision,name}){
+    assistantRemovalPlan(id){
+      const a=assistant(id)
+      const ids=(library.chats||[]).filter(c=>!c.mode&&c.assistantId===a.id).map(c=>c.id)
+      return {ids,revision:a.revision}
+    },
+    async removeAssistantSessions({id,revision,ids,action,target,targetRevision}){
+      if(!['transfer','trash'].includes(action)||!Array.isArray(ids)||!ids.length)throw Error('请选择关联会话处理方式')
+      await guardSessions(ids)
+      const source=assistant(id)
+      const chats=library.chats.filter(c=>!c.mode&&c.assistantId===id)
+      if(source.revision!==revision||JSON.stringify(chats.map(c=>c.id))!==JSON.stringify(ids))throw Error('助手或会话已变化，请重新确认')
+      const draft={...library}
+      edit(draft,()=>{},source,true)
+      const deleted=find(draft,id)
+      if(action==='transfer'){
+        if(target!==''&&(target===id||assistant(target).revision!==targetRevision))throw Error('接收助手已变化，请重新确认')
+        for(const key of ['cuSessions','cuPoints'])if(library[key]){
+          draft[key]={...library[key]}
+          for(const chatId of ids)delete draft[key][chatId]
+        }
+        draft.chats=library.chats.map(c=>chats.includes(c)?{...c,assistantId:target,assistantPrompt:undefined,
+          sessionPermission:undefined,knowledgeOverride:undefined,
+          assistantHistory:[...(c.assistantHistory||[]),{id,name:source.name,until:deleted.deletedAt}]}:c)
+      }else{
+        draft.chats=library.chats.filter(c=>!chats.includes(c))
+        draft.trash=[...chats.map(c=>({id:randomUUID(),kind:'chat',mode:0,folder:c.folder,chats:[c],
+          assistantRemoval:deleted.revision,deletedAt:deleted.deletedAt})),...(library.trash||[])]
+      }
+      const before={...library}
+      Object.assign(library,draft)
+      try{save()}catch(error){
+        for(const k of Object.keys(draft))if(!Object.hasOwn(before,k))delete library[k]
+        Object.assign(library,before)
+        throw error
+      }
+      if(action==='trash')for(const key of ids)forgetSession(key)
+      changed()
+      return id
+    },
+    restoreAssistant({id,revision,name,withSessions=false,expected}){
       const old=find(library,id),before=library.assistants
       if(!old?.deleted||old.revision!==revision)throw Error('助手已在其他窗口更改，请刷新后再试')
       const restored={...old,name:name??old.name,revision:randomUUID()}
@@ -150,7 +189,17 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo})
       delete restored.deleted
       delete restored.deletedAt
       library.assistants=before.map(a=>a===old?restored:a)
-      try{save()}catch(e){library.assistants=before;throw e}
+      const {chats,trash}=library
+      try{
+        if(withSessions){
+          const items=trash.filter(t=>t.assistantRemoval===revision&&t.kind==='chat'&&t.chats.every(c=>!c.mode&&c.assistantId===id))
+          const restoredChats=items.flatMap(t=>t.chats)
+          if(!items.length||expected!==items.length||new Set([...chats,...restoredChats].map(c=>c.id)).size!==chats.length+restoredChats.length)throw Error('关联会话已变化，请刷新后重试')
+          library.chats=[...restoredChats,...chats]
+          library.trash=trash.filter(t=>!items.includes(t))
+        }
+        save()
+      }catch(e){library.assistants=before;if(withSessions)Object.assign(library,{chats,trash});throw e}
       changed()
       return restored.id
     },

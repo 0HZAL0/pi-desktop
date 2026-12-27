@@ -289,7 +289,7 @@ async function assistantEditor(entry,defaults,managing=false){
   const save=button(null,a.id||defaults?'保存':managing?'创建':'创建并使用',()=>persist(()=>d.close()))
   save.className='primary';save.id='assistant-save'
   let result
-  async function persist(exit,remove=false){
+  async function persist(exit,remove=false,operation=null){
     if(panel.inert)return
     if(!remove&&!local.hidden&&localValue!==undefined&&!localText.hidden&&!localValue.trim()){
       status.textContent='请输入当前会话的提示词，或选择不使用。'
@@ -303,7 +303,7 @@ async function assistantEditor(entry,defaults,managing=false){
         await call('saveSystemPrompts',{entries,original:defaults.entries})
       }else{
         const updateLocal=!remove&&!local.hidden&&initialLocal!==localValue
-        const id=await call('saveAssistant',{entry:a,remove,override:updateLocal?{id:chat.id,text:localValue}:undefined})
+        const id=operation?await call('removeAssistantSessions',operation):await call('saveAssistant',{entry:a,remove,override:updateLocal?{id:chat.id,text:localValue}:undefined})
         if(remove)result={removed:id}
         else if(!a.id)result={use:{...a,id}}
         else if(updateLocal)chat.assistantPrompt=localValue
@@ -334,8 +334,29 @@ async function assistantEditor(entry,defaults,managing=false){
       }catch(e){status.textContent=providerError(e)}
     })
     download.ariaLabel=download.dataset.tip='导出助手 JSON（包含提示词）'
-    const remove=button('trash-2','',()=>confirmAction(remove,'delete','移入助手回收站',()=>persist(()=>d.close(),true)))
-    remove.ariaLabel=remove.dataset.tip='删除助手，保留历史会话'
+    const remove=button('trash-2','',async()=>{
+      try{
+        const plan=await call('assistantRemovalPlan',a.id)
+        if(!d.open)return
+        if(plan.revision!==a.revision)throw Error('助手已变化，请重新打开')
+        const count=plan.ids.length,detail=a.name+' · '+count+' 条'
+        const field=el('select','')
+        field.ariaLabel='关联会话处理方式'
+        field.add(new Option('保留原归属，沿用原角色','keep'))
+        const targets=[{id:'',name:'默认助手'},...info.assistants.filter(t=>!t.deleted&&t.id!==a.id)]
+        if(count){
+          for(const t of targets)field.add(new Option('转交给 '+t.name,'to:'+t.id))
+          field.add(new Option('同时将 '+count+' 条会话和分支移入回收站','trash'))
+        }
+        if(!await ask('removeAssistant',detail,{field:count?field:null})||!d.open)return
+        if(field.value==='keep')return persist(()=>d.close(),true)
+        const trash=field.value==='trash'
+        if(trash&&(!await ask('recycleAssistantChats',detail)||!d.open))return
+        const target=targets.find(t=>'to:'+t.id===field.value)
+        await persist(()=>d.close(),true,{...plan,id:a.id,action:trash?'trash':'transfer',target:target?.id,targetRevision:target?.revision})
+      }catch(e){status.textContent=providerError(e)}
+    })
+    remove.ariaLabel=remove.dataset.tip='删除助手'
     extra.append(copy,download,remove)
     call('dependencies',{assistant:a.id}).then(({tasks,notes,tools})=>{
       if(tasks.length){
@@ -458,6 +479,8 @@ function manageAssistants(back){
         const restore=button('rotate-ccw','恢复',()=>change(()=>call('restoreAssistant',{id:a.id,revision:a.revision,name:name.value})))
         restore.ariaLabel='恢复助手 '+a.name
         panel.append(studio.row(assistantAvatar(a),name,restore))
+        if(a.recoverable)panel.append(button('rotate-ccw','一并恢复助手和 '+a.recoverable+' 条会话',()=>change(()=>
+          call('restoreAssistant',{id:a.id,revision:a.revision,name:name.value,withSessions:true,expected:a.recoverable}))))
       }
     }
   }

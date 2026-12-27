@@ -184,7 +184,7 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     const first=number(timing.first)??number(m.timeToFirstTokenMs)
     const metrics={legacy,liveId:timing.liveId,...counts,model,provider,first,duration,cost,currency:price?.currency||'USD',
       summaryMs:number(timing.summaryMs),speed:first!=null&&duration>first&&counts.output!=null?counts.output*1000/(duration-first):null,
-      mode:c.mode??0,assistant:c.assistantId||'',kind,
+      mode:c.mode??0,assistant:c.assistantHistory?.find(a=>t<=a.until)?.id||c.assistantId||'',kind,
       project:c.folder===root?'':createHash('sha256').update(identity(c.folder)).digest('hex'),
       outcome:m.stopReason==='aborted'?'中止':m.stopReason==='error'||m.errorMessage||m.isError?'失败':'成功'}
     if(typeof timing.effort==='string')metrics.effort=timing.effort

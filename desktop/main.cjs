@@ -468,7 +468,7 @@ function createRuntime(win,initialId,deliver){
   }
   function info(){
     const chats=library.chats.filter(inMode)
-    const profiles=(library.assistants||[]).map(({id,name,avatar,deleted,pinned,group,revision})=>({id,name,avatar,deleted,pinned,group,revision}))
+    const profiles=(library.assistants||[]).map(({id,name,avatar,deleted,pinned,group,revision})=>({id,name,avatar,deleted,pinned,group,revision,recoverable:deleted?(library.trash||[]).filter(t=>t.assistantRemoval===revision).length:0}))
     const {folders,projectMeta}=projects()
     return {preferences:settingsSnapshot(),sourceTrial:!!sourceTrial,continuity:!sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1',portable:!!portable,prices:catalog.rates(),projectIdentity:current?.folder&&portable?portable.identity(current.folder):current?.folder,permission:mode()===2?edits.policy(current):'read',fullScope:current?.sessionPermission?.crossDirectory===true,insights:effectivePrefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,chats,chatGroups:library.chatGroups?.[mode()]||[],
@@ -1930,6 +1930,12 @@ function createRuntime(win,initialId,deliver){
       return file
     },
     ...assistants.actions({library,save,mode,findChat,changeChat,modelInfo,
+      async guardSessions(ids){
+        await preventDraftLoss(ids)
+        if(ids.some(id=>journal.any(journal.saved(id))||[...windows.values()].some(r=>r.writing(id)||r.uses({kind:'chat',key:id}))))
+          throw Error('请先退出关联会话并处理排队中的消息')
+      },
+      forgetSession(id){for(const w of windows.keys())require('./browser/host.cjs').forget(w,id)},
       pick:kind=>pick(win,kind,{start:app.getPath('downloads')}),
       changed:()=>broadcast({type:'assistants-changed'},win)}),
     sessionSampling({id,values,original}){
@@ -2611,7 +2617,7 @@ function createRuntime(win,initialId,deliver){
         }
       }
       const branch={id:randomUUID(),parentChat:id,parentEntry:operation?.entryId,usageRoot:entry.usageRoot||entry.parentChat||id,folder:entry.folder,mode:entry.mode,selectedModel:entry.selectedModel,
-        assistantId:entry.assistantId,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,sessionSampling:entry.sessionSampling,
+        assistantId:entry.assistantId,assistantHistory:entry.assistantHistory,assistantPrompt:entry.assistantPrompt,sessionEffort:entry.sessionEffort,sessionSampling:entry.sessionSampling,
         quickWindows:entry.quickWindows,sessionPermission:entry.sessionPermission,
         titleSource:entry.titleSource,title:branchTitle.slice(0,115)+(operation?.action==='restore-context'?' · 压缩前':' · 分支')}
       if(entry.fallbacks)branch.fallbacks={...entry.fallbacks}

@@ -967,3 +967,5 @@ dialog.chat-search[open][aria-labelledby=heading]{
 .action-row>span{padding-left:8px}
 .action-layout-menu svg{width:16px;height:16px}
 .action-layout-menu>button:last-child{margin-top:5px;border-top:1px solid var(--line);color:var(--soft)}
+
+.final-answer[data-original-author]::before{content:attr(data-original-author);display:block;font-size:12px;opacity:.7;margin-bottom:4px}

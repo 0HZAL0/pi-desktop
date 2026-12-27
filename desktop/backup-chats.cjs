@@ -306,6 +306,11 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
       if(c.knowledgeOverride)record.knowledgeOverride=Object.fromEntries(Object.entries(c.knowledgeOverride).filter(([id,v])=>uuid(id)&&typeof v==='boolean'))
       if(!c.mode&&c.sessionSampling)record.sessionSampling=require('./assistants.cjs').sampling(c.sessionSampling)
       if(typeof c.parentEntry==='string'&&c.parentEntry.length<=128)record.parentEntry=c.parentEntry
+      if(!c.mode&&Array.isArray(c.assistantHistory)){
+        record.assistantHistory=c.assistantHistory.filter(a=>uuid(a?.id)&&typeof a.name==='string'&&
+          a.name.length<=64&&Number.isSafeInteger(a.until)&&a.until>0&&a.until<=Date.now())
+          .map(({id,name,until})=>({id,name,until})).sort((a,b)=>a.until-b.until)
+      }
       if(!c.mode&&uuid(c.assistantId)){
         record.assistantId=c.assistantId
         if(restore&&typeof c.assistantPrompt==='string')record.assistantPrompt=c.assistantPrompt

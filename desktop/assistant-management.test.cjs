@@ -134,3 +134,48 @@ test('助手副本区分不关联、共享和独立资料，写入失败回滚',
   assert.throws(()=>api.copyAssistant({entry:{...entry,revision:'stale'}}),/重新打开/)
   assert.deepEqual(library,before)
 })
+
+test('助手转交保留分支与原角色记录，不移交覆盖提示词，恢复助手不逆转',async()=>{
+  const library={chats:[],trash:[]},noop=()=>{}
+  const id=edit(library,noop,{name:'甲'}),target=edit(library,noop,{name:'乙'})
+  const api=actions({library,save:noop,changed:noop,guardSessions:noop,forgetSession:noop})
+  library.chats.push({id:'one',assistantId:id,mode:0,assistantPrompt:'仅限甲'})
+  const stale=api.assistantRemovalPlan(id)
+  library.chats.push({id:'two',assistantId:id,mode:0,parentChat:'one'})
+  library.cuSessions={one:true,two:true,other:true}
+  library.cuPoints={one:[1],other:[2]}
+  const args={id,action:'transfer',target,targetRevision:api.assistant(target).revision}
+  await assert.rejects(api.removeAssistantSessions({...stale,...args}),/重新确认/)
+  await api.removeAssistantSessions({...api.assistantRemovalPlan(id),...args})
+  assert.deepEqual(library.cuSessions,{other:true})
+  assert.deepEqual(library.cuPoints,{other:[2]})
+  assert.equal(library.chats[1].parentChat,'one')
+  assert.equal(library.chats[0].assistantPrompt,undefined)
+  assert.equal(library.chats[0].assistantHistory[0].name,'甲')
+  api.restoreAssistant({id,revision:library.assistants[0].revision})
+  assert.ok(library.chats.every(c=>c.assistantId===target))
+})
+test('助手与关联会话回收及恢复按删除批次隔离，保存失败回滚',async()=>{
+  const library={chats:[],trash:[{id:'other'}]},noop=()=>{}
+  const id=edit(library,noop,{name:'甲'})
+  library.chats.push({id:'one',assistantId:id,mode:0},{id:'two',assistantId:id,mode:0},{id:'three',mode:2})
+  let fail=true
+  const api=actions({library,save(){if(fail)throw Error('写入失败')},changed:noop,guardSessions:noop,forgetSession:noop})
+  const plan={...api.assistantRemovalPlan(id),id,action:'trash'},before=structuredClone(library)
+  await assert.rejects(api.removeAssistantSessions(plan),/写入失败/)
+  assert.deepEqual(library,before)
+  fail=false
+  await api.removeAssistantSessions(plan)
+  assert.equal(library.trash.length,3)
+  assert.equal(library.chats.length,1)
+  const restore={id,revision:library.assistants[0].revision,withSessions:true,expected:2}
+  assert.throws(()=>api.restoreAssistant({...restore,expected:1}),/已变化/)
+  fail=true
+  assert.throws(()=>api.restoreAssistant(restore),/写入失败/)
+  assert.equal(library.chats.length,1)
+  assert.ok(library.assistants[0].deleted)
+  fail=false
+  api.restoreAssistant(restore)
+  assert.equal(library.chats.length,3)
+  assert.deepEqual(library.trash,[{id:'other'}])
+})
