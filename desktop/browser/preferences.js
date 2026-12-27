@@ -1,8 +1,8 @@
 // App settings are available before the first browser tab is created.
-async function manageBrowserSettings(fromTools=false){
+async function manageBrowserSettings(fromTools=false,identityMode=chat?.mode){
   const direct=fromTools===true
   const titles={权限:'站点与自定义权限',身份:'身份与网站数据',偏好:'网页任务',录像:'录像与存储',浏览与下载:'浏览与下载'}
-  const call=(op,extra={})=>window.pi.call('browser',{op,...extra})
+  const call=(op,extra={})=>window.pi.call('browser',{op,identityMode,...extra})
   let revision=0
   async function open(key='',direction=0){
     const token=++revision,previous=by('list').firstElementChild
@@ -121,8 +121,8 @@ async function manageBrowserSettings(fromTools=false){
     if(key==='身份'){
       const g=group('浏览器身份'),name=input(g,'新身份名称')
       const choices=[['shared','共享默认身份'],['isolated','会话独立身份']]
-      select(g,'本模式新标签',choices,s.modeIdentity,value=>call('set-identity',{key:'mode',value}))
-      select(g,'本会话新标签',[['inherit','跟随模式'],...choices,...identities],s.chatIdentity,value=>call('set-identity',{key:'chat',value}))
+      select(g,(modes[identityMode]?.[0]||'本模式')+'新标签',choices,s.modeIdentity,value=>call('set-identity',{key:'mode',value}))
+      if(identityMode===chat?.mode)select(g,'本会话新标签',[['inherit','跟随模式'],...choices,...identities],s.chatIdentity,value=>call('set-identity',{key:'chat',value}))
       add(g,'small','只影响之后新开的标签。临时标签不随启动恢复，手动浏览不会授权模型。')
       action(g,'创建',async()=>{await manage('add',{name:name.value});await open(key)})
       action(g,'临时浏览',()=>{modal.close();return call('new',{persistent:false})})

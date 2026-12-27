@@ -464,7 +464,11 @@ function host(win){
     }
     if(a.op==='consent'&&a.scope==='deny')return policy.answer(a.ref,'deny')
     if(spaces.current&&ctx.owner&&ctx.owner!==spaces.current&&!['claim','recover-safe','center','bounds','hide','state','frame','preferences','set-identity'].includes(a.op))throw Error('请先取消固定工作面板，再操作当前会话的标签')
-    if(a.op==='set-identity')return spaces.configure(ctx.owner,mode,a.key,a.value)
+    const identityMode=a.identityMode??mode
+    if(a.op==='set-identity'){
+      if(a.key==='chat'&&identityMode!==mode)throw Error('只能调整当前模式的会话身份')
+      return spaces.configure(ctx.owner,identityMode,a.key,a.value)
+    }
     const t=tabs.get(a.id||selected)
     if(t&&!spaces.belongs(t)&&!['center','claim','recover-safe','preferences'].includes(a.op))throw Error('标签不属于当前会话')
     if(a.fromChat&&(!t||!owner||t.owner!==owner))throw Error('该网页已经离开当前对话')
@@ -486,7 +490,7 @@ function host(win){
     if(a.op==='dialog-answer'&&t?.dialog)return t.answer(a,true)
     if(a.op==='preferences'){
       const {jobs:stored,...settings}=policy.data
-      return {current:t&&!t.view.webContents.isDestroyed()?{profile:t.profile,url:safe(t.view.webContents.getURL())}:undefined,settings:{...settings,...spaces.preference(ctx.owner,mode),enabled,sound,preset:settings.preset||(Object.keys(settings.defaults).length?'custom':'ask'),jobs:stored.filter(j=>j.owner===owner).map(({sealed,...x})=>({...x,available:!!sealed}))},types:policy.types,
+      return {current:t&&!t.view.webContents.isDestroyed()?{profile:t.profile,url:safe(t.view.webContents.getURL())}:undefined,settings:{...settings,...spaces.preference(ctx.owner,identityMode),enabled,sound,preset:settings.preset||(Object.keys(settings.defaults).length?'custom':'ask'),jobs:stored.filter(j=>j.owner===owner).map(({sealed,...x})=>({...x,available:!!sealed}))},types:policy.types,
         models:ctx.models,tasks:owner?jobs.list(owner):[],restore:spaces.remaining().length}
     }
     if(a.op==='retry-download'&&owner)return files.run({action:'download_retry',ref:a.ref},{owner,valid:()=>true})

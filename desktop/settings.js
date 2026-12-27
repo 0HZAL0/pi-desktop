@@ -289,7 +289,7 @@ window.preferencesUI=(()=>{
         break
       case 'extensions':
         jump('puzzle','插件市场','安装、更新与管理插件',pluginStore.open)
-        launch('mcp','blocks','MCP');launch('skills','sparkles','Skills');break
+        launch('mcp','blocks','MCP','管理当前打开的'+modes[chat.mode][0]+'会话');launch('skills','sparkles','Skills','管理当前打开的'+modes[chat.mode][0]+'会话');break
       case 'tasks':
         launch('tasks','workflow','工作流与定时任务')
         jump('list-checks','运行中心','后台任务与等待授权',navigation.tasks,true)
@@ -352,7 +352,7 @@ window.preferencesUI=(()=>{
         break
       case 'web':
         choice('link',['browser',['system','系统浏览器'],'ask'],'Ctrl + 单击临时反转打开方式。','external-link')
-        jump('globe','内置浏览器','身份与网页任务的独立授权',manageBrowserSettings)
+        jump('globe','内置浏览器','身份与网页任务的独立授权',()=>manageBrowserSettings(false,scope))
         launch('web','search','联网搜索');break
       case 'tools':
         launch('mcp','blocks','MCP');launch('skills','sparkles','Skills')
