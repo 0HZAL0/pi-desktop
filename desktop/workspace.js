@@ -491,7 +491,15 @@ async function filePage(node,owner,name){
      const a=code.value.indexOf(q.value,code.selectionEnd),i=a<0?code.value.indexOf(q.value):a
      if(i>=0){code.focus();code.setSelectionRange(i,i+q.value.length)}
    }
-   node.replaceChildren(box('work-line',button('arrow-left',file,()=>browse('').catch(fail)),action('copy','复制',()=>call('copy',code.value))),q,code)
+   const header=box('work-line',button('arrow-left',file,()=>browse('').catch(fail)),action('copy','复制',()=>call('copy',code.value)))
+   if(text!=null&&chat.mode===2&&owner===chat.id&&info.permission!=='read')header.append(action('pencil','编辑文件',async()=>{
+     if(owner!==chat.id)return
+     try{
+       const latest=await api('view',{name:file})
+       if(owner===chat.id&&latest!=null)singleFile.open(latest,'',file)
+     }catch(e){fail(e)}
+   }))
+   node.replaceChildren(header,q,code)
  }
  return name?show(name):browse('')
 }
@@ -633,7 +641,17 @@ function previewTab(key,title,glyph,render,draft=false,widthKind){
    await window.piShowLocalTool?.()
    if(chat.id!==owner)return
    const current=[...tabPages].find(([,p])=>p.kind==='attachment'&&p.previewKey===key&&p.owner===owner&&!p.closed)
-   if(current)return openWeb('show',{id:current[0]})
+   if(current){
+     const [id,page]=current
+     await openWeb('show',{id})
+     if(widthKind!=='single-file'||!page.singleFile||owner!==chat.id||page.closed)return
+     if(page.dirty()&&!await ask('discardSingleFile',page.title))return
+     if(owner!==chat.id||page.closed||tabPages.get(id)!==page)return
+     page.node.replaceChildren()
+     page.title=title
+     render(page);updateTabs()
+     return
+   }
    const id=await openWeb('new',{persistent:true,previewOwner:owner})
    if(!id||chat.id!==owner||activeOwner!==owner)return
    if(draft&&!files.includes(key)){await openWeb('close',{id});return}
@@ -694,8 +712,8 @@ function url(value,background=false){
 function guardClose(id){
  const page=pagesByOwner.get(web.space)?.get(id)
  if(!page?.dirty?.())return false
- if(page.owner!==chat.id)note('请返回原会话，应用或放弃附件修改')
- else ask(page.media?'discardMediaPreview':'discardAttachmentPreview',page.title).then(ok=>{if(ok)page.close()}).catch(fail)
+ if(page.owner!==chat.id)note('请返回原会话处理未保存的修改')
+ else ask(page.singleFile?'discardSingleFile':page.sheet?'discardTablePreview':page.media?'discardMediaPreview':'discardAttachmentPreview',page.title).then(ok=>{if(ok)page.close()}).catch(fail)
  return true
 }
 const pin=action('pin','固定工作面板',()=>{

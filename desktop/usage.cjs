@@ -187,6 +187,8 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       mode:c.mode??0,assistant:c.assistantId||'',kind,
       project:c.folder===root?'':createHash('sha256').update(identity(c.folder)).digest('hex'),
       outcome:m.stopReason==='aborted'?'中止':m.stopReason==='error'||m.errorMessage||m.isError?'失败':'成功'}
+    if(typeof timing.effort==='string')metrics.effort=timing.effort
+    if(Number.isSafeInteger(timing.retries))metrics.retries=timing.retries
     if(cost==null)metrics.costReason=!manual&&!pricing.lookup(model)?'unpriced':'incomplete'
     if(operation){
       metrics.operationId=timing.operationId

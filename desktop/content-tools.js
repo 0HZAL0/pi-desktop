@@ -29,6 +29,36 @@ const contentTools=(()=>{
     }))
     d.append(bar);d.showModal()
   }
+  function choices(pre,part=''){
+    const {text,language}=block(pre)
+    const items={}
+    const action=(glyph,title,fn)=>{items[glyph]=[glyph,title,fn]}
+    const fence=String.fromCharCode(96).repeat(Math.max(3,...(text.match(/\x60+/g)||[]).map(s=>s.length+1)))
+    if(part)action('copy','复制选区',()=>copy(part))
+    action('file-code-2','复制 Markdown',()=>copy([fence+language,text,fence].join('\n')))
+    action('scroll-text','套用提示词模板',()=>slashMenu.library(chat.mode,part||text))
+    action('quote','引用到输入框',()=>quote(part||text))
+    action('messages-square','在侧边聊天中打开',()=>piWorkspace.side(part||text))
+    const nums=pre.closest('.code-body')
+    action('list-ordered','切换此块行号',()=>{
+      nums.dataset.numberOverride='true'
+      const hidden=nums.matches('.hide-numbers')||!nums.matches('.force-numbers')&&!features.enabled('lineNumbers')
+      nums.classList.toggle('force-numbers',hidden);nums.classList.toggle('hide-numbers',!hidden)
+    })
+    action('file-pen','编辑代码副本',()=>singleFile.open(text,language))
+    if(chat?.mode===2&&chat.folder!==info.root&&info.permission!=='read')action('folder-down','保存到项目',()=>singleFile.open(text,language,'',true))
+    action('download','下载代码',()=>download([{text,language}]))
+    return items
+  }
+  function attach(pre,anchor){
+    const items=choices(pre)
+    for(const [id,entry] of Object.entries(items))entry[2]=()=>{
+      const s=window.getSelection()
+      const part=s&&pre.contains(s.anchorNode)&&pre.contains(s.focusNode)?s.toString():''
+      choices(pre,part)[id][2]()
+    }
+    toolPins.attach('code',anchor,items)
+  }
   function code(pre){
     const b=button('ellipsis','',()=>{
       const {text,language}=block(pre),lines=text.split('\n'),d=insights.dialog('代码操作','code-options')
@@ -37,19 +67,12 @@ const contentTools=(()=>{
       function action(glyph,title,fn){
         d.append(button(glyph,title,()=>{d.close();fn()}))
       }
-      const fence=String.fromCharCode(96).repeat(Math.max(3,...(text.match(/\x60+/g)||[]).map(s=>s.length+1)))
-      if(part)action('copy','复制选区',()=>copy(part))
-      action('file-code-2','复制 Markdown',()=>copy([fence+language,text,fence].join('\n')))
-      action('scroll-text','套用提示词模板',()=>slashMenu.library(chat.mode,part||text))
-      action('quote','引用到输入框',()=>quote(part||text))
-      action('messages-square','在侧边聊天中打开',()=>piWorkspace.side(part||text))
-      const nums=pre.closest('.code-body')
-      action('list-ordered','切换此块行号',()=>{
-        nums.dataset.numberOverride='true'
-        const hidden=nums.matches('.hide-numbers')||!nums.matches('.force-numbers')&&!features.enabled('lineNumbers')
-        nums.classList.toggle('force-numbers',hidden);nums.classList.toggle('hide-numbers',!hidden)
-      })
-      action('download','下载代码',()=>download([{text,language}]))
+      for(const [id,[glyph,title,fn]] of Object.entries(choices(pre,part))){
+        const row=el('div','action-row')
+        row.append(button(glyph,title,()=>{d.close();fn()}))
+        if(id!=='copy')row.append(toolPins.configure('code',id))
+        d.append(row)
+      }
       if(pre.closest('.answer')?.querySelectorAll('.code-body pre').length>1)action('archive','批量下载 ZIP',()=>batch(pre))
       const range=el('div','code-range')
       const number=(label,value)=>Object.assign(el('input','pref-number'),{type:'number',ariaLabel:label,min:1,max:lines.length,value,required:true})
@@ -65,53 +88,29 @@ const contentTools=(()=>{
     b.onmousedown=e=>e.preventDefault()
     return b
   }
-  function table(t){
-    const rows=Array.from(t.rows,r=>Array.from(r.cells,c=>c.innerText||c.textContent))
-    if(!rows.length)return
-    const d=insights.dialog('表格副本','table-view'),q=el('input','pref-filter'),area=el('div','table-scroll')
-    const bar=el('footer',''),summary=el('small',''),history=[]
-    q.placeholder='搜索表格'
-    let sort=-1,asc=true
-    const filtered=()=>rows.slice(1).filter(r=>r.some(s=>s.toLowerCase().includes(q.value.toLowerCase())))
-    function draw(){
-      const table=el('table',''),headers=table.createTHead().insertRow(),body=table.createTBody()
-      rows[0].forEach((text,i)=>{
-        const cell=el('th','')
-        cell.append(button(sort===i?(asc?'arrow-up':'arrow-down'):'arrow-up-down',text,()=>{
-          asc=sort!==i||!asc;sort=i;draw()
-        }))
-        headers.append(cell)
-      })
-      const list=filtered()
-      if(sort>=0)list.sort((a,b)=>(asc?1:-1)*String(a[sort]).localeCompare(String(b[sort]),'zh-CN',{numeric:true}))
-      for(const r of list){
-        const tr=body.insertRow()
-        r.forEach((text,i)=>{
-          const c=tr.insertCell();c.textContent=text;c.contentEditable='plaintext-only'
-          c.onblur=()=>{if(c.textContent!==r[i]){history.push([r,i,r[i]]);r[i]=c.textContent}}
-        })
-      }
-      summary.textContent=list.length+' 行 · '+rows[0].length+' 列'
-      area.replaceChildren(table)
-    }
-    const values=()=>Array.from(area.querySelector('table').rows,(r,i)=>i?Array.from(r.cells,c=>c.textContent):rows[0])
-    const md=()=>values().flatMap((r,i)=>['| '+r.map(s=>s.replaceAll('|','\\|')).join(' | ')+' |',...(!i?['|'+r.map(()=>'---|').join('')]:[])]).join('\n')
-    function output(language){
-      const csvCell=s=>'"'+(/^[=+@\-\t\r]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
-      const text=language==='csv'?'\ufeff'+values().map(r=>r.map(csvCell).join(',')).join('\r\n'):language==='md'?md():JSON.stringify(values(),null,2)
-      download([{language,text}])
-    }
-    q.oninput=draw;draw()
-    bar.append(summary,button('undo-2','撤销',()=>{if(history.length){const [r,i,old]=history.pop();r[i]=old;draw()}}),
-      button('quote','引用',()=>{d.close();quote(md())}),...['csv','md','json'].map(k=>button('download',k.toUpperCase(),()=>output(k))))
-    d.append(q,area,bar);d.showModal()
-  }
   function tables(answer){
     for(const t of answer.querySelectorAll('table')){
-      if(t.caption)continue
-      const tools=t.createCaption()
-      tools.append(button('table-2','查看表格',()=>table(t)))
+      if(t.closest('.answer-table'))continue
+      const box=el('div','answer-table'),scroll=el('div','answer-table-scroll'),bar=el('div','media-bar')
+      const key=crypto.randomUUID()
+      const rows=Array.from(t.rows,r=>Array.from(r.cells,c=>c.innerText||c.textContent))
+      if(!rows.length||!rows[0].length)continue
+      const columns=Math.max(...rows.map(r=>r.length))
+      for(const row of rows)while(row.length<columns)row.push('')
+      const toggle=button('chevron-up','',()=>{
+        const collapsed=box.classList.toggle('compact')
+        toggle.ariaExpanded=String(!collapsed)
+        toggle.ariaLabel=toggle.dataset.tip=collapsed?'展开表格':'收起表格'
+      })
+      toggle.hidden=rows.length<=7
+      toggle.ariaLabel=toggle.dataset.tip='收起表格'
+      toggle.ariaExpanded='true'
+      if(rows.length>18)toggle.click()
+      const view=button('table-2','查看表格',()=>tableViewer.open(key,rows,quote,download))
+      bar.append(el('small','work-muted',(rows.length-1)+' 行 · '+columns+' 列'),view,button('copy','复制',()=>copy(rows.map(r=>r.join('\t')).join('\n'))),toggle)
+      t.before(box);box.append(bar,scroll);scroll.append(t)
+      tableViewer.resizable(t,[])
     }
   }
-  return {code,tables}
+  return {code,tables,attach}
 })()

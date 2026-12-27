@@ -59,7 +59,7 @@ async function workbench(c,edits,{op,name,original,content,command,offset=0},env
   if(!['write','shell'].includes(op))throw Error('未知操作')
   const shell=op==='shell'
   if(shell&&(!command.trim()||command.length>4096))throw Error('请输入 1–4096 个字符')
-  if(!shell&&(typeof original!=='string'||typeof content!=='string'||Buffer.byteLength(content)>2097152||content.includes('\0')))throw Error('仅支持 2 MB 内的 UTF-8 文件')
+  if(!shell&&(original!==null&&typeof original!=='string'||typeof content!=='string'||Buffer.byteLength(content)>2097152||content.includes('\0')))throw Error('仅支持 2 MB 内的 UTF-8 文件')
   const id=randomUUID()
   edits.begin(c)
   try{
@@ -70,7 +70,7 @@ async function workbench(c,edits,{op,name,original,content,command,offset=0},env
     }
     const file=resolve(cwd,name)
     if(capture(file)!==original)throw Error('文件已在外部修改，请重新读取后再保存')
-    fs.writeFileSync(file,content)
+    fs.writeFileSync(file,content,{flag:original===null?'wx':'w'})
     return content
   }finally{
     try{edits.finish(id)}finally{edits.end()}

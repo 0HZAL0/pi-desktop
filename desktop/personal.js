@@ -212,7 +212,7 @@ const personal=(()=>{
     if(submitting||opening){note('请等待当前操作完成再关闭窗口');return false}
     keep()
     const risk=uxRules.loss(drafts)
-    const detail=[risk,window.piWorkspace?.dirtyMedia?.()?'未保存的作品源码':'',attachmentUI.hasFailed()?'后台发送失败的附件':'',article.querySelector('.message-editor')?'正在编辑的消息':''].filter(Boolean).join('、')
+    const detail=[risk,window.piWorkspace?.dirtyMedia?.()?'未保存的文件、表格或作品修改':'',attachmentUI.hasFailed()?'后台发送失败的附件':'',article.querySelector('.message-editor')?'正在编辑的消息':''].filter(Boolean).join('、')
     if(!detail)return true
     if(confirmation.open)return false
     const exit=await ask('closeDrafts',detail)

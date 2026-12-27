@@ -342,7 +342,7 @@ function createRuntime(win,initialId,deliver){
   }
   const approvals=new Map(),tools=new Map()
   let proc,current,serial=0,writingId,stale=false,reply,cancelled
-  let activeFolder,scopedTurn
+  let activeFolder,scopedTurn,temporaryTurn
   function writeFolder(arg){
     if(current?.mode!==2||!current.folder)return null
     if(writingId)return activeFolder
@@ -898,7 +898,7 @@ function createRuntime(win,initialId,deliver){
     }
     if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
       if(summaryStart&&summaryMs==null){summaryMs=Date.now()-summaryStart;send({type:'summary-end',ms:summaryMs})}
-      try{ledger.record(current,e.message,{liveId,first:firstByte,summaryMs,duration:Date.now()-(requestStart||started)})}
+      try{ledger.record(current,e.message,{liveId,effort:activeModel?.thinkingLevel||current.sessionEffort,retries:retry?.attempts??0,first:firstByte,summaryMs,duration:Date.now()-(requestStart||started)})}
       catch{send({type:'meter-error'})}
     }
     if(['tool_execution_start','tool_execution_update','tool_execution_end'].includes(e.type))
@@ -909,6 +909,7 @@ function createRuntime(win,initialId,deliver){
       if(e.type==='auto_retry_start'&&retry){
         // Keep the same deadline when returning to a background conversation.
         phase.deadline=Date.now()+e.delayMs
+        retry.attempts=(retry.attempts||0)+1
         retry.wait=phase
       }
       if(e.type==='auto_retry_end'&&retry)delete retry.wait
@@ -1258,12 +1259,17 @@ function createRuntime(win,initialId,deliver){
       catch{send({type:'meter-error'})}
     }
   })
-  function checkReplay(replay){
+  function oneTurnModel(key){
+    const target=modelInfo(key)
+    if(!target||!modeSettings.visible(available,profile()).includes(target))throw Error('临时模型已隐藏或停用，请重新选择')
+    return target
+  }
+  function checkReplay(replay,target=activeModel){
     require('./pdf-delivery.cjs').prepare(undefined,replay.attachmentLayout)
     const {items}=require('./ux-rules.js').split(replay.message,replay.attachmentLayout)
     const size=replay.images.reduce((n,p)=>n+Buffer.byteLength(p.data,'base64'),0)+items.reduce((n,f)=>n+Buffer.byteLength(f.body),0)
     if(size>attachmentLimit().bytes)throw Error('附件超过当前大小限制')
-    if(replay.images.length&&!activeModel.input?.includes('image'))throw Error('当前模型不支持图片')
+    if(replay.images.length&&!target.input?.includes('image'))throw Error('当前模型不支持图片')
     replay.attachmentBytes=size
   }
   const actions={
@@ -1704,6 +1710,7 @@ function createRuntime(win,initialId,deliver){
     },
     async queue({id,action,text,kind,index,to,expected,items}){
       if(cancelled)throw Error('本轮已停止')
+      if(writingId&&temporaryTurn)throw Error('本次使用临时模型，请等待回答结束后发送下一条消息')
       if(writingId&&scopedTurn)throw Error('本次仅依据所选资料回答，请在回答结束后发送下一条消息')
       if(id!==writingId||editingQueue||!writingId)throw Error('队列不可用')
       if(!['steering','followUp'].includes(kind))throw Error('队列类型无效')
@@ -2238,10 +2245,12 @@ function createRuntime(win,initialId,deliver){
       if(journal.busy(current.id)||[...windows.values()].some(r=>r.writing(current.id)))throw Error('此会话正在生成回复，请稍后再试')
       if(stale)throw Error('其他窗口已更新会话，请重新打开后再发送')
       if(!activeModel)throw Error('请先选择已启用的模型')
-      const pdfDelivery=require('./pdf-delivery.cjs').prepare(originals,attachmentLayout,activeModel,attachmentBytes)
+      const temporary=version?.temporary?oneTurnModel(version.temporary):null
+      const originalModel=activeModel
+      const pdfDelivery=require('./pdf-delivery.cjs').prepare(originals,attachmentLayout,temporary||activeModel,attachmentBytes)
       if(pdfDelivery&&(automated||resumeId||versionToken||webReport||freefallToken!==undefined))
         throw Error('PDF 原文件仅用于手动发送的新消息')
-      if(images?.length&&!activeModel.input?.includes('image'))throw Error('此模型不支持图片，请切换模型或仅发送识别文字')
+      if(images?.length&&!(temporary||activeModel).input?.includes('image'))throw Error('此模型不支持图片，请切换模型或仅发送识别文字')
       if(compressing)throw Error('正在压缩上下文')
       const selectedOnly=retrieval?.only===true
       if(selectedOnly&&(automated||webReport||version||resumeId||freefallToken!==undefined||webFiles?.length||annotationIds?.length))throw Error('限定资料仅用于独立的新提问')
@@ -2259,6 +2268,7 @@ function createRuntime(win,initialId,deliver){
       edits.begin(current)
       journal.hold(current.id)
       scopedTurn=selectedOnly
+      temporaryTurn=!!temporary
       writingId=current.id
       releaseVersion()
       cancelled=false
@@ -2267,6 +2277,11 @@ function createRuntime(win,initialId,deliver){
         if(test){
           const {model}=await rpc('get_state')
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')
+        }
+        if(temporary){
+          await selectModel(temporary)
+          await activateModel(temporary)
+          if(cancelled)throw Error('本轮已停止')
         }
         // Don't persist or send this turn until Pi acknowledges the selected policy.
         require('./prices.js').set(catalog.rates())
@@ -2279,8 +2294,8 @@ function createRuntime(win,initialId,deliver){
         const config=profile()
         const backupsForTurn=config.fallback?config.fallbacks:
           library.modeSettings?.[mode()]?.fallback==null&&mode()===0&&generation.fallback?[generation.fallback]:[]
-        const state={selectedOnly,pdfCost:pdfDelivery?.cost,freefall:freefallTurn,automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),primary:activeModel,
-          targets:pdfDelivery||freefallTurn||automated||resume||webReport?[]:backupsForTurn.map(modelInfo).filter(m=>m&&!matches(activeModel,m))}
+        const state={selectedOnly,pdfCost:pdfDelivery?.cost,freefall:freefallTurn,automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),primary:originalModel,switched:!!temporary,temporary:!!temporary,
+          targets:temporary||pdfDelivery||freefallTurn||automated||resume||webReport?[]:backupsForTurn.map(modelInfo).filter(m=>m&&!matches(activeModel,m))}
         const citations=[]
         if(automated&&retrieval?.ids?.length)
           state.memory=require('./knowledge-bases.cjs').retrieve(library,current,root,message,retrieval.ids,citations)
@@ -2327,8 +2342,8 @@ function createRuntime(win,initialId,deliver){
         if(created)Object.assign(current,{title:title.slice(0,42),titleSource:'prompt'})
         if(created&&!automated&&!selectedOnly&&library.titleModel)
           retry.titleTask=titles.prepare(current,modelInfo(library.titleModel),message,record.map)
-        current.selectedModel=modelKey(activeModel)
-        current.sessionEffort||=activeModel.thinkingLevel
+        current.selectedModel=modelKey(originalModel)
+        current.sessionEffort||=originalModel.thinkingLevel
         library.chats=[current,...library.chats.filter(c=>c.id!==current.id)]
         save()
         if(!automated&&!resume&&Array.isArray(webFiles)){
@@ -2348,6 +2363,10 @@ function createRuntime(win,initialId,deliver){
       }catch(e){
         // Never replay a prompt already accepted by Pi even if the RPC acknowledgement failed.
         const accepted=retry?.accepted&&!automated
+        if(temporary&&writingId===current.id){
+          try{await selectModel(originalModel);await activateModel(originalModel)}catch{activeModel=null}
+          send({type:'primary-restored',model:activeModel})
+        }
         if(accepted&&writingId){
           rememberInterruption(counters.sanitize(e.message))
           settled('error')
@@ -2528,7 +2547,9 @@ function createRuntime(win,initialId,deliver){
       const entries=require('./context-recovery.cjs').parse(fs.readFileSync(file,'utf8'))
       const {rows,replay,risk}=versions.plan(entries,operation,entry.fallbacks)
       if((replay||action==='continue')&&!activeModel)throw Error('请先选择模型')
-      if(replay)checkReplay(replay)
+      const temporary=operation.temporaryModel
+      if(temporary&&(!replay||action!=='retry'||operation.role!=='assistant'))throw Error('仅重新生成回答可临时选择模型')
+      if(replay)checkReplay(replay,temporary?oneTurnModel(temporary):activeModel)
       if(risk&&!operation.confirmed)return {confirm:true}
       invalidatePredictions(id)
       const token=rows[0].id
@@ -2542,7 +2563,7 @@ function createRuntime(win,initialId,deliver){
         const result=await actions.open({id,remember:false},true)
         if(replay||action==='continue'){
           if(!activeModel)throw Error('模型不可用，未发送')
-          preparedVersion={id:token,chat:id,risk}
+          preparedVersion={id:token,chat:id,risk,temporary}
           if(replay)replay.versionToken=token
         }
         return {...result,replay,versionToken:token}
@@ -2633,6 +2654,7 @@ function createRuntime(win,initialId,deliver){
       if(!target)throw Error('未知的预览组件')
       return fs.promises.readFile(path.resolve(__dirname,target),'utf8')
     },
+    exportTable:args=>require('./table-export.cjs').download(win,args),
     exportImages:args=>require('./image-export.cjs').download(win,args),
     exportContent:blocks=>require('./content-export.cjs').download(win,blocks),
     copy:text=>require('electron').clipboard.writeText(text),

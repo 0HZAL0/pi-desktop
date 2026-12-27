@@ -54,12 +54,13 @@ test('reply metrics and reasoning durations stay with each event in one millisec
   const rows=[{entryId:'b',input:92,output:8,speed:8,cost:.9,summaryMs:900},{entryId:'a',input:25,output:5,speed:5,cost:.25,summaryMs:250}].map(r=>({...r,stamp:123,kind:'assistant',cacheWrite:0,cacheRead:0}))
   const answers=history.map(m=>({dataset:{summaryKey:'assistant:123:'+m.entryId,messageKey:'assistant:123:'+m.entryId},firstChild:{},
     querySelector(selector){if(selector==='.message-actions')return this},
-    insertBefore(metrics){this.label=metrics.textContent}}))
+    classList:{toggle(){}},insertBefore(metrics){this.label=metrics.textContent}}))
   const source=fs.readFileSync(require.resolve('./insights.js'),'utf8')
   const helpers=fs.existsSync(__dirname+'/message-identity.js')?require('./message-identity.js'):{}
   vm.runInNewContext(source.replace('return {get working()', 'stats={rows};history=messages;metrics();return {get working()'),{
     toolActivity:require('./tool-activity.js'),messageIdentity:helpers,rows,messages:history,article:{querySelectorAll:()=>answers},elapsedLabel:n=>n+'ms',
-    icon:()=>({}),el:(a,b,textContent='')=>({textContent,prepend(){},append(node){this.textContent+=node.textContent}}),
+    preferencesUI:{active:()=>({statsView:'hover'})},
+    icon:()=>({}),el:(a,b,textContent='')=>({dataset:{},setAttribute(){},textContent,prepend(){},append(node){this.textContent+=node.textContent}}),
     tokenPricing:require('./prices.js'),usageTotals:require('./totals.js'),features:{enabled:()=>true},info:{insights:{currency:'USD'}}
   })
   assert.match(answers[0].label,/30 Token.*5 Token\/s.*\$0.25/)

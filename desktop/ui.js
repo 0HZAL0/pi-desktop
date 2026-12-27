@@ -1007,6 +1007,7 @@ function attachmentDrawer(list){
   summary.sync()
 }
 function applyFeatures(){
+  toolPins.apply('composer')
   motion.sync()
   insights.sync()
   by('history-list').hidden=!features.enabled('recent')
@@ -1610,6 +1611,7 @@ new ResizeObserver(([entry])=>{
   const width=Math.round(entry.contentRect.width)
   if(!width||width===codeColumn)return
   codeColumn=width
+  toolPins.apply('code')
   for(const wrap of article.querySelectorAll('.code-wrap'))syncCodeLayout(wrap)
 }).observe(article)
 function syncCodeLayout(wrap){
@@ -1747,6 +1749,7 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
       })
       tail.className='code-tail'
       block.append(bar,region,tail)
+      contentTools.attach(pre,bar.firstElementChild)
       updateLineNumbers(pre)
     }
     const code=pre.querySelector(':scope > code')
@@ -1963,7 +1966,7 @@ function editMessage(n,bar,m,text){
   field.ariaLabel=user?'编辑消息':'编辑回答'
   function close(){
     form.remove();n.hidden=bar.hidden=false
-    bar.querySelector('.edit-message').focus({preventScroll:true})
+    bar.querySelector('.edit-message:not([hidden]),.message-more')?.focus({preventScroll:true})
   }
   const cancel=button(null,'取消',close),save=button(null,user?'发送':'保存')
   cancel.type='button';save.type='submit';save.classList.add('primary')
@@ -2032,6 +2035,7 @@ function copyMessage(text,label){
   copy.className='copy-message'
   return copy
 }
+messageLayout.init()
 function messageActions(n,m,text){
   const user=m.role==='user'
   const bar=el('div','message-actions'+(user?' user-actions':''))
@@ -2084,6 +2088,20 @@ function messageActions(n,m,text){
     add('pencil',user?'编辑消息':'编辑回答',()=>editMessage(n,bar,m,text)).className='edit-message'
   }
   add(user?'send':'refresh-cw',user?'重新发送':'重新生成',()=>branchMessage(m,'retry'))
+  if(!user&&text&&m.entryId)add('bot','使用其他模型重新生成',()=>{
+    const owner=chat.id,d=insights.dialog('使用其他模型重新生成','usage-dialog temporary-model')
+    d.append(el('small','work-muted','仅此回答使用所选模型。原问题、上下文和附件将发送给所选服务。'))
+    const choices=preferencesUI.visible().filter(t=>t.id!==model?.id||t.provider!==model?.provider)
+    if(!choices.length)d.append(el('p','','当前模式没有其他可用模型。'))
+    for(const t of choices){
+      d.append(button('bot',(t.group||t.provider)+' · '+(t.name||t.id),()=>{
+        d.close()
+        if(chat.id!==owner||!bar.isConnected)return
+        changeVersion({role:m.role,timestamp:m.timestamp,entryId:m.entryId,action:'retry',temporaryModel:{provider:t.provider,id:t.id}},bar).catch(fail)
+      }))
+    }
+    d.showModal()
+  })
   if(!user&&text)add('git-branch','创建分支',()=>branchMessage(m,'branch'))
   if(m.entryId){
     const children=info.library.chats.filter(c=>c.parentChat===chat.id&&c.parentEntry===m.entryId)
@@ -2093,7 +2111,7 @@ function messageActions(n,m,text){
       d.showModal()
     })
   }
-  if(text)navigation.actions(bar,m,n)
+  if(text){navigation.actions(bar,m,n);messageLayout.setup(bar,m.role,chat.mode)}
   return bar
 }
 function elapsedLabel(ms){

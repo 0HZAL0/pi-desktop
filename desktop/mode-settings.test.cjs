@@ -50,3 +50,12 @@ test('复制会跳过不可用的模型和目标模式不支持的入口',()=>{
   assert.equal(skipped.length,2)
   assert.deepEqual(source.quickTools,['side','log'])
 })
+
+test('回答统计按模式保存及复制，拒绝未知显示规则',()=>{
+  const data={0:prefs.clean(0,{statsView:'custom',statCache:true,statsWhen:'always'})}
+  assert.equal(prefs.read(data,1).statsView,'hover')
+  const copy=prefs.compatible(prefs.read(data,0),prefs.defaults(2),2,[]).next
+  assert.equal(copy.statsWhen,'always')
+  assert.equal(copy.statCache,true)
+  assert.throws(()=>prefs.clean(1,{statsView:'broken'}))
+})

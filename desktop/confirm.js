@@ -30,6 +30,8 @@ function ask(kind,detail,plan={}){
     retainDocuments:['history','启用自动清理？','应用运行时每小时检查一次，永久清理超出规则的旧版本。保留当前版本、手动保留和消息引用。','file','保留策略','启用','danger'],
     sendOriginalPdf:['file','将完整 PDF 加入待发送附件？','发送时会把所有页面、嵌入内容和元数据交给当前模型服务。仅本轮使用，不自动切换备用模型。请确认文件中没有需要排除的内容。','paperclip','原文件','使用完整 PDF','danger'],
     removeEditedAttachment:['file','移除附件并放弃修改？','将从草稿中移除此附件，未应用的选区和编辑会丢失。','paperclip','附件','移除附件','danger'],
+    discardSingleFile:['file','放弃未保存的文件修改？','关闭后会丢失编辑器中的修改。项目内已保存的内容不受影响。','file','文件','放弃修改','danger'],
+    discardTablePreview:['file','关闭表格副本？','副本中的编辑会丢失，原回答不受影响。需要保留时请先导出。','table-2','表格','放弃修改','danger'],
     discardMediaPreview:['file','放弃未保存的源码修改？','已保存的作品版本和独立副本不受影响。','file-code-2','作品','放弃修改','danger'],
     discardAttachmentPreview:['file','放弃未应用的附件修改？','关闭预览后保留原草稿附件，未应用的选区和编辑会丢失。','paperclip','附件','放弃修改','danger'],
     restoreDocument:['history','恢复此文档版本？','将以所选正文创建新版本，原文件和已有版本均保持不变。','file','文档','恢复'],

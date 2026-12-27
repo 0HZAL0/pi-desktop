@@ -294,10 +294,44 @@ const insights=(()=>{
         version.dataset.tip=['回答版本',m?.model,m?.timestamp&&new Date(m.timestamp).toLocaleString(),
           showTotal(tokenCount([u]),fmt)+' Token',r?.cost!=null&&money(r.cost)].filter(Boolean).join(' · ')
       }
-      const labels=[]
-      if(on('tokens'))labels.push(showTotal(tokenCount([u]),fmt)+' Token')
-      if(on('speed'))labels.push(r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s')
-      if(on('cost'))labels.push(r?.cost==null?'费用未知':'约 '+money(r.cost))
+      const p=preferencesUI.active(),message=messages.get(id),mode=p.statsView
+      const bar=answer.querySelector('.message-actions')
+      if(!bar)continue
+      const duration=bar.querySelector('.turn-duration'),time=bar.querySelector('.finished-time')
+      const custom=mode==='custom'
+      const always=mode==='brief'||mode==='detail'||custom&&p.statsWhen==='always'
+      bar.classList.toggle('persistent-stats',always)
+      if(duration)duration.hidden=mode==='minimal'||custom&&!p.statDuration
+      if(time)time.hidden=['minimal','brief'].includes(mode)||custom&&!p.statTime
+      const details={
+        statModel:['模型',r?.model||message?.model||'未知'],
+        statProvider:['提供商',r?.provider||message?.provider||'未知'],
+        statEffort:['思考强度',r?.effort||'未知'],
+        statFirst:['首字响应',r?.first!=null?fmt(r.first)+' ms':'未知'],
+        tokens:['总量',showTotal(tokenCount([u]),fmt)+' Token'],
+        speed:['生成速度',r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s'],
+        statIO:['输入 / 输出',fmt(u.input)+' / '+fmt(u.output)],
+        statCache:['缓存读取 / 写入',fmt(u.cacheRead)+' / '+fmt(u.cacheWrite)],
+        cost:['预估费用',r?.cost==null?'费用未知':'约 '+money(r.cost)],
+        statRetries:['重试',fmt(r?.retries)]
+      }
+      const chosen=Object.keys(details).filter(k=>mode==='detail'||(custom&&p[k])||
+        (mode==='brief'&&['tokens','speed'].includes(k))||(mode==='hover'&&['tokens','speed','cost'].includes(k)&&on(k)))
+      const labels=chosen.map(k=>['speed','tokens','cost','statModel'].includes(k)?details[k][1]:details[k].join(' '))
+      const show=()=>{
+        const d=dialog('回答统计','usage-dialog')
+        for(const [name,value] of Object.values(details))d.append(line(name,value))
+        if(duration)d.append(line('用时',duration.textContent.replace(/^用时\s*/,'')))
+        if(time)d.append(line('完成时间',time.textContent.replace(/^完成于\s*/,'')))
+        d.showModal()
+      }
+      function trigger(n){
+        n.tabIndex=0;n.setAttribute('role','button');n.dataset.tip='查看回答统计'
+        n.onclick=show
+        n.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show()}}
+      }
+      if(duration)trigger(duration)
+      if(time)trigger(time)
       if(labels.length){
         const metrics=el('span','answer-metrics')
         for(const text of labels){
@@ -305,8 +339,7 @@ const insights=(()=>{
           if(text.endsWith('Token/s'))label.prepend(icon('gauge'))
           metrics.append(label)
         }
-        const bar=answer.querySelector('.message-actions')
-        const duration=bar.querySelector('.turn-duration')
+        trigger(metrics)
         bar.insertBefore(metrics,duration)
       }
     }

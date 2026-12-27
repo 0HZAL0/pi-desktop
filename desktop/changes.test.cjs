@@ -189,3 +189,19 @@ test('拒绝时将补充要求返回模型，不产生会话授权',async t=>{
   manager.answer({id:e.id,choice:'deny'})
   await assert.rejects(next,/未授权/)
 })
+
+test('新代码文件仅允许独占创建，重名不覆盖，可从检查点撤销',async t=>{
+  const {workbench}=require('./workbench.cjs')
+  const {manager:m,chat:c,file}=setup(t)
+  const update={op:'write',name:'sample.md',original:null,content:'new'}
+  m.setPolicy(c,'read')
+  await assert.rejects(workbench(c,m,update),/只读/)
+  assert.equal(fs.existsSync(file),false)
+  m.setPolicy(c,'ask')
+  await workbench(c,m,update)
+  const checkpoint=m.list(c)[0].id
+  await assert.rejects(workbench(c,m,{...update,content:'collision'}),/外部修改/)
+  assert.equal(fs.readFileSync(file,'utf8'),'new')
+  m.revert(c,checkpoint)
+  assert.equal(fs.existsSync(file),false)
+})

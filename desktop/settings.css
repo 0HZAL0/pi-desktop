@@ -174,3 +174,23 @@ article .memory-receipt:hover{background:var(--hover);color:var(--ink)}
 .knowledge-filter button[aria-pressed=true]{background:var(--hover);color:var(--accent)}
 .sync-change{padding:12px 0;border-bottom:1px solid var(--line)}
 .sync-change p{font-size:13px;overflow-wrap:anywhere}
+
+.code-options .action-row button{gap:8px;padding:8px}
+.code-options .action-row button:first-child{justify-content:flex-start}
+.studio-pin{display:flex;margin-left:auto;order:1}
+.studio>header>button{order:2}
+.tool-pin{flex:none;cursor:grab}
+.tool-pin:active{cursor:grabbing}
+
+body[data-reading] .answer.final-answer>:has(+.message-actions){margin-bottom:0}
+
+body[data-reading=compact] .answer>:is(h1,h2,h3,h4,h5,h6){margin-block:10px 5px;line-height:1.25}
+body[data-reading=relaxed] .answer>:is(h1,h2,h3,h4,h5,h6){margin-block:22px 12px;line-height:1.5}
+body[data-reading=compact] .answer li+li{margin-top:2px}
+body[data-reading=relaxed] .answer li+li{margin-top:8px}
+.message-actions.persistent-stats>:is(.turn-duration,.finished-time,.answer-metrics){opacity:1;pointer-events:auto}
+.message-actions [role=button]{cursor:pointer}
+.message-actions .answer-metrics{min-width:0;overflow-wrap:anywhere}
+
+.temporary-model>button{display:flex;gap:8px;width:100%;padding:10px;overflow-wrap:anywhere;text-align:left}
+.temporary-model>small{display:block;margin:8px 0 12px}

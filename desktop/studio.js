@@ -44,6 +44,10 @@ const studio=(()=>{
       d.querySelector('#popconfirm:popover-open')?.hidePopover()
       const version=++serial
       const current=()=>version===serial&&d.open
+      d.querySelector('header .studio-pin')?.remove()
+      const pin=el('span','studio-pin')
+      pin.append(toolPins.configure('composer',key))
+      d.querySelector('header').append(pin)
       const panel=el('div','studio-stack')
       panel.dataset.page=key
       const direction=tab?Math.sign(order.indexOf(key)-order.indexOf(tab)):0
@@ -212,5 +216,5 @@ const studio=(()=>{
   const handlers={}
   const register=(key,title,fn)=>{pages[key]=title;handlers[key]=fn}
   by('studio').onclick=()=>open()
-  return {open,register,field,select:formSelect,row}
+  return {open,register,pages,field,select:formSelect,row}
 })()

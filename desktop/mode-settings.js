@@ -8,6 +8,8 @@ const modeSettings=(()=>{
     density:['standard','compact','relaxed'],width:['standard','wide','full'],follow:['smart','manual','never'],
     reasoning:['collapsed','auto','open','hidden'],log:['compact','full','status'],foldTools:true,
     codeFold:false,lineNumbers:['auto','on','off'],codeWrap:['auto','on','off'],syntax:true,
+    statsView:['hover','minimal','brief','detail','custom'],statsWhen:['hover','always'],
+    statModel:false,statProvider:false,statEffort:false,statDuration:true,statFirst:false,statIO:false,statCache:false,statTime:true,statRetries:false,
     tokens:false,speed:true,cost:false,link:['browser','system','ask'],quickTools:[],
     codeTheme:['auto','dark','light'],summaryModel:null,compression:['inherit','remind','needed','smart','threshold'],threshold:[30,95]
   }

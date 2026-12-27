@@ -9,7 +9,7 @@ window.preferencesUI=(()=>{
   const modesList=[
     ['model','bot','模型与生成','defaultModel effort order hidden advanced temperature topP output fallback fallbacks'],
     ['send','send','输入与发送','send during predict prediction restore'],
-    ['read','text','消息与阅读','density width follow reasoning log foldTools tokens speed cost'],
+    ['read','text','消息与阅读','density width follow reasoning log foldTools statsView statsWhen statModel statProvider statEffort statDuration statFirst speed tokens statIO statCache cost statTime statRetries'],
     ['code','code','代码与作品','syntax lineNumbers codeWrap codeFold codeTheme'],
     ['context','chart-pie','上下文与压缩','summaryModel compression threshold'],
     ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link'],
@@ -162,6 +162,7 @@ window.preferencesUI=(()=>{
   const labels={retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
     defaultModel:'新会话模型',effort:'默认思考强度',order:'模型顺序',hidden:'隐藏的模型',fallback:'自动使用备用模型',fallbacks:'备用模型顺序',
     advanced:'高级生成参数',temperature:'温度',topP:'Top P',output:'单次回复上限',width:'内容宽度',density:'阅读密度',follow:'自动跟随',
+    statsView:'回答统计',statsWhen:'显示时机',statModel:'模型',statProvider:'提供商',statEffort:'思考强度',statDuration:'用时',statFirst:'首字响应',statIO:'输入与输出 Token',statCache:'缓存读写',statTime:'完成时间',statRetries:'重试次数',
     reasoning:'公开推理摘要',log:'工作记录',foldTools:'完成后折叠工具记录',tokens:'显示 Token',speed:'显示生成速度',cost:'显示预估费用',
     codeFold:'智能折叠长代码',lineNumbers:'行号',codeWrap:'代码换行',syntax:'语法高亮',codeTheme:'代码主题',summaryModel:'压缩模型',compression:'压缩策略',threshold:'压缩阈值',
     link:'打开网页链接',quickTools:'新标签页快捷入口',wheel:'滚轮切换',layout:'窗口布局',font:'正文字体',mono:'代码字体',size:'正文字号',codeSize:'代码字号',theme:'外观',accent:'浅色强调色',darkAccent:'深色强调色',shortcuts:'快捷键'}
@@ -334,7 +335,12 @@ window.preferencesUI=(()=>{
         choice('follow',['smart',['manual','手动恢复'],['never','手动滚动']],'上翻时暂停。手动恢复需点击继续跟随，手动滚动只跳转一次。','arrow-down')
         choice('reasoning',['hidden','collapsed',['auto','完成后折叠'],'open'])
         choice('log',['status',['compact','精简显示'],['full','完整显示']])
-        for(const k of ['foldTools','tokens','speed','cost'])toggle(k)
+        toggle('foldTools')
+        choice('statsView',[['minimal','极简'],['hover','悬停'],['brief','常驻精简'],['detail','常驻详细'],['custom','自定义']],'点击统计可查看详情。','chart-column')
+        if(p.statsView==='custom'){
+          choice('statsWhen',[['hover','悬停'],['always','常驻']])
+          for(const k of ["statModel","statProvider","statEffort","statDuration","statFirst","speed","tokens","statIO","statCache","cost","statTime","statRetries"])toggle(k)
+        }else if(p.statsView==='hover')for(const k of ['tokens','speed','cost'])toggle(k)
         preview(p);break
       case 'code':
         choice('codeTheme',[['auto','随界面'],['light','浅色'],['dark','深色']])

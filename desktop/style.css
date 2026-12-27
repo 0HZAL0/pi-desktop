@@ -586,7 +586,7 @@ dialog button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .confirm-path{display:block;margin-top:4px;color:var(--ink);font:14px/1.45 Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap;max-height:22vh;overflow:auto}
 .confirm-directory>div{min-width:0}
 #heading{font-size:18px}
-.hide-copy .answer .copy-message{display:none}
+.hide-copy .answer .message-actions:not([data-layout]) .copy-message{display:none}
 dialog.managing{width:512px}
 dialog.library{width:600px}
 dialog:not(.library) :is(#library-tools,#library-status){display:none}
@@ -957,3 +957,15 @@ dialog.chat-search[open][aria-labelledby=heading]{
 .code-tail{display:flex;width:100%;flex-direction:column;align-items:center;gap:4px;min-height:30px;color:var(--soft);padding:4px 14px;border-radius:0 0 var(--radius-control) var(--radius-control)}
 .code-tail[data-preview]::before{content:attr(data-preview) / "";white-space:pre;overflow:hidden;text-overflow:ellipsis;width:100%;text-align:left;font:var(--code-size,14px)/1.6 var(--code-face,Consolas),monospace;mask-image:linear-gradient(#000 35%,transparent)}
 .code-tail[data-preview] svg{rotate:180deg}
+
+.message-actions.menu-open>*{opacity:1;pointer-events:auto}
+.user-actions[data-layout]{max-width:100%;flex-wrap:wrap}
+@media (hover:none),(pointer:coarse){.message-actions>.message-more{opacity:1;pointer-events:auto}}
+.action-layout-menu{position:fixed;inset:auto;margin:0;width:min(252px,100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;background:var(--popover-bg);color:var(--ink);padding:var(--menu-pad);border:1px solid var(--line);border-radius:var(--radius-control);box-shadow:var(--menu-shadow);font-size:14px}
+.action-layout-menu button,.action-row{display:flex;gap:6px;align-items:center}
+.action-layout-menu button{min-height:32px;padding:6px 8px}
+.action-layout-menu>button{width:100%}
+.action-row>:first-child{flex:1;min-width:0}
+.action-row>span{padding-left:8px}
+.action-layout-menu svg{width:16px;height:16px}
+.action-layout-menu>button:last-child{margin-top:5px;border-top:1px solid var(--line);color:var(--soft)}
