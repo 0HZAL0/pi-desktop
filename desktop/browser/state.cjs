@@ -53,7 +53,7 @@ function identities({policy,slot,win,tabs,profileFor,create}){
     if([...tabs.values()].some(t=>t.profile===person.id&&t.owner&&t.owner!==owner))throw Error('其他聊天正在使用这个身份，请先撤销或换用临时身份')
     const key=owner+' '+person.id
     if(choice!=='current'&&!grants.has(key)){
-      if(!await policy.identity(owner,person.name,url))throw Error('未授权使用身份')
+      if(!await policy.identity(owner,person.name,url))throw Error('未授权使用身份，请勿重复申请。公开页面可使用 identity=private，需登录时交给用户。')
       if(!lookup(person.id)?.allowed||[...tabs.values()].some(t=>t.profile===person.id&&t.owner&&t.owner!==owner))throw Error('身份状态已变化')
     }
     grants.add(key)

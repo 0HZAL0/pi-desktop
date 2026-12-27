@@ -1,4 +1,4 @@
-const {randomUUID}=require('node:crypto')
+const {randomUUID,createHash}=require('node:crypto')
 const {sleep,clean}=require('./page.cjs')
 
 function address(value){
@@ -25,8 +25,8 @@ async function ready(t,text){
     t.guard()
     if(t.dialog)return
     if(!t.view.webContents.isLoadingMainFrame()){
-      const r=await t.eval('read')
-      if(r.ready!=='loading'&&(!text||r.text?.includes(text)))return
+      const r=await t.eval('read',{text})
+      if(r.ready!=='loading'&&(!text||r.found))return
     }
     await sleep(160)
   }
@@ -35,7 +35,7 @@ async function ready(t,text){
 async function observe(t,a={}){
   if(t.dialog)return {dialog:t.dialog}
   const prefix=t.prefix||randomUUID(),epoch=t.epoch
-  const state=await t.eval('observe',{prefix})
+  const state=await t.eval('observe',{prefix,query:a.text})
   t.guard()
   if(epoch!==t.epoch)throw Error('页面已更新，请重新观察')
   t.prefix=prefix
@@ -45,7 +45,12 @@ async function observe(t,a={}){
   if(state.title)state.title=clean(state.title)
   for(const e of state.elements||[]){
     e.label=clean(e.label)
+    if(e.context)e.context=clean(e.context)
     if(e.options)e.options=e.options.map(clean)
+  }
+  if(t.failedFields?.size){
+    const failures=[...t.failedFields].filter(ref=>state.elements.some(e=>e.ref===ref))
+    if(failures.length)state.failedInputs=failures
   }
   const previous=t.previous
   t.previous=new Map((state.elements||[]).map(e=>[e.ref,JSON.stringify(e)]))
@@ -55,7 +60,9 @@ async function observe(t,a={}){
     if(t.lastText===state.text)delete state.text
   }
   if(state.text)t.lastText=state.text
-  return {...state,networkSeq:t.seq||0,origin:safe(t.view.webContents.getURL()),tab:t.id}
+  const current=t.view.webContents.getURL()
+  const location=require('./state.cjs').locator(current)
+  return {...state,networkSeq:t.seq||0,origin:safe(current),path:location?clean(new URL(location).pathname).slice(0,320):undefined,tab:t.id}
 }
 async function shot(t,a={}){
   const size=await t.eval('view'),epoch=t.epoch
@@ -82,7 +89,9 @@ async function shot(t,a={}){
   t.hash=hash
   if(clip)return {image:a.delta&&unchanged?undefined:data,unchanged,width,height}
   t.frame={ref:randomUUID(),width,height,size,at:Date.now()}
-  t.prefix=null
+  // A read-only capture does not replace the isolated world's DOM map.
+  // Navigation and emulation invalidate it separately. Element actions still
+  // revalidate identity, visibility and coverage before dispatch.
   const diff=require('./surface.cjs').delta(t,data,width,height,a.delta)
   return {image:a.delta&&unchanged||diff?.unchanged?undefined:data,unchanged,ref:t.frame.ref,width,height,...diff}
 }
@@ -91,6 +100,39 @@ async function point(t,a,x,y){
   if(!f||a.ref!==f.ref||Date.now()-f.at>30000||!(x>=0&&x<f.width&&y>=0&&y<f.height)||
     JSON.stringify(await t.eval('view'))!==JSON.stringify(f.size))throw Error('画面已过期，请重新截图')
   return {x:x*f.size.width/f.width,y:y*f.size.height/f.height,point:true}
+}
+function dispatched(t){
+  t.guard()
+  t.uncertain=true
+  if(t.checkpoint)t.checkpoint.changed=true
+}
+async function settle(t){
+  const end=Date.now()+1500
+  let since=Date.now(),last
+  await ready(t)
+  while(Date.now()<end&&!t.dialog){
+    t.guard()
+    if(t.view.webContents.isLoadingMainFrame()){await ready(t);break}
+    const view=await t.eval('view')
+    const key=[t.epoch,view.revision,view.scrollX,view.scrollY].join(':')
+    if(last!==key||t.inflight?.()){since=Date.now();last=key}
+    if(Date.now()-since>=300)break
+    await sleep(100)
+  }
+}
+// The job checkpoint stores hashes only. A fresh ref, different wait parameters
+// or a reload must not turn the last confirmed action into a new submission.
+function guardClick(t,target){
+  const job=t.job
+  const url=new URL(t.view.webContents.getURL())
+  url.hash=''
+  const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  const scope=[url.href,t.child?.origin,target.state,target.point,target.paging?t.lastText:null]
+  const node=hash([scope,target.token])
+  const control=hash([scope,target.path,target.label])
+  if(job.last?.node===node||job.last?.control===control)
+    throw Error('该控件已点击，请读取现有结果或等待，禁止重复提交')
+  Object.assign(job.pending,{node,control})
 }
 async function mouse(t,a,emit){
   const start=a.ref===t.frame?.ref?await point(t,a,a.x,a.y):{ref:a.ref}
@@ -101,14 +143,35 @@ async function mouse(t,a,emit){
     t.guard()
     if(epoch!==t.epoch)throw Error('目标页面变化')
   }
-  const right=a.action==='right_click'
+  if(pos.rect&&!t.child){
+    const {x,y,width,height}=pos.rect
+    t.target={x:x/size.width,y:y/size.height,width:width/size.width,height:height/size.height}
+  }
+  const right=a.action==='right_click',click=a.action==='click'||a.action==='double_click'
   let count=1
-  const send=async(type,p,down)=>t.command('Input.dispatchMouseEvent',{type,...(t.child?await t.translate(p):{x:p.x,y:p.y}),
-    button:type==='mouseMoved'&&!down?'none':right?'right':'left',buttons:down?(right?2:1):0,clickCount:type==='mouseMoved'?0:count})
-  async function move(from,to,down){
-    for(let i=1;i<=8;i++){
+  let popupBefore
+  const send=async(type,p,down)=>{
+    const point=t.child?await t.translate(p):{x:p.x,y:p.y}
+    if(type==='mousePressed'){
       check()
-      const x=from.x+(to.x-from.x)*i/8,y=from.y+(to.y-from.y)*i/8
+      if(count===1){
+        popupBefore=t.popupSeq||0
+        t.beforeSeq=t.seq||0
+        t.beforeTime=Date.now()
+        t.beforeDownload=t.downloadSeq||0
+      }
+    }
+    const ack=t.command('Input.dispatchMouseEvent',{type,...point,
+      button:type==='mouseMoved'&&!down?'none':right?'right':'left',buttons:down?(right?2:1):0,clickCount:type==='mouseMoved'?0:count},click)
+    if(click&&type==='mouseReleased'&&p===pos)t.receipt.clicks=count
+    if(t.dialog&&type==='mouseReleased'){void ack.catch(()=>{});return}
+    return ack
+  }
+  async function move(from,to,down){
+    const steps=down?8:3
+    for(let i=1;i<=steps;i++){
+      check()
+      const x=from.x+(to.x-from.x)*i/steps,y=from.y+(to.y-from.y)*i/steps
       t.cursor={x:x/size.width,y:y/size.height,down}
       emit()
       await send('mouseMoved',{x,y},down)
@@ -121,11 +184,25 @@ async function mouse(t,a,emit){
   check()
   if(Math.hypot(final.x-pos.x,final.y-pos.y)>2)throw Error('目标移动，请重新观察')
   if(a.action==='hover')return
+  if(click){
+    t.receipt={id:randomUUID(),event:a.action==='double_click'?'dblclick':'click',clicks:0}
+    const track=!!t.job?.pending
+    const target=await t.eval('armClick',{...start,...t.receipt,track})
+    check()
+    if(track)guardClick(t,target)
+  }
+  dispatched(t)
   if(a.action==='double_click'){
-    await send('mousePressed',pos,true);await send('mouseReleased',pos,false)
+    await send('mousePressed',pos,true)
+    if(t.dialog)return popupBefore
+    check()
+    await send('mouseReleased',pos,false)
     await sleep(50)
+    if(t.dialog)return popupBefore
+    check()
     const next=await t.eval('locate',start)
     check()
+    if(t.dialog)return popupBefore
     if(Math.hypot(next.x-pos.x,next.y-pos.y)>2)throw Error('目标移动')
     count=2
   }
@@ -137,10 +214,11 @@ async function mouse(t,a,emit){
     if(end){await move(pos,end,true);last=end}
     await sleep(75)
   }finally{
-    t.cursor.down=false
+    if(t.cursor)t.cursor.down=false
     if(epoch===t.epoch)await send('mouseReleased',t.cancelled()||end&&last!==end?{x:-1,y:-1}:last,false)
     emit()
   }
+  return popupBefore
 }
 async function perform(t,a,emit){
   const wc=t.view.webContents,action=a.action
@@ -181,8 +259,20 @@ async function perform(t,a,emit){
     t.checkpoint={origin:safe(t.restore),changed:false}
     return observe(t)
   }
-  if(action==='wait')await (a.until?require('./interactions.cjs').wait(t,a):ready(t,a.text))
-  if(action==='observe'||action==='wait')return observe(t,a)
+  if(action==='extract'){
+    const offset=a.index??0
+    if(!Number.isSafeInteger(offset)||offset<0)throw Error('正文偏移无效')
+    const r=await t.eval('extract')
+    // Redact before slicing so a URL or secret cannot straddle two replies.
+    const body=clean(r.text)
+    if(offset>body.length||/[\uDC00-\uDFFF]/.test(body[offset]||''))throw Error('正文偏移已失效，请重新读取')
+    let end=Math.min(offset+3000,body.length)
+    if(end<body.length&&/[\uD800-\uDBFF]/.test(body[end-1]))end--
+    return {origin:safe(wc.getURL()),title:clean(r.title),text:body.slice(offset,end),offset,
+      next:end<body.length?end:undefined,truncated:r.truncated||end<body.length}
+  }
+  if(action==='observe')return observe(t,a)
+  if(action==='wait')return waited(t,a)
   if(action==='screenshot')return shot(t,a)
   if(t.dev){const result=await t.dev(a);if(result)return result}
   if(t.extra){
@@ -200,7 +290,8 @@ async function perform(t,a,emit){
     return shot(t)
   }
   if(action==='accessibility'){
-    if((await t.eval('capture')).masks.length)throw Error('存在受保护区域，请使用 DOM 观察')
+    const {masks,hasPrivate}=await t.eval('capture')
+    if(hasPrivate||masks.length)throw Error('存在受保护区域，请使用 DOM 观察')
     t.guard()
     const {nodes}=await t.command('Accessibility.getFullAXTree')
     return {tree:nodes.filter(n=>!n.ignored&&n.name?.value).slice(0,160).map(n=>[n.role.value,clean(n.name.value).slice(0,120)])}
@@ -212,29 +303,75 @@ async function perform(t,a,emit){
   }
   if(action==='scroll'){
     if(t.uncertain)throw Error('请先核实上次操作结果')
-    await t.eval('scroll',{ref:a.ref,x:a.x,y:a.y??600})
+    const scroll=await t.eval('scroll',{ref:a.ref,x:a.x,y:a.y??600})
     await sleep(120)
-    return observe(t)
+    const result=await observe(t)
+    if(scroll.local)result.containerScroll=scroll
+    return result
   }
-  if(!a.ref||!(t.prefix&&a.ref.startsWith(t.prefix+'-')||t.frame?.ref===a.ref))throw Error('请用最新观察结果中的引用')
+  if(!a.ref||!(t.prefix&&a.ref.startsWith(t.prefix+'-')||t.frame?.ref===a.ref))throw Object.assign(Error('请用最新观察结果中的引用'),{beforeDispatch:!t.uncertain})
   if(action==='inspect')return t.eval('inspect',{ref:a.ref})
   if(t.uncertain)throw Error('先观察上次操作结果，禁止重复提交')
-  t.uncertain=true
-  if(t.checkpoint)t.checkpoint.changed=true
-  let verification
-  if(action==='check'){
-    const desired=a.checked!==false
-    if((await t.eval('checkState',a)).checked!==desired)await mouse(t,a,emit)
-    verification={matched:(await t.eval('checkState',a)).checked===desired}
-  }else if(['focus','highlight','reveal'].includes(action))verification=await t.eval(action,a)
-  else if(['key','type'].includes(action))await require('./interactions.cjs').keyboard(t,a)
-  else if(['click','drag','hover','double_click','right_click'].includes(action))await mouse(t,a,emit)
-  else if(['fill','select'].includes(action)&&typeof a.text==='string')verification=await t.eval(action,{ref:a.ref,text:a.text})
-  else throw Error('缺少有效操作参数')
+  const clickDocument=t.documentVersion
+  let verification,popupBefore
+  const field=action==='fill'||action==='select'
+  try{
+    if(action==='check'){
+      if((await t.eval('checkState',a)).checked!==(a.checked!==false))await mouse(t,a,emit)
+    }else if(['focus','highlight','reveal'].includes(action))verification=await t.eval(action,a)
+    else if(['key','type'].includes(action))await require('./interactions.cjs').keyboard(t,a,()=>dispatched(t))
+    else if(['click','drag','hover','double_click','right_click'].includes(action))popupBefore=await mouse(t,a,emit)
+    else if(field&&typeof a.text==='string'){
+      const input={ref:a.ref,text:a.text}
+      await t.eval(action,{...input,validate:true})
+      dispatched(t)
+      await t.eval(action,input)
+    }else throw Error('缺少有效操作参数')
+  }catch(e){
+    if(!t.uncertain)e.beforeDispatch=true
+    throw e
+  }
   if(verification?.text)verification.text=clean(verification.text)
   t.frame=null
-  await sleep(220)
-  await ready(t)
-  return {...await observe(t),verification}
+  if(action==='click'&&a.until)return waited(t,a,popupBefore,clickDocument)
+  await settle(t)
+  if(t.dialog&&['click','double_click'].includes(action))return {dialog:t.dialog,waiting:true,dispatched:true,clicks:t.receipt.clicks}
+  if(!t.dialog){
+    if(action==='click'||action==='double_click')verification=await clickEvidence(t,clickDocument)
+    if(field){
+      verification=await t.eval('verifyValue',{ref:a.ref,text:a.text})
+      if(verification.matched)t.failedFields?.delete(a.ref)
+      else (t.failedFields??=new Set()).add(a.ref)
+    }
+    if(action==='check')verification={kind:'checked',matched:(await t.eval('checkState',a)).checked===(a.checked!==false)}
+  }
+  return observedResult(t,{},verification)
+}
+async function clickEvidence(t,clickDocument){
+  if(clickDocument!==t.documentVersion)return {kind:'navigation',documentChanged:true}
+  const receipt=await t.eval('clickReceipt',t.receipt)
+  if(receipt.received===true)return receipt
+  return {...receipt,received:false,warning:'未取得原控件的点击回执，先核实页面变化，禁止重复提交'}
+}
+async function observedResult(t,options,verification){
+  const current=await observe(t,options)
+  if(verification?.received===false){
+    t.uncertain=true
+    return {...current,verification,dispatched:true,uncertain:true}
+  }
+  return {...current,verification}
+}
+async function waited(t,a,popupBefore,clickDocument){
+  const result=await (a.until?require('./interactions.cjs').wait(t,a,popupBefore):ready(t,a.text))
+  if(result?.dialog||t.dialog)return {dialog:result?.dialog||t.dialog,waiting:true,dispatched:a.action==='click'}
+  const download=a.until==='download'
+  const verification=download?{kind:'download',matched:result.status==='已保存'}:{kind:'wait',condition:a.until,matched:true}
+  if(a.action==='click'){
+    const {kind,...evidence}=await clickEvidence(t,clickDocument)
+    Object.assign(verification,evidence)
+    if(evidence.received===false)verification.matched=false
+  }
+  const state=await observedResult(t,a,verification)
+  return download?{...state,download:result}:state
 }
 module.exports={perform,address,safe,load,shot,mouse}

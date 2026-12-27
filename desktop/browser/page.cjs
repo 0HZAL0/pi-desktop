@@ -13,22 +13,39 @@ function page(op,a){
     }
   }
   collect(document)
-  if(/\/(?:sign-?in|login|oauth2?\/authorize|sso\/login|two-factor|captcha|mfa)(?:[/?#]|$)/i.test(location.pathname)&&document.querySelector('form,input,button'))return {handoff:true}
+  if(/\/(?:sign-?in|login|oauth2?\/authorize|sso\/login|two-factor|captcha|mfa)(?:[/?#]|$)/i.test(location.pathname)&&document.querySelector('form,input,button'))return {handoff:true,kind:'login'}
   const blocked=roots.some(({root})=>[...root.querySelectorAll('input,iframe,textarea')].some(e=>visible(e)&&(sensitive(e)&&e.type!=='file'||e.tagName==='IFRAME'&&/captcha|challenge|payment/i.test(e.src))))
-  if(blocked)return {handoff:true}
+  if(blocked){
+    const login=roots.some(({root})=>[...root.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete*=password],iframe[src*=captcha]')].some(visible))
+    return {handoff:true,kind:login?'login':'sensitive'}
+  }
+  if(op==='clickReceipt'){
+    const receipt=globalThis.piClick
+    const received=receipt?.id===a.id&&receipt.event===a.event&&receipt.received===true
+    if(receipt?.id===a.id)receipt.stop()
+    return {kind:a.event==='dblclick'?'double_click':'click',received}
+  }
+  const privateSelector='[data-private],[data-sensitive]'
   if(op==='capture'){
     const masks=[]
+    let hasPrivate=false
     for(const {root,frames} of roots){
       if(/(?:bearer|token|password|secret|api[_-]?key|密钥|验证码)\s*[:=： ]+\S+|\b\d{15,19}\b/i.test((root.body||root.host)?.innerText||''))return {handoff:true}
-      for(const node of root.querySelectorAll('iframe,[data-private],[data-sensitive],input[autocomplete=email],input[type=tel]')){
+      for(const node of root.querySelectorAll('iframe,'+privateSelector+',input[autocomplete=email],input[type=tel]')){
+        // Hidden label sources can still contribute to Chromium's accessibility tree.
+        if(node.matches(privateSelector))hasPrivate=true
         if(!visible(node)||node.contentDocument)continue
         const rect=(frames.at(-1)||node).getBoundingClientRect()
         masks.push({x:rect.x,y:rect.y,width:rect.width,height:rect.height})
       }
     }
-    return {masks,width:innerWidth,height:innerHeight}
+    return {masks,hasPrivate,width:innerWidth,height:innerHeight}
   }
-  const name=e=>(e.ariaLabel||e.innerText||e.placeholder||e.title||e.alt||e.labels?.[0]?.innerText||'').trim().slice(0,120)
+  // innerText on a hidden node can include its entire subtree.
+  const publicNode=node=>node&&!node.closest(privateSelector)&&!node.querySelector(privateSelector)
+  const publicText=node=>publicNode(node)?node.innerText:undefined
+  const labelledBy=(e,read=publicText)=>e.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>read(e.getRootNode().getElementById(id))).filter(Boolean).join(' ')
+  const name=e=>(e.ariaLabel||labelledBy(e)||publicText(e)||e.placeholder||e.title||e.alt||publicText(e.labels?.[0])||'').trim().slice(0,120)
   const box=e=>{
     const {x,y,width,height}=e.getBoundingClientRect()
     return {x,y,width,height}
@@ -40,19 +57,28 @@ function page(op,a){
     for(let n=e;n&&route.length<6;n=n.parentElement)route.push(n.localName+':'+[...(n.parentNode?.children||[])].indexOf(n))
     return {route:route.join('/'),near:e.parentElement?.innerText?.slice(0,100),label:e.labels?.[0]?.innerText,box:box(e)}
   }
+  function scrollTarget(node,x,y){
+    if(!node.ownerDocument)return
+    for(let n=node;n&&n!==node.ownerDocument.scrollingElement;n=n.parentElement||n.getRootNode().host){
+      const style=n.ownerDocument.defaultView.getComputedStyle(n)
+      if(y&&n.scrollHeight>n.clientHeight&&/auto|scroll/.test(style.overflowY)||
+         x&&n.scrollWidth>n.clientWidth&&/auto|scroll/.test(style.overflowX))return n
+    }
+  }
   if(op==='layoutAudit'){
     const issues=[]
+    const viewportWidth=document.documentElement.clientWidth||innerWidth
     for(const n of document.querySelectorAll('button,a,input,select,h1,h2,h3,p,label,[role=button]')){
       if(issues.length>=40)break
       const r=box(n),s=getComputedStyle(n)
-      const off=r.x<0||r.x+r.width>innerWidth
+      const off=r.x<0||r.x+r.width>viewportWidth
       const hidden=!visible(n)||s.opacity==='0'
       const clipped=n.scrollWidth>n.clientWidth+2&&['hidden','clip'].includes(s.overflowX)
       const x=r.x+r.width/2,y=r.y+r.height/2
       const covered=y>=0&&y<innerHeight&&!off&&!n.contains(document.elementFromPoint(x,y))
       if(off||hidden||clipped||covered)issues.push({tag:n.localName,box:r,off,hidden,clipped,covered})
     }
-    return {overflow:document.documentElement.scrollWidth>innerWidth,issues}
+    return {overflow:document.documentElement.scrollWidth>viewportWidth+1,viewportWidth,contentWidth:document.documentElement.scrollWidth,issues}
   }
   if(op==='vitals'){
     if(!globalThis.piVitals){
@@ -91,24 +117,126 @@ function page(op,a){
     return {found:!!items.length,enabled:!!enabled.length,clickable:enabled.some(e=>{const r=box(e);return e.contains(e.getRootNode().elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),
       text:document.body?.innerText.includes(a.text),spinner:roots.some(({root})=>[...root.querySelectorAll('[aria-busy=true],[role=progressbar],.spinner,.loading')].some(visible)),layout:[innerWidth,innerHeight,document.body?.scrollHeight,...[...document.querySelectorAll(selector)].slice(0,60).map(box)]}
   }
+  const excluded='script,style,noscript,textarea,select,'+privateSelector
+  function protectedRoot(root,frames){
+    for(let node of [root.host,...frames]){
+      for(;node;node=node.getRootNode().host)if(node.closest(excluded))return true
+    }
+    return false
+  }
+  if(op==='extract'){
+    // Bound the source returned to the host. Page offsets apply after redaction.
+    const limit=256000
+    let text=''
+    for(const {root,frames} of roots){
+      if(protectedRoot(root,frames))continue
+      const walker=(root.ownerDocument||root).createTreeWalker(root.body||root,NodeFilter.SHOW_TEXT)
+      for(let n;n=walker.nextNode();){
+        const el=n.parentElement
+        if(!el||el.closest(excluded)||!visible(el))continue
+        const line=n.data.trim()
+        if(!line)continue
+        text+=(text?'\n':'')+line.slice(0,limit+1-text.length)
+        if(text.length>limit)return {title:document.title.slice(0,150),text:text.slice(0,limit),truncated:true}
+      }
+    }
+    return {title:document.title.slice(0,150),text,truncated:false}
+  }
   if(op==='observe'){
-    const elements=[]
-    const old=globalThis.prefix===a.prefix?globalThis.refs:new Map()
+    const old=new Map()
+    if(globalThis.prefix===a.prefix)for(const [ref,v] of globalThis.refs||[])old.set(v.e,{ref,key:v.key})
     globalThis.prefix=a.prefix
     globalThis.serial??=0
     globalThis.refs=new Map()
-    for(const {root,frames} of roots)for(const e of root.querySelectorAll(selector)){
-      if(elements.length>=150)break
-      if(e.type!=='file'&&(!visible(e)||sensitive(e)))continue
-      const key=identity(e),prior=[...old].find(([,v])=>v.e===e&&v.key===key)
-      const ref=prior?.[0]||a.prefix+'-'+(++globalThis.serial),label=name(e)
-      globalThis.refs.set(ref,{e,label,key,root,frames,hint:hint(e),unique:!!e.id&&root.querySelectorAll('#'+CSS.escape(e.id)).length===1})
-      elements.push({ref,label,frameDepth:frames.length,checked:e.checked??e.getAttribute('aria-checked'),role:e.getAttribute('role')||e.localName,type:e.type,disabled:!!e.disabled,
-        options:e.localName==='select'?[...e.options].slice(0,30).map(o=>o.label.slice(0,80)):undefined})
+    const query=a.query?.trim().toLowerCase(),items=[],elements=[],lines=[]
+    let length=0
+    const clipping=new WeakMap()
+    function inView(r,frames,w,e){
+      let {left,right,top,bottom}=r
+      for(let i=0;;i++){
+        left=Math.max(left,0);right=Math.min(right,w.innerWidth)
+        top=Math.max(top,0);bottom=Math.min(bottom,w.innerHeight)
+        for(let p=e?.parentElement;p&&p!==p.ownerDocument.body;p=p.parentElement){
+          if(!clipping.has(p)){
+            const style=w.getComputedStyle(p)
+            clipping.set(p,/(auto|scroll|hidden|clip)/.test(style.overflow)?p.getBoundingClientRect():null)
+          }
+          const b=clipping.get(p)
+          if(b){
+            left=Math.max(left,b.left);right=Math.min(right,b.right)
+            top=Math.max(top,b.top);bottom=Math.min(bottom,b.bottom)
+          }
+        }
+        if(right<=left||bottom<=top)return false
+        if(i===frames.length)return true
+        e=frames[i];w=e.ownerDocument.defaultView
+        if(!e.offsetWidth||!e.offsetHeight)return false
+        const b=e.getBoundingClientRect(),sx=b.width/e.offsetWidth,sy=b.height/e.offsetHeight
+        left=b.left+(left+e.clientLeft)*sx;right=b.left+(right+e.clientLeft)*sx
+        top=b.top+(top+e.clientTop)*sy;bottom=b.top+(bottom+e.clientTop)*sy
+      }
     }
-    return {title:document.title.slice(0,150),text:document.body?.innerText.slice(0,6000),elements,scrollY}
+    for(const {root,frames} of roots){
+      if(protectedRoot(root,frames))continue
+      const doc=root.ownerDocument||root,w=doc.defaultView
+      const walker=doc.createTreeWalker(root.body||root,NodeFilter.SHOW_TEXT),range=doc.createRange()
+      for(let n;length<6000&&(n=walker.nextNode());){
+        const el=n.parentElement
+        if(!el||!n.data.trim()||el.closest(excluded))continue
+        range.selectNodeContents(n)
+        const rect=range.getBoundingClientRect()
+        if(!inView(rect,frames,w,el)||!visible(el))continue
+        let start=0,end=n.data.length
+        // Find the first and last visible characters without scanning every glyph.
+        if(n.data.length>128&&rect.height>0){
+          const intersectsText=(from,to)=>{
+            range.setStart(n,from);range.setEnd(n,to)
+            return inView(range.getBoundingClientRect(),frames,w,el)
+          }
+          let lo=0,hi=end
+          while(hi-lo>1){
+            const mid=(hi+lo)>>1
+            if(intersectsText(0,mid))hi=mid
+            else lo=mid
+          }
+          start=lo
+          lo=start;hi=end
+          while(hi-lo>1){
+            const mid=(hi+lo)>>1
+            if(intersectsText(mid,end))lo=mid
+            else hi=mid
+          }
+          end=hi
+        }
+        const line=n.data.slice(start,end).trim().slice(0,6000-length)
+        if(!line)continue
+        lines.push(line);length+=line.length+1
+      }
+      for(const e of root.querySelectorAll(selector)){
+        if(e.closest(privateSelector))continue
+        if(e.type!=='file'&&(!visible(e)||sensitive(e)))continue
+        const rect=e.getBoundingClientRect(),view=inView(rect,frames,w,e)
+        const match=!!query&&[name(e),e.localName,e.getAttribute('role')].some(x=>x?.toLowerCase().includes(query))
+        items.push({e,root,frames,view,match,rank:(match?0:4)+(view?0:2)+(e.matches('button,input,select,textarea,a[href],[role=button]')?0:1)})
+      }
+    }
+    items.sort((a,b)=>a.rank-b.rank)
+    for(const {e,root,frames,view,match} of items.slice(0,150)){
+      const key=identity(e),prior=old.get(e)
+      const ref=prior?.key===key?prior.ref:a.prefix+'-'+(++globalThis.serial),label=name(e)
+      globalThis.refs.set(ref,{e,label,key,root,frames,hint:hint(e),unique:!!e.id&&root.querySelectorAll('#'+CSS.escape(e.id)).length===1})
+      const context=e.closest('tr,li,article,[role=row],[role=listitem],fieldset')
+      const pane=view&&scrollTarget(e,0,1)
+      elements.push({ref,label,localScroll:pane?{top:pane.scrollTop,remainingY:Math.max(0,pane.scrollHeight-pane.clientHeight-pane.scrollTop)}:undefined,inView:view,match:match||undefined,frameDepth:frames.length,
+        context:publicText(context)?.trim().slice(0,100),
+        expanded:e.getAttribute('aria-expanded')??undefined,checked:e.checked??e.getAttribute('aria-checked')??undefined,
+        role:e.getAttribute('role')||e.localName,type:e.type,disabled:e.matches(':disabled,[aria-disabled=true]'),
+        options:e.localName==='select'?[...e.options].slice(0,30).filter(publicNode).map(o=>o.label.slice(0,80)):undefined})
+    }
+    return {title:document.title.slice(0,150),text:lines.join('\n'),elements,scrollY,
+      totalElements:items.length,viewportHeight:innerHeight,remainingY:Math.max(0,(document.scrollingElement||document.documentElement).scrollHeight-innerHeight-scrollY)}
   }
-  if(op==='read')return {text:document.body?.innerText.slice(0,5000),ready:document.readyState}
+  if(op==='read')return {ready:document.readyState,found:!a.text||document.body?.innerText.includes(a.text)}
   if(op==='view'){
     if(!globalThis.revisionObserver){
       globalThis.revision=0
@@ -117,7 +245,7 @@ function page(op,a){
     }
     return {width:innerWidth,height:innerHeight,scrollX,scrollY,revision:globalThis.revision}
   }
-  if(op==='scroll'&&!a.ref){scrollBy(a.x||0,a.y);return {scrollY}}
+  if(op==='scroll'&&!a.ref){scrollBy({left:a.x||0,top:a.y,behavior:'instant'});return {scrollY}}
   if(op==='check')return {}
   const entry=globalThis.refs?.get(a.ref)
   let e=entry?.e
@@ -139,16 +267,30 @@ function page(op,a){
     return {multiple:e.multiple,count:e.files.length}
   }
   if(!e?.isConnected||!visible(e)||entry&&name(e)!==entry.label)throw Error('stale')
+  // A screenshot hit can be a child of the control. Check visible and accessible names independently.
+  const control=e.closest('button,a,[role=button],[role=link],label')
+  const labels=(control&&control!==e?[e,control]:[e]).flatMap(node=>[
+    name(node),node.innerText,node.ariaLabel,labelledBy(node,n=>n?.innerText),...Array.from(node.labels||[],l=>l.innerText),
+    node.matches('input:is([type=submit],[type=button])')?node.value:null
+  ]).filter(Boolean).map(s=>s.trim())
+  const login=labels.some(s=>/^(登录|sign in)$/i.test(s))
   if(sensitive(e)||e.closest('iframe,input[type=file],[autocomplete^="cc-"]')||e.closest('a')&&/^(javascript|file|data):/i.test(e.closest('a').href)||sensitive(e.closest('label')?.control)||
-    /^(提交订单|付款|支付|转账|永久删除|发送|登录|sign in|pay now|place order|send)$/i.test(name(e)))return {handoff:true}
-  if(op==='scroll'){e.scrollBy(a.x||0,a.y);return {}}
+    login||labels.some(s=>/^(提交订单|付款|支付|转账|永久删除|发送|pay now|place order|send)$/i.test(s)))return {handoff:true,kind:login?'login':'sensitive'}
+  if(op==='scroll'){
+    const container=scrollTarget(e,a.x,a.y)
+    if(!container)throw Error('scroll')
+    const before=container.scrollTop,left=container.scrollLeft
+    container.scrollBy({left:a.x||0,top:a.y||0,behavior:'instant'})
+    return {local:true,deltaY:container.scrollTop-before,deltaX:container.scrollLeft-left,
+      scrollY:container.scrollTop,remainingY:Math.max(0,container.scrollHeight-container.clientHeight-container.scrollTop)}
+  }
   if(op==='reveal'){e.scrollIntoView({block:'center',behavior:'instant'});return box(e)}
   if(op==='focus'||op==='typing'){
     if(e.matches('button[type=submit],input[type=submit]')||e.closest('form')?.querySelector('input[type=password]'))return {handoff:true}
     if(op==='typing'&&(!e.matches('textarea,input,[contenteditable=true]')||e.readOnly))throw Error('type')
     e.focus({preventScroll:true})
     if(e.getRootNode().activeElement!==e)throw Error('focus')
-    return {matched:true}
+    return {kind:'focus',focused:true}
   }
   if(op==='submitRisk'){
     const form=e.closest('form')
@@ -159,7 +301,7 @@ function page(op,a){
     return {}
   }
   if(op==='highlight'){
-    if(e.matches('textarea,input[type=text],input[type=search]')){
+    if(e.matches('textarea,input[type=text],input[type=search],input:not([type])')){
       e.select()
       return {text:e.value.slice(0,2000)}
     }
@@ -180,21 +322,57 @@ function page(op,a){
     return {...r,text:name(e),classes:[...e.classList].slice(0,8).join(' '),sources,computed:Object.fromEntries(['display','position','z-index','opacity','transform','isolation','grid-template-columns','grid-template-rows','flex','flex-direction','gap','align-items','justify-content','box-sizing','margin','padding','border','line-height','font-family','font-size','background-color','color'].map(k=>[k,s.getPropertyValue(k)])),
       stack:e.getRootNode().elementsFromPoint(r.x+r.width/2,r.y+r.height/2).slice(0,6).map(n=>n.localName),covered:!e.contains(e.getRootNode().elementFromPoint(r.x+r.width/2,r.y+r.height/2)),display:s.display,font:s.font,padding:s.padding,color:s.color,overflow:e.scrollWidth>e.clientWidth}
   }
+  if(op==='verifyValue')return {kind:'input_value',matched:e.localName==='select'?e.selectedOptions[0]?.label===a.text:e.value===a.text}
   if(e.matches(':disabled,[aria-disabled=true]'))throw Error('disabled')
   if(op==='fill'||op==='select'){
     if(op==='select'){
       if(e.localName!=='select')throw Error('select')
       const option=[...e.options].find(o=>o.label===a.text&&!o.disabled)
       if(!option)throw Error('option')
+      if(a.validate)return {valid:true}
       e.selectedIndex=option.index
     }else{
       if(!e.matches('textarea,input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=number],:not([type]))')||e.readOnly)throw Error('input')
+      if(a.validate)return {valid:true}
       e.value=a.text
     }
-    const matched=op==='select'?e.selectedOptions[0]?.label===a.text:e.value===a.text
     e.dispatchEvent(new Event('input',{bubbles:true}))
     e.dispatchEvent(new Event('change',{bubbles:true}))
-    return {matched}
+    return {dispatched:true}
+  }
+  if(op==='armClick'){
+    globalThis.piClick?.stop()
+    const target=e.ownerDocument.defaultView
+    const eventName=a.event==='dblclick'?'dblclick':'click'
+    const receipt=globalThis.piClick={id:a.id,event:eventName,received:false,stop}
+    function listen(event){
+      if(event.isTrusted&&event.composedPath().some(node=>node===e||node===control)){
+        receipt.received=true
+        stop()
+      }
+    }
+    const timer=setTimeout(stop,4000)
+    function stop(){clearTimeout(timer);target.removeEventListener(eventName,listen,true)}
+    target.addEventListener(eventName,listen,true)
+    if(a.track){
+      // Resolve screenshot hits and element references to the same control.
+      // Keep the local token when the app replaces a button's label in place.
+      const node=control||e
+      const tokens=globalThis.piClickNodes??=new WeakMap()
+      if(!tokens.has(node))tokens.set(node,a.id)
+      const path=[]
+      for(let el=node;el;el=el.parentElement||el.getRootNode().host||el.ownerDocument.defaultView.frameElement){
+        let index=0
+        for(let p=el.previousElementSibling;p;p=p.previousElementSibling)index++
+        path.push([el.localName,index])
+      }
+      const label=name(node)
+      const state=[node.control?.checked??node.checked,node.getAttribute('aria-pressed'),node.getAttribute('aria-expanded'),node.getAttribute('aria-checked')]
+      const point=a.point&&!control?[a.x,a.y]:null
+      const paging=/^(?:下一页|上一页|加载更多|next|previous|load more)$/i.test(label)
+      return {armed:true,token:tokens.get(node),path,label,state,point,paging}
+    }
+    return {armed:true}
   }
   if(a.point)return {x:a.x,y:a.y}
   e.scrollIntoView({block:'center',behavior:'instant'})
@@ -207,13 +385,15 @@ function page(op,a){
     }
     if(!node.contains(node.getRootNode().elementFromPoint(x,y)))throw Error('covered')
   }
-  return {x,y}
+  return {x,y,rect:entry.frames.length?undefined:r}
 }
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 function clean(value){
   return String(value??'').replace(/https?:\/\/[^\s]+/gi,s=>{try{return new URL(s).origin}catch{return '[网址]'}})
-    .replace(/(?:bearer|password|token|cookie|authorization|secret|api[_-]?key)\s*[:= ]\s*\S+|[\w.+-]+@[\w.-]+|[\w-]{30,}/gi,'[已隐藏]')
+    // Text nodes are joined with newlines. Consume an optional auth scheme
+    // together with its value, including when all three occupy separate nodes.
+    .replace(/(?:bearer|password|token|cookie|authorization|secret|api[_-]?key)(?:\s*[:=：]\s*|\s+)(?:(?:bearer|basic)\s+)?\S+|(?<![\w.+-])[\w.+-]+@[\w.-]+|[\w-]{30,}/gi,'[已隐藏]')
 }
 function attach(t,notify){
   const wc=t.view.webContents,d=wc.debugger
@@ -221,7 +401,7 @@ function attach(t,notify){
   d.on('message',(_,method,p)=>{
     t.event?.(method,p)
     if(method==='Runtime.executionContextsCleared'||method==='Runtime.executionContextDestroyed'&&p.executionContextId===t.context){
-      t.context=t.frame=t.prefix=null
+      t.context=t.frame=t.prefix=null;t.failedFields=null
     }
     if(method==='Network.requestWillBeSent'&&p.type==='Document'&&p.request.method!=='GET'&&t.checkpoint)t.checkpoint.changed=true
     if(method==='Network.loadingFailed'&&!p.canceled)log(p.type+' '+p.errorText)
@@ -237,12 +417,18 @@ function attach(t,notify){
       log(p.type+' '+p.args.map(x=>typeof x.value==='string'?x.value:'').join(' '))
   })
   d.on('detach',()=>{t.connected=false;t.context=null;t.frame=null;t.prefix=null})
-  t.command=async(method,params={})=>{
+  t.command=async(method,params={},interruptible=false)=>{
     if(!d.isAttached())throw Error('调试会话已断开，请重新观察')
-    let timer
-    try{return await Promise.race([d.sendCommand(method,params),new Promise((_,reject)=>{
+    let timer,wake
+    // Chromium can hold the input acknowledgement until the dialog is answered.
+    const pending=[d.sendCommand(method,params)]
+    if(interruptible&&!t.dialog)pending.push(new Promise(resolve=>{t.dialogWake=wake=resolve}))
+    try{return await Promise.race([...pending,new Promise((_,reject)=>{
       timer=setTimeout(()=>reject(Error('页面响应超时')),8000)
-    })])}finally{clearTimeout(timer)}
+    })])}finally{
+      clearTimeout(timer)
+      if(wake&&t.dialogWake===wake)delete t.dialogWake
+    }
   }
   t.connect=async()=>{
     if(t.connected&&d.isAttached())return
@@ -263,11 +449,17 @@ function attach(t,notify){
     const executionContextId=t.context
     t.guard()
     const r=await t.command('Runtime.evaluate',{contextId:executionContextId,returnByValue:true,
-      expression:'('+page.toString()+')('+JSON.stringify(op)+','+JSON.stringify(args)+')'})
+      expression:'('+page.toString()+')('+JSON.stringify(op)+','+JSON.stringify(args)+')'},op==='condition')
     t.guard()
+    if(r.dialog)return r
     if(epoch!==t.epoch)throw Error('页面已更新，请重新观察')
-    if(r.exceptionDetails||!r.result?.value)throw Error('控件不可用、被遮挡或页面已变化，请重新观察')
-    if(r.result.value.handoff){if(!t.manual)notify(t,'请接管敏感步骤');throw Error('需要用户接管')}
+    if(r.exceptionDetails||!r.result?.value){
+      const code=r.exceptionDetails?.exception?.description?.split('\n')[0]?.replace(/^Error: /,'')
+      const reason={scroll:'目标所在区域不可滚动，请去掉 ref 滚动整个页面',disabled:'控件已禁用，请等待启用',covered:'目标被遮挡，请检查弹窗',stale:'控件已失效，请重新观察',
+        changed:'目标内容已变化，请重新定位',option:'选项不存在或已禁用',input:'该控件无法填写',focus:'目标失去焦点',type:'该控件不支持输入'}
+      throw Error(Object.hasOwn(reason,code)?reason[code]:'控件不可用或页面已变化，请重新观察')
+    }
+    if(r.result.value.handoff){if(!t.manual)notify(t,'请接管敏感步骤',r.result.value.kind||'sensitive');throw Error('需要用户接管')}
     return r.result.value
   }
 }

@@ -3,12 +3,13 @@ const fs=require('node:fs'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
 const {safe,address,shot}=require('./actions.cjs')
 const {clean}=require('./page.cjs')
-function library({win,tabs,policy,emit,downloads,files,delivery}){
+function library({win,tabs,policy,emit,downloads,files,delivery,spaces,selected}){
   const {data,save}=policy
   const transfers=new Map(),closed=[],frames=[]
   let bytes=0
   files.cancel=id=>transfers.get(id)?.cancel()
   function download(event,item,t){
+    if(t)t.downloadSeq=(t.downloadSeq||0)+1
     try{
       if(!t||t.view.webContents.isDestroyed())throw Error()
       const url=address(item.getURL())
@@ -28,6 +29,7 @@ function library({win,tabs,policy,emit,downloads,files,delivery}){
       item.setSavePath(target)
       const entry={id:randomUUID(),time:Date.now(),origin:safe(url),owner:t.owner,tab:t.id,job:t.job?.id,name:path.basename(target),status:'下载中',total:item.getTotalBytes(),received:0}
       files.urls.set(entry.id,url)
+      entry.seq=t.downloadSeq
       downloads.unshift(entry)
       transfers.set(entry.id,item)
       item.on('updated',()=>{entry.received=item.getReceivedBytes();emit()})
@@ -44,7 +46,7 @@ function library({win,tabs,policy,emit,downloads,files,delivery}){
     }catch(e){
       if(t){
         const id=randomUUID()
-        downloads.unshift({id,owner:t.owner,tab:t.id,job:t.job?.id,time:Date.now(),origin:safe(item.getURL()),name:'下载',status:'已阻止',error:clean(e.message)})
+        downloads.unshift({id,seq:t.downloadSeq,owner:t.owner,tab:t.id,job:t.job?.id,time:Date.now(),origin:safe(item.getURL()),name:'下载',status:'已阻止',error:clean(e.message)})
         if(e.beforeDispatch)files.urls.set(id,item.getURL())
         emit()
       }
@@ -52,8 +54,15 @@ function library({win,tabs,policy,emit,downloads,files,delivery}){
     }
   }
   function checkpoint(){
-    data.sessions=[...tabs.values()].filter(t=>t.persistent&&!t.view.webContents.isDestroyed()&&/^https?:/.test(t.view.webContents.getURL())).map(t=>({
-      profile:t.profile,url:t.view.webContents.getURL().split(/[?#]/)[0],pinned:t.pinned,review:!!(t.uncertain||t.checkpoint?.changed)}))
+    const open=[]
+    for(const t of tabs.values()){
+      if(!t.persistent||t.view.webContents.isDestroyed())continue
+      const url=t.view.webContents.getURL()
+      if(!t.restoring&&!/^https?:/.test(url))continue
+      open.push({space:t.space,profile:t.profile,active:spaces?.active(t)??(selected?.()===t.id),pinned:t.pinned,
+        url:t.restoring?.url||url.split(/[?#]/)[0],review:!!(t.restoring?.review||t.uncertain||t.checkpoint?.changed)})
+    }
+    data.sessions=[...(spaces?.restore||[]),...open]
     save()
   }
   function trim(){

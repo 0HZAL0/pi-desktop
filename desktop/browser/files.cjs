@@ -36,13 +36,18 @@ function registry(win,downloads,tabs){
       if(!['下载','导出'].includes(x.kind)||x.size>16000000)throw Error('仅可解析不超过 16 MB 的授权任务产物')
       const bytes=await fs.promises.readFile(x.file)
       const {rows,warning}=await require('../attachment-parser.cjs').isolated({bytes,name:x.name},16000000)
-      const text=rows.map(r=>r.join('\n')).join('\n'),offset=Math.max(0,a.index||0)
-      return {untrusted:clean(text.slice(offset,offset+12000)),warning,total:text.length,next:offset+12000<text.length?offset+12000:null}
+      const text=clean(rows.map(r=>r.join('\n')).join('\n')),offset=Math.max(0,a.index||0)
+      let end=Math.min(offset+12000,text.length)
+      if(end<text.length&&/[\uD800-\uDBFF]/.test(text[end-1]))end--
+      return {untrusted:text.slice(offset,end),offset,warning,total:text.length,next:end<text.length?end:null}
     }
     const end=Date.now()+Math.min(a.timeout||30000,120000)
     do{
       if(!ctx.valid())throw Error('已停止')
-      const x=downloads.find(x=>valid(x)&&(!a.ref||a.ref===x.id)&&(!a.after||x.time>=a.after))
+      const dialog=ctx.dialog?.()
+      if(dialog)return {dialog}
+      const x=downloads.find(x=>valid(x)&&(!a.ref||a.ref===x.id)&&
+        (ctx.afterDownload!=null?x.seq>ctx.afterDownload:!a.after||x.time>=a.after))
       if(x){
         if(a.action==='download_cancel')registryApi.cancel?.(x.id)
         if(a.action==='download_retry'){

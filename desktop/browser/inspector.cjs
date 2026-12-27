@@ -115,7 +115,7 @@ function install(t,policy,win){
       }
       throw Error('网页工具超时')
     }
-    if(!t.prefix||!a.ref?.startsWith(t.prefix+'-'))throw Error('请重新观察文件控件')
+    if(!t.prefix||!a.ref?.startsWith(t.prefix+'-'))throw Object.assign(Error('尚未发送文件。请 observe 获取上传控件的 ref，files 返回的文件引用放入 refs 数组。'),{beforeDispatch:true})
     t.uncertain=true
     if(t.checkpoint)t.checkpoint.changed=true
     try{

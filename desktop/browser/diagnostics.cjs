@@ -71,6 +71,8 @@ function install(t,policy){
         await t.command('Emulation.setTouchEmulationEnabled',{enabled:a.touch??mobile})
         await sleep(350)
         const issues=await t.eval('layoutAudit')
+        issues.scaledViewport=mobile&&issues.viewportWidth>width+1
+        if(issues.scaledViewport)issues.note='布局视口大于模拟设备宽度，页面可能整体缩小。overflow 只表示内容是否超出布局视口。'
         const {image}=await shot(t)
         bytes+=image.length
         if(bytes>14000000)throw Error('设备截图总量过大，请分批验证')
@@ -111,7 +113,7 @@ function install(t,policy){
   t.dev=async a=>{
     const op=a.action,url=wc.getURL()
     if(!kinds.includes(op))return
-    if(t.mode!==2&&['body','trace','profile_cpu','layout_source'].includes(op))throw Error('此项仅在编程模式开放')
+    if(t.mode!==2&&require('./tool.cjs').codingOnly.has(op))throw Error('此项仅在编程模式开放')
     await policy.ask(t,'debug',url)
     await t.eval('check')
     if(op==='network'){

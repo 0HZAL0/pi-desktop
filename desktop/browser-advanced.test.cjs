@@ -38,7 +38,7 @@ test('incremental observation retains references and reports removed controls',a
 test('an interrupted mutation cannot be repeated before observation',async()=>{
   let sent=0
   const t={epoch:1,guard(){},connect(){},view:{webContents:{}},prefix:'r',
-    eval(){sent++;throw Error('interrupted')}}
+    eval(op,a){if(op==='fill'&&a.validate)return {valid:true};sent++;throw Error('interrupted')}}
   const input={action:'fill',ref:'r-1',text:'test'}
   await assert.rejects(perform(t,input),/interrupted/)
   await assert.rejects(perform(t,input),/禁止重复/)
