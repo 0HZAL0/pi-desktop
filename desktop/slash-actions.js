@@ -3,7 +3,7 @@ const slashActions=(()=>{
   const prompts={goal:'描述本会话的目标和完成条件…',plan:'说说你想先规划的任务…',btw:'想基于当前对话单独问什么？',
     review:'输入审查重点，或直接审查 Git 变更…',init:'补充开发说明的要求，或直接生成…'}
   const immediate={
-    compact:()=>insights.confirmCompact(),changes:()=>changeUI.show(),queue:()=>navigation.queue(),
+    compact:()=>insights.runCompact(),changes:()=>changeUI.show(),queue:()=>navigation.queue(),
     usage:()=>insights.dashboard(),memory:()=>studio.open('memory'),skills:()=>studio.open('skills'),
     export:()=>chatBackup({id:chat.id,mode:chat.mode}),search:searchChats,settings
   }

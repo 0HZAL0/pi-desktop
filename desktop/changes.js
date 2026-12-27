@@ -18,7 +18,7 @@ const changeUI=(()=>{
     const owner=chat
     if(!fromSlash&&!menu.matches(':popover-open'))return
     menu.hidePopover()
-    if(key===info.permission)return
+    if(key===info.permission&&(key!=='full'||info.fullScope))return
     if(key==='full'){
       const granted=await ask('fullAccess',owner.folder)
       if(chat!==owner||busy||!ready)return
@@ -26,7 +26,7 @@ const changeUI=(()=>{
     }
     saving=true
     try{
-      await call('permissions',{id:owner.id,value:key})
+      await call('permissions',{id:owner.id,value:key,confirmScope:key==='full'})
     }catch(e){if(chat===owner)note(providerError(e))}
     finally{saving=false}
   }
@@ -39,7 +39,7 @@ const changeUI=(()=>{
     if(e.newState!=='open')return
     if(!ready||saving||chat.mode!==2)return e.preventDefault()
     menu.replaceChildren(el('strong','','编程权限'),el('p','',chat.folder))
-    const hints={read:'允许读取和搜索，禁止写入和运行命令。',ask:'修改文件或运行命令前逐项询问。',edit:'可直接编辑项目文件，运行命令前询问。',full:'可直接修改文件和运行命令，电脑操作也将获得完全访问。'}
+    const hints={read:'允许读取和搜索，禁止写入和运行命令。',ask:'修改文件或运行命令前逐项询问。',edit:'可直接编辑项目文件，运行命令前询问。',full:info.permission==='full'&&!info.fullScope?'旧版权限。再次选择并确认后允许跨目录修改。':'允许跨目录读写和执行联网命令。内置浏览器与电脑操作独立授权。'}
     for(const [key,name] of Object.entries(names)){
       const b=button(icons[key],name,()=>choose(key))
       b.value=key
@@ -62,11 +62,17 @@ const changeUI=(()=>{
     const next=rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)
     rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(next+rows.length)%rows.length].focus()
   }
-  function event(e){
+  function event(e,inline){
     if(e.type==='permission-changed'){
       menu.hidePopover()
-      info.permission=e.value
+      info.permission=e.value;info.fullScope=e.fullScope
       sync()
+      return
+    }
+    if(e.type==='checkpoint-unavailable'){
+      const line=el('div','status','本次操作无法建立检查点，不能通过 Pi 撤销。')
+      if(status?.isConnected)status.before(line)
+      note(line.textContent)
       return
     }
     if(e.type==='checkpoint-error')note('部分修改未能生成检查点，请检查工作目录。')
@@ -81,17 +87,19 @@ const changeUI=(()=>{
     const footer=el('div','tool-actions')
     panel.append(head,details)
     if(e.path)panel.append(el('bdi','',e.path))
-    panel.append(action,el('small','',e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    if(e.untracked)panel.append(el('small','','此目标无法建立项目检查点，写入后不能在这里撤销。'))
+    panel.append(action,el('small','',e.workflow?'工作流仅获准执行本次操作。请核对目标和参数。':e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
     for(const [value,text] of [['deny','拒绝'],['session','本会话允许'],['once','本次允许']]){
-      if((resource||e.recheck)&&value==='session')continue
+      if((resource||e.recheck||e.workflow)&&value==='session')continue
       const b=button(null,text,async()=>{
         for(const n of footer.children)n.disabled=true
-        try{await call('approve',{id:e.id,choice:value});panel.remove()}
+        try{await (inline?inline.approve(e.id,value):call('approve',{id:e.id,choice:value}));panel.remove()}
         catch(error){for(const n of footer.children)n.disabled=false;fail(error)}
       })
       if(value==='once')b.className='primary'
       footer.append(b)
     }
+    if(inline){inline.node.append(panel);panel.scrollIntoView({block:'nearest'});return}
     if(status?.isConnected)status.before(panel)
     else article.append(panel)
     bottom()

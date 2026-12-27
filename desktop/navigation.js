@@ -34,7 +34,7 @@ const navigation=(()=>{
   function mark(row){
     const id=row.dataset.chatId
     const running=state.tasks.find(t=>t.id===id)
-    const label=running?(running.waiting?'等待授权':'生成中'):({unread:'未读',failed:'失败'})[state.unread[id]]
+    const label=running?running.queued||(running.waiting?'等待授权':'生成中'):({unread:'未读',failed:'失败'})[state.unread[id]]
     row.querySelector('.run-mark')?.remove()
     if(label){
       const dot=el('i','run-mark')
@@ -49,6 +49,17 @@ const navigation=(()=>{
     if(e.type==='limit'){state.limit=e.limit;taskView?.()}
     if(e.type==='tasks'){
       state=e
+      const queued=e.tasks.find(t=>t.owned&&t.queueId&&t.id===chat?.id)
+      if(submitting)for(const button of modeButtons)button.disabled=!ready||!mayLeaveQueue()
+      const notice=by('pending-slot')
+      if(!queued)notice?.remove()
+      else if(status?.isConnected){
+        const line=notice||el('div','meter-line')
+        line.id='pending-slot'
+        line.replaceChildren(el('span','',queued.queued),button('x','取消排队',()=>call('adjustTask',{op:'cancel',queueId:queued.queueId}).catch(fail)))
+        if(!notice)status.before(line)
+      }
+      window.piWorkspace?.refresh()
       const task=by('task-list'),badge=task.lastElementChild,count=e.tasks.length
       if(count)badge.textContent=count>99?'99+':String(count)
       badge.ariaHidden=String(!count)
@@ -58,6 +69,7 @@ const navigation=(()=>{
     }
     if(e.type==='queue'){
       pending=e.queue
+      window.inlineQueue?.render()
       by('queue').lastElementChild.textContent=pending.steering.length+pending.followUp.length||''
       queueView?.()
     }
@@ -73,6 +85,10 @@ const navigation=(()=>{
       if(!state.tasks.length)rows.append(el('p','','当前没有运行中的会话'))
       for(const t of state.tasks){
         const row=el('div','task-row')
+        if(t.queueId){
+          row.append(el('span','',(t.title||'新对话')+' · '+t.queued),button('x','取消排队',()=>call('adjustTask',{queueId:t.queueId,op:'cancel'})))
+          rows.append(row);continue
+        }
         const b=button(t.waiting?'shield-alert':'activity',t.title||'新对话',async()=>{
           d.close()
           if(chat.id===t.id)return
@@ -186,9 +202,7 @@ const navigation=(()=>{
       if(running.retryWait)insights.resumeRetry(running.retryWait)
       for(const e of running.approvals)changeUI.event(e)
     }
-    const pos=localStorage.getItem('position.'+chat.id)
-    if(pos&&pos!=='end')feed.scrollTop=Number(pos)
-    else bottom()
+    bottom()
   }
   function locate(n){
     revealMessage(n)
@@ -238,13 +252,15 @@ const navigation=(()=>{
     d.append(field,footer);d.showModal();field.focus()
   }
   async function versions(m,n){
+    const source=chat
     const position=[...article.querySelectorAll('.answer[data-message-key]')].indexOf(n)
     const list=await call('answerVersions',{timestamp:m.timestamp,entryId:m.entryId,position})
+    if(chat!==source||!n.isConnected)return
     const d=insights.dialog('回答版本','change-dialog')
-    if(list.length<2)d.append(el('p','','重新生成或编辑这条回复后，可在这里对比各分支。'))
+    if(list.length<2)d.append(el('p','','重新生成或编辑这条回复后，可在这里对比不同版本。'))
     else{
       const cols=el('section','compare-answers')
-      list.sort((a,b)=>Number(b.id===chat.id)-Number(a.id===chat.id))
+      const options=list.map((v,j)=>[j,v.id===source.id?'版本 '+v.number+(v.current?' · 当前':''):'分支 · '+v.title])
       for(let i=0;i<2;i++){
         const col=el('div',''),viewport=el('div','version-viewport')
         const tools=el('div','version-actions'),views=new Map()
@@ -253,11 +269,15 @@ const navigation=(()=>{
           view.source=!view.source
           paint()
         })
-        const select=formSelect('回答版本 '+(i+1),list.map((v,j)=>[j,'版本 '+(j+1)+(v.id===chat.id?' · 当前':'')]),i)
+        const select=formSelect('回答版本 '+(i+1),options,i)
         const go=button('arrow-up-right','切换到此版本',async()=>{
           const v=list[select.selectedIndex]
           d.close()
-          await openChat(v.id)
+          if(chat!==source)return
+          if(v.targetVersion){
+            const {user,version,targetVersion}=v
+            if(!await changeVersion({action:'switch',role:'assistant',user,version,targetVersion},n))return
+          }else await openChat(v.id)
           locate([...article.querySelectorAll('.answer[data-message-key]')].find(n=>n.dataset.messageKey===key({...v,role:'assistant'})))
         })
         function paint(){
@@ -271,7 +291,7 @@ const navigation=(()=>{
           raw.lastChild.textContent=view.source?'查看渲染':'查看原文'
           viewport.replaceChildren(view.source?view.raw:view.formatted)
           viewport.scrollTop=0
-          go.disabled=v.id===chat.id
+          go.disabled=!!v.current
         }
         select.onchange=paint
         paint()
@@ -294,16 +314,18 @@ const navigation=(()=>{
   function init(){
     window.addEventListener('pagehide',leave)
     by('directory').onclick=directory;by('task-list').onclick=tasks;by('queue').onclick=queue
-    const cite=button('quote','引用',()=>{})
+    const cite=el('div',''),quote=button('quote','引用',()=>{}),template=button('scroll-text','模板',()=>{})
+    cite.append(quote,template)
     cite.id='cite-selection';cite.hidden=true
     document.body.append(cite)
     article.addEventListener('mouseup',()=>{
       const selection=window.getSelection(),text=selection.toString().trim()
       if(!text||!article.contains(selection.anchorNode)||!article.contains(selection.focusNode))return
       const r=selection.getRangeAt(0).getBoundingClientRect()
-      cite.style.left=Math.min(innerWidth-96,Math.max(8,r.left))+'px'
+      cite.style.left=Math.min(innerWidth-165,Math.max(8,r.left))+'px'
       cite.style.top=Math.max(8,r.top-42)+'px';cite.hidden=false
-      cite.onclick=()=>{
+      template.onclick=()=>{cite.hidden=true;slashMenu.library(chat.mode,text)}
+      quote.onclick=()=>{
         input.setRangeText(text.split('\n').map(t=>'> '+t).join('\n')+'\n\n',input.selectionStart,input.selectionEnd,'end')
         cite.hidden=true;input.focus();update();personal.keep()
       }
@@ -311,5 +333,5 @@ const navigation=(()=>{
     document.addEventListener('pointerdown',e=>{if(!cite.contains(e.target))cite.hidden=true})
     feed.addEventListener('scroll',()=>cite.hidden=true)
   }
-  return {prepare,event,init,recover,hasSaved,actions,mark,leave,enter,queue,directory}
+  return {tasks,get state(){return state},get pending(){return pending},prepare,event,init,recover,hasSaved,actions,mark,leave,enter,queue,directory}
 })()

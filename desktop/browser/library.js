@@ -118,19 +118,22 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     const basic=section('页面与标签',true)
     if(origin){
       make(basic,'p',origin+(origin.startsWith('https:')?' · HTTPS 加密连接':' · 连接未加密'))
+      const share=section('引用网页内容与标注')
       for(const [kind,label] of Object.entries({tab:'@ 标签',selection:'选中文字',view:'视口截图',full:'整页截图'}))
-        button(basic,label,()=>reference(t,kind))
+        button(share,label,()=>reference(t,kind))
       for(const target of ['edge','chrome'])button(basic,'在 '+target+' 打开',()=>call('external',{target,id:t.id}))
-      button(basic,'选择元素',()=>{hideSettings();ask.toggle()})
+      button(share,'选择元素',()=>{hideSettings();ask.toggle()})
       for(const [op,label] of Object.entries({bookmark:'切换收藏',pin:t.pinned?'取消固定':'固定',duplicate:'复制标签',external:'在默认浏览器打开',print:'打印',pdf:'保存 PDF',find:'查找',out:'缩小',in:'放大'}))
         button(basic,label,()=>shortcut(op))
     }
     button(basic,'恢复关闭的标签',()=>shortcut('restore'))
     if(r.restore)button(basic,'恢复上次会话',()=>shortcut('session'))
-    const folder=make(basic,'input');folder.placeholder='收藏文件夹'
-    button(basic,'添加到文件夹',async()=>{await call('bookmark',{folder:folder.value,add:true});await show()})
-    button(basic,'站点证书',async()=>make(basic,'pre',JSON.stringify(await call('tls'),null,2)))
-    button(basic,'清除此站数据',()=>call('site-clear',{id:t.id}))
+    if(origin){
+      const folder=make(basic,'input');folder.placeholder='收藏文件夹'
+      button(basic,'添加到文件夹',async()=>{await call('bookmark',{folder:folder.value,add:true});await show()})
+      button(basic,'站点证书',async()=>make(basic,'pre',JSON.stringify(await call('tls'),null,2)))
+      button(basic,'清除此站数据',()=>call('site-clear',{id:t.id}))
+    }
     const history=section('收藏与历史')
     for(const [key,label] of Object.entries({history:'历史',bookmarks:'收藏',downloads:'下载记录',timeline:'录像和轨迹'}))
       button(history,'清除'+label,async()=>{await call('clear-category',{key});await show()})

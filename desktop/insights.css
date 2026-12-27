@@ -26,7 +26,7 @@ body.motion #context-ring circle{transition:stroke-dashoffset 205ms var(--settle
 .insight-options{gap:0}
 .insight-options button[role=switch]{padding:9px 0}
 .insight-dialog p{line-height:1.7;color:var(--soft)}
-.insight-dialog :is(input,textarea,select),.meter-line input{color:var(--ink);background:var(--field-bg);border:1px solid var(--line);padding:7px 10px;border-radius:var(--radius-control);font:inherit;min-width:0}
+:is(.insight-dialog,:where(#organize-tools)) :is(input,textarea,select),.meter-line input{color:var(--ink);background:var(--field-bg);border:1px solid var(--line);padding:7px 10px;border-radius:var(--radius-control);font:inherit;min-width:0}
 .insight-dialog textarea{resize:none;width:100%;line-height:1.6}
 .meter-line input{width:80px}
 .drawer-panel>.meter-line{padding-inline:0}
@@ -378,8 +378,8 @@ dialog.workbench{width:min(860px,94vw)}
 }
 
 /* Shared native keyboard controls with a top-layer picker. */
-.insight-dialog :is(input,select){height:34px}
-.insight-dialog :is(input,textarea,select):focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+:is(.insight-dialog,:where(#organize-tools)) :is(input,select){height:34px}
+:is(.insight-dialog,:where(#organize-tools)) :is(input,textarea,select):focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .studio-time{position:relative;display:flex;align-items:center}
 .studio-time svg{position:absolute;left:10px;width:15px;height:15px;color:var(--soft);pointer-events:none}
 .studio .studio-time input{width:100%;padding-left:32px;font-variant-numeric:tabular-nums}
@@ -467,3 +467,37 @@ body:not(.dark) .window-editor :is(.number-tick,.segments button[aria-pressed=fa
 #context-card .quick-window{border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
 #context-card .quick-window summary{font-size:13px;padding:6px}
 #context-card .window-row input[type=number]{width:84px;padding:4px}
+
+#cite-selection:not([hidden]){display:flex;gap:2px;padding:3px;border-radius:var(--radius-control)}
+#cite-selection button{display:flex;align-items:center;padding:5px 8px;gap:5px}
+.template-library{width:min(560px,94vw)}
+.template-library .studio-row>*{min-width:0;flex:1}
+.template-library .slash-saved{max-height:32vh;flex-shrink:0}
+.template-library .meter-line>button:first-child{min-width:0;flex:1;justify-content:flex-start;text-align:left;overflow:hidden}
+.template-library .meter-line>button:first-child span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.template-library .meter-line em{margin-left:6px;color:var(--soft);font-size:12px;font-style:normal}
+.template-library .meter-line>button:not(:first-child){padding:5px}
+.template-library .meter-line svg{width:15px;height:15px}
+
+.studio-body .memory-choice{display:flex;align-items:center;gap:9px;cursor:pointer}
+.studio-body .memory-choice input[type=checkbox]{width:16px;height:16px;min-width:16px;flex:none;accent-color:var(--accent);margin:0}
+.memory-batch:not(:empty){position:sticky;top:0;z-index:2;background:var(--dialog-bg);border-bottom:1px solid var(--line);padding:8px 0}
+.document-comparison{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;overflow:auto;user-select:text;line-height:1.7}
+.document-comparison :is(ins,del,span){display:block;padding:2px 6px}
+.document-comparison del{background:color-mix(in srgb,#ef5555 18%,transparent)}
+.document-comparison ins{background:color-mix(in srgb,#49b77a 20%,transparent);text-decoration:none}
+.pref-transfer>textarea,.pref-transfer>input[type=text]{box-sizing:border-box;width:100%;margin:6px 0}
+
+.pref-transfer label.studio-row input[type=checkbox]{height:16px;width:16px;flex:none;accent-color:var(--accent);padding:0}
+
+.source-preview>small,.source-preview>strong{display:block;overflow-wrap:anywhere;margin:6px 0}
+.source-preview>section{max-height:40vh;overflow:auto;overscroll-behavior:contain;margin:12px 0}
+.source-preview>label{padding:4px 0}
+.source-preview>label[hidden],.source-preview>small:empty{display:none}
+.document-comparison mark{color:inherit;background:color-mix(in srgb,var(--accent) 23%,transparent)}
+
+.document-storage{max-height:42vh;overflow:auto;overscroll-behavior:contain}
+.document-storage>.studio-row{padding:8px 0;border-bottom:1px solid var(--line)}
+.document-storage .studio-row>input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.document-storage span{flex:1;min-width:0}
+.document-storage small{display:block;color:var(--soft);margin-top:4px}

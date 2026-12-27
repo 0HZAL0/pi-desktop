@@ -120,6 +120,10 @@ async function manageBrowserSettings(fromTools=false){
     }
     if(key==='身份'){
       const g=group('浏览器身份'),name=input(g,'新身份名称')
+      const choices=[['shared','共享默认身份'],['isolated','会话独立身份']]
+      select(g,'本模式新标签',choices,s.modeIdentity,value=>call('set-identity',{key:'mode',value}))
+      select(g,'本会话新标签',[['inherit','跟随模式'],...choices,...identities],s.chatIdentity,value=>call('set-identity',{key:'chat',value}))
+      add(g,'small','只影响之后新开的标签。临时标签不随启动恢复，手动浏览不会授权模型。')
       action(g,'创建',async()=>{await manage('add',{name:name.value});await open(key)})
       action(g,'临时浏览',()=>{modal.close();return call('new',{persistent:false})})
       for(const p of s.people){

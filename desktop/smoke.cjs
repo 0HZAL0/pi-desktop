@@ -34,6 +34,7 @@ exports.setup=async dir=>{
       if(req.url==='/v1/models'&&req.headers.authorization==='Bearer demo-secret'){
         return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'remote-model'},{id:'ignored'}]}))
       }
+      if(exports.pdfFixture&&req.url==='/v1/responses')return exports.pdfFixture(JSON.parse(body),res)
       if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end()
       lastRequest=JSON.parse(body)
       if(exports.onRequest?.(lastRequest,res))return
@@ -76,7 +77,10 @@ exports.setup=async dir=>{
   })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   process.env.PI_CODING_AGENT_DIR=dir
-  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local',input:['text','image'],reasoning:true,thinkingLevelMap:{xhigh:'xhigh',max:'max'}},{id:'coding',name:'Coding Local',input:['text']},{id:'alternate',name:'Second Local'}]}}}))
+  const providers={fixture:{baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-completions',apiKey:'fixture',models:[{id:'fixture',name:'Pi Local',input:['text','image'],reasoning:true,thinkingLevelMap:{xhigh:'xhigh',max:'max'}},{id:'coding',name:'Coding Local',input:['text']},{id:'alternate',name:'Second Local'}]}}
+  if(exports.pdfFixture)providers.fixture.api='openai-responses'
+  if(exports.secondFixture)providers.backup={...providers.fixture,models:[{id:'backup-local',name:'Local Backup',input:['text']}]}
+  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers}))
 }
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
@@ -415,14 +419,14 @@ exports.check=async win=>{
         throw Error('Exit transition '+selector+' '+JSON.stringify(result))
     }
     await checkExit('dialog[open]','settings()')
-    await js("settings();by('reminder-desktop').click();by('reminder-game').click();by('reminder-sound').click()")
+    await js("settings('alerts');by('reminder-desktop').click();by('reminder-game').click();by('reminder-sound').click()")
     await wait("document.querySelectorAll('.reminder-settings [aria-checked=false]').length===3")
     for(const key of ['desktop','sound','game'])await js(`document.querySelector('[aria-controls="options-${key}"]').click()`)
     await js(`for(const value of ['preview','summary','sound','duo'])document.querySelector('.reminder-settings button[value="'+value+'"]').click()`)
     await wait("call('reminderSettings').then(p=>p.content==='preview'&&p.duringGame==='summary'&&p.foreground==='sound'&&p.tone==='duo')")
     await reload()
     await wait("ready && !!model")
-    await js("settings()")
+    await js("settings('alerts')")
     if(!await js("document.querySelectorAll('.reminder-settings [aria-checked=false]').length===3 && by('summary-sound').textContent.includes('双音提示')"))throw Error('Lost reminder settings')
     const audioFile=path.join(app.getPath('userData'),'test.wav')
     const wav=Buffer.alloc(1644)
@@ -440,7 +444,7 @@ exports.check=async win=>{
       if(key!=='lastVolume')await js(`call('setReminder',${JSON.stringify({key,value})})`)
     }
     console.log('PASS reminder switches, policy selection, persistence and custom audio')
-    await js("settings();by('account-summary').click();by('avatar-upload').click()")
+    await js("settings('account');by('account-summary').click();by('avatar-upload').click()")
     const avatarPicker=await picker("box.open && config.kind==='avatar' && !loading")
     const avatarFile=path.join(app.getPath('userData'),'avatar.png')
     fs.writeFileSync(avatarFile,(await win.webContents.capturePage({x:0,y:0,width:120,height:80})).toPNG())
@@ -467,7 +471,7 @@ exports.check=async win=>{
     fs.unlinkSync(avatarFile)
     await reload()
     await wait("ready && $('#profile img')?.naturalWidth===192")
-    await js("settings();by('account-summary').click();by('avatar-remove').click();by('save-display-name').click()")
+    await js("settings('account');by('account-summary').click();by('avatar-remove').click();by('save-display-name').click()")
     await wait("!!by('account-summary') && $('#profile .avatar').textContent===avatarLetter(info.user)")
     await js("by('close').click()")
     console.log('PASS local avatar preview, persistence and removal')
@@ -620,7 +624,7 @@ exports.check=async win=>{
       if(!await js("getComputedStyle(by('greeting-mark').firstElementChild).fill==='rgb(217, 119, 87)' && by('greeting-mark').getBBox().width>235"))throw Error('Greeting icon mismatch')
     }
     const endpoint=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'models.json'))).providers.fixture.baseUrl
-    const providersPage="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()"
+    const providersPage="settings('services');Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('模型服务')).click()"
     const outside=async()=>{
       await wait("!document.getAnimations().length")
       for(const type of ['mouseMove','mouseDown','mouseUp'])win.webContents.sendInputEvent({type,x:80,y:150,button:'left',clickCount:1})
@@ -765,7 +769,7 @@ exports.check=async win=>{
     await js("$('[data-provider]').click();by('provider-remove').click();by('provider-remove').click()")
     await wait("ready && by('provider-new') && !$('[data-provider]')")
     await js("by('close').click()")
-    const updates="by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
+    const updates="settings('account');Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('检查更新')).click()"
     await js(updates)
     await wait("by('update-message')?.textContent.includes('已是最新版本') && by('autoCheck').ariaChecked==='true' && by('autoUpdate').ariaChecked==='false'")
     if(await js('updateState.version')!==require('../package.json').version)throw Error('Incorrect app version')
@@ -779,7 +783,7 @@ exports.check=async win=>{
     await wait("!updateState.autoCheck && updateState.autoUpdate && !$('#update-frequency button:enabled')")
     await wait("!$('#update-frequency').closest('.fold-region').offsetHeight")
     await js("by('back').click();by('close').click()")
-    const manage="by('profile').click(); Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('功能与偏好')).click()"
+    const manage="manageFeatures()"
     await js(manage)
     await wait("modal.open && by('feature-recent').ariaChecked==='true'")
     if(await js("!!$('#tips,#feature-tips')"))throw Error('Retired home shortcuts still present')
@@ -816,37 +820,7 @@ exports.check=async win=>{
       const page=await win.webContents.capturePage({x:Math.floor(rect.x)-10,y:Math.floor(rect.y)-10,width:Math.ceil(rect.width)+20,height:Math.ceil(rect.height)+20})
       fs.writeFileSync('features-preview.png',page.toPNG())
     }
-    await wait("by('options-code-fold').inert && by('code-fold-lines').disabled && by('reset-code-fold-lines').disabled")
-    await wait(`(()=>{
-      const edges=[...by('list').querySelectorAll('[role=switch] .toggle')].map(s=>s.getBoundingClientRect().right)
-      const toggle=by('feature-codeFold'),arrow=toggle.previousElementSibling.lastElementChild
-      const pickerArrow=by('value-picker-counts').previousElementSibling
-      const right=arrow.getBoundingClientRect().right
-      return Math.max(...edges)-Math.min(...edges)<1 && right<toggle.getBoundingClientRect().left &&
-        Math.abs(pickerArrow.getBoundingClientRect().right-right)<1
-    })()`)
-    await js("by('list').scrollTop=by('list').scrollHeight;by('summary-code-fold').click()")
-    await wait(`!by('options-code-fold').inert && by('options-code-fold').offsetHeight>0 &&
-      !by('options-code-fold').getAnimations({subtree:true}).length &&
-      by('options-code-fold').getBoundingClientRect().bottom<=by('list').getBoundingClientRect().bottom+1`)
     await js("by('list').querySelectorAll('[role=switch]').forEach(b=>b.click())")
-    await js(`(()=>{
-      const field=by('code-fold-lines'),range=by('code-fold-lines-range'),reset=by('reset-code-fold-lines')
-      if(field.disabled||field.value!=='50'||!reset.disabled)throw Error('Wrong code folding defaults')
-      range.dispatchEvent(new KeyboardEvent('keydown',{key:'PageUp'}))
-      if(features.foldLines!==60||field.value!=='60'||reset.disabled)throw Error('Folding slider out of sync')
-      field.value='180'
-      field.dispatchEvent(new Event('change'))
-      if(features.foldLines!==180||range.ariaValueNow!=='180')throw Error('Large fold threshold was truncated')
-      reset.click()
-      if(!reset.disabled||features.foldLines!==50||range.ariaValueNow!=='50'||!features.enabled('codeFold')||
-         by('options-code-fold').inert||!by('summary-code-fold').textContent.includes('50'))throw Error('Wrong fold reset')
-      for(const value of ['0','1.5','2']){
-        field.value=value
-        field.dispatchEvent(new Event('change'))
-        if(field.value!==(value==='2'?'2':'50'))throw Error('Invalid folding threshold')
-      }
-    })()`)
     await wait("!document.body.classList.contains('motion') && !document.getAnimations().length")
     await js('tipFades.length=0')
     await checkTip('#close','关闭')
@@ -864,13 +838,13 @@ exports.check=async win=>{
       const source='~~~js\\nconst x=1\\n'+'x'.repeat(300)
       markdown(answer,source)
       const fold=answer.querySelector('.code-fold'),body=answer.querySelector('.code-body'),region=answer.querySelector('.code-region')
-      if(features.foldLines!==2||region.inert||!body.classList.contains('wrapped'))return false
-      markdown(answer,source+'\\nthird')
-      if(!region.inert||fold.ariaExpanded!=='false'||fold.parentElement.dataset.lines!=='3')return false
+      if(region.inert||!body.classList.contains('wrapped'))return false
+      markdown(answer,source+'\\nthird'.repeat(100))
+      if(!region.inert||fold.ariaExpanded!=='false'||fold.parentElement.dataset.lines!=='102')return false
       fold.click()
       markdown(answer,source+'\\nthird\\nfourth\\n~~~')
       return !region.inert&&fold.ariaExpanded==='true'&&body.dataset.count==='4'
-    })()`))throw Error('Code wrap or automatic folding threshold, persistence or manual override')
+    })()`))throw Error('Code wrap or smart folding, persistence or manual override')
     await wait("!updateState.autoCheck && updateState.autoUpdate && updateState.intervalDays===3")
     await js(updates)
     await wait("by('autoCheck').ariaChecked==='false' && by('autoUpdate').ariaChecked==='true' && updateState.phase==='current'")
@@ -1166,6 +1140,8 @@ exports.check=async win=>{
     await wait("model.thinkingLevel==='xhigh'")
     await quickPick('effort',0)
     await wait("model.thinkingLevel==='max'")
+    // Explicit mode defaults govern fresh chats. Existing sessions keep their own choices.
+    await js("preferencesUI.save(0,{effort:'max'})")
     await reload()
     await wait("ready && model.thinkingLevel==='max'")
     await js("by('recent').querySelector('button').click()")
@@ -1199,7 +1175,7 @@ exports.check=async win=>{
     await js("by('hide').click()")
     await clickMode(0)
     await wait("ready && chat.mode===0 && modeButtons[0].ariaChecked==='true' && !input.value && !files.length && chat.title==='test'")
-    if(!await js("model.id==='fixture'"))throw Error('Chat preference lost on resume')
+    if(!await js("model.id==='alternate'"))throw Error('Chat session model lost on resume')
     await js("modeButtons[0].focus()")
     win.webContents.sendInputEvent({type:'keyDown',keyCode:'Right'})
     win.webContents.sendInputEvent({type:'keyUp',keyCode:'Right'})
@@ -1268,7 +1244,7 @@ exports.check=async win=>{
     await popAction('删除')
     await wait("!libraryPending && !info.library.chats.length")
     await wait("!input.value&&!files.length")
-    await js("by('close').click();input.value='draft';settings();by('value-attachment').click()")
+    await js("by('close').click();input.value='draft';settings('interaction');remindersUI.render(by('list'));by('value-attachment').click()")
     await wait("by('attachment-limit')?.value==='5' && !by('options-attachment').inert && by('heading').textContent==='设置'")
     await wait("by('attachment-summary').textContent==='每条消息的附件总大小上限'")
     await checkDrawerValue('attachment','5 MB')
@@ -1310,7 +1286,7 @@ exports.check=async win=>{
     await wait("by('value-attachment').textContent==='2 MB' && info.attachmentLimit.mb===2")
     await js("by('close').click();addFiles([new File([new Uint8Array(2097152)],'limit.txt'),new File(['x'],'extra.txt')])")
     await wait("files.length===1 && by('notice').textContent.includes('2 MB')")
-    await js("settings();by('attachment-summary').click();by('attachment-limit').focus();by('attachment-limit').value=1;by('attachment-limit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")
+    await js("settings('interaction');by('attachment-summary').click();by('attachment-limit').focus();by('attachment-limit').value=1;by('attachment-limit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")
     await wait("by('value-attachment').textContent==='1 MB' && info.attachmentLimit.mb===1")
     await js("by('close').click();submit()")
     await wait("!busy && files.length===1 && by('notice').textContent.includes('1 MB')")
@@ -1323,7 +1299,7 @@ exports.check=async win=>{
     await cancelled("get('cancel').click()")
     await waitClosed()
     await wait("files.length===0 && input.value==='draft'")
-    await js("settings();by('attachment-summary').click();by('reset-attachment-limit').click()")
+    await js("settings('interaction');by('attachment-summary').click();by('reset-attachment-limit').click()")
     await wait("by('value-attachment').textContent==='5 MB' && info.attachmentLimit.mb===5")
     await js("by('attachment-summary').click()")
     await wait("by('options-attachment').inert && !by('options-attachment').offsetHeight")
@@ -1481,7 +1457,7 @@ exports.check=async win=>{
     if(await js("call('chooseProjectFolder').then(()=>true,()=>false)"))throw Error('Chat project picker allowed')
     await js("by('new-recent').click()")
     await wait("ready && chat.folder===info.root")
-    const libraryPage=label=>js(`by('profile').click();Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('${label}')).click()`)
+    const libraryPage=label=>js(`settings('storage');Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('${label}')).click()`)
     await libraryPage('回收站')
     await wait("modal.open && info.library.trash.length===1 && libraryTab==='trash'")
     await dragSlider('#library-tools .library-options',1)
@@ -1757,6 +1733,8 @@ exports.check=async win=>{
       fs.writeFileSync(path.join(process.env.PI_LAYOUT_DIR,'search.png'),image.toPNG())
     }
     await js("$('#list .row button').click()")
+    await wait("modal.open&&!!$('#finder-reader .finder-match')")
+    await js("$('#finder-reader .finder-heading button').click()")
     await wait(`(()=>{
       const hits=CSS.highlights.get('search-hit')
       if(hits?.size!==2||modal.open)return false
@@ -1768,6 +1746,8 @@ exports.check=async win=>{
     await filterChats('hello pi')
     await wait("by('list').querySelectorAll('.search-snippet mark').length===2")
     await js("$('#list .row button').click()")
+    await wait("modal.open&&!!$('#finder-reader .finder-match')")
+    await js("$('#finder-reader .finder-heading button').click()")
     await wait(`(()=>{
       const range=CSS.highlights.get('search-hit')?.values().next().value
       return range?.toString()==='Hello Pi' && article.querySelectorAll('.answer')[1].contains(range.startContainer)
@@ -1778,13 +1758,15 @@ exports.check=async win=>{
     await filterChats('仅分支')
     await wait("$('.search-snippet mark')?.textContent==='仅分支'")
     await js("$('#list .row button').click()")
+    await wait("modal.open&&!!$('#finder-reader .finder-match')")
+    await js("$('#finder-reader .finder-heading button').click()")
     await wait("ready && chat.title==='新标题 · 分支' && CSS.highlights.get('search-hit')?.values().next().value.toString()==='仅分支' && feed.scrollTop<100")
     await js("by('search').click()")
     await filterChats('右键菜单测试')
     await wait("by('list').querySelectorAll('.search-snippet mark').length===2")
     await filterChats('新标题')
     await wait("$('#list .row span>mark')?.textContent==='新标题'")
-    await js("by('list').querySelectorAll('.row button')[1].click()")
+    await js("by('list').querySelectorAll('.row button')[1].dispatchEvent(new MouseEvent('dblclick'))")
     await wait("!modal.open && ready && chat.title==='新标题 · 分支' && !CSS.highlights.has('search-hit')")
     await js("$('.project-sessions .pin-action').focus()")
     await wait(`(()=>{
@@ -1979,6 +1961,7 @@ exports.check=async win=>{
     await js("modal.close();input.value='after reset';submit()")
     await wait("!busy")
     if(!chatMatches())throw Error('Old chat prompt still present after reset')
+    const draftOwnerA=await js("chat.id")
     await js("input.value='draft-A';by('assistant').click()")
     await wait("$('#assistant-menu:popover-open') && !$('#assistant svg.lucide-pencil')")
     await wait(`(()=>{
@@ -2002,11 +1985,14 @@ exports.check=async win=>{
     await js("input.value='for-editor';submit()")
     await wait("!busy && visibleChats().length===1")
     if(!chatMatches('editor')||lastRequest.messages.length!==2)throw Error('Assistant isolation')
+    const draftOwnerB=await js("chat.id")
     await js("input.value='draft-B'")
     await quickPick('assistant',0,true)
     await wait("assistantUI.current()?.name==='润色' && input.value==='draft-B'")
     await quickPick('assistant',0)
-    await wait("ready && !assistantUI.switching && !assistantUI.current() && input.value==='draft-A'")
+    await wait("ready && !assistantUI.switching && !assistantUI.current() && !chat.title && !input.value")
+    await js("openChat("+JSON.stringify(draftOwnerA)+")")
+    await wait("ready && !assistantUI.current() && input.value==='draft-A'")
     await js(`(async()=>{
       for(const name of ['翻译','阅读','写作','学习'])await call('saveAssistant',{entry:{name}})
       await refreshLibrary()
@@ -2014,10 +2000,12 @@ exports.check=async win=>{
     await quickPick('assistant',1,true)
     const assistantY=await js("(()=>{const r=by('assistant').getBoundingClientRect();return r.top+r.height/2})()")
     await js("by('assistant').dispatchEvent(new WheelEvent('wheel',{deltaY:80,cancelable:true}))")
-    await wait("ready && !assistantUI.switching && assistantUI.current()?.name==='润色' && input.value==='draft-B' && chat.title==='for-editor'")
+    await wait("ready && !assistantUI.switching && assistantUI.current()?.name==='润色' && !chat.title && !input.value")
     await wait("!quickMenu.getAnimations().length")
     await checkPickerWindow('assistant',assistantY,true)
-    await js("closeWheelPick();by('assistant').click()")
+    await js("closeWheelPick();openChat("+JSON.stringify(draftOwnerB)+")")
+    await wait("ready && assistantUI.current()?.name==='润色' && input.value==='draft-B' && chat.title==='for-editor'")
+    await js("by('assistant').click()")
     await wait("!!$('#assistant-menu:popover-open')")
     await js("$('.assistant-choice [aria-current]').nextElementSibling.click()")
     await wait("!!$('.assistant-editor[open]')")

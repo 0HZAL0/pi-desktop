@@ -2,8 +2,8 @@
 #web-toggle[aria-expanded=true]{background:var(--selected);color:var(--ink)}
 #web-toggle span{position:absolute;top:3px;right:3px;background:var(--accent);width:6px;height:6px;border-radius:50%}
 body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-bottom:1px solid var(--line)}
-#pi-browser{display:flex;flex:0 0 min(46vw,calc(100vw - var(--rail) - 410px));flex-direction:column;background:var(--bg);border-left:1px solid var(--line);min-width:360px;font-size:13px;overflow:hidden;container-type:inline-size}
-.collapsed #pi-browser{flex-basis:48vw}
+#pi-browser{display:flex;position:relative;flex:0 0 min(var(--wb-width,46vw),calc(100vw - var(--rail) - 340px));flex-direction:column;background:var(--bg);border-left:1px solid var(--line);min-width:360px;font-size:13px;overflow:hidden;container-type:inline-size}
+.collapsed #pi-browser{flex-basis:min(var(--wb-width,48vw),calc(100vw - 340px))}
 #pi-browser.wb-full{position:fixed;inset:0;z-index:1000}
 #pi-browser .wb-row{display:flex;align-items:center;gap:var(--s1);padding-inline:var(--s2);flex:none}
 #pi-browser button{padding:var(--s2);gap:var(--s2);white-space:nowrap;justify-content:center;flex:none}
@@ -35,7 +35,7 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 .wb-controls button[data-op=take]{color:var(--accent)}
 .wb-controls button[data-op=stop]{color:var(--danger)}
 .wb-screen{position:relative;display:grid;place-items:center;flex:1;min-height:0;background:var(--bg)}
-.wb-empty{flex-direction:column;color:var(--soft)}
+.wb-empty{grid-area:1/1;flex-direction:column;color:var(--soft)}
 #pi-browser .wb-empty svg{width:32px;height:32px;stroke-width:1.4}
 @media(max-width:1020px){
   body:not(.collapsed) #pi-browser:not([hidden]){position:fixed;inset:0;z-index:1000}
@@ -74,7 +74,7 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 .wb-center{flex:1;overflow:auto;min-height:0;user-select:text;overflow-wrap:anywhere;color:var(--soft)}
 .wb-sections,.wb-bookmarks{display:flex;align-items:center;gap:4px;overflow:auto;scrollbar-width:thin;padding:6px;flex:none}
 .wb-sections{flex-wrap:wrap;position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
-#pi-browser .wb-sections button{margin:0;color:var(--soft);background:transparent}
+#pi-browser .wb-sections button{width:auto;height:32px;margin:0;color:var(--soft);background:transparent}
 #pi-browser .wb-sections button[aria-pressed=true],#pi-browser .wb-sections button:hover{background:var(--selected);color:var(--ink)}
 .wb-section{padding:0 16px 18px}
 .wb-section section{padding:14px 6px;border-bottom:1px solid var(--line)}
@@ -93,3 +93,39 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 .wb-toast{position:fixed;right:20px;bottom:22px;z-index:1100;padding:12px 18px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--side);color:var(--ink);box-shadow:0 6px 24px #0002}
 .wb-request{left:16px;right:auto;max-width:min(400px,45vw);overflow-wrap:anywhere;white-space:pre-wrap;max-height:55vh;overflow:auto}
 .wb-request button{display:inline-flex;padding:6px 10px;background:var(--message-bg);margin-right:5px}
+
+.wb-divider{position:absolute;inset:0 auto 0 0;width:6px;z-index:5;cursor:col-resize;touch-action:none;-webkit-app-region:no-drag}
+.wb-divider:is(:hover,:focus-visible),.wb-resizing .wb-divider{background:color-mix(in srgb,var(--accent) 48%,transparent)}
+.wb-full .wb-divider{display:none}
+@media(max-width:1020px){body:not(.collapsed) .wb-divider{display:none}}
+.wb-help{grid-area:1/1;align-self:center;text-align:center;max-width:85%;transform:translateY(58px);color:var(--soft)}
+.wb-controls{background:var(--side)}
+.wb-controls span{color:var(--ink)}
+.wb-create{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#pi-browser .wb-create :is(input,textarea){width:100%;max-width:none;box-sizing:border-box;margin:0;padding:10px}
+.wb-create textarea{min-height:76px;resize:vertical}
+#pi-browser .wb-section button.wb-primary{background:var(--accent);color:#fff;justify-self:start;padding-inline:15px}
+#pi-browser .wb-section button.wb-danger{color:var(--danger)}
+.wb-jobs details{padding:8px 0}
+.wb-jobs details summary{cursor:pointer}
+.wb-jobs .wb-needs-action{border-left:3px solid var(--accent);padding-left:12px}
+.wb-muted{color:var(--soft)}
+@container(max-width:460px){
+  #pi-browser .wb-nav{gap:3px;padding-inline:5px}
+  #pi-browser .wb-nav button{padding:6px}
+  .wb-address{padding-inline:6px}
+  .wb-controls{height:auto;min-height:40px;flex-wrap:wrap}
+  .wb-controls span{flex:1 1 120px}
+}
+@media(prefers-reduced-motion:reduce){.wb-pointer,.wb-replay .wb-pointer{transition:none}}
+
+.wb-settings>details{border-bottom:1px solid var(--line);padding-block:10px;white-space:normal}
+.wb-settings>details>summary{cursor:pointer;color:var(--ink);font-weight:500;padding:5px 0 10px}
+.wb-settings>.wb-row{margin-top:12px;flex-wrap:wrap}
+.wb-settings>p{font-size:12px;line-height:1.6}
+.wb-controls [data-op=take]{font-weight:600}
+.wb-target{position:absolute;outline:2px solid var(--accent);border-radius:4px;background:color-mix(in srgb,var(--accent) 10%,transparent)}
+/* Keep the native WebContentsView out of the separator's hit area. */
+.wb-screen{overflow:hidden;margin-left:6px}
+.wb-full .wb-screen{margin-left:0}
+@media(max-width:1020px){body:not(.collapsed) .wb-screen{margin-left:0}}

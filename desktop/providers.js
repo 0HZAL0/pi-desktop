@@ -70,6 +70,7 @@ function sortable(items,make,reorder){
   return list
 }
 function providerPanel(title,back){
+  window.preferencesUI?.close()
   modal.classList.remove('chat-search','library','managing')
   by('back').hidden=false
   by('back').onclick=back

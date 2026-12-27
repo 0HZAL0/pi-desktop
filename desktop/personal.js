@@ -1,7 +1,7 @@
-// Only the text is shared across restarts. Files and slash tags stay in this window.
+// Keep file bytes, paths and slash tags in memory. Only reattach a file the user selects again.
 const personal=(()=>{
   const drafts=new Map()
-  const store=()=>localStorage.getItem('saveDrafts')!=='0'
+  const store=()=>window.preferencesUI?.active().restore??(localStorage.getItem('saveDrafts')!=='0')
   const key=c=>c.title?c.id:'new.'+JSON.stringify([c.mode,c.assistantId||'',(chat?.folder===c.folder&&info.projectIdentity)||c.folder])
   // saved is the last text this window actually read or wrote, not a live
   // view of another window's edits. An empty value means no stored copy.
@@ -29,37 +29,107 @@ const personal=(()=>{
   window.addEventListener('storage',event=>{
     if(event.key==='saveDrafts')syncPreference(store())
   })
+  const missing=new Map(),metaKey=id=>'draft-files.'+id
+  const pendingFiles=()=>chat&&missing.get(key(chat))
+  let strip
+  function showMissing(){
+    if(!strip){strip=el('div','draft-checks');by('attachments').before(strip)}
+    const list=pendingFiles()||[]
+    strip.replaceChildren();strip.hidden=!list.length
+    if(!list.length)return
+    const inspect=button('paperclip','核对附件 · '+list.length,()=>{
+      const owner=chat,id=key(chat),d=insights.dialog('核对草稿附件','pref-transfer')
+      d.append(el('p','','请重新选择本地文件，内容一致后才会添加。也可移除不再需要的引用。'))
+      for(const ref of list){
+        const row=el('div','draft-file-check')
+        const remove=()=>{
+          if(owner!==chat||missing.get(id)!==list)return
+          const index=list.indexOf(ref)
+          if(index<0)return
+          list.splice(index,1);row.remove()
+          if(!list.length){missing.delete(id);localStorage.removeItem(metaKey(id));d.close()}
+          keep();showMissing()
+        }
+        const label=el('span','',ref.name)
+        const pick=button('folder-open','重新选择',()=>{
+          const field=el('input','');field.type='file'
+          field.onchange=async()=>{
+            const file=field.files[0]
+            if(!file||!d.open||owner!==chat||!list.includes(ref))return
+            pick.disabled=true
+            try{
+              if(file.name!==ref.name||file.size!==ref.size||file.size>info.attachmentLimit.bytes)
+                throw Error('名称、大小不符或超过附件上限')
+              const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).join('.')
+              if(hash!==ref.hash)throw Error('内容已变化，请移除旧引用并重新添加')
+              if(!d.open||owner!==chat||!list.includes(ref))return
+              const offset=Math.min(input.value.length,ref.offset)
+              const added=await attachmentUI.add([file],{position:{offset,next:files.find(f=>f.offset>offset)},restoreSelection:ref.chosen})
+              if(added?.length&&!added[0].error)remove()
+              else label.textContent=ref.name+' · 请检查文件和附件上限'
+            }catch(e){label.textContent=ref.name+' · '+e.message}
+            finally{pick.disabled=false}
+          }
+          field.click()
+        })
+        row.append(label,pick,button('x','移除',remove));d.append(row)
+      }
+      d.showModal()
+    })
+    strip.append(inspect,el('small','','发送前请重新选择或移除'))
+  }
+  function rememberFiles(id){
+    const refs=[...(missing.get(id)||[])]
+    for(const f of files){
+      if(f.private||f.pending||f.error||!f.hash||f.pathOnly||!f.file||!window.pi.filePath(f.file))continue
+      refs.push({name:f.file.name,size:f.file.size,offset:f.offset||0,hash:f.hash,chosen:f.chosen?[...f.chosen]:undefined})
+    }
+    try{
+      if(refs.length)localStorage.setItem(metaKey(id),JSON.stringify(refs))
+      else localStorage.removeItem(metaKey(id))
+    }catch{note('无法保存本地附件核对信息')}
+  }
   function keep(){
     if(!chat||opening||submitting)return
     const id=key(chat),previous=drafts.get(id)
     const enabled=store()
-    const draft={text:input.value,files:[...files],tags:slashMenu.tags,saved:enabled?(previous?.saved??''):''}
+    const draft={text:input.value,cursor:input.selectionStart,end:input.selectionEnd,files:[...files],tags:slashMenu.tags,saved:enabled?(previous?.saved??''):''}
     // Closing an idle window must not overwrite a newer draft in another window.
     if(enabled){
       if(draft.text===(previous?.text??''))retry(id,draft)
       else if(draft.text)saveText(id,draft)
-      else {clear(id,previous.text);draft.saved=''}
+      else {clear(id,previous.text,true);draft.saved=''}
     }
-    if(draft.text||files.length||draft.tags.length)drafts.set(id,draft)
+    if(enabled&&(files.length||previous?.files.length||missing.has(id)))rememberFiles(id)
+    if(draft.text||files.length||draft.tags.length||missing.has(id))drafts.set(id,draft)
     else drafts.delete(id)
   }
-  function clear(id,expected){
+  function clear(id,expected,textOnly=false){
     const draft=drafts.get(id)
     drafts.delete(id)
     // A quota failure or a programmatic edit can leave our previous revision
     // on disk. Never remove an unrelated revision written by another window.
     const current=localStorage.getItem('draft.'+id)
-    if(expected===undefined||current===expected||current===draft?.saved)
+    if(expected===undefined||current===expected||current===draft?.saved){
       localStorage.removeItem('draft.'+id)
+      if(!textOnly){localStorage.removeItem(metaKey(id));missing.delete(id)}
+    }
   }
   function load(c){
     const id=key(c),local=drafts.get(id)
     if(!store()||pending(local)||local?.files.length||local?.tags.length)return local
     const text=localStorage.getItem('draft.'+id)
-    return text?{text,saved:text,files:[],tags:[]}:null
+    return text===local?.text?local:text?{text,saved:text,files:[],tags:[]}:null
   }
   function restore(c){
     const draft=load(c),id=key(c)
+    if(store()&&features.enabled('attachments')&&!draft?.files.length&&!missing.has(id)){
+      try{
+        const refs=JSON.parse(localStorage.getItem(metaKey(id)))
+        if(Array.isArray(refs)&&refs.length&&refs.length<=32&&refs.every(r=>typeof r?.name==='string'&&typeof r.hash==='string'&&Number.isSafeInteger(r.offset)))missing.set(id,refs)
+      }catch{}
+    }
+    showMissing()
     if(draft)drafts.set(id,draft)
     else drafts.delete(id)
     return draft
@@ -67,14 +137,14 @@ const personal=(()=>{
   function purge(ids){
     for(const id of ids){
       clear(id)
-      for(const prefix of ['marks.','position.'])localStorage.removeItem(prefix+id)
+      for(const prefix of ['marks.','position.','pi.paused.queue.'])localStorage.removeItem(prefix+id)
     }
   }
   async function init(){
     const chats=await call('chatInventory')
     const ids=new Set(chats.map(c=>c.id))
     for(const k of Object.keys(localStorage)){
-      const id=/^(?:marks|position|draft)\.([a-f0-9-]{36})$/.exec(k)?.[1]
+      const id=/^(?:marks|position|draft|draft-files|pi\.paused\.queue)\.([a-f0-9-]{36})$/.exec(k)?.[1]
       if(id&&!ids.has(id))purge([id])
     }
   }
@@ -90,7 +160,7 @@ const personal=(()=>{
       keep()
       localStorage.setItem('saveDrafts',v?'1':'0')
       toggle.ariaChecked=String(v)
-      if(!v)for(const k of Object.keys(localStorage))if(k.startsWith('draft.'))localStorage.removeItem(k)
+      if(!v)for(const k of Object.keys(localStorage))if(k.startsWith('draft.')||k.startsWith('draft-files.'))localStorage.removeItem(k)
       syncPreference(v)
     })
     list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时不再询问。开启后文字以明文保存在本机，关闭此选项会清除本地副本，仅在当前窗口保留。附件仅在当前窗口内保留。'))
@@ -136,5 +206,5 @@ const personal=(()=>{
     return exit
   }
   window.addEventListener('beforeunload',keep)
-  return {confirmClose,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
+  return {confirmClose,pendingFiles,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
 })()

@@ -58,7 +58,6 @@
     <button id="unarchive" hidden aria-label="取消归档"><i data-lucide="archive-restore"></i>已归档</button>
     <div id="run-actions">
       <button id="web-toggle" aria-label="内置浏览器" data-tip="内置浏览器" aria-controls="pi-browser"><i data-lucide="panel-right"></i><span></span></button>
-      <button id="studio" data-tip="工作工具" aria-label="工作工具"><i data-lucide="blocks"></i></button>
       <button id="bench" data-tip="项目工作台" aria-label="项目工作台" hidden><i data-lucide="panels-top-left"></i></button>
       <button id="directory" hidden data-tip="对话目录与收藏" aria-label="对话目录与收藏"><i data-lucide="list-tree"></i></button>
       <button id="task-list" data-tip="运行中心 · 后台任务与并发" aria-label="运行中心 · 后台任务与并发"><i data-lucide="activity"></i><small aria-hidden="true"></small></button>
@@ -80,8 +79,12 @@
       <button id="workspace-code" hidden></button>
     </div>
     <div id="box">
+      <div id="web-progress" hidden>
+        <span role="status"></span><button data-web="show">查看网页</button><button data-web="pause">暂停</button><button data-web="take">接管</button><button data-web="stop">停止</button><button data-web="dismiss" aria-label="收起已完成的网页任务">收起</button>
+      </div>
       <div id="cu-progress" hidden>
-        <span></span><button id="cu-pause" type="button">暂停</button>
+        <span role="status"></span><button id="cu-pause" type="button">暂停</button>
+        <button id="cu-continue" type="button" hidden>继续</button><button id="cu-stop" type="button">停止</button>
       </div>
       <button id="freefall-choice" hidden></button>
       <div id="web-notes" hidden></div>
@@ -89,13 +92,15 @@
       <div id="slash-tags" hidden></div>
       <div id="input-area">
         <div id="file-refs" role="textbox" aria-label="消息和文件引用" aria-multiline="true" contenteditable="plaintext-only" hidden></div>
-        <textarea rows="1" id="input" placeholder="今天想聊些什么？" autofocus></textarea>
+        <div id="input" role="textbox" aria-label="消息" aria-multiline="true" contenteditable="plaintext-only" aria-placeholder="今天想聊些什么？" autofocus></div>
         <div id="prediction" hidden role="status" aria-live="polite"><span></span><kbd aria-label="按 Tab 填入建议">Tab</kbd></div>
       </div>
       <div id="tools">
         <button id="add" aria-label="添加附件" data-tip="添加附件" popovertarget="attachment-menu" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
+        <button id="studio" data-tip="工作工具" aria-label="工作工具"><i data-lucide="blocks"></i></button>
         <button id="freefall-tool" hidden aria-label="打开 FreeFall" data-tip="FreeFall · 操作已有窗口"><i data-lucide="panels-top-left"></i></button>
         <button id="computer-tool" hidden aria-label="电脑操作" aria-pressed="false" data-tip="启用电脑操作"><i data-lucide="monitor"></i></button>
+        <button id="cu-settings" aria-label="电脑操作设置" data-tip="电脑操作设置" hidden><i data-lucide="chevron-down"></i></button>
         <button id="queue" hidden data-tip="追加指令与排队" aria-label="追加指令与排队"><i data-lucide="list-plus"></i><small></small></button>
         <button id="permission" aria-label="编程权限" popovertarget="permission-menu" aria-haspopup="dialog" hidden></button>
         <button id="changes" data-tip="文件修改记录" aria-label="文件修改记录" popovertarget="changes-menu" aria-haspopup="dialog" hidden><i data-lucide="file-diff"></i></button>
@@ -157,9 +162,12 @@
     <button id="close" aria-label="关闭"><i data-lucide="x"></i></button>
   </header>
   <div id="library-tools"></div>
+  <div id="organize-tools"></div>
   <button id="assistant-scope" hidden></button>
   <input id="filter" placeholder="搜索">
+  <div id="finder-tools"></div>
   <div id="list"></div>
+  <section id="finder-reader"></section>
   <div id="library-status" role="status"></div>
   <footer id="feature-footer" hidden>
     <span id="feature-status" role="status"></span>
@@ -233,6 +241,8 @@
 <script src="../node_modules/@highlightjs/cdn-assets/languages/dos.min.js"></script>
 <script src="../node_modules/@highlightjs/cdn-assets/languages/dockerfile.min.js"></script>
 <script src="../node_modules/@highlightjs/cdn-assets/languages/dart.min.js"></script>
+<link rel="stylesheet" href="settings.css">
+<script src="mode-settings.js"></script>
 <script src="features.js"></script>
 <script src="motion.js"></script>
 <script src="scrollbars.js"></script>
@@ -268,18 +278,26 @@
 <script src="personal.js"></script>
 <script src="attachment-types.js"></script>
 <script src="reference-editor.js"></script>
+<script src="attachment-crop.js"></script>
+<script src="attachment-range.js"></script>
 <script src="attachments.js"></script>
 <script src="predictions.js"></script>
+<script src="settings.js"></script>
+<script src="content-tools.js"></script>
+<script src="chat-finder.js"></script>
 <script src="ui.js"></script>
+<script src="inline-queue.js"></script>
 <script src="studio.js"></script>
 <script src="../node_modules/pinyin-pro/dist/index.js"></script>
 <script src="slash-rules.js"></script>
 <script src="slash-actions.js"></script>
 <script src="slash-menu.js"></script>
 <script src="memory.js"></script>
+<script src="memory-manager.js"></script>
 <script src="compare.js"></script>
 <script src="workbench.js"></script>
 <script src="workflows.js"></script>
+<script src="chat-organizer.js"></script>
 <script src="library.js"></script>
 <script src="session-menu.js"></script>
 <script src="browser/ask.js"></script>
@@ -287,4 +305,6 @@
 <script src="browser/preferences.js"></script>
 <script src="browser/center.js"></script>
 <script src="browser/panel.js"></script>
+<link rel="stylesheet" href="workspace.css">
+<script src="workspace.js"></script>
 </body></html>

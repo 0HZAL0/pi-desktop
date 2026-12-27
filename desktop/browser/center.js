@@ -2,7 +2,7 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
   const $=s=>panel.querySelector(s),box=$('.wb-center'),settings=$('.wb-settings'),screen=$('.wb-screen')
   const nav=document.createElement('div')
   settings.prepend(nav)
-  let page='',revision=0,jobRows,modalId,barKey,refreshing=false
+  let jobSignature='',page='',revision=0,jobRows,modalId,barKey,refreshing=false
   const add=(parent,tag,text='',cls='')=>{
     const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e
   }
@@ -37,7 +37,7 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
   async function open(key){
     page=key;const rev=++revision
     settings.hidden=true;screen.hidden=true;box.hidden=false;box.replaceChildren()
-    menu(add(box,'nav'));layout()
+    menu(add(box,'nav'));box.scrollTop=0;layout()
     const t=current(),r=await call('preferences')
     if(!t||!r||rev!==revision)return
     const {settings:s}=r
@@ -45,16 +45,21 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
     const group=title=>{const g=add(root,'section');add(g,'h4',title);return g}
     const identities=s.people.map(x=>[x.id,x.name])
     if(key==='任务'){
+      jobSignature=''
+      jobRows=add(root,'div','','wb-jobs')
       const g=group('新建独立任务')
+      g.className='wb-create'
       const url=input(g,'起始网址',t.url),goal=add(g,'textarea');goal.placeholder='描述任务目标'
       const criteria=input(g,'验收条件')
       const identity=select(g,'使用身份',[['','按站点选择'],['current','当前已授权标签'],['default','默认'],['private','临时'],...identities])
+      url.ariaLabel='起始网址';goal.ariaLabel='任务目标';criteria.placeholder='验收条件（选填）'
       button(g,'后台执行',async()=>{
-        await call('start-job',{url:url.value,text:goal.value,criteria:criteria.value,identity:identity.value,tab:identity.value==='current'?t.id:undefined})
+        if(!goal.value.trim()){goal.focus();return error(Error('请先填写任务目标'))}
+        if(identity.value!=='current'&&!url.value.trim()){url.focus();return error(Error('请输入起始网址'))}
+        const job=await call('start-job',{url:url.value,text:goal.value,criteria:criteria.value,identity:identity.value,tab:identity.value==='current'?t.id:undefined})
+        if(job&&rev===revision){goal.value='';criteria.value='';box.scrollTop=0}
         await refresh()
-      })
-      button(g,'停止本聊天全部任务',()=>call('job',{cmd:'stop-all'}))
-      jobRows=add(root,'div')
+      }).className='wb-primary'
       await refresh()
       const old=s.jobs.filter(x=>x.available&&!r.tasks.some(y=>y.id===x.id)&&!['已完成','已取消'].includes(x.status))
       if(old.length){
@@ -104,20 +109,40 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
     const owner=chat?.id
     const r=await call('center')
     refreshing=false
-    if(!r||owner!==chat?.id||page!=='任务'||jobRows.contains(document.activeElement))return
+    if(!r||owner!==chat?.id||page!=='任务'||!jobRows?.isConnected)return
+    const focused=jobRows.contains(document.activeElement)?document.activeElement:null
+    if(focused?.matches('input,textarea,select,[contenteditable=true]'))return
+    const focusJob=focused?.closest('[data-row]')?.dataset.row
+    const focusKey=focused?.tagName==='BUTTON'?focused.textContent:null
+    const signature=JSON.stringify([r.tasks.map(({elapsed,...j})=>j),r.other])
+    for(const timer of jobRows.querySelectorAll('[data-timer]')){
+      const j=r.tasks.find(x=>x.id===timer.dataset.timer)
+      if(j)timer.textContent=Math.round(j.elapsed/1000)+'/'+j.budget.ms/1000+' 秒'
+    }
+    if(jobSignature===signature)return
+    jobSignature=signature
+    const scroll=box.scrollTop
+    const expanded=new Set([...jobRows.querySelectorAll('details[open]')].map(x=>x.dataset.job))
     jobRows.replaceChildren()
-    for(const j of r.tasks.slice().reverse()){
-      const row=add(jobRows,'section')
+    const active=r.tasks.filter(j=>!['已完成','已取消'].includes(j.status))
+    if(!r.tasks.length)add(jobRows,'p','暂无任务。可以在聊天中让 Pi 浏览网页，也可以在下方创建独立任务。','wb-muted')
+    const rank=j=>j.permission||j.review?0:['已完成','已取消'].includes(j.status)?2:1
+    for(const j of r.tasks.slice().reverse().sort((a,b)=>rank(a)-rank(b))){
+      const row=add(jobRows,'section','',j.permission||j.review?'wb-needs-action':'')
+      row.dataset.row=j.id
       add(row,'h4',j.status+' · '+j.task.slice(0,100))
       add(row,'small',[j.title||'当前聊天',j.model,j.profile,j.origin].join(' · '))
-      const bar=add(row,'progress');bar.max=j.budget.steps;bar.value=j.steps
-      add(row,'p',j.phase+' · '+j.steps+'/'+j.budget.steps+' 步 · '+j.requests+'/'+j.budget.requests+' 次请求 · '+Math.round(j.elapsed/1000)+'/'+j.budget.ms/1000+' 秒')
+      if(j.running){
+        const bar=add(row,'progress');bar.max=j.budget.steps;bar.value=j.steps;bar.ariaLabel='已用步骤预算'
+      }
+      const stats=add(row,'p',j.phase+' · 已用预算 '+j.steps+'/'+j.budget.steps+' 步 · '+j.requests+'/'+j.budget.requests+' 次请求 · ')
+      add(stats,'span',Math.round(j.elapsed/1000)+'/'+j.budget.ms/1000+' 秒').dataset.timer=j.id
       if(j.summary)add(row,'p',j.summary)
       if(j.errors.length)add(row,'small',j.errors.at(-1).reason)
       const act=async(cmd,scope)=>{await call('job',{ref:j.id,cmd,scope});document.activeElement?.blur();await refresh()}
       if(j.permission){
         add(row,'p',j.permission.url+' · '+j.permission.type+' '+j.permission.detail)
-        button(row,'允许一次',()=>act('approve','once'))
+        button(row,'允许一次',()=>act('approve','once')).className='wb-primary'
         if(!j.permission.force){
           button(row,'当前聊天允许',()=>act('approve','chat'))
           button(row,'允许一小时',()=>act('approve','hour'))
@@ -129,15 +154,33 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
         if(j.status==='预算耗尽')button(row,'追加预算',()=>act('extend'))
         if(!j.permission&&!j.review)button(row,j.running?'暂停':'继续',()=>act(j.running?'pause':'resume'))
         button(row,'优先级 '+(j.priority+1),()=>act('priority'))
-        button(row,'停止',()=>act('cancel'))
+        button(row,'停止任务',()=>act('cancel')).className='wb-danger'
       }
-      button(row,'查看证据',()=>{const d=add(panel,'dialog','','wb-mentions');add(d,'pre',JSON.stringify({证据:j.evidence,结果:j.data,异常:j.errors},null,2));button(d,'关闭',()=>d.close());d.onclose=()=>d.remove();d.showModal()})
-      for(const format of ['md','html','json'])button(row,format.toUpperCase(),()=>call('deliver',{ref:j.id,format}))
+      const details=add(row,'details')
+      details.dataset.job=j.id;details.open=expanded.has(j.id)
+      add(details,'summary','操作记录与导出')
+      if(!j.evidence.length)add(details,'small','还没有操作记录')
+      for(const e of j.evidence.slice().reverse()){
+        const action=({open:'打开',click:'点击',observe:'读取',wait:'等待',fill:'填写',scroll:'滚动',screenshot:'截图'})[e.action]||e.action
+        add(details,'p',[new Date(e.time).toLocaleTimeString(),action,e.title||e.site].filter(Boolean).join(' · '))
+        if(e.excerpt)add(details,'small',e.excerpt)
+      }
+      button(details,'原始数据',()=>{const d=add(panel,'dialog','','wb-mentions');add(d,'pre',JSON.stringify({证据:j.evidence,结果:j.data,异常:j.errors},null,2));button(d,'关闭',()=>d.close());d.onclose=()=>d.remove();d.showModal()})
+      for(const format of ['md','html','json'])button(details,format.toUpperCase(),()=>call('deliver',{ref:j.id,format}))
       button(row,'添加报告到聊天',async()=>{
         const report=await call('deliver',{ref:j.id,format:'md',chat:true})
         if(report&&chat.id===owner)attach('任务报告',{report},j.tab)
       })
     }
+    if(active.length>1)button(jobRows,'停止本聊天全部任务',async()=>{
+      await call('job',{cmd:'stop-all'});await refresh()
+    }).className='wb-danger'
+    if(focusJob){
+      const row=[...jobRows.querySelectorAll('[data-row]')].find(el=>el.dataset.row===focusJob)
+      const control=focusKey?[...row?.querySelectorAll('button')||[]].find(b=>b.textContent===focusKey):row?.querySelector('summary')
+      control?.focus({preventScroll:true})
+    }
+    box.scrollTop=scroll
     for(const x of r.other)button(jobRows,(x.title||'其他聊天')+' · '+x.status+' ↗',async()=>{close();await openChat(x.owner)})
   }
   async function developer(group,t){
@@ -266,6 +309,7 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
   const waiting=new Set(),attempted=new Set()
   let sending=false
   window.piWebChatChanged=()=>{
+    window.piWebActivity?.()
     if(page||!settings.hidden)close()
     if(chat?.id&&[0,2].includes(chat.mode)){
       waiting.add(chat.id)

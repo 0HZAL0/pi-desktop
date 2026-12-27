@@ -218,7 +218,7 @@ const toolActivity=(()=>{
         for(const t of e.calls)register(t,node=>status.before(node),!e.interrupted)
       }
       if(e.type!=='tool-progress')return
-      const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+      const follow=following()
       const t=e.tool,slot=latest.get(t.id)??register({name:t.name,id:t.id},node=>status.before(node),true)
       const old=slot.t
       // Resuming a running chat replays the latest known event for each ID.

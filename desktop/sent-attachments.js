@@ -4,14 +4,20 @@ const sentAttachments=(()=>{
   function imageItems(m){
     return images(m).map((image,i)=>({name:m.attachmentLayout?.images?.[i]||'图片 '+(i+1),image}))
   }
-  function card(t,single=false){
+  function card(t,single=false,key){
     if(t.image){
       const {mimeType,data}=t.image
       const src=/^image\/(png|jpeg|webp|gif)$/.test(mimeType)&&typeof data==='string'&&data?
         'data:'+mimeType+';base64,'+data:null
       const item=el('div','sent-image')
+      item.previewKey=key
       item.dataset.tip=t.name
       item.append(imagePreview.thumbnail(t.name,src))
+      const open=item.querySelector('button')
+      if(key&&open&&src){
+        open.removeAttribute('aria-haspopup')
+        open.onclick=()=>window.piWorkspace?.sentPreview(key,t.name,src)
+      }
       const img=item.querySelector('img')
       if(single&&img)img.onload=()=>{
         // Keep panoramic and scrolling screenshots usable without cropping the full preview.
@@ -24,11 +30,17 @@ const sentAttachments=(()=>{
       return item
     }
     const d=el('details','sent-file'),head=el('summary','')
+    d.previewKey=key
     const lines=(1+(t.body.match(/\n/g)?.length||0)).toLocaleString('zh-CN')
     attachmentUI.fileLabel(head,t)
     head.dataset.tip=t.pathOnly?'仅发送路径 · '+t.path:
       [t.path?'查看引用内容':'查看发送原文',t.path||t.name,t.size!=null&&attachmentUI.size(t.size),lines+' 行'].filter(Boolean).join(' · ')
     d.append(head,el('pre','',t.pathOnly?t.path:t.body))
+    head.onclick=e=>{
+      if(!key||!window.piWorkspace||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+      e.preventDefault()
+      window.piWorkspace.sentPreview(key,t.name,null,t.pathOnly?t.path:t.body)
+    }
     d.ontoggle=()=>{if(d.open&&!CSS.highlights.has('search-hit'))motion.reveal(d.lastChild,3,155)}
     return d
   }
@@ -38,12 +50,12 @@ const sentAttachments=(()=>{
   const implicit=(m,question)=>m.attachmentLayout?.implicitPrompt===true&&question==='请分析附件。'
   function render(m,text){
     const {question,items}=uxRules.split(text,m.attachmentLayout)
-    const pictures=imageItems(m)
+    const pictures=imageItems(m),id=m.entryId||m.timestamp!=null?messageIdentity.key(m):crypto.randomUUID()
     if(!items.length&&!pictures.length)return el('div','question',question)
     const n=el('div','question with-attachments')
     if(pictures.length){
       const gallery=el('div','sent-attachments')
-      gallery.append(...pictures.map(t=>card(t,pictures.length===1)))
+      gallery.append(...pictures.map((t,i)=>card(t,pictures.length===1,id+'/image/'+i)))
       n.append(gallery)
     }
     const body=implicit(m,question)?'':question
@@ -53,7 +65,7 @@ const sentAttachments=(()=>{
       for(const t of items.sort((a,b)=>(a.offset||0)-(b.offset||0))){
         const end=Math.min(t.offset||0,body.length)
         if(start<end)bubble.append(el('span','question-body',body.slice(start,end)))
-        bubble.append(card(t))
+        bubble.append(card(t,false,id+'/file/'+items.indexOf(t)))
         start=end
       }
       if(start<body.length)bubble.append(el('span','question-body',body.slice(start)))

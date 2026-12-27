@@ -59,10 +59,12 @@ const insights=(()=>{
       hint.prepend(icon('info'))
       rows.push(hint)
     }
-    if((info?.continuity||info?.insights?.continuity)&&Number.isFinite(stats?.reserve))
+    if(Number.isFinite(stats?.reserve))
       rows.splice(5,0,line('输出预留',fmt(stats.reserve)),line('预计还可输入',p==null?waiting:fmt(Math.max(0,max-n-stats.reserve))))
     attachmentUI.meter(rows,line,b,n,max)
-    const compress=button('minimize-2','压缩上下文',()=>confirmCompact())
+    const compress=button('minimize-2','立即压缩',()=>runCompact())
+    const more=button('chevron-down','',()=>confirmCompact())
+    more.ariaLabel=more.dataset.tip='指定本次压缩保留重点'
     compress.disabled=!!(busy||working||!ready||!chat?.title||!model||chat.unlinked)
     const focusIndex=[...card().querySelectorAll('button')].indexOf(document.activeElement)
     const old=card().querySelector('.quick-window')
@@ -80,7 +82,10 @@ const insights=(()=>{
     quick.querySelector('.window-editor')?.updateUsage()
     const view=button('chart-column','查看使用统计',()=>{card().hidePopover();dashboard()})
     const actions=el('div','meter-actions')
-    actions.append(compress,view)
+    more.disabled=compress.disabled
+    const split=el('div','compact-actions-local')
+    split.append(compress,more)
+    actions.append(split,view)
     // Keep the quick editor mounted across async refreshes, including its pointer capture.
     if(quick===old){
       while(quick.previousSibling)quick.previousSibling.remove()
@@ -97,7 +102,17 @@ const insights=(()=>{
       if(seq!==epoch||chat?.id!==id)return
       stats=next
       draw();metrics()
-      const u=next?.contextUsage,p=info.insights
+      const u=next?.contextUsage,p={...info.insights}
+      const prefs=preferencesUI.active()
+      if(prefs.compression==='remind'||prefs.compression==='needed')return
+      if(prefs.compression==='smart'){
+        const available=u?.contextWindow-(next.reserve||0)
+        const lastTools=history.filter(m=>m.role==='toolResult').slice(-3)
+        const estimate=lastTools.reduce((n,m)=>n+Math.ceil(JSON.stringify(m.tool||{}).length*.4),0)
+        const target=Math.min(.8*u?.contextWindow,available-Math.min(available*.25,estimate))
+        Object.assign(p,{enabled:true,policy:'custom',threshold:Math.max(30,Math.floor(100*target/u?.contextWindow))})
+      }
+      if(prefs.compression==='threshold')Object.assign(p,{enabled:true,policy:'custom',threshold:prefs.threshold})
       if(!threshold||busy||working||!contextWindows.due(u,p))return
       const key=[id,next.assistantMessages,u.tokens,u.contextWindow,model?.provider,model?.id,p.policy,p.threshold].join(':')
       if(prompted===key)return
@@ -133,6 +148,15 @@ const insights=(()=>{
     })
     d.showModal()
   }
+  async function runCompact(focus=''){
+    if(!ready||busy||working||!chat?.title||!model||chat.unlinked){
+      note('请在已有消息且空闲的会话中压缩上下文')
+      return false
+    }
+    if(focus.length>3000){note('压缩保留重点最多 3000 个字符');return false}
+    if(card().matches(':popover-open'))card().hidePopover()
+    return compact(chat.id,focus)
+  }
   function confirmCompact(threshold=false){
     if(busy||working||!chat?.title)return
     if(card().matches(':popover-open'))card().hidePopover()
@@ -158,7 +182,7 @@ const insights=(()=>{
     try{
       const result=await call('compress',{id,focus})
       if(chat.id!==id)return
-      note();render(result.messages)
+      note();render(result.messages,following());return true
     }catch(e){
       if(chat.id===id)compactFailure(e)
     }finally{
@@ -167,7 +191,7 @@ const insights=(()=>{
   }
   function detail(title,cls,open=false){
     const d=el('details','run-detail '+cls)
-    d.open=open;d.append(el('summary','',title))
+    d.open=cls==='public-summary'?preferencesUI.active().reasoning==='open'||open&&preferencesUI.active().reasoning==='auto':open;d.append(el('summary','',title))
     return d
   }
   const activity=toolActivity.create(detail,on)
@@ -198,7 +222,7 @@ const insights=(()=>{
     countdown(e)
   }
   function beginRetry(e){
-    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+    const follow=following()
     retries=retryDetails(e.attempt===1?null:retries,e.attempt)
     if(!retries.isConnected)status.before(retries)
     if(runSummary&&runSummary.dataset.liveId===live.dataset.liveId)retries.append(runSummary)
@@ -216,7 +240,7 @@ const insights=(()=>{
     countdown(e)
     if(follow)bottom()
   }
-  function render(messages){
+  function resetHistory(messages){
     resetRetry()
     activity.reset();runSummary=null;history=messages
   }
@@ -224,7 +248,15 @@ const insights=(()=>{
     if(m.role==='compaction'){
       const d=detail('上下文已压缩'+(m.tokensBefore?' · 压缩前 '+fmt(m.tokensBefore)+' Token':''),'compact-result')
       d.firstChild.prepend(icon('minimize-2'))
-      d.append(el('p','',m.content))
+      const copy=button('copy','复制摘要',async()=>{
+        try{await call('copy',m.content);note('已复制摘要')}catch(e){fail(e)}
+      })
+      copy.className='context-restore'
+      const meta=[m.summaryModel,m.trigger,m.routeReason,m.timestamp&&new Date(m.timestamp).toLocaleString(),m.after&&'压缩后 '+fmt(m.after)+' Token'].filter(Boolean)
+      if(meta.length)d.append(el('small','',meta.join(' · ')))
+      const manage=button('chart-pie','管理上下文',()=>window.piWorkspace.context())
+      manage.className='context-restore'
+      d.append(el('p','',m.content),copy,manage)
       if(m.restorable&&m.entryId){
         const owner=chat.id
         const restore=button('git-branch','从压缩前恢复到新分支',()=>{
@@ -310,7 +342,7 @@ const insights=(()=>{
     if(e.type==='meter-error')note('本次用量未能写入，稍后将从历史恢复')
     if(!busy)return
     if(e.type==='summary-end'&&runSummary&&(!e.liveId||runSummary.dataset.liveId===e.liveId)){
-      runSummary.open=false
+      if(preferencesUI.active().reasoning==='auto')runSummary.open=false
       runSummary.firstChild.textContent='推理摘要 · '+elapsedLabel(e.ms)
       return
     }
@@ -341,11 +373,11 @@ const insights=(()=>{
   async function savePrefs(values){
     await call('setInsights',{...info.insights,...values})
   }
-  function policyDrawer(list){
+  function policyDrawer(list,initialMode){
     const p=info.insights
     if(!p)return
-    windowControls.drawer(list)
-    const drawer=settingsDrawer(list,'compact','minimize-2','自动压缩上下文','')
+    windowControls.drawer(list,initialMode)
+    const drawer=settingsDrawer(list,'compact','minimize-2','共用压缩设置','仅用于选择「沿用原设置」的模式')
     const {panel,row}=drawer
     const control=providerSwitch('',p.enabled,async enabled=>{
       await savePrefs({enabled});control.ariaChecked=String(enabled);syncPolicy()
@@ -581,5 +613,5 @@ const insights=(()=>{
     }
     await reload()
   }
-  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
+  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},runCompact,confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render:resetHistory,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
 })()

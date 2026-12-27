@@ -200,6 +200,7 @@ async function moveToTrash(kind,key,scope){
   await refreshLibrary({removing:true,removedProject:kind==='project'?key:null})
 }
 function manageLibrary(tab){
+  chatOrganizer.reset()
   if(!info.mode&&tab==='project')tab='chat'
   const resized=motion.measure(modal)
   const direction=['project','chat','archive','trash']
@@ -242,6 +243,7 @@ function renderLibrary(navigating=false){
   const archived=libraryTab==='archive'
   list.replaceChildren()
   libraryTools.replaceChildren()
+  by('organize-tools').replaceChildren()
   const group=el('div','library-options')
   function option(label,active,fn){
     const b=button(null,label,fn)
@@ -327,11 +329,13 @@ function renderLibrary(navigating=false){
   }else{
     const sessions=chats.filter(c=>Boolean(c.archivedAt)===archived)
     if(archived)sessions.sort((a,b)=>b.archivedAt-a.archivedAt)
-    for(const c of sessions){
+    const organizer=chatOrganizer.render(sessions,archived,match)
+    for(const c of organizer.visible){
       const detail=info.mode?c.folder:assistantTitle(c.assistantId)
-      if(!match(c.title+' '+detail))continue
       const date=archived?' · '+new Date(c.archivedAt).toLocaleString('zh-CN',{hour12:false})+' 归档':''
-      const line=row(modes[c.mode][1],c.title,modes[c.mode][0]+' · '+detail+date)
+      const line=row(modes[c.mode??0][1],c.title,modes[c.mode??0][0]+' · '+detail+date+
+        [info.library.chatGroups?.find(g=>g.id===c.chatGroup)?.name,...(c.tags||[]).map(t=>'#'+t)].filter(Boolean).map(t=>' · '+t).join(''))
+      organizer.decorate(line,c)
       action(line,'message-square','打开会话',()=>{
         if(busy||opening)throw Error('请先结束当前操作')
         modal.close()

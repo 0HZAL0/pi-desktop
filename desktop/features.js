@@ -36,6 +36,8 @@ const features = (() => {
     if(!enabled('predictions'))composerPrediction.invalidate()
   })
   function enabled(id){
+    const scoped=window.preferencesUI?.feature(id)
+    if(scoped!=null)return scoped
     const entry=catalog.find(item=>item.id===id)
     return !!entry && (typeof values[id]==='boolean'?values[id]:entry.defaultOn)
   }
@@ -44,7 +46,7 @@ const features = (() => {
     values=next
   }
   return {
-    catalog,enabled,
+    catalog,enabled,stored:()=>({...values}),
     pickerSettings,pickerCounts,defaultPickerRows,
     pickerRows(id){
       return pickerCounts.includes(values[id])?values[id]:defaultPickerRows

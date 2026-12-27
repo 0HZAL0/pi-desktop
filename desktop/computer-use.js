@@ -6,6 +6,7 @@ const computerUI=(()=>{
   function draw(){
     const b=by('computer-tool')
     b.hidden=!installed||!chat||chat.mode===1||!!chat.unlinked
+    by('cu-settings').hidden=b.hidden
     b.ariaPressed=String(on)
     b.ariaLabel=on?'关闭电脑操作':'启用电脑操作'
     b.dataset.state=on?activityState||'':''
@@ -38,6 +39,7 @@ const computerUI=(()=>{
       }catch(e){note(providerError(e))}
       finally{saving=false;void sync()}
     }
+    by('cu-settings').onclick=()=>{if(ready&&!modal.open)void settings()}
     b.oncontextmenu=e=>{e.preventDefault();if(ready&&!modal.open)void settings()}
   }
   async function settings(back){

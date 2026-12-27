@@ -2,13 +2,11 @@ function createAttachments(){
   const {kind,ext,skip}=attachmentTypes
   const menu=by('attachment-menu'),drop=by('attachment-drop'),tray=by('attachments')
   const pending=new WeakMap(),recent=[],sent=new Map(),terminal=new Map()
-  const pickedFiles=new WeakMap()
+  const pickedFiles=new WeakMap(),previews=new WeakMap()
   const localPath=file=>pickedFiles.get(file)?.path||window.pi.filePath(file)
   function referencePath(file){
-    const path=localPath(file)
-    // Clipboard text, excerpts and OCR have no filesystem path. Give each
-    // selection its own address, never the path of the unselected original.
-    return path||'pi-attachment:/'+crypto.randomUUID()+'/'+file.name.replace(/["\u0000-\u001f\u007f-\u009f]/gu,'_')
+    // An extracted snapshot never needs to disclose its local origin.
+    return 'pi-attachment:/'+crypto.randomUUID()+'/'+file.name.replace(/["\u0000-\u001f\u007f-\u009f]/gu,'_')
   }
   // Unsupported local files stay on disk. A synthetic File without a real
   // path cannot be referenced because there is no snapshot to read either.
@@ -29,18 +27,34 @@ function createAttachments(){
   const source=(name,value)=>new File([value],name,{type:'text/plain'})
   const label=(name,action)=>{const b=button(null,name,action);b.className='primary';return b}
   const row=(...nodes)=>{const r=el('div','att-row');r.append(...nodes);return r}
-  function panel(title){
-    const d=insights.dialog(title,'usage-dialog att-panel')
+  function panel(title,tab){
+    const d=tab?.node||insights.dialog(title,'usage-dialog att-panel')
+    if(tab){
+      d.classList.add('insight-dialog','usage-dialog','att-panel')
+      d.ariaLabel=title
+      Object.defineProperty(d,'open',{get:tab.active})
+      d.close=tab.close
+      d.tabIndex=-1
+    }
     d.addEventListener('beforetoggle',e=>{if(e.newState==='open')requestAnimationFrame(()=>{if(d.open&&!d.querySelector('[autofocus]'))d.focus({preventScroll:true})})})
     const body=el('section','att-body'),error=el('small','att-error'),footer=el('footer','att-row')
     d.append(body,error,footer)
     return {d,body,footer,error}
+  }
+  async function requestRemoval(f){
+    if(previews.get(f)?.dirty()&&!await ask('removeEditedAttachment',f.name))return false
+    if(submitting||!files.includes(f))return false
+    remove(f)
+    return true
   }
   function remove(f){
     const i=files.indexOf(f)
     if(i>=0){files.splice(i,1);attachments();input.focus()}
   }
   function updateBody(f){
+    if(f.file&&f.chosen.size!==f.rows.length&&!f.path?.startsWith('pi-attachment:/')){
+      f.path=referencePath(source(f.name,''))
+    }
     f.body=f.rows.map(([title,text],i)=>f.chosen.has(i)?(f.unit?'['+title+']\n':'')+text:'').filter(Boolean).join('\n\n')
     f.lines=1
     for(let i=0;i<f.body.length;i++)if(f.body.charCodeAt(i)===10)f.lines++
@@ -48,19 +62,20 @@ function createAttachments(){
   function problem(f){
     if(f.error)return f.error
     if(f.pending)return '解析中…'
-    if(f.pathOnly)return ''
+    if(f.originalTarget)return f.originalTarget===pdfTarget()?'':'原文件的目标模型已变化，请重新选择发送方式'
+    if(f.pathOnly)return f.pathApproved?'':'请确认是否发送本地路径'
     if(f.image)return vision()?'':'模型不支持图片，可识别文字'
     if(f.media)return '仅本机播放，模型不接收音视频'
     if(!f.chosen.size)return '请选择允许读取的内容'
     if(f.rows.some((r,i)=>f.chosen.has(i)&&!r[1].trim()))return '所选页无文字，请识别或取消选择'
     return ''
   }
-  const meta=f=>f.pathOnly?'仅发送路径':f.image?f.width+' × '+f.height:f.media?'本地预览':f.unit?f.chosen.size+'/'+f.rows.length+' '+f.unit:fmt(f.body.length)+' 字 · '+fmt(f.lines)+' 行'
+  const meta=f=>f.originalTarget?'PDF 原文件 · '+f.rows.length+' 页':f.pathOnly?'仅发送路径':f.image?f.width+' × '+f.height:f.media?'本地预览':f.unit?f.chosen.size+'/'+f.rows.length+' '+f.unit:fmt(f.body.length)+' 字 · '+fmt(f.lines)+' 行'
   const glyph=f=>f.error?'circle-alert':f.pending?'loader-circle':f.pathOnly?'file':f.media?'play':({xlsx:'table-2',csv:'table-2',tsv:'table-2',pdf:'file-text',pptx:'presentation',docx:'file-text',epub:'book-open',zip:'file-archive',txt:'file-text',md:'file-text'})[ext(f.name)]||'file-code'
   function fileLabel(node,f){
     node.append(icon(glyph(f)),el('span','att-label',f.name))
   }
-  const editor=createReferenceEditor(remove)
+  const editor=createReferenceEditor(requestRemoval,f=>previews.get(f)?.dirty())
   const rail=el('div','att-rail')
   function arrow(direction,title){
     const b=button('chevron-'+(direction<0?'left':'right'),'',()=>{
@@ -83,6 +98,7 @@ function createAttachments(){
   },{passive:false})
   const pictureCard=f=>f.image||f.pending&&kind(f.name)==='image'
   function cards(added=[]){
+    window.piWorkspace?.syncAttachments()
     for(let i=files.length-1;i>=0;i--)if(files[i].duplicate)files.splice(i,1)
     const issues=files.filter(t=>!t.pending&&problem(t)).length
     countButton.hidden=files.length<2&&!issues
@@ -96,9 +112,9 @@ function createAttachments(){
     for(const f of files){
       const card=el('span','att-card'),issue=problem(f)
       card.attachment=f
-      const open=button(null,'',()=>f.image?imagePreview.preview(f.name,f.image):preview(f))
+      const open=button(null,'',()=>preview(f))
       open.className='att-open'
-      open.dataset.tip=[f.name,size(f.size),issue||'就绪 · '+meta(f),f.pathOnly?f.path:f.path&&'按需读取 · '+f.path].filter(Boolean).join(' · ')
+      open.dataset.tip=[f.name,size(f.size),issue||'就绪 · '+meta(f),f.pathOnly?f.path:f.path?.startsWith('pi-attachment:/')?'仅引用草稿副本':f.path&&'按需读取 · '+f.path].filter(Boolean).join(' · ')
       open.ariaLabel='预览 '+open.dataset.tip
       card.append(open)
       if(pictureCard(f)){
@@ -117,9 +133,10 @@ function createAttachments(){
         card.onmousedown=e=>e.preventDefault()
         documents.push(card)
         fileLabel(open,f)
+        if(isPdf(f))open.append(el('small','att-method',f.originalTarget?'原文件':f.chosen.size+' / '+f.rows.length+' 页 · 文字'))
       }
       card.classList.toggle('invalid',!!issue&&!f.pending)
-      const x=button('x','',()=>remove(f))
+      const x=button('x','',()=>requestRemoval(f))
       x.className='att-x';x.ariaLabel='移除附件 · '+f.name;x.dataset.tip='移除附件'
       card.append(x)
     }
@@ -208,6 +225,10 @@ function createAttachments(){
             f.chosen.clear()
             f.warning+=' 有空白或扫描页，请明确选择要发送的页。'
           }
+          if(Array.isArray(f.restoreSelection)){
+            f.chosen=new Set(f.restoreSelection.filter(i=>Number.isInteger(i)&&i>=0&&i<f.rows.length))
+            delete f.restoreSelection
+          }
           updateBody(f)
         }
         if(!f.private&&!f.media&&f.file.size<=10*1024**2){
@@ -234,7 +255,8 @@ function createAttachments(){
     for(const file of items){
       const name=options.paths?.get(file)||file.name
       if(files.length>=32){rejected.push(name+' · 每次最多 32 项');continue}
-      const f={...fileInfo(file,name),pending:true,scope:scope(),private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
+      const f={...fileInfo(file,name),pending:true,restoreSelection:options.restoreSelection,scope:scope(),private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
+      if(options.citations)f.citations=options.citations
       if(!f.pathOnly&&attachmentSize(files)+file.size>info.attachmentLimit.bytes){rejected.push(name+' · 超过 '+info.attachmentLimit.mb+' MB');continue}
       if(kind(name)!=='image'){
         f.offset=offset
@@ -256,8 +278,10 @@ function createAttachments(){
     return queue.then(()=>added.filter(f=>!f.duplicate))
   }
   function estimate(raw){
-    const extra=files.reduce((n,f)=>n+(f.path?bytes(uxRules.mention(f.path))+2:0),0)
-    const images=files.filter(f=>f.image).length*2048
+    const question=raw||(files.length?'请分析附件。':'')
+    const composed=uxRules.compose(question,files.filter(f=>!f.pending&&(f.image||typeof f.body==='string')),raw).message
+    const extra=Math.max(0,bytes(composed)-bytes(question))
+    const images=files.filter(f=>f.image).length*2048+files.filter(f=>f.originalTarget).reduce((n,f)=>n+originalCost(f),0)
     const base=bytes(raw||(files.length?'请分析附件。':''))
     const message=Math.ceil(base*.4),total=Math.ceil((base+extra)*.4)+images+16
     return {message,total,attachments:total-message-16}
@@ -285,6 +309,13 @@ function createAttachments(){
     by('notice').append(button(null,'调整窗口',adjust))
   }
   function validate(){
+    const pendingEdit=files.find(f=>previews.get(f)?.dirty())
+    if(pendingEdit){
+      note(pendingEdit.name+' · 请先应用修改，或关闭预览放弃修改后再发送')
+      void preview(pendingEdit)
+      return false
+    }
+    if(personal.pendingFiles()?.length){note('请先核对草稿附件，或移除不再需要的附件');return false}
     const f=files.find(problem)
     if(f){
       note(f.name+' · '+problem(f))
@@ -319,18 +350,153 @@ function createAttachments(){
   }
   function hasFailed(){return [...sent.values()].some(t=>t.failed)}
   function resume(id){if(sent.get(id)?.failed)recover(id,true)}
+  const pdfTarget=(m=model)=>m?.api==='openai-responses'&&m.input?.includes('image')&&m.baseUrl?
+    JSON.stringify([m.provider,m.id,m.baseUrl]):null
+  const isPdf=f=>ext(f.name)==='pdf'&&!!f.rows?.length&&!!f.file
+  const originalCost=f=>2048*f.rows.length+Math.ceil(bytes(f.rows.map(r=>r[1]).join('\n'))*.4)
+  function original(f){
+    const target=pdfTarget()
+    if(!target||!isPdf(f)||f.chosen.size&&f.chosen.size!==f.rows.length)throw Error('不能将局部选区改为原文件')
+    const name=f.name.split(/[\\/]/).pop()
+    return {...f,name,private:true,originalTarget:target,path:referencePath(source(name,'')),
+      body:'本轮发送 PDF 原文件 · '+f.rows.length+' 页。历史记录不保存原文件，若需再次发送请重新添加。'}
+  }
+  async function originals(selected){
+    const result=[]
+    for(const f of selected)if(f.originalTarget){
+      if(problem(f))throw Error(problem(f))
+      const data=await f.file.arrayBuffer()
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).join('.')
+      if(hash!==f.hash)throw Error('PDF 内容已变化，请重新添加')
+      result.push({name:f.name,path:referencePath(source(f.name,'')),target:f.originalTarget,cost:originalCost(f),data:new Uint8Array(data)})
+    }
+    return result.length?result:undefined
+  }
+  async function pageParts(f,rows,plan,valid,room,slots){
+    const texts=rows.filter((r,i)=>plan[i]&&plan[i]!=='image')
+    const images=plan.filter(m=>m==='image'||m==='both').length
+    if(images&&!vision())throw Error('当前模型无法接收图片')
+    if(images+Number(!!texts.length)>slots)throw Error('最多 32 个附件，请减少页数')
+    const parts=[]
+    if(texts.length)parts.push(source(f.name+' · 文字 '+texts.length+' 页.txt',texts.map(([label,text])=>'['+label+']\n'+text).join('\n\n')))
+    for(const [i,mode] of plan.entries()){
+      if(!mode||mode==='text')continue
+      if(!valid())throw Error('草稿已变化，请重新选择')
+      const canvas=await pdfPage(f.file,i)
+      const blob=await new Promise(r=>canvas.toBlob(r,'image/png'))
+      canvas.width=canvas.height=0
+      if(!blob)throw Error('第 '+(i+1)+' 页转换失败')
+      parts.push(new File([blob],f.name+' · 第 '+(i+1)+' 页.png',{type:'image/png'}))
+      if(attachmentSize(parts)>room)throw Error('图片超出附件上限，请减少页数')
+    }
+    return parts
+  }
+  async function preparePart(f,file){
+    const item={...fileInfo(file),private:true,group:[]}
+    if(kind(file.name)!=='image'){
+      item.path=referencePath(file);item.offset=f.offset??0;item.editable=true
+    }
+    await parse(item)
+    if(problem(item))throw Error(problem(item))
+    return item
+  }
+  function compatible(f,mode){
+    if(f.pending||f.error||previews.get(f)?.dirty()||!f.rows||!f.file)return false
+    if(mode==='original')return isPdf(f)&&!!pdfTarget()&&(!f.chosen.size||f.chosen.size===f.rows.length)
+    if(!f.chosen.size||[...f.chosen].some(i=>!f.rows[i]?.[1].trim()))return false
+    if(mode==='text')return (!!f.unit||kind(f.name)==='document')&&!f.citations?.length
+    return vision()&&isPdf(f)
+  }
+  async function convertBatch(targets,mode,valid,progress){
+    const result=new Map(),texts=new Set()
+    let room=info.attachmentLimit.bytes-attachmentSize(files)+attachmentSize(targets)
+    let slots=32-files.length+targets.length
+    for(const f of targets){
+      if(!valid()||!compatible(f,mode))throw Error('附件或模型已变化，请重新选择')
+      progress(f)
+      const items=[]
+      if(mode==='original')items.push(original(f))
+      else{
+        const plan=f.rows.map((_,i)=>f.chosen.has(i)?mode:null)
+        const parts=isPdf(f)?await pageParts(f,f.rows,plan,valid,room,slots):
+          [source(f.name+' · 提取文字.txt',f.rows.map(([title,text],i)=>f.chosen.has(i)?(f.unit?'['+title+']\n':'')+text:'').filter(Boolean).join('\n\n'))]
+        for(const part of parts){
+          if(!valid())throw Error('草稿已变化，请重新选择')
+          const item=await preparePart(f,part)
+          if(files.some(other=>!targets.includes(other)&&other.hash===item.hash&&!other.error))throw Error('转换结果与其他附件重复')
+          if(!item.image){
+            if(texts.has(item.hash))throw Error('多个附件的提取文字相同，请分别核对')
+            texts.add(item.hash)
+          }
+          items.push(item)
+        }
+      }
+      room-=attachmentSize(items);slots-=items.length
+      if(room<0||slots<0)throw Error('转换后超出附件数量或大小限制')
+      result.set(f,items)
+    }
+    if(!valid()||targets.some(f=>!compatible(f,mode)))throw Error('附件或模型已变化，请重新选择')
+    const next=files.flatMap(f=>result.get(f)||[f])
+    if(attachmentSize(next)>info.attachmentLimit.bytes||next.length>32)throw Error('转换后超出附件限制')
+    files.splice(0,files.length,...next)
+    cards([...result.values()].flat())
+  }
   function manage(){
-    const {d,body,footer}=panel('管理附件')
+    const {d,body,footer,error}=panel('管理附件')
+    const owner=chat.id,selected=new Set()
+    const methods=[['text','提取文字']]
+    if(vision())methods.push(['image','页面图片'],['both','图文组合'])
+    if(pdfTarget())methods.push(['original','PDF 原文件'])
+    const method=formSelect('批量发送方式',methods,'text')
+    const summary=el('small','att-hint')
+    const apply=label('应用到所选',async()=>{
+      const list=files.slice(),targets=list.filter(f=>selected.has(f)&&compatible(f,method.value))
+      if(!targets.length)return
+      const mode=method.value,target=pdfTarget()
+      const valid=()=>d.open&&chat.id===owner&&ready&&!submitting&&pdfTarget()===target&&files.length===list.length&&list.every((f,i)=>files[i]===f)
+      body.inert=footer.inert=true;error.textContent=''
+      try{
+        if(mode==='original'&&!await ask('sendOriginalPdf',targets.map(f=>f.name).join('、')))return
+        await convertBatch(targets,mode,valid,f=>summary.textContent='正在处理 '+f.name)
+        d.close();note('已调整 '+targets.length+' 个附件，请核对草稿后发送')
+      }catch(e){draw();error.textContent=providerError(e)+' · 原附件已保留'}
+      finally{body.inert=footer.inert=false}
+    })
+    const all=button('list-checks','选择兼容项',()=>{
+      selected.clear()
+      for(const f of files)if(compatible(f,method.value))selected.add(f)
+      draw()
+    })
+    method.onchange=()=>{selected.clear();error.textContent='';draw()}
     function draw(){
+      const multi=files.some(f=>(f.unit||kind(f.name)==='document')&&f.rows&&f.file&&!f.citations?.length)
+      const allowed=files.filter(f=>compatible(f,method.value))
+      function update(){
+        const n=allowed.filter(f=>selected.has(f)).length
+        apply.disabled=!n;all.disabled=!allowed.length
+        summary.textContent='已选 '+n+' / '+allowed.length+' 个兼容附件 · '+(method.value==='original'?'包含完整 PDF 和元数据':'仅转换已选范围，未勾选的附件保持不变')
+      }
       body.replaceChildren(el('small','',files.length+' 项 · '+size(attachmentSize(files))+' / '+info.attachmentLimit.mb+' MB · 约 '+fmt(estimate(input.value.trim()).attachments)+' Token'))
+      apply.hidden=!multi
+      if(multi)body.append(row(method,all),summary)
       for(const f of files){
-        const x=button('x','',()=>{remove(f);draw()});x.ariaLabel='移除 '+f.name
+        const x=button('x','',async()=>{if(await requestRemoval(f))draw()});x.ariaLabel='移除 '+f.name
         const open=button(glyph(f),f.name,()=>{d.close();preview(f)})
         open.className='att-grow'
-        body.append(row(open,el('small','',problem(f)||(f.pathOnly?meta(f):size(f.size))),x))
+        const status=previews.get(f)?.dirty()?'请先应用修改':problem(f)||meta(f)
+        const line=row(open,el('small','',status),x)
+        if(multi){
+          const check=el('input','')
+          check.type='checkbox';check.ariaLabel='批量选择 '+f.name
+          check.disabled=!allowed.includes(f);check.checked=!check.disabled&&selected.has(f)
+          check.onchange=()=>{if(check.checked)selected.add(f);else selected.delete(f);update()}
+          line.prepend(check)
+        }
+        body.append(line)
       }
+      update()
     }
-    footer.append(button('settings-2','调整窗口',()=>{d.close();adjust()}),label('完成',()=>d.close()))
+    footer.append(button('settings-2','调整窗口',()=>{d.close();adjust()}),button(null,'完成',()=>d.close()),apply)
     draw();d.showModal()
   }
   async function ocr(image){
@@ -345,7 +511,7 @@ function createAttachments(){
   async function pdfPage(file,index){
     const pdf=await import('../node_modules/pdfjs-dist/build/pdf.mjs')
     pdf.GlobalWorkerOptions.workerSrc=new URL('../node_modules/pdfjs-dist/build/pdf.worker.mjs',location.href).href
-    const task=pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,disableFontFace:false,maxImageSize:24000000,useSystemFonts:true,
+    const task=pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,disableFontFace:false,maxImageSize:24000000,stopAtErrors:true,useSystemFonts:true,
       cMapUrl:new URL('../node_modules/pdfjs-dist/cmaps/',location.href).href,cMapPacked:true,
       standardFontDataUrl:new URL('../node_modules/pdfjs-dist/standard_fonts/',location.href).href})
     try{
@@ -356,32 +522,76 @@ function createAttachments(){
       c.width=viewport.width;c.height=viewport.height
       await page.render({canvasContext:c.getContext('2d'),viewport}).promise
       return c
-    }finally{await task.destroy()}
+    }catch(e){throw Error('第 '+(index+1)+' 页无法完整渲染，请检查文件或降低扫描分辨率')}
+    finally{await task.destroy()}
   }
-  function preview(f){
+  async function preview(f){
     if(!files.includes(f))return
-    const {d,body,footer,error}=panel(f.name)
+    if(f.pending)await pending.get(f)
+    if(!files.includes(f))return
+    if(window.piWorkspace?.previewTab&&!document.querySelector('dialog:modal'))
+      return window.piWorkspace.previewTab(f,f.name,glyph(f),tab=>drawPreview(f,tab),true)
+    return drawPreview(f)
+  }
+  function drawPreview(f,tab){
+    const {d,body,footer,error}=panel(f.name,tab)
+    const owner=chat.id
+    d.classList.add('attachment-preview')
+    let preparing=false,processing=0,edited=()=>false
+    if(tab){
+      tab.dirty=()=>!tab.closed&&(preparing||processing>0||edited())
+      previews.set(f,tab)
+      d.addEventListener('close',()=>{if(previews.get(f)===tab)previews.delete(f)},{once:true})
+    }
+    async function swap(parts){
+      if(preparing)throw Error('正在生成附件')
+      preparing=true
+      const valid=()=>d.open&&chat.id===owner&&ready&&!submitting&&files.includes(f)
+      const batch=[],limit=()=>files.length-1+parts.length<=32&&attachmentSize(files)-f.size+parts.reduce((n,p)=>n+p.size,0)<=info.attachmentLimit.bytes
+      try{
+        if(!valid()||!parts.length)throw Error('草稿已变化，请重新打开')
+        if(!limit())throw Error('选区超出附件数量或大小限制，请减少内容')
+        for(const file of parts){
+          const item=await preparePart(f,file)
+          if(!valid())return
+          batch.push(item)
+        }
+        if(!valid())return
+        if(!limit())throw Error('附件总量超限，请减少内容')
+        if(batch.some(item=>files.some(other=>other!==f&&!other.error&&other.hash===item.hash)))
+          throw Error('与草稿中的其他附件重复，已保留原附件')
+        files.splice(files.indexOf(f),1,...batch)
+        d.close();cards(batch)
+      }finally{preparing=false}
+    }
     const issue=problem(f)
-    const hint=el('small','att-hint',[ext(f.name).toUpperCase(),size(f.size),issue||meta(f),f.image?(vision()?'发送图片':'仅供预览'):f.media?'不发送原文件':f.rows?'发送路径，按需读取'+(f.unit?'勾选内容 · 应用后生效':'全文 · 鼠标选中仅用于复制')+' · '+f.path:''].filter(Boolean).join(' · '))
+    const hint=el('small','att-hint',[ext(f.name).toUpperCase(),size(f.size),issue||(f.unit?'共 '+f.rows.length+' '+f.unit:meta(f)),f.image?(vision()?'发送图片':'仅供预览'):f.media?'不发送原文件':f.rows?(f.path?.startsWith('pi-attachment:/')?'本地副本':'原文件 · '+f.path):''].filter(Boolean).join(' · '))
+    if(f.originalTarget)hint.textContent=meta(f)+' · 包含全部页面，应用选区将替换原文件'
     body.before(hint)
-    const del=button('trash-2','移除',()=>{d.close();remove(f)})
+    const del=button('trash-2','移除',async()=>{if(await requestRemoval(f))d.close()})
     footer.append(del)
     const action=(glyph,title,fn)=>button(glyph,title,async e=>{
       const b=e.currentTarget
-      b.disabled=true;error.textContent=''
-      try{await fn()}catch(e){error.textContent=providerError(e)}finally{b.disabled=false}
+      b.disabled=true;error.textContent='';processing++
+      try{await fn()}catch(e){error.textContent=providerError(e)}finally{processing--;b.disabled=false}
     })
+    if(tab)d.addEventListener('click',e=>{if(!d.open||submitting){e.preventDefault();e.stopImmediatePropagation()}},true)
     if(f.error||f.pending){
       body.append(el('p','',issue))
       if(f.pending)pending.get(f)?.then(()=>{if(d.open){d.close();preview(f)}})
       else footer.append(label('重试',()=>{d.close();f.group=files;parse(f);cards()}))
     }else if(f.pathOnly){
-      body.append(el('p','','此格式暂不支持解析，将仅发送以下文件路径。'),el('pre','',f.path))
+      body.append(el('p','','此格式暂不支持解析。仅发送路径会向模型服务提供下方完整路径，不上传文件内容。'),el('pre','',f.path))
+      if(!f.pathApproved)footer.append(label('允许仅发送路径',()=>{
+        if(!d.open||submitting||chat.id!==owner||!files.includes(f))return
+        f.pathApproved=true;d.close();cards()
+      }))
     }else if(f.media){
       const video=/\.(mp4|webm|mov)$/i.test(f.name)
       const player=el(video?'video':'audio','')
       player.controls=true;player.src=URL.createObjectURL(f.file)
       player.onerror=()=>error.textContent='当前系统无法播放，请转换编码或添加字幕文件'
+      if(tab)d.addEventListener('deactivate',()=>player.pause())
       body.append(player,el('small','','Pi 当前仅支持文字和图片。可添加 SRT 或 VTT 字幕'+(video?'，或用当前帧替换视频。':'。')))
       d.addEventListener('close',()=>{player.pause();URL.revokeObjectURL(player.src)})
       if(video)footer.append(action('camera','改用当前帧',async()=>{
@@ -390,47 +600,107 @@ function createAttachments(){
         c.width=player.videoWidth;c.height=player.videoHeight
         c.getContext('2d').drawImage(player,0,0)
         const blob=await new Promise(r=>c.toBlob(r))
-        if(d.open&&blob)replace(new File([blob],f.name+'.png',{type:'image/png'}))
+        if(d.open&&blob)await swap([new File([blob],f.name+'.png',{type:'image/png'})])
       }))
     }else if(f.image){
       const img=el('img','att-image')
       img.src=f.image;img.alt=f.name;img.onclick=()=>img.classList.toggle('enlarged')
       body.append(img)
-      footer.append(button('zoom-in','缩放',()=>img.click()),action('scan-text','识别文字',async()=>{
+      footer.append(button('zoom-in','缩放',()=>img.click()),
+        action('crop','裁剪',()=>cropAttachment({panel,label,id:chat.id,src:f.image,accept:file=>swap([file])})),action('scan-text','识别文字',async()=>{
         const text=await ocr(img)
         if(d.open)editText(text,f.name+'.txt')
       }))
     }else{
       const chosen=new Set(f.chosen),rows=f.rows.map(r=>[...r])
-      let current=0,version=0
+      let current=0,version=0,partial=null,changes=0
+      function picked(part){
+        const name=[f.name,f.unit?rows[current][0]:null,part.label].filter(Boolean).join(' · ')
+        return {name:name+'.txt',body:'['+name+']\n'+part.text}
+      }
+      const applyPart=part=>{
+        const item=picked(part)
+        return swap([source(item.name,item.body)])
+      }
+      const disk=!f.private&&f.file&&localPath(f.file)
+      if(disk&&chosen.size===rows.length&&!f.originalTarget){
+        const paths=el('input',''),browser=el('input','')
+        paths.type=browser.type='checkbox'
+        paths.checked=f.path===disk;browser.checked=!!f.allowBrowser
+        browser.disabled=!paths.checked
+        const policy=row()
+        for(const [field,title] of [[paths,'附带本地路径'],[browser,'允许浏览器引用原件']]){
+          const l=el('label','att-row')
+          l.append(field,title);policy.append(l)
+        }
+        policy.dataset.wholeFile=''
+        policy.title=disk
+        body.append(policy)
+        paths.onchange=browser.onchange=()=>{
+          if(!d.open||submitting||!files.includes(f))return
+          if(!paths.checked)browser.checked=false
+          browser.disabled=!paths.checked
+          f.path=paths.checked?disk:referencePath(f.file)
+          f.allowBrowser=browser.checked
+          hint.textContent=originalHint=paths.checked?'发送完整路径 · '+disk:'仅引用草稿副本 · '+f.name
+          cards()
+        }
+      }
+      let originalHint=hint.textContent
+      function changed(next){
+        partial=next
+        hint.textContent=partial?'应用选区后，仅将这部分内容作为独立副本加入草稿。':originalHint
+        resetPart.hidden=!partial
+        list.inert=!!partial
+        for(const control of toolbar.querySelectorAll('button'))control.disabled=!!partial
+        for(const control of content.querySelectorAll('.att-page-options'))control.inert=!!partial
+        for(const control of d.querySelectorAll('button[data-whole-file]'))control.disabled=!!partial
+        for(const policy of body.querySelectorAll('div[data-whole-file]'))policy.inert=!!partial||chosen.size!==rows.length
+        const primary=footer.querySelector('.primary span')
+        if(primary)primary.textContent=partial?'应用当前选区':f.unit?'应用选择':'完成'
+        if(f.unit&&partial){summary.textContent='仅引用当前选区，其他内容不加入草稿';summary.dataset.tip=summary.textContent}
+        else if(f.unit)infoText()
+      }
+      const pdf=ext(f.name)==='pdf',pageModes=rows.map(()=> 'text')
+      edited=()=>!!partial||chosen.size!==f.chosen.size||[...chosen].some(i=>
+        !f.chosen.has(i)||pageModes[i]!=='text'||rows[i][1]!==f.rows[i][1])
+      const usesImage=i=>pdf&&pageModes[i]!=='text'
+      const usesText=i=>!pdf||pageModes[i]!=='image'
       const content=el('div','att-content'),list=el('div','att-sections')
       const summary=el('small','')
       const multi=!!f.unit,html=f.unit==='种视图'
       const infoText=()=>{
         const selections=rows.filter((r,i)=>chosen.has(i)).map(r=>r[0])
         summary.textContent='允许读取 '+chosen.size+'/'+rows.length+' · '+fmt(rows.reduce((sum,r,i)=>sum+(chosen.has(i)?r[1].length:0),0))+' 字'+(selections.length?' · '+selections.slice(0,3).join('、')+(selections.length>3?' 等':''):'')
+        if(pdf){
+          const pages=[...chosen]
+          summary.textContent='已选 '+pages.length+' / '+rows.length+' 页 · 文字 '+pages.filter(usesText).length+' 页 · 图片 '+pages.filter(usesImage).length+' 页'
+        }
         summary.dataset.tip=selections.join('、')||'尚未选择'
+        for(const policy of body.querySelectorAll('div[data-whole-file]'))policy.inert=!!partial||chosen.size!==rows.length
       }
       function select(){
         list.replaceChildren()
         rows.forEach(([name,value],i)=>{
           const check=el('input','')
-          check.type=html?'radio':'checkbox';check.checked=chosen.has(i);check.disabled=!value.trim()
+          check.type=html?'radio':'checkbox';check.checked=chosen.has(i);check.disabled=!value.trim()&&!usesImage(i)
           check.ariaLabel='允许读取 '+name
           check.onchange=()=>{
+            changes++
             if(html)chosen.clear()
             if(check.checked)chosen.add(i)
             else chosen.delete(i)
             if(html)select()
             infoText()
           }
-          const b=button(null,name+(!value.trim()?' · 无文字':''),()=>view(i))
+          const b=button(null,name+(usesImage(i)?usesText(i)?' · 图文':' · 图片':!value.trim()?' · 无文字':''),()=>view(i))
           b.ariaPressed=String(i===current);b.dataset.tip=name
           list.append(row(check,b))
         })
         infoText()
       }
       function view(i){
+        changed(null)
         current=i
         const seq=++version,[name,text]=rows[i]
         for(const [j,b] of list.querySelectorAll('button').entries())b.ariaPressed=String(i===j)
@@ -440,42 +710,67 @@ function createAttachments(){
           pre.replaceChildren(DOMPurify.sanitize(hljs.highlight(text,{language:lang}).value,{RETURN_DOM_FRAGMENT:true,ALLOWED_TAGS:['span'],ALLOWED_ATTR:['class']}))
         }
         content.replaceChildren(pre);content.scrollTop=0
-        if(['xlsx','tsv','csv'].includes(lang)&&text.length<200000&&!(lang==='csv'&&text.includes('"'))){
-          const lines=text.split(/\r?\n/).map(line=>line.split(lang==='csv'?',':'\t'))
-          if(lines.length<=500&&lines.every(t=>t.length<=60)&&lines.reduce((n,t)=>n+t.length,0)<=5000){
-            const table=el('table','att-grid')
-            for(const cells of lines){
-              const tr=el('tr','')
-              cells.forEach((cell,index)=>tr.append(el(lang==='xlsx'&&!index?'th':'td','',cell)))
-              table.append(tr)
-            }
-            const toggle=button('table-2','查看发送文本',()=>{
-              const showText=table.isConnected
-              if(showText)table.replaceWith(pre)
-              else pre.replaceWith(table)
-              toggle.lastChild.textContent=showText?'查看表格':'查看发送文本'
-            })
-            content.replaceChildren(toggle,table)
-          }
-        }
+        attachmentRangeTools({content,pre,text,sheet:f.tables?.[i],format:lang,error,apply:applyPart,changed})
         if(ext(f.name)==='pdf'){
+          const methods=[['text','提取文字']]
+          if(vision())methods.push(['image','页面图片'],['both','图文组合'])
+          const method=formSelect('本页发送方式',methods,pageModes[i])
+          const setMode=(index,mode)=>{
+            if(mode!=='image'&&!rows[index][1].trim())return false
+            changes++;pageModes[index]=mode;chosen.add(index)
+            return true
+          }
+          method.onchange=()=>{
+            error.textContent=''
+            if(!setMode(i,method.value)){
+              error.textContent='本页没有文字，请先识别或选择页面图片'
+              method.value=pageModes[i];return
+            }
+            select()
+          }
+          const batch=button('list-checks','应用到已选兼容页',()=>{
+            let n=0
+            for(const j of chosen)if(setMode(j,method.value))n++
+            select()
+            error.textContent='已调整 '+n+' 页，跳过 '+(chosen.size-n)+' 页'
+          })
+          const modes=row(method,batch)
+          modes.classList.add('att-page-options')
           const pageButton=action('file','查看原页',async()=>{
             const canvas=await pdfPage(f.file,i)
-            if(!d.open||seq!==version)return
+            if(!d.open||seq!==version||partial)return
             canvas.onclick=()=>canvas.classList.toggle('enlarged')
-            content.replaceChildren(row(button('text','提取文字',()=>view(i)),action('scan-text','识别本页',async()=>{
+            changed(null)
+            content.replaceChildren(modes,row(button('text','提取文字',()=>view(i)),action('scan-text','识别本页',async()=>{
+              const snapshot=changes
               const text=await ocr(canvas)
               if(!d.open||seq!==version)return
+              if(changes!==snapshot)throw Error('所选页面已变化，请重新识别')
               rows[i][1]=text;chosen.add(i);select();view(i)
             })),canvas)
           })
-          content.prepend(pageButton)
+          pageButton.dataset.wholeFile=''
+          content.prepend(modes,pageButton)
           if(!text.trim())pageButton.click()
         }
       }
+      const resetPart=button('x','清除选区',()=>view(current))
+      resetPart.hidden=true;footer.append(resetPart)
       const toolbar=row(summary)
       if(multi&&!html){
-        toolbar.append(button(null,'全选可读项',()=>{rows.forEach((r,i)=>{if(r[1].trim())chosen.add(i)});select()}),button(null,'全不选',()=>{chosen.clear();select()}))
+        toolbar.append(button(null,'全选可读项',()=>{changes++;rows.forEach((r,i)=>{if(r[1].trim())chosen.add(i)});select()}),button(null,'全不选',()=>{changes++;chosen.clear();select()}))
+      }
+      if(pdf&&pdfTarget()&&!f.originalTarget){
+        const originalButton=action('file','使用原文件',async()=>{
+          if(partial||chosen.size&&chosen.size!==rows.length||edited())throw Error('请先清除局部选择或改在管理附件中选择完整 PDF')
+          const target=pdfTarget()
+          if(!await ask('sendOriginalPdf',f.name))return
+          if(!d.open||submitting||chat.id!==owner||!files.includes(f)||target!==pdfTarget())return
+          const next=original(f)
+          files.splice(files.indexOf(f),1,next)
+          d.close();cards([next])
+        })
+        toolbar.append(originalButton)
       }
       if(f.warning)body.append(el('small','',f.warning))
       if(multi){
@@ -488,74 +783,123 @@ function createAttachments(){
           const pos=input.selectionStart
           input.setRangeText(f.body,pos,pos,'end');d.close();remove(f);input.dispatchEvent(new Event('input'))
         }))
+        for(const btn of [...footer.children].slice(-2))btn.dataset.wholeFile=''
       }
       function selection(){
+        if(partial)return picked(partial())
         if(!chosen.size)throw Error('请先选取可读内容')
+        if([...chosen].some(usesImage))throw Error('请先改为提取文字，知识库仅保存文字')
         const result={name:f.name,unit:f.unit,chosen,rows}
         updateBody(result)
         return result
       }
       footer.append(action('book-plus','转知识库',()=>saveDoc(selection(),f,d)))
       if(multi){
-        const apply=action('check','应用选择',()=>{Object.assign(f,selection());d.close();cards()})
+        const apply=action('check','应用选择',async()=>{
+          if(partial)return applyPart(partial())
+          if(!chosen.size)throw Error('请先选择内容')
+          if(!pdf||![...chosen].some(usesImage)){
+            const result=selection()
+            if(pdf||chosen.size!==rows.length)return swap([source(f.name+' · 已选 '+chosen.size+f.unit+'.txt',result.body)])
+            Object.assign(f,result);d.close();cards();return
+          }
+          if(!vision())throw Error('当前模型无法接收图片')
+          const plan=rows.map((r,i)=>chosen.has(i)?pageModes[i]:null)
+          const layout=d.querySelector('.att-layout')
+          layout.inert=true;toolbar.inert=true
+          try{
+            const parts=await pageParts(f,rows,plan,()=>d.open&&chat.id===owner,info.attachmentLimit.bytes-attachmentSize(files)+f.size,33-files.length)
+            if(d.open)await swap(parts)
+          }finally{layout.inert=false;toolbar.inert=false}
+        })
         apply.className='primary';footer.append(apply)
+      }else{
+        const done=action('check','完成',()=>partial?applyPart(partial()):d.close())
+        done.className='primary';footer.append(done)
       }
     }
     if(!footer.querySelector('.primary'))footer.append(label('完成',()=>d.close()))
-    d.showModal()
-    function replace(file,editable=false){
-      if(!files.includes(f))return
-      if(attachmentSize(files)-f.size+file.size>info.attachmentLimit.bytes)throw Error('替换后超出附件限制')
-      const position=editor.insertion(f)
-      d.close();remove(f);add([file],{private:true,editable,position})
-    }
+    if(tab)d.setAttribute('open','')
+    else d.showModal()
     function editText(value,name){
       const field=el('textarea','')
       field.value=value;field.ariaLabel='编辑文字附件'
+      edited=()=>field.value!==f.body
       body.replaceChildren(field);hint.textContent='内容仅保留在当前窗口，保存后将替换原附件。'
-      footer.replaceChildren(button(null,'取消',()=>{d.close();preview(f)}),label('保存文字',()=>{
+      footer.replaceChildren(button(null,'取消',()=>{d.close();preview(f)}),action('check','保存文字',async()=>{
         try{
           if(!field.value.trim())throw Error('请输入内容')
-          replace(source(name,field.value),true)
-        }catch(e){error.textContent=e.message}
+          field.readOnly=true
+          await swap([source(name,field.value)])
+        }finally{field.readOnly=false}
       }))
+      footer.lastChild.className='primary'
       field.focus()
     }
   }
   async function saveDoc(selection,f,parent){
     const id=chat.id
-    const {choices}=await call('memory',{op:'get',id})
+    const {choices,docScopes}=await call('memory',{op:'get',id})
     if(!parent.open||chat.id!==id)return
     const {d,body,footer,error}=panel('保存到本地知识库')
-    const scopes=Object.entries(choices)
+    const scopes=Object.entries({...choices,...docScopes})
     const select=formSelect('知识库保存范围',scopes,scopes.at(-1)?.[0])
-    body.append(el('p','',f.name+' · '+fmt(selection.body.length)+' 字。保存后移除原附件，改为检索并挑选片段。资料会保留在本机。'),select)
+    body.append(el('p','',selection.name+' · '+fmt(selection.body.length)+' 字。保存后移除原附件，改为检索并挑选片段。资料会保留在本机。'),select)
     footer.append(button(null,'取消',()=>d.close()),label('保存并检索',async e=>{
       const b=e.currentTarget;b.disabled=true
       try{
-        await call('memory',{id,op:'attachment',scope:select.value,title:f.name,body:selection.body})
+        await call('memory',{id,op:'attachment',scope:select.value,title:selection.name,body:selection.body})
         if(!d.open||id!==chat.id)return
         d.close();parent.close();remove(f);knowledge()
       }catch(e){error.textContent=providerError(e);b.disabled=false}
     }))
     d.showModal()
   }
+  const retrieval=new Map()
   function knowledge(){
     const id=chat.id,{d,body,footer,error}=panel('从知识库引用')
     const q=el('input',''),list=el('div','')
     q.placeholder='搜索已启用的资料片段';q.autofocus=true
     const selected=new Map()
+    const filters=el('div','att-row'),bases=el('details','')
+    bases.append(el('summary','','本会话知识库'))
+    const targets=new Set(retrieval.get(id)?.ids||[])
     let seq=0,timer
+    async function load(){
+      const result=await call('memory',{id,op:'get'})
+      if(!d.open||id!==chat.id)return
+      filters.replaceChildren();bases.replaceChildren(el('summary','','本会话知识库'))
+      for(const b of result.bases){
+        bases.append(providerSwitch(b.name,b.enabled,async on=>{
+          try{
+            await call('memory',{id,op:'baseUse',key:b.id,on})
+            if(!on)targets.delete(b.id)
+            selected.clear();addBtn.disabled=true;await load()
+          }catch(e){error.textContent=providerError(e)}
+        }))
+        if(b.enabled){
+          const pick=button('book',b.name,()=>{
+            if(targets.has(b.id))targets.delete(b.id);else targets.add(b.id)
+            pick.ariaPressed=String(targets.has(b.id))
+            selected.clear();addBtn.disabled=true;search()
+          })
+          pick.ariaPressed=String(targets.has(b.id));filters.append(pick)
+        }
+      }
+      bases.append(button('rotate-ccw','恢复默认关联',async()=>{await call('memory',{id,op:'baseReset'});targets.clear();selected.clear();addBtn.disabled=true;await load()}))
+      bases.hidden=!result.bases.length
+      search()
+    }
     async function search(){
       const version=++seq
       try{
-        const rows=await call('memory',{id,op:'rank',q:q.value,budget:20000})
+        const rows=await call('memory',{id,op:'rank',q:q.value,budget:20000,baseIds:[...targets]})
         if(!d.open||version!==seq)return
         list.replaceChildren()
         for(const t of rows){
           const b=button('book-open',t.title+' · '+t.location,()=>{
             if(selected.has(t.key))selected.delete(t.key)
-            else selected.set(t.key,t.text)
+            else selected.set(t.key,t)
             b.ariaPressed=String(selected.has(t.key))
             addBtn.disabled=!selected.size
           })
@@ -568,12 +912,19 @@ function createAttachments(){
     q.oninput=()=>{clearTimeout(timer);timer=setTimeout(search,200)}
     const addBtn=label('引用所选片段',()=>{
       d.close()
-      if(id===chat.id)add([source('知识库摘录.txt',[...selected.values()].join('\n\n'))],{private:true,editable:true})
+      if(id===chat.id)add([source('知识库摘录.txt',[...selected.values()].map(t=>t.text).join('\n\n'))],{private:true,editable:true,citations:[...selected.values()].map(t=>t.citation).filter(Boolean)})
     })
     addBtn.disabled=true
-    body.append(list);body.before(q)
+    filters.classList.add('knowledge-filter')
+    body.append(bases,filters,list);body.before(q)
+    if(preferencesUI.active().retrieval!=='manual'){
+      footer.append(button('search','本次检索所选库',()=>{
+        if(!targets.size){error.textContent='请先选择知识库';return}
+        retrieval.set(id,{ids:[...targets]});d.close();note('本次仅检索所选的 '+targets.size+' 个知识库')
+      }),button('search-x','本次不检索',()=>{retrieval.set(id,{skip:true});d.close();note('本次不检索知识库')}))
+    }
     footer.append(button('library','管理资料',()=>{d.close();studio.open('memory')}),addBtn)
-    d.showModal();search()
+    d.showModal();load().catch(e=>error.textContent=providerError(e))
   }
   function checklist(title,items,onAccept,hint){
     const {d,body,footer,error}=panel(title),q=el('input',''),selected=new Set()
@@ -639,17 +990,80 @@ function createAttachments(){
     }))
   }
   function references(trigger){
-    const {d,body,footer,error}=panel('引用项目内容')
+    const unified=trigger?.key==='@'
+    const {d,body,footer,error}=panel(unified?'引用内容':'引用项目内容')
     const id=chat.id,q=el('input',''),list=el('div',''),where=el('small','')
-    q.placeholder='搜索文件或文件夹';q.autofocus=true
+    q.placeholder=unified?'搜索最近文件、知识库、消息和项目文件':'搜索文件或文件夹';q.autofocus=true
     if(trigger)d.addEventListener('close',()=>{
       if(!trigger.accepted&&chat.id===id&&input.value===trigger.value){
-        input.setRangeText('#',trigger.start,trigger.end,'end');input.dispatchEvent(new Event('input'))
+        input.setRangeText(trigger.key||'#',trigger.start,trigger.end,'end');input.dispatchEvent(new Event('input'))
       }
     })
     const accept=()=>{if(trigger)trigger.accepted=true;d.close()}
     const api=(op,name)=>call('attachmentProject',{id,op,name})
     let seq=0,timer,location='',catalog=[],partial=false
+    const categories=el('div','att-row')
+    let category='全部',loaded=false
+    function showResults(){
+      const request=++seq,query=q.value.trim().toLowerCase()
+      if(!d.open||chat.id!==id)return
+      const matches=value=>value.toLowerCase().includes(query)
+      error.textContent=''
+      list.replaceChildren()
+      footer.replaceChildren(button(null,'取消',()=>d.close()))
+      where.textContent='选择内容加入草稿。'+(project()?'项目文件可预览并选择行号。':'')
+      const group=name=>{
+        if(category!=='全部'&&category!==name)return
+        const section=el('section','reference-list')
+        section.append(el('small','',name))
+        list.append(section)
+        return buttons=>{
+          if(request!==seq||!d.open)return
+          section.append(...buttons)
+          if(!buttons.length)section.append(el('small','','暂无匹配内容'))
+        }
+      }
+      const filesGroup=group('最近文件')
+      if(filesGroup)filesGroup(recent.filter(t=>t.scope===scope()&&matches(t.name)).map(t=>button('file',t.name,()=>{
+        if(id!==chat.id)return
+        accept();add([t.file],{paths:new Map([[t.file,t.name]])})
+      })))
+      const docs=group('知识库')
+      if(docs){
+        call('memory',{op:'referenceSearch',q:query,id}).then(hits=>docs(hits.map(t=>{
+          const card=el('div','reference-hit')
+          const attach=button('book-open',[t.title,t.location].filter(Boolean).join(' · '),()=>{
+            if(id!==chat.id)return
+            accept();add([source('知识库摘录.txt',t.text)],{private:true,editable:true,citations:[t.citation]})
+          })
+          card.append(attach,el('small','',t.block.slice(0,120)))
+          return card
+        }))).catch(e=>{if(request===seq)error.textContent=providerError(e)})
+      }
+      const messages=group('当前会话')
+      if(messages){
+        const nodes=[...article.querySelectorAll('.question,.final-answer')].reverse()
+        messages(nodes.filter(n=>n.authored&&matches(n.authored)).slice(0,50).map(n=>{
+          const role=n.classList.contains('question')?'我':'助手'
+          return button('quote',role+' · '+(n.innerText||n.authored).slice(0,120),()=>{
+            if(id!==chat.id)return
+            accept();add([source('会话引用.txt',role+'\n'+n.authored)],{private:true,editable:true})
+          })
+        }))
+      }
+      if(!project())return
+      const projectGroup=group('项目文件')
+      const matchesProject=catalog.filter(t=>!t.dir&&matches(t.file)&&kind(t.file)==='text')
+      if(projectGroup&&!loaded)return projectGroup([el('small','','正在加载项目文件…')])
+      if(projectGroup&&(partial||matchesProject.length>100))where.textContent='仅展示部分项目文件，请继续缩小搜索范围'
+      if(projectGroup)projectGroup(matchesProject.slice(0,100).map(t=>button('file-code',t.file,async()=>{
+        const rev=++seq
+        try{
+          const value=await api('view',t.file)
+          if(rev===seq&&d.open){if(value==null)throw Error('文件已变化，请重新选择');snippet(t.file,value)}
+        }catch(e){if(rev===seq)error.textContent=providerError(e)}
+      })))
+    }
     function snippet(name,value){
       where.textContent=name+' · 仅引用所选行的当前副本'
       const lines=value.split(/\r?\n/),start=el('input',''),end=el('input',''),pre=el('pre','')
@@ -668,6 +1082,7 @@ function createAttachments(){
       list.replaceChildren(row(button('arrow-left','返回',draw),'第',start,'至',end,'行',pick),pre)
     }
     function draw(){
+      if(unified)return showResults()
       ++seq
       error.textContent=''
       const query=q.value.trim().toLowerCase()
@@ -681,7 +1096,7 @@ function createAttachments(){
           const version=++seq
           try{
             const value=await api('view',t.file)
-            if(version===seq&&d.open&&value!=null)snippet(t.file,value)
+            if(version===seq&&d.open){if(value==null)throw Error('文件已变化，请重新选择');snippet(t.file,value)}
           }catch(e){if(version===seq)error.textContent=providerError(e)}
         })
         list.append(b)
@@ -714,9 +1129,51 @@ function createAttachments(){
     }
     body.before(q,where);body.append(list)
     where.textContent='正在列出项目路径…'
-    q.oninput=()=>{clearTimeout(timer);timer=setTimeout(draw,120)}
+    q.oninput=()=>{++seq;clearTimeout(timer);list.replaceChildren();footer.replaceChildren();timer=setTimeout(draw,120)}
+    d.addEventListener('close',()=>{++seq;clearTimeout(timer)},{once:true})
+    if(unified){
+      q.after(categories)
+      for(const title of ['全部','最近文件','知识库','当前会话',...(project()?['项目文件']:[])]){
+        const tab=button(null,title,()=>{
+          clearTimeout(timer);category=title
+          for(const b of categories.children)b.ariaPressed=String(b===tab)
+          draw()
+        })
+        tab.ariaPressed=String(category===title);categories.append(tab)
+      }
+    }
     d.showModal()
-    api('list','').then(result=>{if(d.open){catalog=result.rows;partial=result.partial;draw()}}).catch(e=>error.textContent=providerError(e))
+    if(unified)draw()
+    if(!project())return
+    api('list','').then(result=>{if(d.open){loaded=true;catalog=result.rows;partial=result.partial;draw()}}).catch(e=>error.textContent=providerError(e))
+  }
+  async function screenshot(){
+    const id=chat.id
+    const request=(action,token)=>call('attachmentCapture',{id,action,token})
+    const choices=await request('list')
+    if(!choices||chat.id!==id)return
+    const {d,body,footer}=panel('选择截图目标')
+    const list=el('section','reference-list')
+    let taking=false,received=false
+    body.append(el('small','','可在下一步选择区域。截取屏幕时会短暂最小化当前窗口。'),list)
+    for(const item of choices)list.append(button(item.screen?'monitor':'app-window',item.name,async()=>{
+      if(taking||id!==chat.id)return
+      taking=true
+      try{
+        const src=await request('capture',item.token)
+        if(!src||!d.open||id!==chat.id){d.close();return}
+        received=true
+        d.close()
+        await cropAttachment({panel,label,id,src,again:()=>screenshot().catch(fail),accept:file=>{
+          if(files.length>=32||file.size+attachmentSize(files)>info.attachmentLimit.bytes)throw Error('截图超过附件限制，请缩小区域')
+          add([file],{private:true})
+        }})
+      }catch(e){d.close();fail(e)}
+    }))
+    if(!choices.length)list.append(el('small','','没有可用的截图目标'))
+    d.addEventListener('close',()=>{if(!received)request('cancel').catch(()=>{})},{once:true})
+    footer.append(button(null,'取消',()=>d.close()))
+    d.showModal()
   }
   function initMenu(){
     const options=el('div','attachment-options')
@@ -731,9 +1188,11 @@ function createAttachments(){
     }
     item('paperclip','添加文件或图片',()=>native(false),'file').autofocus=true
     item('folder-plus','添加文件夹',()=>native(true),'folder')
+    item('camera','截图',screenshot,'capture')
     item('clipboard','从剪贴板添加',()=>call('attachmentPaste',chat.id),'clipboard')
     item('history','最近使用',reuse,'recent')
     options.append(el('hr',''))
+    item('at-sign','搜索引用内容',()=>references({key:'@',accepted:true}),'reference').append(el('kbd','','@'))
     item('library','从知识库引用',knowledge,'knowledge')
     if(project())item('folder-code','引用项目内容',references,'project').append(el('kbd','','#'))
     if(files.length)item('files','管理附件',manage,'manage').append(el('kbd','',files.length+''))
@@ -814,9 +1273,10 @@ function createAttachments(){
     }
   })
   onComposer('keydown',e=>{
-    if(e.key==='#'&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&project()&&ready&&features.enabled('attachments')&&
+    if(e.defaultPrevented||e.keyCode===229||slashMenu.composing)return
+    if((e.key==='@'||e.key==='#'&&project())&&!input.readOnly&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&ready&&features.enabled('attachments')&&
       (!input.selectionStart||/\s/.test(input.value[input.selectionStart-1]))){
-      e.preventDefault();references({value:input.value,start:input.selectionStart,end:input.selectionEnd})
+      e.preventDefault();references({key:e.key,value:input.value,start:input.selectionStart,end:input.selectionEnd})
     }
   })
   let timer
@@ -825,5 +1285,5 @@ function createAttachments(){
     terminal.set(id,text)
     if(terminal.size>8)terminal.delete(terminal.keys().next().value)
   }
-  return {native,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  return {retrieval,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }
