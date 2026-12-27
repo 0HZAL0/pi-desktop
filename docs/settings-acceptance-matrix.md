@@ -1,6 +1,6 @@
 # 设置和工作面板验收清单
 
-以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 1764058 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
+以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 69269f4 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
 
 | 初评 | 组数 | 判定依据 |
 | --- | ---: | --- |
@@ -93,9 +93,9 @@
 | 06.8.2 | 临时指定重生成模型 | 部分完成 | desktop/main.cjs、desktop/ui.js、scripts/test-temporary-model.cjs | 回环已测临时重生成、下一轮及重开会话恢复原模型。扩展直接处理请求时增加恢复分支，仍需真实扩展验收。 |
 | 06.8.3 | 重生成与新会话分支 | 部分完成 | desktop/main.cjs、desktop/message-versions.cjs、scripts/test-message-fork.cjs | 已测从首个回答在新会话重生成且原会话后续不变。跨窗口、涉及实际外部操作时仍需复核。 |
 | 06.9.1 | 多消息与跨会话引用 | 部分完成 | desktop/ui.js 将选区或全文作为引文插入，desktop/attachments.js 的 references 可查当前会话。 | 需补跨会话搜索、按版本定位、引用卡片排序与占用提示，避免子串误去重。 |
-| 06.9.2 | 跨会话收藏 | 部分完成 | desktop/navigation.js 管理消息书签，desktop/workspace.js 的 favorites 搜索并跳转。 | 缺少片段收藏、备注、独立标签筛选和多选引用。 |
+| 06.9.2 | 跨会话收藏 | 部分完成 | desktop/navigation.js 管理消息书签，desktop/workspace.js 的 favorites 搜索并跳转。 | 6bd0992 保存消息与选段对应版本的文字快照，支持多标签、私人备注、三种筛选、多选引用和原文定位。浅色及深色测试验证多选不覆盖草稿、不携带备注。关闭附件导出时不导出富收藏。旧书签仅保留原标签。 |
 | 06.9.3 | 多级分支树 | 部分完成 | desktop/assistants.js 的 tree 支持分支计数和折叠，desktop/ui.js 按 parentEntry 定位父子消息。 | 查阅和编程仍直接渲染 sessionRow，需补项目下的多级树。 |
-| 06.9.4 | 独立侧边聊天 | 部分完成 | desktop/workspace.js 的 sidePage 按会话保存草稿和历史，调用独立 sideRequest 并可引用回复。 | 对照 workspace/side.png 缺少带入主会话开关、选段回引和旁问转分支。 |
+| 06.9.4 | 独立侧边聊天 | 部分完成 | desktop/workspace.js 的 sidePage 按会话保存草稿和历史，调用独立 sideRequest 并可引用回复。 | ab526bb 旁问按来源版本隔离，可选带入截至该消息的文字，支持回复选段回引、独立问答与转分支，回归覆盖切换、关联、未发送和后续消息排除。转分支保存旁问问答，不重复计量。窗口最多保留 256 个回合凭据。 |
 | 06.10.1 | 分模式阅读跟随 | 待验收 | desktop/ui.js 的 following、jumpLatest 和 desktop/workspace.js 的 track 独立处理跟随与选区保护。 | 验证三模式在工具流、生成结束、手动滚底、选择文本时均按规则跟随。 |
 | 06.10.2 | 回到会话默认显示最新 | 待验收 | desktop/navigation.js 默认调用 bottom，desktop/ui.js 和 desktop/chat-finder.js 保留定向跳转。 | 验证冷启动、重开历史、引用返回和指定消息定位优先级。 |
 | 06.11.1 | 正文和代码字体 | 待验收 | desktop/settings.js 使用 queryLocalFonts、字体输入及 preview，空值回退系统字体。 | 检查系统字体权限拒绝、中文英文混排预览和三模式同步。 |
@@ -143,11 +143,11 @@
 | 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | 需补 PDF、多分支 ZIP、选中消息导出、逐项内容预览与敏感清单。 |
 | 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 系统与内置选择器仍为两项，菜单内仍保留管理附件。分模式固定排序和实机多屏截图待核对。 |
 | 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | 1764058 再测 PDF 原始字节、混合选区、排队、重发及已发送快照。真实提供商接收、费用和兼容性仍待验证。 |
-| 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 缺少重启后按实际发送内容复用、跨范围授权查找、仅本会话和另存原件清理。 |
-| 10.5 | 项目跨模式可见性 | 部分完成 | desktop/main.cjs 的 projects、replaceGroup 使用 projectsByMode，desktop/library.js 以路径取得项目标题。 | 查阅和编程可选同目录，尚缺共享项目名、单一关联记录、三档可见性和双向打开。 |
+| 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 81aec05 已接入已发送的文本选区和图片快照、跨范围查找、仅本会话、原件加密另存与单独清理。重启双进程测试通过。旧记录无复用授权不显示，已归档会话、仅路径或 PDF 原件不直接复用。另存上限 10 MB。 |
+| 10.5 | 项目跨模式可见性 | 部分完成 | desktop/main.cjs 的 projects、replaceGroup 使用 projectsByMode，desktop/library.js 以路径取得项目标题。 | 2d58eb6 项目菜单支持双向打开、三档可见性与名称同步。通过信任取消、重启回退、查阅草稿和编程授权隔离测试。沿用各模式的目录成员记录，历史别名在明确共享或改名后统一。 |
 | 10.6 | 移除项目与历史保留 | 部分完成 | desktop/library.js、desktop/main.cjs、desktop/backup-chats.cjs、项目保留回归 | 已验证默认保留历史、离线分组、原目录重新关联和恢复点还原，另有整组回收入口。需核对搜索、导出与工作流引用。 |
-| 11.1 | 分模式联网策略 | 部分完成 | desktop/settings.js 的 web 页面跳转 desktop/studio.js，后者有 SearXNG 地址、正文读取和工作工具自动申请开关。 | 尚缺四档搜索策略、输入框单次覆盖和指定知识库时的严格外搜限制。 |
-| 11.2 | 主备搜索与多源核对 | 部分完成 | desktop/studio.js 配置单一 SearXNG 接口，desktop/workflow-resources.cjs 的 options 可列出搜索和网页正文读取。 | 缺免配置搜索来源、主备来源授权与切换、多源核对选取、结果去重和分歧展示。 |
+| 11.1 | 分模式联网策略 | 部分完成 | desktop/settings.js 的 web 页面跳转 desktop/studio.js，后者有 SearXNG 地址、正文读取和工作工具自动申请开关。 | b2cee76 四档策略和本次覆盖已接入。仅依据所选资料时禁用外部工具，按关键词和模型判断是否发起请求。ac3e56b 和 69269f4 验证普通队列分别恢复和撤销工具，执行时逐项校验权限。单次覆盖需等当前回复完成后单独发送，尚未支持随队列逐条传递。 |
+| 11.2 | 主备搜索与多源核对 | 部分完成 | desktop/studio.js 配置单一 SearXNG 接口，desktop/workflow-resources.cjs 的 options 可列出搜索和网页正文读取。 | b2cee76 通过 Bing RSS、SearXNG 模拟结果、逐来源批准、备用回退、去重及保留不同摘要测试。多源核对仍依赖模型读取和比较原文，真实可用性及独立分歧展示未验收。 |
 | 11.3 | 会话浏览空间与身份 | 部分完成 | desktop/browser/host.cjs、desktop/browser/preferences.js、desktop/browser/spaces.cjs | 已按设置目标模式保存身份，隔离当前会话覆盖。还需验收按身份清理。 |
 | 11.4 | 网页引用与分级授权 | 部分完成 | desktop/browser/ask.js 支持区域标注截图，desktop/browser/preferences.js 有站点和身份规则，desktop/browser/host.cjs 控制交还及持久身份授权。 | 查阅目前缺少指定标签只读授予通道，整页截图引用及各类任务结束后的临时授权回收待逐项验证。 |
 | 11.5 | 后台批量下载 | 部分完成 | desktop/browser/download-batches.cjs、desktop/download-batches.test.cjs、scripts/test-download-batches.cjs | 已测核对清单、后台下载、文本预览、仅通知隔离、加入草稿、禁用工具和备用模型、失败重试、ZIP 及文件变化。当前仅支持同站直链、固定下载目录。查阅模式隐藏批量下载。任务列表在本窗口内保留。 |
@@ -157,7 +157,7 @@
 | 12.3–12.4 | 编程权限与完全访问 | 部分完成 | desktop/changes.js、desktop/changes.cjs 的 setPolicy、crossDirectory。mixed-workflow-full.log 证实授权后修改项目无需二次审批。 | 现为只读、逐项确认、自动编辑和完全访问。缺替我审批及自定义权限细则，需补检查点失败时的不可撤销提示验收。 |
 | 12.5 | 编程权限继承 | 待验收 | desktop/changes.cjs 的 inheritPolicy 与 setPolicy 分离会话权限和项目默认值。unit.log 第 166、171 行覆盖旧会话、回收站、跨项目及完全访问继承。 | 需联测新会话继承后临时站点、窗口和应用授权均不延续。 |
 | 13.1 | 统一扩展管理与作用域 | 部分完成 | desktop/settings.js 的扩展中心跳转插件市场、MCP 和 Skills，desktop/studio.js 按助手或模式启用工具，desktop/slash-menu.js 保留快捷入口。 | 未实现完整的安装一次、模式独立启停、项目或助手覆盖、会话独立覆盖和恢复跟随。 |
-| 13.2 | 扩展安装、依赖与回退 | 部分完成 | desktop/plugin-market.cjs 支持安装、更新、回滚和卸载，desktop/studio.js 支持本地或 GitHub 技能和 MCP 地址、JSON 导入。 | 缺统一依赖检测与安装、版本锁定、批量及可信自动更新、新增权限复核和远程 MCP 配置回退。 |
+| 13.2 | 扩展安装、依赖与回退 | 部分完成 | desktop/plugin-market.cjs 支持安装、更新、回滚和卸载，desktop/studio.js 支持本地或 GitHub 技能和 MCP 地址、JSON 导入。 | 0d183d1 插件支持锁定、逐项确认的批量更新、信任 HTTPS 签名来源后自动更新。技能支持锁定，远程 MCP 可恢复本地配置。本地 MCP 仅检查程序是否存在，未做依赖自动安装。 |
 | 13.3 | 扩展调用与细粒度授权 | 部分完成 | desktop/studio.js 有自动申请开关及 MCP 工具选择，desktop/workflow-resources.cjs 的 options、verify 限制已启用工具和操作签名。 | 现有手动或逐次申请未覆盖三模式独立的三档策略，缺已确认只读工具智能调用与单工具收紧规则。 |
 | 14.1 | 工作流编辑与触发 | 部分完成 | desktop/workflows.js 支持分步编辑、拖动排序、单步测试，desktop/workflow-schedule.cjs 有手动、一次、每日、工作日、每周、间隔与完成后联动。 | 缺从对话提炼模板、自然语言草稿、流程图、独立完整试运行、目录与下载触发及条件分支。 |
 | 14.2 | 混合模式工作流授权 | 部分完成 | desktop/workflow-project.cjs、desktop/workflow-resources.cjs 和 desktop/runs.cjs 的 startSingle 限定各步项目、模型、资源与工具。mixed-workflow 和 workflow-tools 专项通过。 | 自动步骤未接入浏览器和电脑操作。还需验证可写扩展审批、等待提示及跨步骤授权隔离。 |
