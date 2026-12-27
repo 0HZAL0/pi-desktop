@@ -1,7 +1,24 @@
 // Keep file bytes, paths and slash tags in memory. Only reattach a file the user selects again.
 const personal=(()=>{
   const drafts=new Map()
-  const store=()=>window.preferencesUI?.active().restore??(localStorage.getItem('saveDrafts')!=='0')
+  const store=(mode=chat?.mode??0)=>window.preferencesUI?.restoreFor(mode)??(localStorage.getItem('saveDrafts')!=='0')
+  const owners=new Map()
+  function modeOf(id){
+    if(!id.startsWith('new.'))return owners.get(id)
+    try{return JSON.parse(id.slice(4))[0]}catch{return undefined}
+  }
+  function cleanDisabled(){
+    for(const k of Object.keys(localStorage)){
+      const id=/^draft(?:-files)?\.(.+)$/s.exec(k)?.[1]
+      if(id&&[0,1,2].includes(modeOf(id))&&!store(modeOf(id)))localStorage.removeItem(k)
+    }
+    for(const [id,draft] of drafts)if(!store(modeOf(id)))draft.saved=''
+  }
+  async function syncModes(){
+    cleanDisabled()
+    for(const c of await call('chatInventory'))owners.set(c.id,c.mode)
+    cleanDisabled()
+  }
   const key=c=>c.title?c.id:'new.'+JSON.stringify([c.mode,c.assistantId||'',(chat?.folder===c.folder&&info.projectIdentity)||c.folder])
   // saved is the last text this window actually read or wrote, not a live
   // view of another window's edits. An empty value means no stored copy.
@@ -20,14 +37,12 @@ const personal=(()=>{
     if(current===draft.text)draft.saved=current
     else if(current===null||current===draft.saved)saveText(id,draft)
   }
-  function syncPreference(enabled){
-    for(const [id,draft] of drafts){
-      if(enabled)retry(id,draft)
-      else draft.saved=''
-    }
-  }
   window.addEventListener('storage',event=>{
-    if(event.key==='saveDrafts')syncPreference(store())
+    if(event.key==='saveDrafts'||event.newValue!==null&&/^draft(?:-files)?\./.test(event.key)){
+      const id=event.key.replace(/^draft(?:-files)?\./,'')
+      if(![0,1,2].includes(modeOf(id)))void syncModes().catch(fail)
+      else if(!store(modeOf(id)))localStorage.removeItem(event.key)
+    }
   })
   const missing=new Map(),metaKey=id=>'draft-files.'+id
   const pendingFiles=()=>chat&&missing.get(key(chat))
@@ -92,6 +107,7 @@ const personal=(()=>{
   function keep(){
     if(!chat||opening||submitting)return
     const id=key(chat),previous=drafts.get(id)
+    owners.set(chat.id,chat.mode)
     const enabled=store()
     const draft={text:input.value,cursor:input.selectionStart,end:input.selectionEnd,files:[...files],tags:slashMenu.tags,saved:enabled?(previous?.saved??''):''}
     // Closing an idle window must not overwrite a newer draft in another window.
@@ -117,13 +133,13 @@ const personal=(()=>{
   }
   function load(c){
     const id=key(c),local=drafts.get(id)
-    if(!store()||pending(local)||local?.files.length||local?.tags.length)return local
+    if(!store(c.mode)||pending(local)||local?.files.length||local?.tags.length)return local
     const text=localStorage.getItem('draft.'+id)
     return text===local?.text?local:text?{text,saved:text,files:[],tags:[]}:null
   }
   function restore(c){
     const draft=load(c),id=key(c)
-    if(store()&&features.enabled('attachments')&&!draft?.files.length&&!missing.has(id)){
+    if(store(c.mode)&&features.enabled('attachments')&&!draft?.files.length&&!missing.has(id)){
       try{
         const refs=JSON.parse(localStorage.getItem(metaKey(id)))
         if(Array.isArray(refs)&&refs.length&&refs.length<=32&&refs.every(r=>typeof r?.name==='string'&&typeof r.hash==='string'&&Number.isSafeInteger(r.offset)))missing.set(id,refs)
@@ -142,6 +158,7 @@ const personal=(()=>{
   }
   async function init(){
     const chats=await call('chatInventory')
+    for(const c of chats)owners.set(c.id,c.mode)
     const ids=new Set(chats.map(c=>c.id))
     for(const k of Object.keys(localStorage)){
       const id=/^(?:marks|position|draft|draft-files|pi\.paused\.queue)\.([a-f0-9-]{36})$/.exec(k)?.[1]
@@ -158,10 +175,7 @@ const personal=(()=>{
     }
     const toggle=providerSwitch('重启后恢复文字草稿',store(),v=>{
       keep()
-      localStorage.setItem('saveDrafts',v?'1':'0')
-      toggle.ariaChecked=String(v)
-      if(!v)for(const k of Object.keys(localStorage))if(k.startsWith('draft.')||k.startsWith('draft-files.'))localStorage.removeItem(k)
-      syncPreference(v)
+      preferencesUI.save(chat.mode,{restore:v}).then(()=>toggle.ariaChecked=String(store()))
     })
     list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时不再询问。开启后文字以明文保存在本机，关闭此选项会清除本地副本，仅在当前窗口保留。附件仅在当前窗口内保留。'))
     list.classList.add('shortcut-list')
@@ -206,5 +220,5 @@ const personal=(()=>{
     return exit
   }
   window.addEventListener('beforeunload',keep)
-  return {confirmClose,pendingFiles,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
+  return {syncModes,confirmClose,pendingFiles,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
 })()

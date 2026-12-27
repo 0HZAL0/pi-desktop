@@ -57,7 +57,9 @@ window.preferencesUI=(()=>{
   system.onchange=()=>{if(snapshot&&common().theme==='system')appearance()}
   function load(next){
     if(!next||snapshot&&snapshot.revision>next.revision)return
+    const clear=[0,1,2].map(i=>!snapshot||profile(i).restore)
     snapshot=next
+    if(clear.some((was,i)=>was&&!profile(i).restore))void personal.syncModes().catch(fail)
     if(!chat)return
     appearance()
     if(!active().predict)composerPrediction.invalidate()
@@ -313,7 +315,7 @@ window.preferencesUI=(()=>{
         choice('during',['followUp','steering'],'Ctrl + Enter 临时'+(p.during==='followUp'?'追加指令':'排队发送')+'，不改变默认行为。','list-plus')
         toggle('predict','将近期对话发给预测模型，可能额外计费。Tab 填入，Esc 忽略。','sparkles')
         if(p.predict)pick('prediction','跟随当前模型',models,m=>set('prediction',m))
-        toggle('restore','恢复文字，重新选择并核对本地附件。临时图片不保存。','history');break
+        toggle('restore','关闭后清除本模式已保存的文字和附件核对信息，保留当前窗口草稿。临时图片不保存。','history');break
       case 'read':
         choice('density',density,'','text')
         choice('width',['standard','wide','full'],'消息与输入框对齐。','columns-2')
@@ -551,5 +553,5 @@ window.preferencesUI=(()=>{
     }
     return (action==='browser')!==e.ctrlKey?open():call('link',url)
   }
-  return {open,close,load,common,active,feature,visible,chatModels,key,link,editor,save,labels,titles}
+  return {open,close,load,common,active,restoreFor:i=>profile(i).restore,feature,visible,chatModels,key,link,editor,save,labels,titles}
 })()

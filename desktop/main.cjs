@@ -1776,7 +1776,7 @@ function createRuntime(win,initialId,deliver){
       library.notes=before.flatMap(t=>t.id!==id?[t]:target==='remove'?[]:[{...t,scope,on:false}])
       try{save()}catch(e){library.notes=before;throw e}
     },
-    chatInventory:()=>library.chats.map(({id,mode,title,assistantId,folder})=>({id,mode:mode||0,title,assistantId,folder})).concat(library.trash.flatMap(t=>t.chats.map(c=>({id:c.id,deleted:true})))),
+    chatInventory:()=>library.chats.map(({id,mode,title,assistantId,folder})=>({id,mode:mode||0,title,assistantId,folder})).concat(library.trash.flatMap(t=>t.chats.map(c=>({id:c.id,mode:c.mode||0,deleted:true})))),
     dependencies:({assistant,provider,model})=>{
       const scope='assistant:'+assistant
       const resources=library.resources?.[scope]
