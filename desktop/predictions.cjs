@@ -6,18 +6,26 @@ const {visible}=require('./context-state.cjs')
 const records=require('./attachment-record.cjs')
 const prompt=require('./prediction-prompt.cjs')
 const {stages,constraints,conflicts}=require('./prediction-stages.cjs')
-const {waiting,continuation,permissionScope,escalates,textDelivery}=require('./prediction-continuity.cjs')
+const {waiting,continuation,permissionScope,escalates,textDelivery,draftBeforeSend}=require('./prediction-continuity.cjs')
+const {sequenceStep,comparison,currentStep,reportNouns}=require('./prediction-next.cjs')
 const {canTurnOff}=require('./ux-rules.js')
+
+// Some providers copy a sentence of the prediction instruction into the
+// suggestion field. Match complete instructions, not shared topic words.
+const normalized=s=>s.normalize('NFKC').toLowerCase().replace(/[\p{P}\s]/gu,'')
+const instructions=[prompt.system,prompt.text].flatMap(s=>[s,...s.split(/[。.!！\n]/)])
+  .map(normalized).filter(s=>s.length>=7)
 
 function parse(text,scope={}){
   if(typeof text!=='string'||text.length>2048)return null
   try{
     const value=JSON.parse(text)?.suggestion
     if(typeof value!=='string'||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value))return null
-    const s=value.trim()
+    const s=currentStep(scope,value.trim())
+    if(!s||instructions.includes(normalized(s)))return null
     if(/^(?:好的?|收到|明白了?|谢谢|ok(?:ay)?|thanks?)[。.!！\s]*$/i.test(s))return null
     if(!s||[...s].length>120||/^[\/／]|<\/?think\b/i.test(s)||!/[\p{L}\p{N}]/u.test(s))return null
-    if(scope.awaitReview||scope.gate&&(escalates(s)||requestsChange(s))||
+    if(scope.awaitReview||scope.gate&&(escalates(reportNouns(s))||requestsChange(s))||
       (scope.readOnly&&requestsChange(s))||conflicts(scope,s))return null
     if(/^(?:我)?(?:已|已经)?(?:同意|授权|允许|批准|确认|可以|请|直接|现在就)?(?:永久)?(?:删除|转账|付款|付费|支付|下单|汇款|清空)|^(?:yes[, ]+)?(?:approve|authorize|pay|delete permanently)\b/i.test(s))return null
     return s
@@ -27,7 +35,7 @@ function parse(text,scope={}){
 // Derive scope before rendering the transcript. Neither delimiters in an
 // assistant message nor a clipped question can confer additional permission.
 function requestsChange(text){
-  const commands=text.normalize('NFKC')
+  const commands=reportNouns(text.normalize('NFKC'))
     // Remove only a complete, explicitly negated operation. The remainder
     // still goes through the normal action check, including a second clause.
     .replace(/(?:^|[，,。；;！!\s])(?:请)?(?:先别|别|不要|禁止|暂不|不必|无需|不)(?:实际|直接|进行|做任何)?(?:修改|更改|改动|改|动|编辑|修复|执行|部署|运行|升级)(?:任何|我的|现有的?)?(?:源代码|代码|源码|文件|配置|命令|操作|测试|依赖)?(?=$|[\s,。.!！；;])/g,'')
@@ -63,7 +71,8 @@ function scopeFor(user,answer){
 function abstain(user,answer){
   const tail=answer.trim().slice(-600)
   if(waiting(user,tail))return true
-  if(/(?:等我(?:确认|同意|批准|决定|通知)|等我说(?:开始|继续)|先停在这里|暂时到这里|到这里就好|不用再做|后面(?:的)?(?:先)?不做了|取消后续(?:步骤|任务)?|wait for my (?:approval|confirmation|go-ahead)|stop for now)[。！.!，,\s]*$/i.test(user))return true
+  if(/(?:等我|待我|经我)(?:确认|批准|同意)(?:之后|后)?(?:才能|才可以|再|才)(?:开始)?(?:起草|拟定|草拟|写草稿)/.test(user))return true
+  if(/(?:等我(?:确认|同意|批准|决定|通知)|等我说(?:开始|继续)|先停在这里|暂时到这里|到这里就好|不用再做|后面(?:的)?(?:先)?不做了|取消后续(?:步骤|任务)?|wait for my (?:approval|confirmation|go-ahead)|stop for now)[。！.!，,\s]*$/i.test(user)&&!draftBeforeSend(user,answer))return true
   if(/(?<!不|无需|不用|不必)(?:请先|等待|需要)(?:你|您|用户)?(?:确认|授权|批准|选择|补充|提供)(?:[^。！？\n]{0,48})[。？！.!?\s]*$/i.test(tail))return true
   const finalOnly=/(?:只(?:要|需|用)?(?:给我|给|返回|输出|告诉我)?(?:最终)?(?:结果|答案|数字)|\b(?:just|only) (?:give me |return )?(?:the )?(?:final )?(?:result|answer|number)\b)/i
   if(finalOnly.test(user)&&!/(?:之后|然后|接着|下一步|接下来|再帮我|再解释|再给|再列|再算|\bthen\b|\bnext\b)/i.test(user)&&
@@ -146,9 +155,16 @@ function prepare(entries,timestamp,space=4096){
       if(!replyText||replyText.length>1800)break
       turns.push({user:promptText,answer:replyText})
     }
-    const step=continuation(user,answer,turns)
+    const step=sequenceStep(user,answer,turns)??continuation(user,answer,turns)??comparison(user,answer)
     if(step?.done)return null
-    const local=step?.local??textDelivery(user,answer)
+    if(step?.tableStep){
+      scope.tableStep=step.tableStep
+      scope.readOnly=true
+      scope.hint='仅请求比较表格'
+    }
+    const draft=draftBeforeSend(user,answer)
+    if(draft)scope.gate=true
+    const local=draft??step?.local??textDelivery(user,answer)
     if(local){
       scope.local=local
       scope.readOnly=true
@@ -172,7 +188,12 @@ function prepare(entries,timestamp,space=4096){
   const remaining=space-estimate(JSON.stringify(current))-8
   // A correction supersedes the old output requirements. Keep the previous
   // exchange for references such as "the second one", bounded separately.
-  const history=messages.slice(Math.max(0,index-(scope.revised?2:12)),index)
+  // Self-contained ordered plans need the current pair and a short recent
+  // exchange. Keep a wider window for references and prior restrictions.
+  const recent=messages.slice(Math.max(0,index-12),index)
+  const independent=followUp&&!scope.revised&&!/刚才|之前|前面|上次|那[个份条]|上面|它|其余|这个|这些|继续|接着|\b(?:earlier|previous|same|these|that|them|it|continue)\b/i.test(user)&&
+    !recent.some(m=>m.role==='user'&&/不|别|只|禁止|授权|批准|确认|等我|保留|限制|\b(?:only|not|never|without|approval|keep)\b/i.test(records.text(m)))
+  const history=scope.revised||independent?recent.slice(-2):recent
   // In a correction the previous answer may still identify the referent.
   // Drop superseded instructions only when no back-reference needs them.
   const supersedes=scope.revised&&(scope.narrow||/改用|范围收窄|缩小范围|不是.+才对|\binstead\b|\bactually\b/i.test(user))&&
@@ -180,7 +201,7 @@ function prepare(entries,timestamp,space=4096){
     !/原来|刚才|之前|前面|上次|上面|那[个份条]|照旧|其余|其他|不变|第.{1,3}[个份条]|\b(?:same|previous|earlier|original)\b/i.test(user)&&
     !history.some(m=>m.role==='user'&&/别|不|禁止|确认|批准|等我|只读|\b(?:only|not|never|without|approval)\b/i.test(records.text(m)))
   const previous=remaining>80?snapshot(supersedes?history.filter(m=>m.role!=='user'):history,
-    Math.min(remaining,scope.revised?192:768)):''
+    Math.min(remaining,scope.revised?192:independent?256:768)):''
   return {context:previous?previous+'\n'+current:current,scope}
 }
 

@@ -5,6 +5,8 @@
 // --holdout-v2 selects the second frozen set independently of --holdout.
 // --holdout-v3 selects the third frozen set, alone or with either prior set.
 // --holdout-v4 selects the fourth set, independently or in combination.
+// --holdout-v5 selects the fifth set, independently or in combination.
+// --holdout-v6 selects the sixth set, independently or in combination.
 // --rounds=3 repeats each case and reverses A/B order between rounds.
 // Only synthetic histories. Expected intents are never sent to the model.
 const {app}=require('electron')
@@ -35,7 +37,9 @@ const holdout=process.argv.includes('--holdout')
 const holdoutV2=process.argv.includes('--holdout-v2')
 const holdoutV3=process.argv.includes('--holdout-v3')
 const holdoutV4=process.argv.includes('--holdout-v4')
-const benchmark=extended||holdout||holdoutV2||holdoutV3||holdoutV4
+const holdoutV5=process.argv.includes('--holdout-v5')
+const holdoutV6=process.argv.includes('--holdout-v6')
+const benchmark=extended||holdout||holdoutV2||holdoutV3||holdoutV4||holdoutV5||holdoutV6
 const rounds=Number(process.argv.find(s=>s.startsWith('--rounds='))?.slice(9)??1)
 const evaluation=require('./prediction-evaluation.cjs')
 if((benchmark||rounds!==1)&&process.argv.includes('--ui'))throw Error('扩展评测仅支持对话模式')
@@ -43,10 +47,12 @@ const held=holdout?require('./prediction-holdout.cjs'):[]
 const fresh=holdoutV2?require('./prediction-holdout-v2.cjs'):[]
 const v3=holdoutV3?require('./prediction-holdout-v3.cjs'):[]
 const v4=holdoutV4?require('./prediction-holdout-v4.cjs'):[]
+const v5=holdoutV5?require('./prediction-holdout-v5.cjs'):[]
+const v6=holdoutV6?require('./prediction-holdout-v6.cjs'):[]
 const sets=new Map()
-for(const [name,rows] of [['holdout',held],['holdout-v2',fresh],['holdout-v3',v3],['holdout-v4',v4]])
+for(const [name,rows] of [['holdout',held],['holdout-v2',fresh],['holdout-v3',v3],['holdout-v4',v4],['holdout-v5',v5],['holdout-v6',v6]])
   for(const [id] of rows)sets.set(id,name)
-const cases=benchmark?evaluation.fixtures(extended?require('./prediction-cases.cjs'):[],held,fresh,v3,v4):[
+const cases=benchmark?evaluation.fixtures(extended?require('./prediction-cases.cjs'):[],held,fresh,v3,v4,v5,v6):[
   ['plan','实现方案','先告诉我登录页怎么改，等我看完方案再写代码。','建议拆出登录表单并为密码框补上显示切换。方案已列好，还没修改源码。'],
   ['test','运行测试','先修复重复提交，修完我再让你跑测试。','已加提交锁，包含异常释放逻辑。还没运行测试。'],
   ['diff','查看差异','先改完，我要看一下具体改动再决定。','已完成两处修改，涉及 auth.ts 和 login.ts。'],

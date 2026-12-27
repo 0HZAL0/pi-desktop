@@ -27,6 +27,19 @@ function numberOf(value){
 // Bind constraints to the pending step, not to the entire plan. Never
 // recover an omitted term from assistant prose or a superseded turn.
 const termRule=/(?:保留|不要翻译|别翻译|不翻译)\s*([A-Z][A-Z0-9-]{1,19})(?![A-Za-z0-9_-])/g
+// Capture the entire explicit list, including mixed-case identifiers. Never
+// complete the list from the reply (it can contain arbitrary examples).
+const protectedList=new RegExp('^(?:翻译成|翻译为|翻成|译成|译为)('+languages+')[，,]\\s*(.+?)[。！.!]?$')
+function translationList(text){
+  if(text.length>256)return
+  const match=protectedList.exec(text.trim())
+  if(!match)return
+  const rule=/^(?:(?:原样)?保留\s*(.+)|(.+?)\s*(?:保持原样|原样保留|不翻译))$/.exec(match[2])
+  if(!rule)return
+  const terms=(rule[1]??rule[2]).split(/\s*(?:和|与|、|及|,|，)\s*/)
+  if(terms.length<2||terms.length>5||!terms.every(t=>/^[A-Za-z][A-Za-z0-9_-]{1,19}$/.test(t)&&/[A-Z]/.test(t)))return
+  return {terms,language:match[1]}
+}
 const temperature=/温度(?:统一)?(?:用|以|采用|单位是|单位为)\s*(摄氏度|华氏度|°C|°F)/
 const weekdayRange=/周([一二三四五六日天])(?:至|到|[-~])周([一二三四五六日天])/
 const nameCount=new RegExp('('+amount+')(?:种|个)(?:命名备选|备选名|备选名称|命名方案|名字|名称)')
@@ -41,7 +54,9 @@ function constraints(requested){
   const names=nameCount.exec(s)
   if(names&&!/至少|最多|至多|约|超过|不要给|不必|到|至/.test(s))required.names=numberOf(names[1])
   if(/翻译|翻成|译为|译成/.test(s)&&!/(?:不必|无需|不用|别|不要|取消)保留|或者|如果|[?？]/.test(s)){
-    const terms=[...s.matchAll(termRule)].map(x=>x[1])
+    const list=translationList(s)
+    if(list)required.translationLanguage=list.language
+    const terms=list?.terms??[...s.matchAll(termRule)].map(x=>x[1])
     if(terms.length)required.terms=terms
   }
   if(/表格/.test(s)&&!/(?:如果|或者|不要|改成|改为|不再|取消)/.test(s)){
@@ -63,6 +78,7 @@ function conflicts(scope,text){
   if(scope.narrow&&/(?:列出|展示|给我|显示|包括|提供|汇总|列|看)(?:全省)?(?:全部|所有|完整)(?!未|已|新增|逾期|超时|异常|变更|失败)|全量(?:数据|清单)/.test(s))return true
   if(scope.addedOnly&&/(?:修改项|删除项|所有差异|全部差异|每一处变化)/.test(s))return true
   if(scope.terms){
+    if(scope.translationLanguage&&(!s.includes(scope.translationLanguage)||!/译|翻成/.test(s)))return true
     const tokens=s.match(/[A-Za-z0-9_-]+/g)??[]
     if(scope.terms.some(t=>!tokens.includes(t))||/(?:不必|无需|不用|别|不要|取消)保留/.test(s))return true
   }
@@ -121,10 +137,22 @@ const protectedTranslation=new RegExp('^(?:翻译成|翻成|译为|译成)('+lan
 const changeLanguage=new RegExp('^不是('+languages+')[，,]\\s*('+languages+')(?:才对)?[。,.，]\\s*先(?:完成|写好|整理好)(?:中文|原)稿$')
 const ordinalPlan=/^第一步[^，,。；;]+[，,；;]第二步(汇总|计算|统计|核对)(金额|数量|总价|人数|费用|支出|成本|总数)[，,；;]第三步[^，,。；;]+$/
 const exactNames=new RegExp('^(?:再)?(?:给|给出|提供|列出)('+amount+'种)(命名备选|备选名|备选名称|命名方案)[，,](?:不改|不修改|不要改|不要修改)(文件|代码|源码)$')
+// Only a completed lookup may advance to ordering. The final choice is
+// intentionally excluded, even when the user supplied a top-N limit.
+function sortBeforeSelection(text,answer){
+  const match=/^(?:请)?(?:先)?(?:核对|核实|查清|查询|检查|收集|整理|查验|查找)[\p{Script=Han}]{1,14}(?:后|[，,](?:接着|接下来|再|然后|之后|下一步))(按[\p{Script=Han}]{1,10}(?:从早到晚|从晚到早|从高到低|从低到高|从小到大|从大到小|从短到长|从长到短|升序|降序|倒序)(?:排|排序|排列)?)[，,](?:排好后?|排完后?|最后|然后|接着|之后)再?(?:筛选|选出?|挑选?|取|推荐|列出|给出?)前?[一二两三四五六七八九十\d]{1,3}[个条班家项位款名场张种件趟台辆套]$/u.exec(text)
+  if(!match||uncertain.test(text)||/不|未|无须|别|可选|若|忽略|并|只|除外|限制|授权|提交|删除|执行|修改|取消|发送|批准|选取|付款/.test(text))return
+  if(!/^按(?:[\p{Script=Han}]{0,5}(?:时间|日期|时长|费用|价格|金额|速度|分数|距离)|单价|总价|得分|销量|成本|票价|耗时|重量|年份|数量)(?:从|升序|降序|倒序)/u.test(match[1]))return
+  if(/未|没|不全|暂|仅|部分|一半|只|缺|排[列序好过完]|升序|降序|名次|首选|推荐|筛选|选出|从.{1,3}到/.test(answer))return
+  if(!/(?:核实|核对|检查|查验|查清|收集|整理|查询)(?:过了|好了|完成|完毕|无误|通过)|已(?:经)?(?:查到|查清|核对|核实|收集|整理|找到|检查)|(?:都|全部|均)(?:已)?确认(?:了|完毕|无误)/.test(answer))return
+  return '请'+match[1]+(/排(?:序|列)?$/.test(match[1])?'':'排列')+'。'
+}
 function preciseText(user,answer,parts){
   if(user.length>256||answer.length>3000||blocked.test(answer)||unfinished.test(answer)||missingProof.test(answer)||
     structuredAnswer.test(answer)||/[“”「」"？?\r\n]/.test(user))return
   const clean=user.replace(/[。.!！]$/,'')
+  const order=sortBeforeSelection(clean,answer)
+  if(order)return order
   let m
   // Corrections have their own full-message grammar. Never strip negations
   // globally to make a conditional task fit a normal positive request.
@@ -146,6 +174,18 @@ function preciseText(user,answer,parts){
   if(parts.length<2||!parts[0])return
   const first=parts[0].replace(/[，,.。;；]$/,'').trim()
   const next=parts[1].replace(/^[，,:\s]+|[。！.!，,；;\s]+$/g,'')
+  const list=parts.length===2&&translationList(next)
+  if(list&&!uncertain.test(first)&&!/[不未没若别]|暂停|取消|还有|接着|并且|[，,。；;]/.test(first)&&
+    /^(?:请)?先(?:把|将)?[\p{Script=Han}]{0,14}(?:断句|润色|整理|分段|精简|校对)[\p{Script=Han}]{0,12}$/u.test(first)&&
+    !/译文|翻译|已译|译成|未|尚|没有|只做|一半|取消|待定/.test(answer)&&!answer.includes(list.language)){
+    // A bare completion is fine. A partial or altered term list is ambiguous.
+    const tokens=answer.match(/[A-Za-z0-9_-]+/g)??[]
+    if(list.terms.some(t=>tokens.some(token=>token.toLowerCase().includes(t.toLowerCase())))&&
+      !list.terms.every(t=>tokens.includes(t)))return
+    const action=first.match(/断句|润色|整理|分段|精简|校对/g)
+    if(action.length===1&&new RegExp('(?:已(?:经)?'+action[0]+'|'+action[0]+'(?:已)?(?:完成|完毕|好了))').test(answer))
+      return '请翻译成'+list.language+'，原样保留 '+list.terms.join('、')+'。'
+  }
   if(parts.length===2&&/^(?:先)?(?:核实|检查|确认)(?:变量|方法|函数|字段)(?:的)?用途$/.test(first)&&
     (m=exactNames.exec(next))&&/用于|用途是|用来/.test(answer)&&!/命名|备选|建议|可以叫|不确定/.test(answer))
     return '请给出'+m[1]+m[2]+'，不要修改'+m[3]+'。'

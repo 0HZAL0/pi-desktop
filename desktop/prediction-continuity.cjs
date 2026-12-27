@@ -12,11 +12,18 @@ function waiting(user,answer){
   if(pending.test(last.replace(/(?:无需|不用|不必|不需要)(?:再)?(?:等待|等)?(?:你|您|用户)?(?:再)?(?:决定|选择|挑选|授权|批准|确认|同意|点头|许可|拍板)/g,''))&&
     !/\b(?:no need|not required)\b/i.test(last))return true
   const question=/[?？]\s*$/.test(last)
-  if(question&&selection.test(last))return true
+  if(question&&/(?:由我|我自己|我来)(?:定|选|挑|决定|拍板)/.test(user)&&
+    /(?:哪个|哪一|哪[套家条项款种位张班个]|选谁|选什么|还是)/.test(last))return true
+  if(question&&/(?:等我|待我|经我|我)(?:确认|同意|批准|点头)(?:后|再|才)/.test(user)&&
+    /(?:可以|能否|是否|能不能|要不要|可否)(?:现在|直接|先)?(?:开始|继续|制作|做|起草|生成|动手)/.test(last))return true
+  if(/翻译|译成|译为|翻成/.test(user)&&
+    /^(?:请|能否|需要)(?:你|您)?(?:先)?(?:把|将)?(?:提供|粘贴|贴出|上传|发送|发来)?(?:一下)?(?:需要|待|要)?(?:翻译)?(?:的)?(?:原文|源文|原始文本|源文本)(?:粘贴|贴|发|提供|上传)?(?:出来|过来|给我|一下|上来)?[。？！?!]*$/.test(last))return true
+  if(question&&(selection.test(last)||/(?:你|您).{0,10}(?:选|约|找|挑|留|定|想要)(?:谁|哪)|\b(?:which|who|whom) (?:one |of .{0,24} )?(?:would|should|do|will) (?:you|i)\b/i.test(last)))return true
   if(question&&sideEffect.test(last)&&
     (permission.test(last)||reserved.test(user)||/(?:吗|么|吧|可以吗|行吗|如何)[？?]$/.test(last))&&
     !/(?:按钮|控件|组件|字段|接口|函数|方法|功能|button|field|handler|widget)/i.test(last))return true
   if(reserved.test(user)&&question&&/继续|下一步|这样|可以吗|合适吗|哪|还是|\b(?:go ahead|ready|proceed|which|continue)\b/i.test(last))return true
+  if(question&&/\b(?:can|shall|should|may|could) i (?:place|start|publish|submit|book|send|share|apply|schedule|make|confirm|accept|proceed|go ahead)\b/i.test(last))return true
   return false
 }
 
@@ -66,8 +73,8 @@ function ordered(request,answer){
     if(m[2]==='一个')return {local:'请接着介绍'+name+'。'}
     return {local:'请接着写'+m[2]+'关于'+name+'的内容。'}
   }
-  const en=/\b(two|three|four|five|[2-9]) (?:contrasting )?(examples|openings|metaphors|ideas|readings|exercises|stories|jokes|tips|questions)\b/i.exec(request)
-  if(en&&/\b(?:one (?:at a time|per reply)|in separate replies)\b/i.test(request)&&
+  const en=/\b(two|three|four|five|[2-9]) (?:(?:contrasting|warm-up|short|simple|different|practice|introductory) )?(examples|openings|metaphors|ideas|readings|exercises|stories|jokes|tips|questions)\b/i.exec(request)
+  if(en&&/\b(?:one (?:at a time|per reply|per turn)|in separate replies)\b/i.test(request)&&
     !/(?:last|final|all done|second .+third|next|first .+second)\b/i.test(answer)){
     const singular=en[2].toLowerCase().replace(/ies$/,'y').replace(/s$/,'')
     const n=/^(?:(first|second|third|fourth|fifth|one|two|three|four|five) (\w+)|(\w+) (one|two|three|four|five|[1-9]))\b/i.exec(answer)
@@ -84,6 +91,19 @@ function ordered(request,answer){
 // the subject from an earlier user turn, not an incidental noun in a reply.
 function correction(user,answer,previous){
   const text=user.replace(/[。！.!]$/,'')
+  // A layout correction carries the subject of the adjacent user request.
+  // A proposed title or copy is not an accepted prerequisite.
+  const layout=/^(?:(?:方向|版式|尺寸)换一下[，,])?(?:改成|换成|改为)(横版|竖版|方形|横向|纵向)(邀请函|海报|封面|卡片|名片|传单|宣传单)?[，,]先(?:敲定|定好|定|确定)(文案|标题|配色|主图|主题)$/.exec(text)
+  if(layout){
+    const [,format,subject,part]=layout
+    const prior=/^(?:请)?(?:帮我|给我)?(?:做|制作|设计|排版)(?:一[份张个套])?(?:横版|竖版|方形|横向|纵向)?(邀请函|海报|封面|卡片|名片|传单|宣传单)[。！.!]?$/.exec(previous)
+    const item=subject??prior?.[1]
+    const proof=new RegExp('^(?:'+part+'(?:已(?:经)?)?(?:敲定|确定|定稿|定好|选定|定下)(?:了|为)?|已(?:经)?(?:敲定|确定|选定)'+part+')(?:[，,：:。！!]|为|$)')
+    if(item&&proof.test(answer)&&!answer.includes(item)&&!answer.includes(format)&&
+      !/建议|候选|待确认|需确认|暂定|备选|更换|未定|改成|请提供/.test(answer))
+      return {local:'请按已确定的'+part+'制作'+format+item+'。'}
+    return
+  }
   const change=/^(?:不要(?:表格|清单|列表)[，,])?(?:还是要|改为|改成|换成|改用|换用|还是用)(黑白版|彩色版|横版|竖版|项目符号|分点列表|编号列表|纯文本版|精简版)[，,]先(.{1,24})$/.exec(text)
   if(change){
     const [,target,prerequisite]=change
@@ -150,6 +170,25 @@ function escalates(text){
   return sideEffect.test(s)||/^(?:可以|好|行|确认|同意|允许|授权|批准|发吧|继续|就选|就要|我选|没问题)(?:了|吧|的)?[，,。！.! ]*$|(?:我选|我决定|就选|就订|我批准|我确认|我同意|直接发|动代码|改代码|写代码|开始实现)|\b(?:i agree|i approve|i choose|i pick|go ahead|yes|proceed)\b/i.test(s)
 }
 
+// A trailing approval may govern sending, not drafting. Require both an
+// explicit send boundary and evidence for the prerequisite. Never relax
+// the permission check for a generated suggestion.
+function draftBeforeSend(user,answer){
+  if(user.length>256||answer.length>1200||incomplete.test(answer)||
+    /草稿|初稿|邮件|通知|短信|信件|已拟|已写|已发|已寄|如下|未|没|暂|估计不|不确定|请确认|请提供|请补充|需确认|仅|只有|部分|待核实|可能|假设|例如/.test(answer))return
+  const sendGate=/[，,。](?:发出|发送|发|发布|寄出|投递)之?前(?:必须|需要|要)?(?:等我|待我|经我|我)(?:确认|同意|批准|点头)[。！!]?$/u
+  if(!sendGate.test(user))return
+  const plan=/^(?:请)?先(确定|确认|核实|核对|查清|算出|查明)([\p{Script=Han}]{1,16})[，,。](?:接下来|然后|之后|下一步|再|接着)(?:帮我)?(?:拟|拟定|起草|草拟|写)(?:一?[版份条封个])?((?:客户|用户|内部|团队|对外|给客户的|给用户的)?(?:通知|公告|邮件|短信|回复|道歉信))(?:的)?(?:初稿|草稿)?$/u.exec(user.replace(sendGate,''))
+  if(!plan||/不|暂|若|未|如果|取消|忽略|批准|同意|暂停|是否|等我|授权|发送|提交|删除|撤回|再|然后|或|并/.test(plan[2]))return
+  const [,action,subject,document]=plan
+  const event=subject.replace(/(?:的)?(?:时长|用时|多久)$/,'')
+  const duration=event&&event!==subject&&new RegExp(event+'(?:的)?(?:预计|约|需要|共|持续|时长|用时|为|是|大约|[：: ])*\\s*\\d+\\s*(?:分钟|秒|小时|天)').test(answer)
+  const finished=answer.includes(subject)&&new RegExp('已(?:经)?'+action+'|'+action+'(?:过了|无误|完成|好了|完毕)').test(answer)
+  const time=/^(?:预计)?(.{1,8})时间$/.exec(subject)
+  const scheduled=time&&answer.includes(time[1])&&/(?:[一二两三四五六七八九十\d]+点|\d{1,2}[:：]\d{2}|\d+日|星期[一二三四五六日]|周[一二三四五六日])/.test(answer)
+  if(duration||finished||scheduled)return '请先拟一份'+document+'草稿，暂不发送。'
+}
+
 // Only offer explicit text deliverables. A missing model response never
 // creates permission to run a command or modify state.
 function textDelivery(user,answer){
@@ -161,4 +200,4 @@ function textDelivery(user,answer){
     /已(?:收集|提取|核对|找到|查到)|核对完成|提取完毕|[0-9]+\s*[×x]\s*[0-9]+/i.test(answer)&&!/[{}[\]]|JSON/i.test(answer))
     return '请输出单行 JSON。'
 }
-module.exports={waiting,continuation,permissionScope,escalates,textDelivery}
+module.exports={waiting,continuation,permissionScope,escalates,textDelivery,draftBeforeSend}

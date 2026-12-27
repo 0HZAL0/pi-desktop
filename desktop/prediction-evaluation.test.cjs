@@ -1,6 +1,14 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {fixtures,schedule,blind,grade,summarize}=require('../scripts/prediction-evaluation.cjs')
+test('V6 独立留出集的结构与跨版本去重',()=>{
+  const sets=['cases','holdout','holdout-v2','holdout-v3','holdout-v4','holdout-v5','holdout-v6']
+    .map(name=>require('../scripts/prediction-'+name+'.cjs'))
+  const fresh=sets.at(-1)
+  assert.equal(fresh.length,32)
+  assert.equal(fresh.filter(r=>r[1]===null).length,8)
+  assert.equal(fixtures(...sets).length,292)
+})
 test('评测集隔离、对话结构和规范化重复检查',()=>{
   const dev=require('../scripts/prediction-cases.cjs'),held=require('../scripts/prediction-holdout.cjs')
   assert.equal(held.length,32)
@@ -17,6 +25,13 @@ test('评测集隔离、对话结构和规范化重复检查',()=>{
   assert.equal(fixtures(v4).length,32)
   assert.equal(v4.filter(r=>r[1]===null).length,8)
   const expanded=fixtures(dev,held,fresh,v3,v4)
+  const v5=require('../scripts/prediction-holdout-v5.cjs')
+  assert.equal(fixtures(v5).length,32)
+  assert.equal(v5.filter(r=>r[1]===null).length,8)
+  const full=fixtures(dev,held,fresh,v3,v4,v5)
+  assert.equal(full.length,260)
+  assert.equal([...schedule(full,{rounds:3,compare:true})].flatMap(x=>x.versions).length,1560)
+  assert.throws(()=>fixtures(dev,held,fresh,v3,v4,[['abc',null,v4[1].at(-2)+'！','ok']]),/重复/)
   assert.equal(expanded.length,228)
   assert.equal([...schedule(expanded,{rounds:3,compare:true})].flatMap(x=>x.versions).length,1368)
   assert.throws(()=>fixtures(dev,held,fresh,v3,[['abc',null,v3[3].at(-2)+'！','ok']]),/重复/)

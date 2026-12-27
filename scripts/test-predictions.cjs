@@ -239,6 +239,20 @@ smoke.check=async win=>{
     await js("input.value='';input.dispatchEvent(new Event('input'))")
     assert.equal(requests.length,8)
     console.log('PASS choices and approval stay silent, next item accepts Tab locally')
+    for(const [user,answer,expected] of [
+      ['先查两家店的费用，然后用表格比较运费，最后推荐一家。','已查到，分别是 8 元和 12 元。','请用表格比较运费。'],
+      ['按背景、原因、影响的顺序，每轮只讲一项。','背景是上个月的政策变化。','请给出原因。'],
+      ['下一个环节。','原因是需求大幅增长。','请给出影响。']
+    ]){
+      fixtureAnswer=answer
+      await send(user)
+      await wait(visible)
+      await key('Tab')
+      assert.equal(await js('input.value'),expected)
+      await js("input.value='';input.dispatchEvent(new Event('input'))")
+      assert.equal(requests.length,8)
+    }
+    console.log('PASS isolated comparison and multi-turn semantic sequence')
     fixtureAnswer='依赖检查已完成。'
     await send('只检查依赖，先别改。')
     await wait("call('statistics').then(s=>s.rows.some(r=>r.kind==='prediction'&&r.chatId===chat.id))")
