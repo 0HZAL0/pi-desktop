@@ -59,12 +59,25 @@ test('MCP and skill dedupe, service edit clears auth, skill edit and rollback di
   const url='https://example.invalid'
   const server=(await send('mcp','add',{url})).mcp[0].id
   await assert.rejects(send('mcp','add',{url:url+'/'}))
-  await send('mcp','auth',{server,token:'sample'})
+  await send('mcp','auth',{server,url:url+'/',token:'sample'})
   const edited=await send('mcp','edit',{server,url:url+'/new'})
   assert.equal(edited.mcp[0].authenticated,false)
+  await assert.rejects(send('mcp','auth',{server,url:url+'/',token:'old'}),/已变化/)
+  assert.deepEqual(edited.mcp[0].previousConfig,{url:url+'/',title:undefined})
+  const restored=(await send('mcp','restoreConfig',{server,value:url+'/new',expectedPreviousUrl:url+'/'})).mcp[0]
+  assert.equal(restored.url,url+'/')
+  assert.equal(restored.on,false)
+  assert.equal(restored.authenticated,false)
+  assert.deepEqual(restored.allowed,[])
+  assert.deepEqual(restored.tools,[])
+  assert.equal(restored.previousConfig.url,url+'/new')
   const value=(await send('skills','add')).skills[0].id
   await assert.rejects(send('skills','add'))
   await send('skills','toggle',{value})
+  await send('skills','lockSkill',{value,locked:true})
+  await assert.rejects(send('skills','edit',{value,body:'two'}),/锁定/)
+  await send('skills','lockSkill',{value,locked:false})
+  await assert.rejects(send('skills','edit',{value,body:'two',expectedBody:'stale'}),/已变化/)
   const changed=await send('skills','edit',{value,body:'two'})
   assert.equal(changed.skills[0].on,false)
   assert.equal((await send('skills','rollback',{value})).skills[0].body,'one')

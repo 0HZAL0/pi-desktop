@@ -92,7 +92,7 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
     check(/^(mode:[12]|assistant:(default|[a-f0-9-]{36}))$/i.test(key))
     const skills=s.skills.map(t=>{
       check(uuid(t.id)&&typeof t.title==='string'&&typeof t.body==='string'&&t.body.length<=1048576)
-      return {id:t.id,title:t.title,body:t.body,on:false,source:t.source?github(t.source):undefined}
+      return {id:t.id,title:t.title,body:t.body,on:false,...(t.locked===true?{locked:true}:{}),source:t.source?github(t.source):undefined}
     })
     const mcp=s.mcp.map(t=>{
       check(uuid(t.id)&&(!t.secret||typeof t.secret==='string'))

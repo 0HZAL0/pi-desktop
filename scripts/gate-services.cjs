@@ -23,6 +23,8 @@ const appDir=path.resolve(process.env.PI_GATE_APP||'dist/preflight-build/x64/win
 const {studio}=require(path.join(appDir,'desktop','studio.cjs'))
 const events=[]
 let malformed=false
+let onInitialize
+const received=[]
 const server=https.createServer({cert:fs.readFileSync(path.join(dir,'localhost.pem')),key:fs.readFileSync(path.join(dir,'localhost.key'))},async(req,res)=>{
   const endpoint=new URL(req.url,'https://127.0.0.1')
   events.push(endpoint.pathname)
@@ -39,7 +41,9 @@ const server=https.createServer({cert:fs.readFileSync(path.join(dir,'localhost.p
   let raw=''
   for await(const chunk of req)raw+=chunk
   const {method,id,params}=JSON.parse(raw)
+  received.push(method)
   if(method==='initialize'){
+    if(onInitialize)await onInitialize()
     res.setHeader('Mcp-Session-Id','temporary')
     return reply({id,jsonrpc:'2.0',result:{protocolVersion:'2025-06-18',capabilities:{tools:{}}}})
   }
@@ -79,21 +83,28 @@ async function run(){
   console.log('PASS TLS loopback search, source filtering, read approval, HTML, redirect, 2 MiB')
   const config=await call('add',{key:'mcp',url:origin+'/mcp'})
   const id=config.mcp[0].id
-  const execute=()=>call('tools',{server:id})
+  const execute=()=>call('tools',{server:id,url:config.mcp[0].url})
   await assert.rejects(execute(),/授权/)
   await call('toggle',{key:'mcp',value:id})
   await assert.rejects(execute(),/401/)
-  await call('auth',{server:id,token:'local-only-key'})
+  await call('auth',{server:id,url:config.mcp[0].url,token:'local-only-key'})
   assert.equal((await execute())[0].title,'echo')
   const invoke=()=>ask('mcp/'+id+'/echo','{"q":"测试"}')
   await assert.rejects(invoke(),/授权/)
-  await call('permission',{server:id,tool:'echo',value:true})
+  await call('permission',{server:id,url:config.mcp[0].url,tool:'echo',value:true})
   assert.match(await invoke(),/回环 测试/)
   malformed=true
   await assert.rejects(invoke())
   malformed=false
   assert.match(await invoke(),/回环 测试/)
-  await call('permission',{server:id,tool:'echo',value:false})
+  const count=received.length
+  await assert.rejects(call('tools',{server:id,url:origin+'/stale'}),/授权/)
+  await assert.rejects(call('permission',{server:id,url:origin+'/stale',tool:'echo',value:true}),/变化/)
+  onInitialize=()=>call('permission',{server:id,url:config.mcp[0].url,tool:'echo',value:false})
+  await assert.rejects(invoke(),/已变化/)
+  onInitialize=null
+  assert.deepEqual(received.slice(count),['initialize'])
+  console.log('PASS stale target and revocation during MCP initialization prevent all follow-up requests')
   await assert.rejects(invoke(),/授权/)
   assert.doesNotMatch(JSON.stringify(await call('get')),/local-only-key/)
   current={id:'B',mode:1}

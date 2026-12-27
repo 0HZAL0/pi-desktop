@@ -95,7 +95,7 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
   }
   const api={
     memory:require("./memory.cjs").memory({library,owner,persist,pick,root,documents,save,admit}),
-    async resources({id,op,key,value,url,q,tool,args,token,command,server,title,body:content}){
+    async resources({id,op,key,value,url,q,tool,args,token,command,server,title,locked,expectedPreviousUrl,expectedBody,body:content}){
       const c=owner()
       if(!c||id!==c.id)throw Error('请重新打开当前会话')
       const name=scope(c)
@@ -119,18 +119,38 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
           return {id,title,description:description?.trim().slice(0,100)||'使用技能'}
         })
       }
-      if(op==='edit'&&key==='mcp'){
+      if(op==='lockSkill'&&key==='skills'){
+        const skill=config().skills.find(t=>t.id===value)
+        if(!skill)throw Error('技能已移除')
+        if(typeof locked!=='boolean')throw Error('请指定锁定状态')
+        return patch(key,value,{locked})
+      }
+      if(op==='dependencies'&&key==='mcp'){
+        const item=config().mcp.find(t=>t.id===server)
+        if(!item?.command)throw Error('请选择已登记的本地服务')
+        const spec=localSpec(item.command,item.args)
+        const stat=await require('node:fs/promises').stat(spec.command).catch(()=>null)
+        if(owner()!==c||!config().mcp.includes(item))throw Error('配置已变化')
+        return {available:!!stat?.isFile()}
+      }
+      if((op==='edit'||op==='restoreConfig')&&key==='mcp'){
         const old=config().mcp.find(t=>t.id===server)
         if(!old)throw Error('服务已移除')
-        const spec=old.command?localSpec(command,JSON.parse(args||'[]')):{url:endpoint(url).href}
+        const prior=op==='restoreConfig'?old.previousConfig:null
+        if(op==='restoreConfig'&&(!prior||old.command||prior.url!==expectedPreviousUrl))throw Error('没有可恢复的远程配置')
+        if(value&&value!==server&&value!==old.url)throw Error('服务地址已变化，请重新打开')
+        const spec=old.command?localSpec(command,JSON.parse(args||'[]')):{url:endpoint(prior?prior.url:url).href}
         unique(key,spec,server)
-        const item={...spec,id:server,title:String(title||'').trim().slice(0,80),on:false,allowed:[],tools:[]}
+        const item={...spec,id:server,title:String((prior?prior.title:title)||'').trim().slice(0,80),on:false,allowed:[],tools:[]}
+        if(!old.command)item.previousConfig={url:old.url,title:old.title}
         if(spec.url===old.url)item.secret=old.secret
         return change({mcp:config().mcp.map(t=>t===old?item:t)})
       }
       if((op==='edit'||op==='rollback')&&key==='skills'){
         const old=config().skills.find(t=>t.id===value)
         if(!old)throw Error('技能已移除')
+        if(old.locked)throw Error('请先解除技能版本锁定')
+        if(typeof expectedBody==='string'&&expectedBody!==old.body)throw Error('技能已变化，请重新打开')
         const body=op==='rollback'?old.previous:content
         if(!body?.trim()||body.length>200000)throw Error('技能不能为空或超过 20 万字')
         unique(key,{body},old.id)
@@ -139,7 +159,7 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
       if(op==='auto')return change({auto:!!value})
       if(op==='permission'){
         const t=config().mcp.find(s=>s.id===server)
-        if(!t?.tools?.some(r=>r.title===tool))throw Error('工具列表已变化')
+        if(t?.url!==url||!t?.tools?.some(r=>r.title===tool))throw Error('工具列表已变化')
         const allowed=new Set(t.allowed)
         if(value)allowed.add(tool);else allowed.delete(tool)
         return patch('mcp',server,{allowed:[...allowed]})
@@ -158,6 +178,8 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
         return change({mcp:[...config().mcp,...added]})
       }
       if(op==='auth'){
+        const service=config().mcp.find(t=>t.id===server)
+        if(!service||service.command||url!==service.url)throw Error('服务地址已变化，请重新核对后保存认证')
         const secret=token?storage.encryptString(token).toString('base64'):''
         return patch('mcp',server,{secret})
       }
@@ -171,11 +193,14 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
       }
       if(op==='github'||op==='refresh'||op==='previewUpdate'){
         const old=config().skills.find(t=>t.id===value)
+        if(old?.locked)throw Error('请先解除技能版本锁定')
+        if(op!=='github'&&!old)throw Error('技能已移除')
         const source=github(old?.source||url)
         const body=test?'# 示例技能\n按顺序整理任务。':(await request(source)).text
         if(body.length>200000)throw Error('技能文件过大')
         const item={id:value||randomUUID(),title:body.match(/^name:\s*(.+)$/m)?.[1]?.slice(0,80)||source.split('/').at(-2),source,body,on:false}
         if(owner()!==c)throw Error('会话已切换')
+        if(old&&!config().skills.includes(old))throw Error('技能已变化，请重新打开')
         unique('skills',item,old?.id)
         if(op==='previewUpdate')return {body,title:item.title}
         if(old)item.previous=old.body
@@ -214,16 +239,21 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit}){
       }
       if(op==='tools'){
         const t=config().mcp.find(s=>s.on&&(server?s.id===server:s.url===url))
-        if(!t||tool&&!t.allowed?.includes(tool))throw Error('工具尚未授权')
+        if(!t||t.url!==url||tool&&!t.allowed?.includes(tool))throw Error('工具尚未授权')
+        const check=()=>{
+          if(owner()!==c||!config().mcp.includes(t))throw Error('服务已变化，请重新连接')
+        }
         const label=tool||'连接测试'
         try{
           let rows
           if(test)rows=tool?[{title:tool,body:'示例结果 · 3 个待办事项'}]:[{title:'list_notes',tool:'list_notes',body:'{"type":"object","properties":{}}'}]
-          else if(t.command)rows=await stdio(t,send=>mcp(t.url,tool,args,send))
+          else if(t.command)rows=await stdio(t,send=>mcp(t.url,tool,args,(...params)=>{check();return send(...params)}))
           else rows=await mcp(t.url,tool,args,(address,init,id)=>{
+            check()
             if(t.secret)init.headers.Authorization='Bearer '+storage.decryptString(Buffer.from(t.secret,'base64'))
             return request(address,init,id)
           })
+          check()
           if(!tool)patch('mcp',t.id,{tools:rows,checkedAt:Date.now(),allowed:(t.allowed||[]).filter(n=>rows.some(r=>r.title===n))})
           log(label,true)
           return rows

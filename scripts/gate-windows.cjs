@@ -48,11 +48,12 @@ app.whenReady().then(async()=>{
   const spec=await call('add',{command:path.join(root,'node_modules/node-win-x64/bin/node.exe'),args:JSON.stringify([__filename,'--mcp-sample'])})
   const server=spec.mcp[0].id
   await call('toggle',{value:server})
-  const tools=await call('tools',{server})
+  const url=spec.mcp[0].url
+  const tools=await call('tools',{server,url})
   assert.equal(tools[0].title,'localEcho')
-  const sample={server,tool:'localEcho',args:JSON.stringify({text:'离线测试'})}
+  const sample={server,url,tool:'localEcho',args:JSON.stringify({text:'离线测试'})}
   await assert.rejects(call('tools',sample),/授权/)
-  await call('permission',{server,tool:'localEcho',value:true})
+  await call('permission',{server,url,tool:'localEcho',value:true})
   assert.match((await call('tools',sample))[0].body,/离线测试/)
   await call('toggle',{value:server})
   await assert.rejects(call('tools',sample),/授权/)

@@ -1435,13 +1435,13 @@ function createRuntime(win,initialId,deliver){
       const wasEnabled=trackAccess&&store.enabled(id)
       await store.act(id,op,async({name,item,signal})=>{
         if(win.isDestroyed()||signal.aborted)return false
-        const remove=op==='uninstall'
+        const remove=op==='uninstall',automatic=op==='auto'
         const {response}=await require('electron').dialog.showMessageBox(win,{
           type:'question',title:'插件市场',defaultId:0,cancelId:0,
-          buttons:remove?['取消','卸载并保留资料','卸载并清除资料']:['取消',op==='rollback'?'回退':'继续安装'],
-          message:remove?'卸载 '+(id===computerId?'Computer Use':name)+'？':
+          buttons:remove?['取消','卸载并保留资料','卸载并清除资料']:['取消',automatic?'开启自动更新':op==='rollback'?'回退':'继续安装'],
+          message:automatic?'允许自动更新 '+name+'？':remove?'卸载 '+(id===computerId?'Computer Use':name)+'？':
             (op==='rollback'?'回退到 ':'安装 ')+name+' '+item.version+'？',
-          detail:remove?'清除资料将移除插件专用设置和浏览器登录状态。日常浏览器、聊天和项目文件不受影响。':
+          detail:automatic?store.snapshot().source+' · '+item.publisher+'\n插件启用后，启动或检查更新时自动更新同来源、同签名且未新增权限的兼容版本。锁定或回退后关闭。':remove?'清除资料将移除插件专用设置和浏览器登录状态。日常浏览器、聊天和项目文件不受影响。':
             [store.snapshot().source,item.publisher,item.permissions.join('、'),
               '插件将在独立进程中运行。每次操作前仍需授权。'].join('\n')
         })
@@ -2857,6 +2857,12 @@ else {
     portable?.ready()
     if(!test){
       setTimeout(()=>updater.scheduledCheck(true),5000).unref()
+      setTimeout(()=>{
+        try{
+          const store=pluginMarket()
+          if(!portable?.exiting&&store.snapshot().items.some(t=>t.auto&&t.enabled))void store.refresh().catch(console.error)
+        }catch(e){console.error(e)}
+      },15000).unref()
       setInterval(()=>updater.scheduledCheck(),60000).unref()
     }
   })

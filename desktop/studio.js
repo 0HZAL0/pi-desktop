@@ -101,7 +101,7 @@ const studio=(()=>{
               box.append(el('strong','',item.title),hint(item.source||url),el('pre','',item.body))
               if(item.tool){
                 const service=config.mcp.find(t=>t.id===arg.server||t.url===url)
-                box.append(toggle('允许调用此工具',service?.allowed?.includes(item.tool)||false,value=>update('permission',{server:service.id,tool:item.tool,value})))
+                box.append(toggle('允许调用此工具',service?.allowed?.includes(item.tool)||false,value=>update('permission',{server:service.id,url:service.url,tool:item.tool,value})))
                 const params=field('JSON 参数','{}','area')
                 box.append(params,row(btn('play','调用工具',()=>remote('tools',url,{server:service.id,tool:item.tool,args:params.value}))))
               }else box.append(row(btn('plus','引用到输入框',()=>insert('[资料 · '+item.title+'] '+(item.source||url)+'\n'+item.body))))
@@ -147,7 +147,7 @@ const studio=(()=>{
             const a=area(t.title||t.url,toggle('允许使用',t.on,()=>update('toggle',{value:t.id})))
             if(key==='skills'){
               a.append(el('pre','',t.body))
-              if(t.source)a.append(row(hint(t.source),btn('refresh-cw','更新',async()=>{
+              if(t.source&&!t.locked)a.append(row(hint(t.source),btn('refresh-cw','更新',async()=>{
                 if(!await ask('remote',t.source))return
                 const next=await action('previewUpdate',{value:t.id})
                 if(next.body===t.body)return report(Error('已是最新内容'))
@@ -161,17 +161,17 @@ const studio=(()=>{
                 content.append(cols)
                 preview.append(content,btn('check','更新并停用',async()=>{
                   preview.close()
-                  await update('edit',{value:t.id,title:next.title,body:next.body})
+                  await update('edit',{value:t.id,title:next.title,body:next.body,expectedBody:t.body})
                 },'primary'))
                 preview.showModal()
               })))
             }else{
               if(!t.command){
                 const token=field(t.authenticated?'已保存令牌 · 留空保存可清除':'Bearer 令牌（可选）','','password')
-                a.append(row(token,btn('key-round','保存认证',()=>update('auth',{server:t.id,token:token.value}))))
+                a.append(row(token,btn('key-round','保存认证',()=>update('auth',{server:t.id,url:t.url,token:token.value}))))
               }
               for(const tool of t.tools||[]){
-                a.append(row(toggle(tool.title,t.allowed?.includes(tool.title)||false,value=>update('permission',{server:t.id,tool:tool.title,value}))))
+                a.append(row(toggle(tool.title,t.allowed?.includes(tool.title)||false,value=>update('permission',{server:t.id,url:t.url,tool:tool.title,value}))))
                 if(t.on&&t.allowed?.includes(tool.title)){
                   const params=field('JSON 参数','{}')
                   a.append(row(params,btn('play','调用',()=>remote('tools',t.url,{server:t.id,tool:tool.title,args:params.value}))))
@@ -185,13 +185,28 @@ const studio=(()=>{
             const edit=btn('pencil','编辑',()=>{
               const name=field('名称',t.title),content=field(t.body?'技能正文':t.command?'可执行文件':'服务地址',t.body||t.command||t.url,t.body?'area':'text')
               const args=field('参数 · JSON 数组',JSON.stringify(t.args||[]))
-              const controls=row(btn('x','取消',refresh),btn('check','保存',()=>update('edit',{server:t.id,value:t.id,title:name.value,body:content.value,url:content.value,command:content.value,args:args.value})))
+              const controls=row(btn('x','取消',refresh),btn('check','保存',()=>update('edit',{server:t.id,value:key==='skills'?t.id:t.url,expectedBody:t.body,title:name.value,body:content.value,url:content.value,command:content.value,args:args.value})))
               a.replaceChildren(name,content,...(t.command?[args]:[]),hint(t.body?'修改后停用，保留上一个版本。':'保存后需重新启用并授权，地址改变将清除原认证。'),controls)
               protect(()=>name.isConnected&&(name.value!==(t.title||'')||content.value!==(t.body||t.command||t.url)||args.value!==JSON.stringify(t.args||[])))
               name.focus()
             })
-            actions.append(edit)
-            if(t.previous)actions.append(btn('undo-2','还原上一版',()=>update('rollback',{value:t.id})))
+            if(key==='skills'){
+              actions.append(btn(t.locked?'unlock':'lock',t.locked?'解除版本锁定':'锁定当前版本',()=>update('lockSkill',{value:t.id,locked:!t.locked})))
+            }else if(t.command){
+              const status=hint('')
+              actions.append(btn('check','检查依赖',async()=>{
+                const result=await action('dependencies',{server:t.id})
+                status.textContent=result.available?'本地程序可用，未启动':'未找到本地程序，请编辑路径或安装后重试'
+              }),status)
+            }else if(t.previousConfig){
+              const restore=btn('undo-2','还原上次配置',async()=>{
+                if(!await ask('restoreService',t.previousConfig.url))return
+                await update('restoreConfig',{server:t.id,value:t.url,expectedPreviousUrl:t.previousConfig.url})
+              })
+              actions.append(restore)
+            }
+            if(!t.locked)actions.append(edit)
+            if(t.previous&&!t.locked)actions.append(btn('undo-2','还原上一版',()=>update('rollback',{value:t.id,expectedBody:t.body})))
             if(t.body)actions.append(btn('download','导出',()=>{
               const link=el('a','')
               link.href=URL.createObjectURL(new Blob([t.body],{type:'text/markdown'}))
