@@ -12,7 +12,7 @@ const action=(glyph,label,fn)=>{
 const meta={tasks:['list-checks','运行中心'],diff:['file-diff','文件差异'],sources:['book-open','来源'],context:['chart-pie','上下文']}
 let tool=false,records=[],diffTarget=null,summarySeq=0,web={},selected=null
 const openWeb=(op,args={})=>call('browser',{op,...args})
-const pagesByOwner=new Map(),sideChats=new Map(),filters=new Map(),widths=new Map()
+const pagesByOwner=new Map(),sideChats=new Map(),filters=new Map()
 const panel=el('section','local-tools')
 panel.hidden=true;desk.append(panel)
 const launches={side:['messages-square','侧边聊天'],file:['file-code-2','文件预览'],log:['square-terminal','控制台'],star:['bookmark','收藏'],memory:['brain','记忆与知识库'],context:['chart-pie','上下文']}
@@ -63,7 +63,12 @@ function sizeOverview(){
 }
 function resetOverviewWidth(w){
  const available=innerWidth-(body.classList.contains('collapsed')?0:$('aside').offsetWidth)-364
- if(detailPage)detailWidth=w?Math.max(340,Math.min(available,w)):660
+ if(detailPage){
+   detailWidth=w?Math.max(340,Math.min(available,w)):660
+   const key='pi.workspace.width.overview.'+overviewMode
+   if(w)localStorage.setItem(key,String(detailWidth))
+   else localStorage.removeItem(key)
+ }
  else {ovWidth=w?Math.max(300,Math.min(available,580,w)):384;localStorage.piSummaryWidth=String(ovWidth)}
  sizeOverview()
 }
@@ -106,6 +111,8 @@ function setOverview(mode){
  else ovHead.replaceChildren(ovTitle,ovPin,ovSide)
  }
  if(detail){
+   const saved=Number(localStorage.getItem('pi.workspace.width.overview.'+mode))
+   detailWidth=Number.isFinite(saved)&&saved>=340?saved:660
    detailPage=el('section','ov-page')
    overview.append(detailPage)
    renderDetail(mode,detailPage).catch(fail)
@@ -558,7 +565,7 @@ function updateTabs(){
    if(b.dataset.tip===title)continue
    b.dataset.tip=title;b.replaceChildren(icon(glyph),el('span','',title))
  }
- const kind=entry?.kind||'web'
+ const kind=entry?.widthKind||entry?.kind||'web'
  if(desk.dataset.page!==kind){
    desk.dataset.page=kind
    const width=localStorage.getItem('pi.workspace.width.'+kind)||(kind==='web'&&localStorage.piBrowserWidth)
@@ -617,7 +624,7 @@ function enter(){
 // Bind previews to the exact manual tab returned by the host. A different
 // blank tab may have appeared while the new-tab request was in flight.
 let pendingPreview=Promise.resolve()
-function previewTab(key,title,glyph,render,draft=false){
+function previewTab(key,title,glyph,render,draft=false,widthKind){
  const owner=chat.id
  const open=async()=>{
    if(chat.id!==owner||draft&&!files.includes(key))return
@@ -632,7 +639,7 @@ function previewTab(key,title,glyph,render,draft=false){
    if(draft&&!files.includes(key)){await openWeb('close',{id});return}
    const node=box('local-page')
    node.dataset.kind='attachment'
-   const entry={node,kind:'attachment',owner,title,glyph,previewKey:key,draft}
+   const entry={node,kind:'attachment',owner,title,glyph,previewKey:key,draft,widthKind}
    const close=()=>{
      if(entry.closed||chat.id!==owner||tabPages.get(id)!==entry)return
      entry.closed=true
@@ -649,14 +656,14 @@ function previewTab(key,title,glyph,render,draft=false){
  pendingPreview=pendingPreview.then(open).catch(fail)
  return pendingPreview
 }
-function sentPreview(key,title,src,text){
+function sentPreview(key,title,src,text,items){
  return previewTab(key,title,src?'image':'file-text',({node})=>{
    node.classList.add('sent-preview')
    node.append(el('small','work-muted','已发送 · '+title))
    if(src){
      const image=el('img','att-image')
      image.alt=title;image.src=src
-     image.onclick=()=>imagePreview.preview(title,src)
+     image.onclick=()=>imagePreview.preview(title,src,items)
      node.append(image)
    }else node.append(el('pre','work-log',text))
  })
@@ -688,7 +695,7 @@ function guardClose(id){
  const page=pagesByOwner.get(web.space)?.get(id)
  if(!page?.dirty?.())return false
  if(page.owner!==chat.id)note('请返回原会话，应用或放弃附件修改')
- else ask('discardAttachmentPreview',page.title).then(ok=>{if(ok)page.close()}).catch(fail)
+ else ask(page.media?'discardMediaPreview':'discardAttachmentPreview',page.title).then(ok=>{if(ok)page.close()}).catch(fail)
  return true
 }
 const pin=action('pin','固定工作面板',()=>{
@@ -715,5 +722,6 @@ document.addEventListener('keydown',e=>{
  }
 },true)
 updateOverviewButton()
-return {browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,context:()=>setOverview('context')}
+const dirtyMedia=()=>[...pagesByOwner.values()].some(pages=>[...pages.values()].some(p=>p.media&&p.dirty()))
+return {browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,context:()=>setOverview('context')}
 })()

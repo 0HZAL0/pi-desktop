@@ -45,6 +45,7 @@ const contentTools=(()=>{
       action('messages-square','在侧边聊天中打开',()=>piWorkspace.side(part||text))
       const nums=pre.closest('.code-body')
       action('list-ordered','切换此块行号',()=>{
+        nums.dataset.numberOverride='true'
         const hidden=nums.matches('.hide-numbers')||!nums.matches('.force-numbers')&&!features.enabled('lineNumbers')
         nums.classList.toggle('force-numbers',hidden);nums.classList.toggle('hide-numbers',!hidden)
       })

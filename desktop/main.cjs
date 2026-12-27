@@ -681,7 +681,7 @@ function createRuntime(win,initialId,deliver){
         return {custom,headers:generationFor(target).headers,sessionId:titleSessionId,env:environment(titleTask.chat),test}
       })
     }
-    send({type:'done',predictionId,paused:!!current.paused,skipThreshold:changed||!!retry?.managed||!!retry?.paused,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted&&!budgetError||cancelled})
+    send({type:'done',predictionId,paused:!!current.paused,skipThreshold:changed||!!retry?.selectedOnly||!!retry?.managed||!!retry?.paused,failed:failed||!!budgetError,budgetError,aborted:!!e.aborted&&!budgetError||cancelled})
     retry=null
   }
   const params=require('./parameters.cjs')
@@ -2624,6 +2624,16 @@ function createRuntime(win,initialId,deliver){
     purge:ids=>trash.purge(ids,mode()),
     retention:days=>trash.retention(days,mode()),
     login:()=>{if(portable)throw Error('便携版不支持 Pi 终端登录');spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:appDir,windowsHide:true}).unref()},
+    mediaVersions(args){
+      if(current?.id!==args.id)throw Error('请返回原会话查看作品')
+      return require('./media-versions.cjs').update(findChat(args.id),args,changeChat)
+    },
+    mediaEngine(kind){
+      const target=kind==='math'?'../node_modules/mathjax/es5/tex-svg-full.js':kind==='mermaid'?'../node_modules/mermaid/dist/mermaid.min.js':kind==='renderer'?'render-frame.js':null
+      if(!target)throw Error('未知的预览组件')
+      return fs.promises.readFile(path.resolve(__dirname,target),'utf8')
+    },
+    exportImages:args=>require('./image-export.cjs').download(win,args),
     exportContent:blocks=>require('./content-export.cjs').download(win,blocks),
     copy:text=>require('electron').clipboard.writeText(text),
     async link(url){
@@ -2740,6 +2750,12 @@ async function createWindow(initialId){
   }
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
+  // Only the local preview documents may be loaded as subframes. Neither
+  // previews nor generated code may navigate to a second document.
+  const frames=new Set(['artifact-frame.html','render-frame.html'].map(name=>require('node:url').pathToFileURL(path.join(__dirname,name)).href))
+  win.webContents.on('will-frame-navigate',e=>{
+    if(!e.isMainFrame&&(!frames.has(e.url)||e.initiator?.parent))e.preventDefault()
+  })
   const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver),{
     initialId,library,save,root,identity:portable?.identity,ledger,scheduler,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
     emit:event=>{if(!win.isDestroyed())win.webContents.send('pi-event',event)}

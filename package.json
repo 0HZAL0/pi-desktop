@@ -46,6 +46,8 @@
     "koffi": "3.5.0",
     "lucide": "^1.91.0",
     "marked": "^18.4.1",
+    "mathjax": "3.2.2",
+    "mermaid": "11.17.2",
     "pdfjs-dist": "^4.10.38",
     "pinyin-pro": "3.29.5",
     "sanitize-html": "2.18.2"

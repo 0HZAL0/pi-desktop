@@ -13,11 +13,7 @@ const sentAttachments=(()=>{
       item.previewKey=key
       item.dataset.tip=t.name
       item.append(imagePreview.thumbnail(t.name,src))
-      const open=item.querySelector('button')
-      if(key&&open&&src){
-        open.removeAttribute('aria-haspopup')
-        open.onclick=()=>window.piWorkspace?.sentPreview(key,t.name,src)
-      }
+      if(key&&src)item.dataset.previewKey=key
       const img=item.querySelector('img')
       if(single&&img)img.onload=()=>{
         // Keep panoramic and scrolling screenshots usable without cropping the full preview.

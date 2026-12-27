@@ -87,6 +87,8 @@ async function snapshot({library,root,data,portable},opts,progress){
     let entries=transcript(data,c)
     const record={...c}
     delete record.contextNotes;delete record.contextRevision
+    // Edited local works can contain data that is absent from the shared transcript.
+    if(!opts.recovery)delete record.mediaVersions
     if(!opts.attachments){
       // Resolve user edits before stripping derived records. Otherwise redaction
       // suppresses the edited answer in Pi but exposes the old text in exports.
@@ -262,6 +264,7 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
       const record={id,mode:c.mode,folder,title:c.title+(id===c.id?'':' · 副本'),pinnedAt:Number(c.pinnedAt)||null,archivedAt:Number(c.archivedAt)||null}
       const priorChat=existing.get(id)
       const local=!restore&&priorChat&&(priorChat.mode??0)===c.mode?priorChat:null
+      if(restore&&c.mediaVersions)record.mediaVersions=c.mediaVersions
       if(c.tags)record.tags=require('./memory-admin.cjs').tags(c.tags)
       else if(!payload.chatGroups&&local?.tags)record.tags=local.tags
       const membership=payload.chatGroups?catalog.links.get(c.mode+':'+c.chatGroup):local?.chatGroup

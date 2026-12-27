@@ -953,3 +953,7 @@ dialog.chat-search[open][aria-labelledby=heading]{
 .outline-links button{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .outline-links button[aria-current=location]{color:var(--accent);background:var(--hover)}
 @container (width > 780px){.outline-dock{left:100%;transform:translateX(32px)}}
+
+.code-tail{display:flex;width:100%;flex-direction:column;align-items:center;gap:4px;min-height:30px;color:var(--soft);padding:4px 14px;border-radius:0 0 var(--radius-control) var(--radius-control)}
+.code-tail[data-preview]::before{content:attr(data-preview) / "";white-space:pre;overflow:hidden;text-overflow:ellipsis;width:100%;text-align:left;font:var(--code-size,14px)/1.6 var(--code-face,Consolas),monospace;mask-image:linear-gradient(#000 35%,transparent)}
+.code-tail[data-preview] svg{rotate:180deg}

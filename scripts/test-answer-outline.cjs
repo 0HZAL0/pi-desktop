@@ -42,6 +42,19 @@ smoke.check=async win=>{
       return ok
     })()`)
     assert.equal(result,true)
+    await js(`(()=>{
+      const node=el('div','answer')
+      article.append(node)
+      const lines=Array.from({length:80},(_,i)=>'const x'+i+'='+i).join('\\n')
+      markdown(node,'~~~js\\n'+lines+'\\n~~~')
+      const tail=node.querySelector('.code-tail')
+      tail.click()
+      if(tail.hidden||tail.dataset.preview!=='const x0=0\\nconst x1=1\\nconst x2=2')throw Error('折叠预览错误')
+      if(node.querySelector('pre').textContent.trimEnd()!==lines)throw Error('折叠改变了源码')
+      tail.click()
+      if(node.querySelector('.code-region').inert)throw Error('无法展开')
+      node.remove()
+    })()`)
     console.log('PASS live outline, nested folding, navigation and preserved code wrap')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}

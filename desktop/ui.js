@@ -1015,9 +1015,7 @@ function applyFeatures(){
   document.body.classList.toggle('hide-code-copy',!features.enabled('codeCopy'))
   document.body.classList.toggle('syntax',features.enabled('syntax'))
   document.body.classList.toggle('line-numbers',features.enabled('lineNumbers'))
-  for(const button of article.querySelectorAll('.code-wrap:not([data-override])')){
-    setCodeWrap(button,features.enabled('codeWrap'))
-  }
+  for(const button of article.querySelectorAll('.code-wrap'))syncCodeLayout(button)
   for(const body of article.querySelectorAll('.code-body'))syncCodeFold(body)
   update()
 }
@@ -1606,12 +1604,40 @@ function updateLineNumbers(pre){
   body.dataset.lines=Array.from({length:count},(_,i)=>i+1).join('\n')
   syncCodeFold(body)
 }
+// Use the available reading column, including changes caused by side panels.
+let codeColumn=0
+new ResizeObserver(([entry])=>{
+  const width=Math.round(entry.contentRect.width)
+  if(!width||width===codeColumn)return
+  codeColumn=width
+  for(const wrap of article.querySelectorAll('.code-wrap'))syncCodeLayout(wrap)
+}).observe(article)
+function syncCodeLayout(wrap){
+  const body=wrap.closest('.code-block').querySelector('.code-body')
+  const pref=preferencesUI.active()
+  const width=codeColumn||article.clientWidth
+  if(!body.dataset.numberOverride){
+    const hide=pref.lineNumbers==='auto'&&(Number(body.dataset.count)<3||width>0&&width<340)
+    body.classList.toggle('hide-numbers',hide)
+  }
+  if(!wrap.hasAttribute('data-override')){
+    const enabled=pref.codeWrap==='auto'?width>0&&width<480:features.enabled('codeWrap')
+    if(wrap.ariaPressed!==String(enabled))setCodeWrap(wrap,enabled)
+  }
+}
 function syncCodeFold(body){
   const region=body.closest('.code-region'),bar=region.previousElementSibling,fold=bar.querySelector('.code-fold')
   const collapsed=fold.hasAttribute('data-override')?fold.dataset.override==='true':
     features.enabled('codeFold')&&Number(body.dataset.count)>Math.max(24,Math.round((feed.clientHeight||700)/17))
   if(collapsed)bar.dataset.lines=body.dataset.count
   else delete bar.dataset.lines
+  const tail=region.nextElementSibling
+  if(tail){
+    tail.hidden=Number(body.dataset.count)<12
+    tail.ariaLabel=collapsed?'展开完整代码':'收起代码'
+    if(collapsed)tail.dataset.preview=body.querySelector('pre').textContent.slice(0,600).split('\n',3).join('\n')
+    else delete tail.dataset.preview
+  }
   if(fold.ariaExpanded===String(!collapsed))return
   region.inert=collapsed
   fold.ariaExpanded=String(!collapsed)
@@ -1714,7 +1740,13 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
       body.append(pre)
       clip.append(body)
       region.append(clip)
-      block.append(bar,region)
+      const tail=button('chevron-up','',()=>{
+        const expanded=!region.inert
+        fold.click()
+        if(expanded)block.scrollIntoView({block:'start'})
+      })
+      tail.className='code-tail'
+      block.append(bar,region,tail)
       updateLineNumbers(pre)
     }
     const code=pre.querySelector(':scope > code')
@@ -1724,12 +1756,12 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
       if(code)highlightCode(code)
     }
     const wrap=bar.querySelector('.code-wrap')
-    if(wrap.ariaPressed===null)setCodeWrap(wrap,features.enabled('codeWrap'))
-    else if(wrap.ariaPressed==='true')markLineStarts(pre)
+    syncCodeLayout(wrap)
+    if(wrap.ariaPressed==='true')markLineStarts(pre)
     const lang=code?.dataset.language||'纯文本'
     bar.ariaLabel=languageNames.get(lang.toLowerCase())||lang
   }
-  if(!streaming)contentTools.tables(n)
+  if(!streaming){contentTools.tables(n);if(renderer===answerRenderer)answerMedia.render(n)}
   if(renderer===answerRenderer)answerOutline.render(n,t)
 }
 let pausedFollow=false
@@ -2644,7 +2676,7 @@ async function submit(replay,extra=[],instruction){
     if(request.annotationIds?.length)window.piAsk.start(request.annotationIds)
     if(replay?.versionToken)request.versionToken=replay.versionToken
     if(!replay)request.freefallToken=freefallUI.take(owner)
-    if(!replay)request.retrieval=attachmentUI.retrieval.get(owner)
+    request.retrieval=replay?replay.retrieval:attachmentUI.retrieval.get(owner)
     request.warmPrediction=features.enabled('predictions')
     if(!replay&&!request.freefallToken&&!request.annotationIds?.length)pendingSubmissions.set(owner,submission)
     const r=await call('prompt',request)
@@ -2685,7 +2717,8 @@ async function submit(replay,extra=[],instruction){
     const unsaved=!originalTitle&&!info.library.chats.some(c=>c.id===owner)
     const budgetFailure=/可用窗口|上下文上限|无法估算上下文|最大输出/.test(reason)
     const error=errorDisclosure(chatError(e,{local:budgetFailure?'PI_CONTEXT_LIMIT':'PI_SEND_FAILED'}))
-    if(request&&!request.freefallToken&&ready)error.append(continueButton(()=>{
+    if(request?.retrieval?.only)error.append(el('small','','请核对所选资料后从输入框重新发送。'))
+    else if(request&&!request.freefallToken&&ready)error.append(continueButton(()=>{
       if(chat.id!==owner||!ready||submitting||busy||opening)return
       for(const n of optimistic)n.remove()
       return submit(request)

@@ -92,8 +92,9 @@ smoke.check=async win=>{
     await js("openChat("+JSON.stringify(pending.id)+",2,null,false,true,{navigate:true})")
     await wait("!!document.querySelector('.approval .primary')")
     assert.equal(await js("document.querySelector('.approval strong').textContent"),'允许写入文件？')
-    assert.deepEqual(await js("Array.from(document.querySelectorAll('.approval .tool-actions button'),b=>b.textContent)"),['拒绝','本次允许'])
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.approval .tool-actions button'),b=>b.textContent)"),['拒绝','拒绝并补充要求','本次允许'])
     const deny=process.argv.includes('--deny')
+    if(deny)await js("document.querySelector('.approval .tool-actions button:nth-child(2)').click();document.querySelector('.approval textarea').value='请先说明计划'")
     await js(deny?"document.querySelector('.approval .tool-actions button').click()":"document.querySelector('.approval .primary').click()")
     await wait('!!window.mixedResult')
     if(deny){

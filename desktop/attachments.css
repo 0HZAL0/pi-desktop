@@ -188,3 +188,13 @@ dialog.att-panel.attachment-preview{margin:auto 12px auto auto;width:min(840px,c
   .att-panel.attachment-preview .att-layout{display:flex;flex-direction:column}
   .att-panel.attachment-preview .att-sections{max-height:16vh}
 }
+
+.image-actions{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;max-width:100%;background:var(--popover-bg);box-shadow:var(--menu-shadow);padding:4px;border-radius:var(--radius-control)}
+.image-actions button{position:static;translate:none;width:max-content;height:32px;padding:0 9px;margin:0;gap:5px;border-radius:var(--radius-inner);font-size:13px}
+.image-actions button svg{width:16px;height:16px}
+
+.image-actions{overflow-x:auto;white-space:nowrap}
+.image-actions button{flex-shrink:0}
+.image-info{position:absolute;top:58px;left:50%;transform:translateX(-50%);background:var(--popover-bg);padding:6px 10px;border-radius:var(--radius-inner);max-width:92%;overflow-wrap:anywhere}
+dialog.image-preview.image-full{width:100vw;height:100vh;max-width:100vw;max-height:100vh;background:var(--dialog-bg)}
+.image-preview.image-full img{max-width:98vw;max-height:calc(100vh - 120px)}

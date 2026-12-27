@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<script>
+addEventListener('message',function init(e){
+  if(e.source!==parent||typeof e.data!=='string')return
+  removeEventListener('message',init)
+  const script=document.createElement('script')
+  script.textContent=e.data
+  document.head.append(script)
+})
+</script>
+<body></body>
