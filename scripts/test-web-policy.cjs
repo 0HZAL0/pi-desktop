@@ -4,7 +4,17 @@ if(!process.argv.includes('--smoke'))throw Error('需要隔离环境')
 process.env.NO_PROXY='127.0.0.1,localhost'
 const smoke=require('../desktop/smoke.cjs')
 const calls=[]
-smoke.onRequest=request=>{calls.push(request)}
+smoke.onRequest=(request,res)=>{
+  calls.push(request)
+  const last=request.messages.at(-1)
+  if(last?.role!=='user'||!JSON.stringify(last).includes('验证工具范围'))return
+  res.writeHead(200,{'Content-Type':'text/event-stream'})
+  const chunk=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({id:'scope',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n')
+  chunk({role:'assistant',tool_calls:[{index:0,id:'read_1',type:'function',function:{name:'desktop_resource',arguments:JSON.stringify({operation:'read',argument:'https://example.invalid/'})}}]})
+  chunk({},'tool_calls')
+  res.end('data: [DONE]\n\n')
+  return true
+}
 smoke.check=async win=>{
   const js=code=>win.webContents.executeJavaScript(code)
   const wait=async code=>{
@@ -47,6 +57,13 @@ smoke.check=async win=>{
     await js("preferencesUI.save(0,{webPolicy:'off'})")
     assert.ok(!enabled(await send('联网搜索')))
     console.log('PASS manual and one-turn override, explicit intent, smart, skip and off')
+    await js("preferencesUI.save(0,{webPolicy:'explicit'})")
+    await js("input.value='请联网搜索，验证工具范围';submit();void 0")
+    await wait("!submitting&&!busy")
+    const result=calls.at(-1).messages.at(-1)
+    assert.equal(result.role,'tool')
+    assert.match(JSON.stringify(result),/本轮未启用该工作工具/)
+    console.log('PASS search grant rejects unrelated read before dispatch')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
 }
