@@ -295,7 +295,19 @@ window.preferencesUI=(()=>{
       case 'tasks':
         launch('tasks','workflow','工作流与定时任务')
         jump('list-checks','运行中心','后台任务与等待授权',navigation.tasks,true)
-        concurrency();break
+        {
+          const link=button('activity','同时运行的会话上限',()=>{
+            category='interaction';flash='';draw()
+            const row=by('pref-concurrency')
+            row?.scrollIntoView({block:'center'})
+            row?.querySelector('button')?.focus({preventScroll:true})
+          })
+          link.className='item jump'
+          link.id='pref-concurrency-link'
+          link.append(icon('chevron-right'))
+          view.append(link)
+        }
+        break
       case 'storage':
         jump('folder-kanban',chat.mode?'项目与会话管理':'会话管理','当前工作区的会话和归档',projectSettings)
         jump('trash-2','回收站','还原、永久删除和自动清理',trashSettings)
@@ -372,7 +384,7 @@ window.preferencesUI=(()=>{
   }
   function concurrency(){
     const c=segments(Object.fromEntries([1,2,3,4,5,6].map(n=>[String(n),String(n)])),String(navigation.state.limit),n=>call('setConcurrency',Number(n)).catch(fail))
-    item('activity','同时运行的会话上限','',c)
+    item('activity','同时运行的会话上限','',c).id='pref-concurrency'
   }
   function draw(keep=false){
     if(!view)return
