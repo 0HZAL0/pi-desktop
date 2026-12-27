@@ -157,3 +157,23 @@ test('降权立即停用相关计划，恢复项目权限不会恢复旧工作�
   projects.check(library,root,step,true)
   assert.doesNotThrow(()=>projects.check(library,root,step))
 })
+
+test('命令会话授权绑定原始命令、参数和项目路径',async t=>{
+  const {manager:m,chat:c,events,data}=setup(t)
+  const run=(id,command)=>m.authorize(c,{id,name:'bash',input:{command}})
+  let first=run('one','echo one')
+  m.answer({id:'one',choice:'session'})
+  await first;m.finish('one')
+  const count=events.filter(e=>e.type==='approval').length
+  await run('same','echo one');m.finish('same')
+  assert.equal(events.filter(e=>e.type==='approval').length,count)
+  const second=run('two','echo two')
+  assert.equal(events.at(-1).id,'two')
+  m.answer({id:'two',choice:'deny'})
+  await assert.rejects(second,/未授权/)
+  c.folder=data
+  const moved=run('moved','echo one')
+  assert.equal(events.at(-1).id,'moved')
+  m.answer({id:'moved',choice:'deny'})
+  await assert.rejects(moved,/未授权/)
+})

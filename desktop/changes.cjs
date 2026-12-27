@@ -186,7 +186,8 @@ function changes({data,library,save,send,storage,identity}){
       try{file=resolve(root,e.input.path)}
       catch(error){if(!extended)throw error;untracked=true}
     }
-    const scope=command?'bash':e.name
+    // Approval is tied to the displayed project and command, not the shell tool.
+    const scope=command?'bash:'+hash(JSON.stringify([root,e.input])):JSON.stringify([root,e.name])
     if(!manual&&(onceOnly||level!=='full'&&!(level==='edit'&&!command)&&!grants.has(scope))){
       const preview=command?e.input.command:e.name==='write'?e.input.content:JSON.stringify(e.input.edits??{oldText:e.input.oldText,newText:e.input.newText},null,2)
       const answer=await new Promise(resolve=>{

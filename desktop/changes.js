@@ -88,7 +88,7 @@ const changeUI=(()=>{
     panel.append(head,details)
     if(e.path)panel.append(el('bdi','',e.path))
     if(e.untracked)panel.append(el('small','','此目标无法建立项目检查点，写入后不能在这里撤销。'))
-    panel.append(action,el('small','',e.workflow?'工作流仅获准执行本次操作。请核对目标和参数。':e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    panel.append(action,el('small','',e.workflow?'工作流仅获准执行本次操作。请核对目标和参数。':e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权仅适用于当前项目中的相同命令和参数，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
     for(const [value,text] of [['deny','拒绝'],['session','本会话允许'],['once','本次允许']]){
       if((resource||e.recheck||e.workflow)&&value==='session')continue
       const b=button(null,text,async()=>{
