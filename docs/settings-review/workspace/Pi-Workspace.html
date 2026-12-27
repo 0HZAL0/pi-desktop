@@ -4103,7 +4103,7 @@ function sizeOverview(){
  const available=innerWidth-(body.classList.contains('collapsed')?0:$('aside').offsetWidth)
  const cover=!float&&(innerWidth<860||available<735)
  overview.classList.toggle('ov-cover',cover)
- 
+
  const w=float?Math.min(340,innerWidth-24):cover?innerWidth:Math.min(detailPage?detailWidth:ovWidth,available-364)
  overview.style.width=w+'px'
  if(float){

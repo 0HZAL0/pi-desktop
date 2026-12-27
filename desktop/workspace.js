@@ -52,7 +52,7 @@ function sizeOverview(){
  const layoutMode=body.dataset.layout
  const cover=!float&&(available<700||layoutMode==='chat'&&available<1050||layoutMode==='auto'&&innerWidth<860)
  overview.classList.toggle('ov-cover',cover)
- 
+
  const w=float?Math.min(340,innerWidth-24):cover?innerWidth:Math.min(detailPage?detailWidth:ovWidth,available-364)
  overview.style.width=w+'px'
  if(float){
