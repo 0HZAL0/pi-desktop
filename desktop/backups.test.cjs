@@ -826,3 +826,11 @@ test('恢复点保留已移除项目分组、原路径与离线会话',async t=>
   assert.equal(meta.unlinked,folder)
   assert.ok(ctx.library.chats.some(x=>x.id===c.id&&x.folder===folder))
 })
+
+test('attachment-free export omits saved excerpts, notes and older message snapshots',async t=>{
+  const src=create(t),c=add(src),key='marks.'+c.id
+  const reading={[key]:JSON.stringify({legacy:'tag',answer:'pi.saved.v1:{"text":"private attachment"}'})}
+  const result=await chats.snapshot(src,{...all,format:'pichat',password,reading,attachments:false},async()=>{})
+  assert.deepEqual(JSON.parse(result.reading[key]),{legacy:'tag'})
+  assert.doesNotMatch(JSON.stringify(result),/private attachment/)
+})

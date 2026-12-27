@@ -15,7 +15,7 @@ const navigation=(()=>{
     }
     queueView?.()
   }
-  const getMarks=()=>JSON.parse(localStorage.getItem('marks.'+chat.id)||'{}')
+  const getMarks=()=>favoritesUI.read(chat.id)
   const {key,legacy}=messageIdentity
   function prepare(messages){
     const counts=messageIdentity.prepare(messages)
@@ -223,10 +223,11 @@ const navigation=(()=>{
         const label=n.classList.contains('answer')?'回复':'提问'
         const preview=[...n.childNodes].filter(c=>!c.classList?.contains('message-actions')).map(c=>c.textContent).join(' ').trim()
         i++
-        if(saved&&!marks[id]||!(preview+' '+(marks[id]||'')).toLowerCase().includes(filter.value.toLowerCase()))continue
-        const b=button(marks[id]?'bookmark':'message-square',preview.slice(0,160),()=>{d.close();locate(n)})
+        const labelText=Object.entries(marks).filter(([k])=>[n.dataset.favoriteVersion,id].includes(favoritesUI.source(k))).map(([,v])=>favoritesUI.title(v)).join(' · ')
+        if(saved&&!labelText||!(preview+' '+labelText).toLowerCase().includes(filter.value.toLowerCase()))continue
+        const b=button(labelText?'bookmark':'message-square',preview.slice(0,160),()=>{d.close();locate(n)})
         b.prepend(el('small','',i+' · '+label))
-        if(marks[id])b.append(el('small','',marks[id]))
+        if(labelText)b.append(el('small','',labelText))
         rows.append(b)
       }
       if(!rows.children.length)rows.append(el('p','','暂无匹配的消息'))
@@ -234,22 +235,6 @@ const navigation=(()=>{
     filter.oninput=paint
     d.append(segments({all:'全部消息',saved:'收藏与标签'},'all',v=>{saved=v==='saved';paint()}),filter,rows)
     paint();d.showModal();filter.focus()
-  }
-  function bookmark(m,b){
-    const marks=getMarks(),id=key(m)
-    const d=insights.dialog('收藏消息','bookmark-dialog'),field=el('input',''),footer=el('footer','')
-    field.placeholder='标签（可选）';field.maxLength=40;field.value=marks[id]||''
-    function store(value){
-      if(value)marks[id]=value
-      else delete marks[id]
-      localStorage.setItem('marks.'+chat.id,JSON.stringify(marks))
-      b.ariaPressed=String(!!value)
-      d.close()
-    }
-    if(marks[id])footer.append(button(null,'取消收藏',()=>store(null)))
-    footer.append(button('bookmark','保存',()=>store(field.value.trim()||'收藏')))
-    footer.lastChild.className='primary'
-    d.append(field,footer);d.showModal();field.focus()
   }
   async function versions(m,n){
     const source=chat
@@ -303,8 +288,12 @@ const navigation=(()=>{
     d.showModal()
   }
   function actions(bar,m,n){
-    const b=button('bookmark','',()=>bookmark(m,b))
-    b.ariaPressed=String(!!getMarks()[key(m)])
+    const owner=chat.id,text=n.authored??n.innerText
+    const id=favoritesUI.version(key(m),text)
+    n.dataset.favoriteVersion=id
+    const b=button('bookmark','',()=>favoritesUI.save(owner,id,text))
+    b.dataset.bookmarkKey=id
+    b.ariaPressed=String(favoritesUI.has(getMarks(),id))
     b.ariaLabel='收藏与标签';bar.append(b)
     if(m.role==='assistant'){
       const compare=button('columns-2','',()=>versions(m,n))
@@ -315,14 +304,23 @@ const navigation=(()=>{
     window.addEventListener('pagehide',leave)
     by('directory').onclick=directory;by('task-list').onclick=tasks;by('queue').onclick=queue
     const cite=el('div',''),quote=button('quote','引用',()=>{}),template=button('scroll-text','模板',()=>{})
-    cite.append(quote,template)
+    const markSelection=button('bookmark','收藏',()=>{})
+    cite.append(quote,template,markSelection)
     cite.id='cite-selection';cite.hidden=true
     document.body.append(cite)
     article.addEventListener('mouseup',()=>{
       const selection=window.getSelection(),text=selection.toString().trim()
       if(!text||!article.contains(selection.anchorNode)||!article.contains(selection.focusNode))return
       const r=selection.getRangeAt(0).getBoundingClientRect()
-      cite.style.left=Math.min(innerWidth-165,Math.max(8,r.left))+'px'
+      const owner=chat.id
+      const hit=node=>(node.nodeType===1?node:node.parentElement)?.closest('[data-message-key]')
+      const source=hit(selection.anchorNode)
+      markSelection.hidden=!source||source!==hit(selection.focusNode)
+      markSelection.onclick=()=>{
+        cite.hidden=true
+        if(owner===chat.id&&source?.isConnected)favoritesUI.save(owner,source.dataset.favoriteVersion||source.dataset.messageKey,text,true)
+      }
+      cite.style.left=Math.max(8,Math.min(innerWidth-254,r.left))+'px'
       cite.style.top=Math.max(8,r.top-42)+'px';cite.hidden=false
       template.onclick=()=>{cite.hidden=true;slashMenu.library(chat.mode,text)}
       quote.onclick=()=>{

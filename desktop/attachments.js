@@ -1377,6 +1377,7 @@ function createAttachments(){
     item('camera','截图',screenshot,'capture')
     item('clipboard','从剪贴板添加',()=>call('attachmentPaste',chat.id),'clipboard')
     item('history','最近使用',reuse,'recent')
+    item('bookmark','我的收藏',personal.favorites,'favorites')
     options.append(el('hr',''))
     item('at-sign','搜索引用内容',()=>references({key:'@',accepted:true}),'reference').append(el('kbd','','@'))
     item('library','从知识库引用',knowledge,'knowledge')

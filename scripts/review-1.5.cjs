@@ -48,7 +48,7 @@ module.exports=async({library,db,win,js,act,wait,snap,close,dark,sleep,wc})=>{
     peer.close()
     console.log('PASS second window per-message usage')
   }
-  await act("$('.answer [aria-label=收藏与标签]').click();$('.bookmark-dialog input').value='数组求和';$('.bookmark-dialog .primary').click()")
+  await act("$('.answer [aria-label=收藏与标签]').click();by('notice').querySelector('button').click();$('.bookmark-dialog input').value='数组求和';$('.bookmark-dialog .primary').click()")
   await sleep(300)
   await js('openChat()');await open();await check()
   assert.deepEqual(await js("Array.from(article.querySelectorAll('.answer [aria-label=收藏与标签]'),b=>b.ariaPressed)"),['true','false'])

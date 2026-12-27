@@ -144,7 +144,20 @@ async function snapshot({library,root,data,portable},opts,progress){
     chatGroups[mode]=(library.chatGroups?.[mode]||[]).filter(g=>opts.scope==='all'||referenced.has(g.id))
   }
   const result={root,projects:groups,chats:records,trash,chatGroups}
-  if(opts.reading&&opts.format==='pichat'&&opts.password)result.reading=Object.fromEntries(Object.entries(opts.reading).filter(([key])=>ids.has(key.slice(key.indexOf('.')+1))))
+  if(opts.reading&&opts.format==='pichat'&&opts.password){
+    result.reading={}
+    for(const [key,value] of Object.entries(opts.reading)){
+      if(!ids.has(key.slice(key.indexOf('.')+1)))continue
+      if(key.startsWith('position.'))result.reading[key]=value
+      if(!key.startsWith('marks.'))continue
+      if(opts.attachments){result.reading[key]=value;continue}
+      // Exclude rich snapshots: a selected excerpt can include a removed attachment.
+      try{
+        const labels=Object.entries(JSON.parse(value)).filter(([,v])=>typeof v==='string'&&!v.startsWith('pi.saved.v1:'))
+        result.reading[key]=JSON.stringify(Object.fromEntries(labels))
+      }catch{}
+    }
+  }
   return result
 }
 function mergeGroups(payload,initial,mapping){

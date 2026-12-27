@@ -190,6 +190,7 @@ async function refreshLibrary(change){
     by('title').textContent=current.title
   }
   recent(change)
+  if(document.querySelector('.favorite-list'))window.dispatchEvent(new Event('pi-marks'))
   if(modal.open&&modal.classList.contains('library'))renderLibrary()
 }
 async function moveToTrash(kind,key,scope){

@@ -504,25 +504,7 @@ async function filePage(node,owner,name){
  return name?show(name):browse('')
 }
 async function favorites(node){
- const items=await call('chatInventory')
- const q=el('input','pref-filter'),list=box('work-list')
- q.placeholder='搜索会话、项目或标签'
- q.oninput=()=>{
-   list.replaceChildren()
-   for(const c of items.filter(x=>!x.deleted)){
-     const marks=JSON.parse(localStorage.getItem('marks.'+c.id)||'{}')
-     for(const [k,label] of Object.entries(marks)){
-       const name=[label,c.title,c.mode?c.folder:assistantTitle(c.assistantId)].join(' · ')
-       if(!name.toLowerCase().includes(q.value.toLowerCase()))continue
-       list.append(button('bookmark',name,async()=>{
-         await openChat(c.id,0,info.root,false,true,{navigate:true})
-         if(chat.id===c.id)article.querySelector('[data-message-key="'+CSS.escape(k)+'"]')?.scrollIntoView({block:'center'})
-       }))
-     }
-   }
-   if(!list.children.length)list.append(el('p','work-muted','还没有匹配的收藏'))
- }
- node.replaceChildren(q,list);q.oninput()
+ return favoritesUI.panel(node)
 }
 function launch(kind,data){
  if(!chat)return
@@ -565,7 +547,10 @@ function updateTabs(){
    panel.firstChild.dispatchEvent(new Event('deactivate'))
    panel.replaceChildren()
  }
- if(entry&&panel.firstChild!==entry.node)panel.replaceChildren(entry.node)
+ if(entry&&panel.firstChild!==entry.node){
+   panel.replaceChildren(entry.node)
+   entry.node.refreshFavorites?.()
+ }
  for(const b of head.querySelectorAll('[data-op=show]')){
    const page=tabPages.get(b.dataset.id)
    if(!page)continue

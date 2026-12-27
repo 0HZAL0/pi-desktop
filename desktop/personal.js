@@ -155,6 +155,7 @@ const personal=(()=>{
       clear(id)
       for(const prefix of ['marks.','position.','pi.paused.queue.'])localStorage.removeItem(prefix+id)
     }
+    if(ids.length)window.dispatchEvent(new Event('pi-marks'))
   }
   async function init(){
     const chats=await call('chatInventory')
@@ -182,30 +183,10 @@ const personal=(()=>{
     d.append(list);d.showModal()
   }
   async function favorites(){
-    const d=insights.dialog('我的收藏','directory-dialog'),q=el('input',''),list=el('section','panel-stack')
-    q.placeholder='搜索会话、项目、助手或标签'
-    d.append(q,list);d.showModal();q.focus()
-    const chats=await call('chatInventory')
-    function draw(){
-      list.replaceChildren()
-      for(const c of chats.filter(c=>!c.deleted)){
-        const marks=JSON.parse(localStorage.getItem('marks.'+c.id)||'{}')
-        for(const [id,label] of Object.entries(marks)){
-          const text=[label,c.title,c.mode?c.folder:assistantTitle(c.assistantId)].join(' · ')
-          if(!text.toLowerCase().includes(q.value.trim().toLowerCase()))continue
-          const b=button('bookmark',text,async()=>{
-            d.close()
-            await openChat(c.id,0,info.root,false,true,{navigate:true})
-            const target=chat?.id===c.id&&article.querySelector('[data-message-key="'+CSS.escape(id)+'"]')
-            if(target)target.scrollIntoView({block:'center'})
-            else note('未找到原始收藏消息')
-          })
-          b.dataset.tip=text;list.append(b)
-        }
-      }
-      if(!list.childElementCount)list.append(el('p','','没有匹配的收藏'))
-    }
-    q.oninput=draw;draw()
+    const d=insights.dialog('我的收藏','directory-dialog')
+    d.showModal()
+    await favoritesUI.panel(d,()=>d.close())
+    d.querySelector('input')?.focus()
   }
   async function confirmClose(){
     if(!chat)return true

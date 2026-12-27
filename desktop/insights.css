@@ -502,3 +502,17 @@ body:not(.dark) .window-editor :is(.number-tick,.segments button[aria-pressed=fa
 .document-storage .studio-row>input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--accent)}
 .document-storage span{flex:1;min-width:0}
 .document-storage small{display:block;color:var(--soft);margin-top:4px}
+
+.favorite-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.favorite-filters .form-select{flex:1 1 96px;min-width:0;max-width:100%}
+.favorite-list{min-height:0;overflow:auto;flex:1}
+.favorite-item{border-bottom:1px solid var(--line);padding:12px 2px;overflow-wrap:anywhere}
+.favorite-item .favorite-filters button:first-of-type{flex:1;min-width:0;justify-content:flex-start}
+.favorite-item .favorite-filters button:first-of-type span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.favorite-item pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;user-select:text}
+.favorite-item summary{cursor:pointer;padding:6px 0}
+.favorite-item input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.bookmark-dialog textarea{width:100%;min-height:80px;resize:vertical;margin-top:10px}
+#cite-selection button[hidden]{display:none}
+
+.pref-filter+.favorite-filters{margin-top:8px}

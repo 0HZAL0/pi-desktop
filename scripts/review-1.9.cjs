@@ -37,7 +37,7 @@ module.exports=async({gate,win,wc,js,act,wait,snap,close,sleep,dark,longComparis
   assert.ok(await js("$('.compare-answers .code-wrap').ariaPressed==='true'"))
   await longComparison(true)
   await close()
-  await snap('收藏与标签', "$('button[aria-label=收藏与标签]').click();$('.bookmark-dialog input').value='工作周报'")
+  await snap('收藏与标签', "$('button[aria-label=收藏与标签]').click();by('notice').querySelector('button').click();$('.bookmark-dialog input').value='工作周报'")
   await act("$('.bookmark-dialog .primary').click()")
   await sleep(260)
   await snap('对话目录',"by('directory').click()")
