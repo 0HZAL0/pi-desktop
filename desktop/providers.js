@@ -367,7 +367,7 @@ function chooseRemote(ids,existing,protocol,add,provider=''){
   d.showModal()
   query.focus()
 }
-function modelEditor(item,index,done){
+function modelEditor(item,index,done,billingRule=()=>item.billing){
   const d=providerDialog(index<0?'添加模型':'编辑模型')
   const m={name:'',id:'',images:true,contextWindow:128000,maxTokens:8192,level:'off',api:'',...item.models[index]}
   const fields=el('div','provider-fields')
@@ -399,7 +399,7 @@ function modelEditor(item,index,done){
   const id=fields.querySelector('#provider-id'),name=fields.querySelector('#model-name')
   const context=fields.querySelector('#context-window'),max=fields.querySelector('#max-tokens')
   id.value=m.id
-  const priceEditor=insights.priceEditor(advanced.firstElementChild,id,m)
+  const priceEditor=insights.priceEditor(advanced.firstElementChild,id,m,billingRule())
   name.value=m.name===m.id?'':m.name
   context.value=m.contextWindow
   max.value=m.maxTokens
@@ -560,6 +560,44 @@ function modelEditor(item,index,done){
   id.focus()
 }
 
+function providerBilling(item){
+  const saved=item.billing||{},modes={reference:'官方参考价格',multiply:'官方价格 × 倍率',custom:'自定义价格',monthly:'包月订阅',free:'免费或本地',usage:'仅统计用量'}
+  const mode=formSelect('计费方式',Object.entries(modes),saved.mode||'reference')
+  mode.id='provider-billing'
+  const body=el('div','provider-fields'),hint=el('small','')
+  const unit=formSelect('计费币种',[['USD','美元'],['CNY','人民币'],['INR','印度卢比']],saved.currency||saved.price?.currency||'USD')
+  const fields=el('div','price-grid')
+  function amount(title,value,parent){
+    const wrap=el('label','',title),input=el('input','')
+    input.type='number';input.min=0;input.max=1e9;input.step='any';input.placeholder='未知'
+    input.value=value??'';input.ariaLabel=title
+    wrap.append(input);parent.append(wrap)
+    return input
+  }
+  const rates=tokenPricing.keys.map((key,i)=>amount(['输入','输出','缓存读取','缓存写入'][i],saved.price?.[key],fields))
+  const factor=amount('倍率',saved.multiplier??1,body),monthly=amount('每月订阅金额',saved.amount,body)
+  const read=()=>{
+    const type=mode.value
+    if(type==='reference')return null
+    if(type==='multiply')return {mode:type,multiplier:factor.valueAsNumber}
+    if(type==='monthly')return {mode:type,amount:monthly.valueAsNumber,currency:unit.value}
+    if(type==='custom')return {mode:type,price:{currency:unit.value,...Object.fromEntries(tokenPricing.keys.map((key,i)=>
+      [key,rates[i].value===''&&!rates[i].validity.badInput?null:rates[i].valueAsNumber]))}}
+    return {mode:type}
+  }
+  function refresh(){
+    const type=mode.value
+    body.replaceChildren()
+    if(type==='multiply')body.append(factor.parentElement)
+    if(type==='monthly')body.append(unit,monthly.parentElement)
+    if(type==='custom')body.append(unit,el('small','','每百万 Token 单价，留空为未知。'),fields)
+    hint.textContent=({monthly:'订阅费单独显示，不按请求分摊。',free:'请求费用按零计算。',usage:'不估算费用。'}[type]||'未匹配的价格显示为未知。')+' 三种模式共用，单模型手动价格优先。仅影响后续请求。'
+  }
+  mode.onchange=refresh;refresh()
+  const node=settingsDetails('提供商计费',mode,body,hint)
+  node.classList.add('price-box')
+  return {node,read}
+}
 function editProvider(item){
   const resized=motion.measure(modal)
   const panel=providerPanel(item.id?'编辑提供商':'添加提供商',manageProviders)
@@ -584,7 +622,8 @@ function editProvider(item){
   const automatic=providerSwitch('自动排序',!item.manualOrder,on=>{item.manualOrder=!on;render()})
   automatic.dataset.tip='按模型名称自然排序，拖动模型后改为手动排序'
   automatic.id='provider-auto-order'
-  count.parentElement.before(automatic)
+  const billing=providerBilling(item)
+  count.parentElement.before(billing.node,automatic)
   const remove=by('provider-remove'),save=by('provider-save'),api=by('provider-api')
   const enabled=providerSwitch('启用提供商',item.enabled,on=>{enabled.ariaChecked=String(on);item.enabled=on})
   panel.prepend(enabled)
@@ -630,7 +669,7 @@ function editProvider(item){
     updateSuffix()
     api.inert=v!=='gpt'
   }))
-  const args=()=>({...item,name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
+  const args=()=>({...item,billing:billing.read(),name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
   async function run(action){
     panel.inert=true
     status.textContent='正在处理…'
@@ -648,7 +687,7 @@ function editProvider(item){
     rows.replaceChildren(sortable(ordered,m=>{
       const edit=button(null,m.name,()=>{
         const i=item.models.indexOf(m)
-        modelEditor(item,i,model=>{item.models[i]=model;render()})
+        modelEditor(item,i,model=>{item.models[i]=model;render()},billing.read)
       })
       if(m.name!==m.id||m.match)edit.lastChild.append(el('em','',[m.name!==m.id?m.id:null,m.match].filter(Boolean).join(' · ')))
       const test=button('activity','测试',()=>run(async()=>{
@@ -679,7 +718,7 @@ function editProvider(item){
     status.textContent=''
     finish()
   }
-  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()}))
+  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()},billing.read))
   add.id='provider-add'
   add.ariaLabel='添加自定义模型'
   fetchButton.after(add)
@@ -702,7 +741,7 @@ function editProvider(item){
   // Compare persisted fields in stable order, including model order but not UI state.
   const snapshot=()=>JSON.stringify([
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
-    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,
+    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,billing.read(),
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
       m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
   ])

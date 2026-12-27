@@ -177,9 +177,10 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       })
       if(previous){bind.run(event,previous.key);return}
     }
-    const manual=manualPrice(items??providers.list(),provider,model)
-    const price=manual??pricing.automatic(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL,timestamp:t})
-    const cost=price?pricing.estimate(counts,price):null
+    const service=(items??providers.list()).find(p=>'desktop-'+p.id===provider)
+    const manual=service?.models.find(p=>p.id===model)?.price
+    const {price,mode:billingMode,subscription}=service?.ratesFrom>t?{mode:'historical'}:pricing.quote(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL,timestamp:t},service?.billing,manual)
+    const cost=billingMode==='free'?0:pricing.estimate(counts,price)
     const duration=number(m.durationMs)??number(timing.duration)
     const first=number(timing.first)??number(m.timeToFirstTokenMs)
     const metrics={legacy,liveId:timing.liveId,...counts,model,provider,first,duration,cost,currency:price?.currency||'USD',
@@ -189,7 +190,10 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       outcome:m.stopReason==='aborted'?'中止':m.stopReason==='error'||m.errorMessage||m.isError?'失败':'成功'}
     if(typeof timing.effort==='string')metrics.effort=timing.effort
     if(Number.isSafeInteger(timing.retries))metrics.retries=timing.retries
-    if(cost==null)metrics.costReason=!manual&&!pricing.lookup(model)?'unpriced':'incomplete'
+    metrics.billingMode=billingMode
+    if(subscription)metrics.subscription=subscription
+    if(cost==null)metrics.costReason=billingMode==='historical'?'historical':['monthly','usage'].includes(billingMode)?billingMode:
+      !price&&!pricing.lookup(model)?'unpriced':'incomplete'
     if(operation){
       metrics.operationId=timing.operationId
       metrics.attempt=1
@@ -303,9 +307,13 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
 function csv(rows){
   const fields={stamp:'时间',provider:'提供商',model:'模型',mode:'模式',assistant:'助手',project:'项目',chatId:'会话 ID',kind:'类型',outcome:'状态',
     assistantId:'助手 ID',projectId:'项目 ID',providerId:'提供商 ID',modelId:'模型 ID',modeId:'模式 ID',
-    input:'输入',output:'输出',cacheRead:'缓存读取',cacheWrite:'缓存写入',first:'首字 ms',duration:'耗时 ms',speed:'Token/s',cost:'预估费用',currency:'币种'}
+    input:'输入',output:'输出',cacheRead:'缓存读取',cacheWrite:'缓存写入',first:'首字 ms',duration:'耗时 ms',speed:'Token/s',cost:'预估费用',currency:'币种',billingMode:'计费方式',costReason:'费用说明',subscription:'月费（不按请求分摊）'}
   const quote=v=>'"'+String(v??'未知').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'
-  return '\ufeff'+[Object.values(fields),...rows.map(m=>Object.keys(fields).map(k=>k==='stamp'?new Date(m.stamp).toISOString():m[k]))].map(r=>r.map(quote).join(',')).join('\r\n')
+  const names={monthly:'包月订阅',usage:'仅统计用量',free:'免费或本地',reference:'官方参考价格',multiply:'倍率',custom:'自定义',override:'模型覆盖',historical:'历史规则未知',unpriced:'无参考价',incomplete:'用量或单价不完整'}
+  const data=rows.map(m=>({...m,stamp:new Date(m.stamp).toISOString(),billingMode:names[m.billingMode]||'',
+    costReason:names[m.costReason]||'',subscription:m.subscription?m.subscription.amount+' '+m.subscription.currency:'',
+    ...(['usage','monthly'].includes(m.costReason)?{cost:'',currency:''}:{})}))
+  return '\ufeff'+[Object.values(fields),...data.map(m=>Object.keys(fields).map(k=>m[k]))].map(r=>r.map(quote).join(',')).join('\r\n')
 }
 module.exports={aggregate,tokens,prefs,sanitize,tool,toolArgs,publicSummary,history,restoreToolOutput,openUsage,csv,entriesFor}
 

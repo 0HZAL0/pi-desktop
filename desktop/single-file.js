@@ -116,10 +116,11 @@ const singleFile=(()=>{
         finally{saving=false;editor.readOnly=false;name.readOnly=false}
       }
       editor.oninput=update
-      editor.onkeydown=e=>{
-        if(!e.ctrlKey&&!e.metaKey)return
-        if(e.key==='f'){e.preventDefault();find.focus()}
-        if(e.key==='s'&&writable){e.preventDefault();save()}
+      node.editorAction=id=>{
+        if(!active()||saving)return
+        if(id==='fileFind')find.focus()
+        if(id==='fileSave'&&writable)save()
+        if(id==='fileFormat')format()
       }
       find.onkeydown=e=>{if(e.key==='Enter')locate()}
       top.append(name)

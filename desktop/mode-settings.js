@@ -15,7 +15,7 @@ const modeSettings=(()=>{
   }
   const shared={wheel:['direct','alt','off'],layout:['auto','split','chat','manual'],density:['standard','compact','relaxed'],
     font:'',mono:'',size:[12,24],codeSize:[11,22],accent:['default','blue','green','purple','rose'],darkAccent:['same','default','blue','green','purple','rose'],theme:['current','system','light','dark'],shortcuts:{}}
-  const keys=['new','search','hide','settings','directory','workspace','summary','editor']
+  const keys=['new','search','hide','settings','directory','workspace','summary','editor','model','attachments','templates','memory','usage','context','side','focus','fileFind','fileSave','fileFormat']
   const defaults=i=>Object.fromEntries(Object.entries(i===-1?shared:rules).map(([k,v])=>[k,
     k==='send'&&i===2?'ctrl':Array.isArray(v)?!v.length?[]:typeof v[0]==='number'?({size:16,codeSize:14,threshold:80}[k]??null):v[0]:v]))
   const validId=s=>typeof s==='string'&&s.trim()&&s.length<=512

@@ -30,6 +30,8 @@ smoke.check=async win=>{
     await js("call('folder').then(folder=>openChat(null,2,folder))")
     await js("singleFile.open('const value = 42','javascript','',true)")
     await until("!!document.querySelector('.single-editor textarea')")
+    await js("document.querySelector('.single-editor textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'f',code:'KeyF',ctrlKey:true,bubbles:true,cancelable:true}))")
+    assert.equal(await js("document.activeElement.ariaLabel"),'查找')
     const save="Array.from(document.querySelectorAll('.single-editor button')).find(b=>b.textContent==='保存到项目').click()"
     const confirm="document.querySelector('.file-review footer button:last-child').click()"
     await js(save)

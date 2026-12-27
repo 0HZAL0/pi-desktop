@@ -89,6 +89,20 @@ const slashMenu=(()=>{
     return read('slash.custom').filter(t=>typeof t?.body==='string'&&typeof t.id==='string')
   }
   const allowed=(t,mode)=>t.scope==null||t.scope===mode
+  function bindKey(t,value){
+    const all=templates(),entry=all.find(x=>x.id===t.id&&x.scope===t.scope)
+    if(!entry||entry.shortcut!==t.shortcut)throw Error('模板已变化，请重新打开设置')
+    if(value){
+      const name=preferencesUI.occupied('Ctrl+Shift+'+value)
+      if(name)throw Error('已用于'+name)
+      const other=all.find(x=>x!==entry&&x.shortcut===value&&(x.scope==null||entry.scope==null||x.scope===entry.scope))
+      if(other)throw Error('已用于模板 /'+other.id+'（'+(other.scope==null?'全部模式':modes[other.scope][0])+'）')
+    }
+    entry.shortcut=value
+    localStorage.setItem('slash.custom',JSON.stringify(all))
+    t.shortcut=value
+    refreshPins()
+  }
   function fill(t,s,selected=''){
     const before=input.value,fields=new Map()
     const pattern=/\{\{([^{}|\n]{1,64})(?:\|([^{}\n]*))?\}\}/g
@@ -185,6 +199,8 @@ const slashMenu=(()=>{
         [...slashRules.commands,...s.skills].some(t=>t.primary.includes(id))){
         error.textContent='请填写未占用的指令名和提示词，名称中不能有空格。';return
       }
+      const assigned=shortcut.value&&preferencesUI.occupied('Ctrl+Shift+'+shortcut.value)
+      if(assigned){error.textContent='快捷键已用于'+assigned;return}
       if(shortcut.value&&others.some(t=>t.shortcut===shortcut.value&&overlaps(t))){
         error.textContent='快捷键已被其他模板占用。';return
       }
@@ -515,7 +531,7 @@ const slashMenu=(()=>{
     input.focus();show(token)
     return true
   }
-  return {key,close,guardSend,mode,setGoal,library,refreshPins,
+  return {key,templates,bindKey,close,guardSend,mode,setGoal,library,refreshPins,
     get composing(){return !!composition},
     get tags(){return [...tags]},
     restore(next=[]){tags=[...next];repaint()},

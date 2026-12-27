@@ -99,7 +99,8 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   }
   window.pi.listen(e=>{if(e.type==='web-shortcut')shortcut(e.op)})
   panel.addEventListener('keydown',e=>{
-    if(!e.ctrlKey||ask.active)return
+    if(!e.ctrlKey||ask.active||e.defaultPrevented||e.isComposing||e.target.closest?.('.single-editor'))return
+    if(e.altKey||e.shiftKey&&e.code!=='KeyT')return
     const op=({KeyL:'address',KeyF:'find',KeyW:'close',KeyT:e.shiftKey?'restore':'new',KeyP:'print',Equal:'in',Minus:'out'})[e.code]
     if(op){e.preventDefault();e.stopPropagation();shortcut(op)}
   })

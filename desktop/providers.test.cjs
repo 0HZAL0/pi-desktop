@@ -261,3 +261,23 @@ test('empty list, migration, multiple providers, sorting, disabled state and pro
   assert.deepEqual(calls.map(c=>c.url),['/responses','/chat/completions','/messages','/models/demo:generateContent'].map(s=>url+s))
   for(const {req} of calls)assert.equal(req.headers.Authorization,undefined)
 })
+
+test('提供商计费规则保存、覆盖、重置和备份恢复',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-billing-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{}),billing={mode:'multiply',multiplier:1.8}
+  const id=await store.save({protocol:'gpt',name:'test',url:'http://127.0.0.1:12345',billing,models:[{id:'m'}]})
+  const [p]=store.list()
+  assert.deepEqual(p.billing,billing)
+  const data=await store.backup(false)
+  assert.ok(p.ratesFrom>0)
+  await assert.rejects(store.save({...p,billing:{mode:'custom',price:{input:1,currency:'EUR'}}}),/币种/)
+  await assert.rejects(store.save({...p,billing:{mode:'multiply',multiplier:0}}),/计费规则/)
+  await assert.rejects(store.save({...p,billing:{mode:'custom',price:{input:-1}}}),/单价/)
+  await store.save({...p,billing:null})
+  assert.equal(store.list()[0].billing,undefined)
+  const plan=await store.prepareImport(data,{includeProviders:true,overwrite:true,restore:true})
+  plan.commit()
+  assert.equal(store.list()[0].id,id)
+  assert.deepEqual(store.list()[0].billing,billing)
+})

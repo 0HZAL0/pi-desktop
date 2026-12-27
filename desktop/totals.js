@@ -9,12 +9,15 @@ const usageTotals=(()=>{
     return Object.fromEntries(keys.map((k,i)=>[k,!placeholder&&Number.isFinite(values[i])&&values[i]>=0?values[i]:null]))
   }
   function aggregate(rows,key){
-    let value=null,missing=0
+    let value=null,missing=0,monthly=0,usage=0
     for(const row of rows){
+      if(key==='cost'&&row.costReason==='monthly'){monthly++;continue}
+      if(key==='cost'&&row.costReason==='usage'){usage++;continue}
       const n=row[key]
       if(Number.isFinite(n))value=(value??0)+n
       else missing++
     }
+    if(rows.length&&monthly+usage===rows.length)return {value,missing,label:monthly&&usage?'不按量计费':monthly?'包月订阅':'仅统计用量'}
     return {value,missing}
   }
   function tokens(rows){
@@ -45,8 +48,8 @@ const usageTotals=(()=>{
     sum.missing=parts.reduce((n,p)=>n+(p.missing||(p.value==null?1:0)),0)
     return sum
   }
-  function lowerBound({value,missing},formatter=String){
-    return value===null?'未知':(missing?'≥ ':'')+formatter(value)
+  function lowerBound({value,missing,label},formatter=String){
+    return value===null?(label||'未知'):(missing?'≥ ':'')+formatter(value)
   }
   function format(summary,formatter=String){
     const {value,missing}=summary
@@ -60,7 +63,7 @@ const usageTotals=(()=>{
     let missing=0,usage=0,cost=0,aborted=0
     for(const row of rows){
       const incomplete=includeTokens&&keys.some(k=>!Number.isFinite(row[k]))
-      const unpriced=!Number.isFinite(row.cost)
+      const unpriced=!Number.isFinite(row.cost)&&!['usage','monthly'].includes(row.costReason)
       if(!incomplete&&!unpriced)continue
       missing++
       if(incomplete)usage++

@@ -271,7 +271,7 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
     }catch(e){error(e)}finally{s.wait=false}
   }
   document.addEventListener('keydown',e=>{
-    if(active&&e.key==='Escape'||e.ctrlKey&&e.shiftKey&&e.code==='Period'&&!panel.hidden){
+    if(active&&e.key==='Escape'||e.ctrlKey&&e.shiftKey&&e.code==='Period'&&!panel.hidden&&!e.isComposing&&!document.querySelector('dialog[open]')){
       e.stopImmediatePropagation();e.preventDefault()
       if(!e.repeat)toggle()
     }

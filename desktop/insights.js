@@ -312,7 +312,7 @@ const insights=(()=>{
         speed:['生成速度',r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s'],
         statIO:['输入 / 输出',fmt(u.input)+' / '+fmt(u.output)],
         statCache:['缓存读取 / 写入',fmt(u.cacheRead)+' / '+fmt(u.cacheWrite)],
-        cost:['预估费用',r?.cost==null?'费用未知':'约 '+money(r.cost)],
+        cost:['预估费用',r?.costReason==='monthly'?'包月订阅':r?.costReason==='usage'?'仅统计用量':r?.cost==null?'费用未知':'约 '+money(r.cost)],
         statRetries:['重试',fmt(r?.retries)]
       }
       const chosen=Object.keys(details).filter(k=>mode==='detail'||(custom&&p[k])||
@@ -476,7 +476,7 @@ const insights=(()=>{
     panel.append(choice,label,option,hint,health,reset);syncPolicy()
     void showHealth()
   }
-  function priceEditor(parent,id,m){
+  function priceEditor(parent,id,m,billing){
     tokenPricing.set(info.prices||{})
     const fields=el('div','price-grid'),label=el('small','')
     let manual=!!m.price,currency=m.price?.currency||'USD'
@@ -489,7 +489,7 @@ const insights=(()=>{
     })
     function sync(){
       const key=id.value.trim(),rule=tokenPricing.lookup(key),gap=info.priceGaps?.[key.toLowerCase()]
-      const price=manual?m.price:tokenPricing.automatic(key)
+      const price=manual?m.price:tokenPricing.quote(key,{},undefined,billing).price
       const period=price?.period?' · 当前为'+price.period+'价，按请求时间自动切换峰谷价':''
       const thresholds=[price?.limit,price?.upperLimit].filter(Boolean).map(n=>fmt(n)).join('、')
       const tiers=thresholds?' · 超过 '+thresholds+' 输入 Token '+(price.high?'自动切换单价':'单价未知'):''
@@ -498,6 +498,10 @@ const insights=(()=>{
       label.textContent=manual?'手动价格':price?[price.maker+' 文本参考单价'+period+tiers,tokenPricing.sourceLabel(price.source),
         price.referenceId?'按 '+price.referenceId+' 估算':'',price.maker==='Anthropic'?'5 分钟缓存写入':'',price.note,price.source].filter(Boolean).join(' · '):
         ['当前费用未知',reason,rule?.source||gap?.source,gap?.reference?'已对照 models.dev':''].filter(Boolean).join(' · ')
+      if(!manual&&billing){
+        const desc={free:'免费或本地',monthly:'包月订阅',usage:'仅统计用量',custom:'提供商自定义单价',multiply:'官方价格 × '+billing.multiplier}
+        label.textContent='沿用提供商 · '+desc[billing.mode]+(!price&&billing.mode==='multiply'?' · 当前费用未知':'')
+      }
       inputs.forEach((n,i)=>n.value=price?.[keys[i]]??'')
       units.setValue(currency=price?.currency||'USD')
     }
@@ -601,8 +605,11 @@ const insights=(()=>{
         if(missing)card.append(el('small','','缺 '+fmt(missing)+' 条'))
         return card
       }
+      const metered=list=>list.filter(r=>!['monthly','usage'].includes(r.costReason))
+      const skipped=list=>list.every(r=>r.costReason==='monthly')?'包月订阅':list.every(r=>r.costReason==='usage')?'仅统计用量':'不按量计费'
+      const billable=metered(rows)
       headline.append(metric('总 Token',tokenCount(rows),fmt),line('成功 / 失败 / 中止 / 未提交',results.join(' / ')),
-        metric('预估费用',aggregate(rows,'cost'),money))
+        billable.length?metric(billable.length===rows.length?'预估费用':'预估按量费用',aggregate(billable,'cost'),money):line('计费方式',skipped(rows)))
       const bars=el('div','usage-bars')
       const dayKey=t=>new Date(t).toLocaleDateString('sv-SE')
       const series=Map.groupBy(rows,r=>dayKey(r.stamp))
@@ -632,6 +639,10 @@ const insights=(()=>{
       grid.append(line('平均首字',fmt(mean('first'))+' ms'),line('平均生成速度',fmt(mean('speed'),1)+' T/s'),
         line('请求总时长',total(requests,'duration',n=>elapsedLabel(n).replace(/^用时 /,''))),line('模型请求次数',fmt(requests.length)))
       report.append(headline,bars)
+      const subscriptions=new Set()
+      for(const r of rows)if(r.subscription)subscriptions.add(r.provider+' · '+r.subscription.amount+' '+r.subscription.currency+' / 月')
+      if(subscriptions.size)report.append(el('small','usage-legend','包月订阅不计入按量费用。'+[...subscriptions].join('，')))
+      if(rows.some(r=>r.costReason==='usage'))report.append(el('small','usage-legend','仅统计用量的请求不计入费用。'))
       if(dots.some(([,n])=>n.value===0||n.value==null||n.missing))report.append(el('small','usage-legend','– 无请求　 0 零用量　 ? 未知　 斜纹为已知小计'))
       report.append(grid)
       bars.scrollLeft=bars.scrollWidth
@@ -640,7 +651,7 @@ const insights=(()=>{
         if(selection&&selection!==id)continue
         const b=button(null,names.get(id),()=>{selection=selection?'':id;paint()})
         b.firstChild.dataset.tip=names.get(id)+' · '+id
-        b.append(el('span','',count(list)+' Token'),el('span','',total(list,'cost',money)))
+        b.append(el('span','',count(list)+' Token'),el('span','',metered(list).length?total(metered(list),'cost',money):skipped(list)))
         table.append(b)
       }
       report.append(table)

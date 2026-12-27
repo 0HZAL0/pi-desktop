@@ -100,6 +100,11 @@ async function probe({id,baseUrl,key},api,model,fetch){
   const output=api==='openai-responses'?result?.output:id==='gemini'?result?.candidates:id==='claude'?result?.content:result?.choices
   if(result?.error||!Array.isArray(output)||!output.length)throw Error('没有收到有效的模型回复')
 }
+function stampRates(item,previous){
+  const rules=p=>JSON.stringify([p?.billing,...(p?.models||[]).filter(m=>m.price).map(m=>[m.id,m.price]).sort(([a],[b])=>a.localeCompare(b))])
+  if(rules(item)!==rules(previous))item.ratesFrom=Date.now()
+  else if(previous?.ratesFrom)item.ratesFrom=previous.ratesFrom
+}
 function createProviders(dir,storage,fetch,catalog){
   const file=path.join(dir,'providers.json')
   function read(){
@@ -179,8 +184,9 @@ function createProviders(dir,storage,fetch,catalog){
           const models=p.models.map(cleanModel)
           for(const m of models)m.supportedLevels=supportedLevels(m,p.protocol)
           if(new Set(models.map(m=>m.id)).size!==models.length||items.some(i=>i.id!==id&&i.name===p.name.trim()))throw Error('提供商名称或模型 ID 冲突')
-          item={id,name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,manualOrder:p.manualOrder===undefined?models.length>1:p.manualOrder===true,
+          item={id,billing:require('./prices.js').billing(p.billing),name:p.name.trim(),protocol:p.protocol,url:p.url.trim(),baseUrl,autoSuffix,enabled:p.enabled!==false,manualOrder:p.manualOrder===undefined?models.length>1:p.manualOrder===true,
             api:p.api==='responses'?'responses':'chat',models,secret:same?prev.secret:''}
+          stampRates(item,prev)
           if(prev)items[items.indexOf(prev)]=item
           else items.push(item)
           imported++
@@ -236,7 +242,9 @@ function createProviders(dir,storage,fetch,catalog){
       if(all.some(p=>p.name===name&&p.id!==arg.id))throw Error('提供商名称已存在')
       const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,manualOrder:arg.manualOrder===undefined?!!prev?.manualOrder:arg.manualOrder===true,
         url:arg.url.trim(),autoSuffix:arg.autoSuffix??prev?.autoSuffix??true,
+        billing:require('./prices.js').billing(Object.hasOwn(arg,'billing')?arg.billing:prev?.billing),
         api:arg.api==='responses'?'responses':'chat',baseUrl,secret,models}
+      stampRates(item,prev)
       if(prev)write(all.map(p=>p.id===prev.id?item:p))
       else write([...all,item])
       return item.id

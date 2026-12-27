@@ -59,6 +59,7 @@ window.preferencesUI=(()=>{
     if(!next||snapshot&&snapshot.revision>next.revision)return
     const clear=[0,1,2].map(i=>!snapshot||profile(i).restore)
     snapshot=next
+    syncKeyHints()
     if(clear.some((was,i)=>was&&!profile(i).restore))void personal.syncModes().catch(fail)
     if(!chat)return
     appearance()
@@ -481,37 +482,105 @@ window.preferencesUI=(()=>{
     const bar=el('footer','');bar.append(button(null,'取消',()=>d.close()),apply);d.append(bar)
     render();d.showModal()
   }
-  const shortcuts={new:['新对话','Ctrl+N'],search:['搜索会话','Ctrl+K'],hide:['切换侧栏','Ctrl+B'],settings:['设置','Ctrl+,'],directory:['对话目录','Ctrl+F'],workspace:['右侧工作面板','Ctrl+Shift+B'],summary:['会话摘要','Ctrl+Shift+J'],editor:['大编辑器','Ctrl+Shift+E']}
-  const chord=e=>[e.ctrlKey&&'Ctrl',e.altKey&&'Alt',e.shiftKey&&'Shift',e.key.length===1?e.key.toUpperCase():e.key].filter(Boolean).join('+')
+  const shortcuts={new:['新对话','Ctrl+N'],search:['搜索会话','Ctrl+K'],hide:['切换侧栏','Ctrl+B'],settings:['设置','Ctrl+,'],directory:['对话目录','Ctrl+F'],workspace:['右侧工作面板','Ctrl+Shift+B'],summary:['会话摘要','Ctrl+Shift+J'],editor:['大编辑器','Ctrl+Shift+E'],
+    model:['切换模型',''],attachments:['添加附件',''],templates:['模板库',''],memory:['记忆与知识库',''],usage:['使用统计',''],
+    context:['上下文详情',''],side:['侧边聊天',''],focus:['聚焦输入框',''],
+    fileFind:['查找文件内容','Ctrl+F','单文件编辑器'],fileSave:['保存到项目','Ctrl+S','单文件编辑器'],fileFormat:['格式化 JSON','','单文件编辑器']}
+  function chord(e){
+    if(e.code==='Period'&&e.shiftKey)return [e.ctrlKey&&'Ctrl',e.altKey&&'Alt','Shift','.'].filter(Boolean).join('+')
+    const digit=e.code?.match(/^Digit([0-9])$/)?.[1]
+    return [e.ctrlKey&&'Ctrl',e.altKey&&'Alt',e.shiftKey&&'Shift',digit||(e.key.length===1?e.key.toUpperCase():e.key)].filter(Boolean).join('+')
+  }
+  const binding=(id,map)=>(map[id]??shortcuts[id][1]).replace(/Shift\+([!@#$%^&*()])$/,(_,s)=>'Shift+'+'1234567890'['!@#$%^&*()'.indexOf(s)])
+  function syncKeyHints(){
+    for(const [name,key,title] of [['hide','hide','收起侧栏'],['show','hide','展开侧栏'],['new-collapsed','new','新对话'],['search-collapsed','search','搜索会话']]){
+      const b=by(name)
+      if(!b)continue
+      const active=binding(key,common().shortcuts)
+      b.ariaLabel=title
+      b.dataset.tip=title+(active?' '+active:'')
+      if(active)b.setAttribute('aria-keyshortcuts',active.replace('Ctrl','Control'))
+      else b.removeAttribute('aria-keyshortcuts')
+    }
+  }
+  const keyScope=id=>shortcuts[id][2]||(id==='directory'?'主会话':'全部模式')
+  function occupied(key,except,map=common().shortcuts){
+    if(!key)return ''
+    if(key==='Ctrl+Shift+.'||key==='Ctrl+Shift+>')return '询问 Pi（浏览器面板）'
+    if(['Ctrl+L','Ctrl+W','Ctrl+T','Ctrl+Shift+T','Ctrl+P','Ctrl+=','Ctrl+-'].includes(key))return '浏览器操作（网页标签页）'
+    const other=Object.keys(shortcuts).find(id=>id!==except&&binding(id,map)===key&&
+      !(id==='directory'&&shortcuts[except]?.[2]||except==='directory'&&shortcuts[id][2]))
+    return other?shortcuts[other][0]+'（'+keyScope(other)+'）':''
+  }
   function keySettings(p){
-    const search=el('input','pref-filter')
-    search.placeholder='搜索快捷键';view.append(search)
+    const search=el('input','pref-filter'),notice=el('small','work-muted')
+    notice.setAttribute('role','status')
+    search.placeholder='搜索快捷键';view.append(search,notice)
     search.oninput=()=>{for(const n of view.querySelectorAll('.item'))n.hidden=!n.textContent.toLowerCase().includes(search.value.toLowerCase())}
+    const templates=slashMenu.templates()
+    const templateScope=t=>t.scope==null?'全部模式':modes[t.scope]?.[0]||'当前模式'
+    function conflict(key,except){
+      const other=occupied(key,except,p.shortcuts)
+      if(other)return other
+      const t=slashMenu.templates().find(t=>t.shortcut&&'Ctrl+Shift+'+t.shortcut===key)
+      return t?'模板 /'+t.id+'（'+templateScope(t)+'）':''
+    }
     for(const [k,[name,initial]] of Object.entries(shortcuts)){
-      const b=button('keyboard',(p.shortcuts[k]??initial)||'未绑定',()=>{b.lastChild.textContent='请按组合键'})
+      const current=binding(k,p.shortcuts)||'未绑定'
+      const overlap=conflict(current,k)
+      if(overlap)notice.textContent=name+' 与 '+overlap+' 冲突，请调整绑定'
+      const b=button('keyboard',current,()=>{b.lastChild.textContent='请按组合键';notice.textContent='按退格键清除，Esc 取消'})
+      b.dataset.binding=k
+      b.onblur=()=>{b.lastChild.textContent=current}
       const assign=key=>{
-        const other=Object.keys(shortcuts).find(id=>id!==k&&key&&(p.shortcuts[id]??shortcuts[id][1])===key)
-        if(other){b.lastChild.textContent='已用于'+shortcuts[other][0];return}
+        const other=conflict(key,k)
+        b.lastChild.textContent=current
+        if(other){notice.textContent='已用于'+other;return}
         set('shortcuts',{...p.shortcuts,[k]:key})
       }
       b.onkeydown=e=>{
-        if(e.key==='Tab'||e.key==='Escape')return
+        if(e.key==='Tab'||e.isComposing)return
         e.preventDefault();e.stopPropagation()
+        if(e.key==='Escape'){b.lastChild.textContent=current;notice.textContent='';return}
         if(e.key==='Delete'||e.key==='Backspace')return assign('')
-        if(!['Control','Alt','Shift','Meta','Enter'].includes(e.key)&&(e.ctrlKey||e.altKey))assign(chord(e))
+        if(['Control','Alt','Shift','Meta'].includes(e.key))return
+        if(e.key==='Enter'){notice.textContent='Enter 组合键由各模式的输入与发送管理';return}
+        if(e.metaKey||!e.ctrlKey&&!e.altKey){notice.textContent='请同时按下 Ctrl 或 Alt';return}
+        const key=chord(e)
+        if(['Ctrl+C','Ctrl+V','Ctrl+X','Ctrl+A','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z'].includes(key)){notice.textContent='已用于文本编辑（全部输入框）';return}
+        assign(key)
       }
-      item('keyboard',name,'',b).append(iconButton('x','清除绑定',()=>assign('')),iconButton('rotate-ccw','恢复默认',()=>assign(initial)))
+      item('keyboard',name,keyScope(k),b).append(iconButton('x','清除绑定',()=>assign('')),iconButton('rotate-ccw','恢复默认',()=>assign(initial)))
     }
-    view.append(button('rotate-ccw','恢复全部快捷键',()=>set('shortcuts',{})))
+    view.append(button('rotate-ccw','恢复全部应用快捷键',()=>set('shortcuts',{})))
+    for(const t of templates){
+      const select=formSelect('模板 /'+t.id,[['','未绑定'],...Array.from({length:9},(_,i)=>[String(i+1),'Ctrl+Shift+'+(i+1)])],t.shortcut||'')
+      select.onchange=()=>{
+        try{slashMenu.bindKey(t,select.value);notice.textContent='已保存'}
+        catch(e){select.value=t.shortcut||'';notice.textContent=e.message}
+      }
+      item('scroll-text','模板 /'+t.id,templateScope(t),select)
+    }
   }
   function key(e){
-    if(e.defaultPrevented||e.isComposing||!ready)return
-    const id=Object.keys(shortcuts).find(k=>(common().shortcuts[k]??shortcuts[k][1])===chord(e))
+    if(e.defaultPrevented||e.isComposing||e.metaKey||!ready)return
+    const target=e.target?.closest?.('.single-editor')
+    const combo=chord(e),map=common().shortcuts
+    const id=Object.keys(shortcuts).find(k=>binding(k,map)===combo&&(!shortcuts[k][2]||target)&&!(k==='directory'&&target))
     if(!id)return
     e.preventDefault()
+    if(e.repeat)return
+    if(shortcuts[id][2])return target?.editorAction?.(id)
     if(id==='directory')return navigation.directory()
     if(id==='settings')return settings()
     if(id==='editor')return editor()
+    if(id==='focus')return input.focus()
+    if(id==='side')return piWorkspace.side('')
+    if(id==='context')return piWorkspace.context()
+    if(id==='usage')return insights.dashboard()
+    if(id==='templates')return slashMenu.library()
+    if(id==='memory')return studio.open('memory')
+    if(id==='attachments')return !by('add').hidden&&by('add').click()
     by(({workspace:'web-toggle',summary:'summary-toggle'})[id]||id)?.click()
   }
   function editor(){
@@ -571,5 +640,5 @@ window.preferencesUI=(()=>{
     }
     return (action==='browser')!==e.ctrlKey?open():call('link',url)
   }
-  return {open,close,load,common,active,restoreFor:i=>profile(i).restore,feature,visible,chatModels,key,link,editor,save,labels,titles}
+  return {open,close,load,common,occupied,active,restoreFor:i=>profile(i).restore,feature,visible,chatModels,key,link,editor,save,labels,titles}
 })()
