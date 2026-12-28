@@ -315,7 +315,8 @@ const navigation=(()=>{
       const owner=chat.id
       const hit=node=>(node.nodeType===1?node:node.parentElement)?.closest('[data-message-key]')
       const source=hit(selection.anchorNode)
-      markSelection.hidden=!source||source!==hit(selection.focusNode)
+      const single=source&&source===hit(selection.focusNode)
+      markSelection.hidden=!single
       markSelection.onclick=()=>{
         cite.hidden=true
         if(owner===chat.id&&source?.isConnected)favoritesUI.save(owner,source.dataset.favoriteVersion||source.dataset.messageKey,text,true)
@@ -324,8 +325,9 @@ const navigation=(()=>{
       cite.style.top=Math.max(8,r.top-42)+'px';cite.hidden=false
       template.onclick=()=>{cite.hidden=true;slashMenu.library(chat.mode,text)}
       quote.onclick=()=>{
-        input.setRangeText(text.split('\n').map(t=>'> '+t).join('\n')+'\n\n',input.selectionStart,input.selectionEnd,'end')
-        cite.hidden=true;input.focus();update();personal.keep()
+        if(owner!==chat.id||!source?.isConnected||!single)return note('请在同一条消息内选取文字')
+        cite.hidden=true;attachmentUI.quoteMessage(chat,source.dataset.favoriteVersion||source.dataset.messageKey,text,source.classList.contains('question')?'user':'assistant')
+        input.focus()
       }
     })
     document.addEventListener('pointerdown',e=>{if(!cite.contains(e.target))cite.hidden=true})

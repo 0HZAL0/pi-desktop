@@ -2111,7 +2111,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       return rows.slice(Math.max(0,at-2),at+3).map(m=>{
         const full=typeof m.content==='string'?m.content:(m.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
         const body=m.role==='user'?require('./ux-rules.js').split(full,m.attachmentLayout).question:full
-        return {role:m.role,time:m.timestamp,body:body.slice(0,32000),truncated:body.length>32000,selected:m===rows[at]}
+        return {key:identity.key(m),role:m.role,time:m.timestamp,body:body.slice(0,32000),truncated:body.length>32000,selected:m===rows[at]}
       })
     },
     chatInventory:()=>library.chats.map(({id,mode,title,assistantId,folder})=>({id,mode:mode||0,title,assistantId,folder})).concat(library.trash.flatMap(t=>t.chats.map(c=>({id:c.id,mode:c.mode||0,deleted:true})))),

@@ -27,27 +27,32 @@ function read(cmd){
 async function poll(v){
   if(!config||version!==v)return
   try{
-    const tabs=(await chrome.tabs.query({})).filter(t=>!t.incognito&&/^https?:/.test(t.url)).map(({id,title,url})=>({id,title,url,granted:grants.get(id)===url}))
+    const tabs=(await chrome.tabs.query({})).filter(t=>!t.incognito&&/^https?:/.test(t.url)).map(({id,title,url})=>({id,title,url,granted:grants.get(id)?.url===url,grantId:grants.get(id)?.grantId}))
+    if(version!==v)return
     const r=await fetch('http://127.0.0.1:'+config.port+'/pi',{method:'POST',headers:{'X-Pi-Pair':config.token},body:JSON.stringify({tabs,reply})})
-    if(!r.ok||version!==v)return
+    if(version!==v)return
+    if(!r.ok)throw Error()
     const cmd=await r.json()
+    if(version!==v)return
     reply=null
     if(cmd.id){
       const id=Number(cmd.tab)
       try{
-        if(!grants.has(id)||grants.get(id)!==cmd.url||v!==version)throw Error()
+        if(!grants.has(id)||grants.get(id).url!==cmd.url||grants.get(id).grantId!==cmd.grantId||v!==version)throw Error()
         const [result]=await chrome.scripting.executeScript({target:{tabId:id},func:read,args:[cmd]})
+        if(version!==v)return
+        if(grants.get(id)?.grantId!==cmd.grantId)throw Error()
         reply={id:cmd.id,data:result.result,error:!result.result}
-      }catch{reply={id:cmd.id,error:true}}
+      }catch{if(version!==v)return;reply={id:cmd.id,error:true}}
     }
     setTimeout(()=>poll(v),800)
-  }catch{config=null;grants.clear()}
+  }catch{if(version===v){config=null;reply=null;grants.clear()}}
 }
 chrome.tabs.onUpdated.addListener((id,changes)=>{if(changes.url||changes.status==='loading')grants.delete(id)})
 chrome.tabs.onRemoved.addListener(id=>grants.delete(id))
 chrome.runtime.onMessage.addListener((m,_,send)=>{
   if(m.op==='stop'){version++;config=null;grants.clear();reply=null;send('已断开')}
-  if(m.op==='allow'){if(!config)return send('请重新配对');grants.set(m.id,m.url);send('请在 Pi 中确认此标签')}
+  if(m.op==='allow'){if(!config)return send('请重新配对');grants.set(m.id,{url:m.url,grantId:crypto.randomUUID()});send('请在 Pi 中确认此标签')}
   if(m.op==='pair'){
     const [port,token]=m.key.trim().split(/\s+/)
     if(!/^\d{1,5}$/.test(port)||!/^[a-f0-9-]{36}$/.test(token))return send('配对码不正确')

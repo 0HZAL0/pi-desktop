@@ -182,7 +182,7 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
     if(key==='外部'){
       const g=group('Chrome 与 Edge · 仅授权标签')
       const bridge=(cmd,x)=>call('bridge',{cmd,...x})
-      add(g,'p','在浏览器中加载 Pi 标签授权助手，输入配对码。授权当前标签后可一次性引用。链接省略查询参数和片段。引用不会授予操作权限。')
+      add(g,'p','请在 Chrome 或 Edge 的扩展管理页加载已导出的 Pi 标签授权助手 1.1 版，旧版需重新加载。输入配对码。授权当前标签后可一次性引用。链接省略查询参数和片段。引用不会授予操作权限。')
       button(g,'导出扩展目录',()=>call('companion'))
       button(g,'生成配对码',async()=>add(g,'pre',await bridge('pair')))
       button(g,'刷新列表',()=>open(key))
@@ -194,14 +194,14 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
           for(const [kind,label] of Object.entries({selection:'引用选区',body:'引用正文',link:'引用链接'})){
             button(row,label,async()=>{
               if(chat.id!==owner||!ready||submitting)throw Error('请返回原会话')
-              const data=await bridge('quote',{kind,tab:x.id,url:x.url})
+              const data=await bridge('quote',{kind,tab:x.id,grantId:x.grantId,url:x.url})
               if(chat.id!==owner||!ready||submitting)throw Error('原会话已变化，取消引用')
               attach(label+' · '+x.title,{...data,source:'外部浏览器一次性引用'},t?.id)
             })
           }
         }
-        if(x.granted)button(row,x.allowed?(x.readOnly?'撤销只读':'撤销授权'):'允许只读',async()=>{await bridge(x.allowed?'revoke':'grant',{tab:x.id,url:x.url,readOnly:true});await open(key)})
-        if(x.granted&&!x.allowed&&chat.mode!==1)button(row,'允许当前聊天操作',async()=>{await bridge('grant',{tab:x.id,url:x.url});await open(key)})
+        if(x.granted)button(row,x.allowed?(x.readOnly?'撤销只读':'撤销授权'):'允许只读',async()=>{await bridge(x.allowed?'revoke':'grant',{tab:x.id,grantId:x.grantId,url:x.url,readOnly:true});await open(key)})
+        if(x.granted&&!x.allowed&&chat.mode!==1)button(row,'允许当前聊天操作',async()=>{await bridge('grant',{tab:x.id,grantId:x.grantId,url:x.url});await open(key)})
         if(x.allowed&&chat.mode!==1)button(row,'引用到聊天',()=>attach('@'+x.title,{externalTab:x.id,origin:new URL(x.url).origin},t.id))
       }
     }

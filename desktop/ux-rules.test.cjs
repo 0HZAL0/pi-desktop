@@ -187,3 +187,25 @@ test('回复重生成、图片移除和替换只在新分支生效',()=>{
   assert.deepEqual(branch(rows,{action:'retry',timestamp:2,role:'assistant'}).replay,{message:'问题\n\n附件 a.txt\n全文',images:[image]})
   assert.throws(()=>branch(rows,{...op,images:[{...image,mimeType:'text/html'}]}))
 })
+
+test('引用来源只保留在校验过的本地附件记录，正文不包含会话标识、标题或版本',()=>{
+  const record=require('./attachment-record.cjs')
+  const source={id:require('node:crypto').randomUUID(),mode:1,title:'不应发送的标题'}
+  const key='assistant:123:abc|v:2-234'
+  const selected={name:'引用消息.txt',body:'原文',quote:{source,key},offset:0,private:true,file:{}}
+  const {message,attachmentLayout}=compose('核对',[selected])
+  for(const value of [source.title,source.id,key])assert.ok(!message.includes(value))
+  assert.deepEqual(attachmentLayout.reuse,[false])
+  const parent={type:'custom',id:'p',customType:record.type,data:record.prepare(message,[],attachmentLayout)}
+  const entry={parentId:'p',message:{role:'user',content:message}}
+  const saved=record.read(entry,JSON.parse(JSON.stringify(parent)))
+  const item=split(message,saved).items[0]
+  assert.deepEqual(item.quoteRef,{id:source.id,mode:1,key})
+  assert.equal(item.body,'原文')
+  assert.deepEqual(compose('后续',[item]).attachmentLayout.files[0].quoteRef,item.quoteRef)
+  parent.data.map.files[0].quoteRef.mode=0
+  assert.equal(record.read(entry,parent),undefined)
+  assert.equal(split(message,attachmentLayout).items[0].quoteRef.mode,0)
+  parent.data.map.files[0].quoteRef.key='invalid'
+  assert.equal(split(message,attachmentLayout).items[0].quoteRef,undefined)
+})

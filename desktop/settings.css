@@ -199,3 +199,12 @@ body[data-code-theme=dark] :is(.work-log,.diff-code){color-scheme:dark;backgroun
 body[data-code-theme=light] :is(.work-log,.diff-code){color-scheme:light;background:#faf9f6;color:#2c2c2b}
 .attachment-options button[hidden]{display:none}
 .attachment-options :is(#attachment-system,#attachment-browse){padding-inline-start:30px}
+
+.draft-quotes{max-height:min(26vh,210px);overflow:auto;padding:4px 10px;font-size:13px;color:var(--soft)}
+.draft-quotes summary{cursor:pointer;padding:5px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.draft-quote{border-top:1px solid var(--line);color:var(--ink)}
+.draft-quotes button,.finder-content button{font-size:13px;padding:5px 8px;gap:6px;color:var(--accent)}
+.draft-quote pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.draft-quote-actions{display:flex;gap:4px;flex-wrap:wrap}
+.draft-quote-actions button{display:inline-flex;align-items:center}
+.draft-quotes summary:focus-visible{outline-offset:-2px}

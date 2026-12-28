@@ -32,7 +32,14 @@ const sentAttachments=(()=>{
     head.dataset.tip=t.pathOnly?'仅发送路径 · '+t.path:
       [t.path?'查看引用内容':'查看发送原文',t.path||t.name,t.size!=null&&attachmentUI.size(t.size),lines+' 行'].filter(Boolean).join(' · ')
     d.append(head,el('pre','',t.pathOnly?t.path:t.body))
+    if(t.quoteRef){
+      const ref=t.quoteRef
+      d.append(button('arrow-up-right','查看引用来源',()=>{
+        favoritesUI.follow({id:ref.id,mode:ref.mode,title:'引用来源'},ref.key,{text:t.body},chat.id).catch(fail)
+      }))
+    }
     head.onclick=e=>{
+      if(t.quoteRef)return
       if(!key||!window.piWorkspace||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
       e.preventDefault()
       window.piWorkspace.sentPreview(key,t.name,null,t.pathOnly?t.path:t.body)

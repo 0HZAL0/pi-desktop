@@ -18,6 +18,16 @@ function sanitizeReply(data,op){
 function bridge(win,policy){
   let server,owner,token,origin,last=0,port,listed=[]
   const pending=new Map(),approved=new Map(),readOnly=new Set(),grants=new Map()
+  function connected(){
+    if(last&&Date.now()-last<6000)return true
+    if(last){
+      last=0
+      listed=[];approved.clear();grants.clear();readOnly.clear()
+      for(const item of pending.values())item.reject(Error('扩展连接已过期，请重新授权'))
+      pending.clear()
+    }
+    return false
+  }
   function stop(){
     for(const x of pending.values())x.reject(Error('连接已撤销'))
     pending.clear();approved.clear();readOnly.clear();grants.clear();listed=[]
@@ -38,8 +48,14 @@ function bridge(win,policy){
         try{
           if(origin!==source||token!==req.headers['x-pi-pair'])throw Error()
           const {tabs,reply}=JSON.parse(raw)
-          listed=tabs.slice(0,200).filter(x=>/^https?:/.test(x.url)).map(x=>({id:String(x.id),url:address(x.url),title:clean(x.title).slice(0,100),granted:x.granted===true}))
-          for(const [id,url] of approved)if(!listed.some(x=>x.id===id&&x.url===url&&x.granted))approved.delete(id)
+          connected()
+          listed=tabs.slice(0,200).filter(x=>/^https?:/.test(x.url)).map(x=>({id:String(x.id),url:address(x.url),title:clean(x.title).slice(0,100),grantId:x.grantId,granted:x.granted===true&&typeof x.grantId==='string'&&elementRef.test(x.grantId)}))
+          for(const [id,url] of approved)if(!listed.some(x=>x.id===id&&x.url===url&&x.granted&&x.grantId===grants.get(id)?.external)){
+            approved.delete(id);grants.delete(id);readOnly.delete(id)
+          }
+          for(const [key,item] of pending)if(!listed.some(x=>x.id===item.cmd.tab&&x.granted&&x.grantId===item.cmd.grantId&&x.url===item.cmd.url)){
+            pending.delete(key);item.reject(Error('标签授权已变化'))
+          }
           last=Date.now()
           if(reply&&pending.has(reply.id)){
             const x=pending.get(reply.id);pending.delete(reply.id)
@@ -57,8 +73,8 @@ function bridge(win,policy){
     return port+' '+token
   }
   async function quote(id,a,valid){
-    const {tab,url,kind}=a
-    const live=()=>id===owner&&!!id&&valid()&&Date.now()-last<6000&&listed.some(x=>x.id===tab&&x.url===url&&x.granted)
+    const {tab,url,kind,grantId}=a
+    const live=()=>id===owner&&!!id&&valid()&&connected()&&listed.some(x=>x.id===tab&&x.url===url&&x.granted&&x.grantId===grantId)
     if(!live()||!['selection','body','link'].includes(kind))throw Error('请刷新并重新授权外部标签')
     const t={owner,persistent:true,profile:'external',id:'external-'+tab,view:{webContents:win.webContents}}
     await policy.ask(t,'external',url)
@@ -69,7 +85,7 @@ function bridge(win,policy){
     await policy.ask(t,'read',url)
     if(!live())throw Error('标签授权已变化')
     const {untrusted}=await new Promise((resolve,reject)=>{
-      const key=randomUUID(),cmd={id:key,tab,url,op:kind}
+      const key=randomUUID(),cmd={id:key,tab,url,op:kind,grantId}
       const timer=setTimeout(()=>{pending.delete(key);reject(Error('引用超时，请更新扩展后重试'))},8000)
       pending.set(key,{cmd,valid:live,once:true,resolve:x=>{clearTimeout(timer);resolve(x)},reject:e=>{clearTimeout(timer);reject(e)}})
     })
@@ -79,10 +95,10 @@ function bridge(win,policy){
   function ui(id,a){
     if(a.cmd==='pair')return begin(id)
     if(a.cmd==='stop'){stop();return}
-    if(!id||owner!==id)return []
+    if(!id||owner!==id||!connected())return []
     const x=listed.find(x=>x.id===a.tab)
-    if(a.cmd==='grant'&&x?.granted&&x.url===a.url&&!approved.has(x.id)){
-      approved.set(x.id,x.url);grants.set(x.id,randomUUID())
+    if(a.cmd==='grant'&&x?.granted&&x.grantId===a.grantId&&x.url===a.url&&!approved.has(x.id)){
+      approved.set(x.id,x.url);grants.set(x.id,{external:x.grantId})
       if(a.readOnly)readOnly.add(x.id)
       else readOnly.delete(x.id)
     }
@@ -95,10 +111,10 @@ function bridge(win,policy){
     return listed.map(x=>({...x,readOnly:readOnly.has(x.id),allowed:approved.get(x.id)===x.url}))
   }
   async function run(a,ctx){
-    if(ctx.owner!==owner||!server||Date.now()-last>6000)throw Error('请先在外部浏览器中心连接并授权')
+    if(ctx.owner!==owner||!server||!connected())throw Error('请先在外部浏览器中心连接并授权')
     if(a.action==='external_tabs')return {tabs:listed.filter(x=>approved.get(x.id)===x.url&&(!ctx.siteOrigin||safe(x.url)===ctx.siteOrigin)).map(x=>({tab:x.id,title:x.title,origin:safe(x.url)}))}
     const url=approved.get(a.tab),grant=grants.get(a.tab)
-    const valid=()=>ctx.valid()&&owner===ctx.owner&&approved.get(a.tab)===url&&grants.get(a.tab)===grant
+    const valid=()=>ctx.valid()&&connected()&&owner===ctx.owner&&approved.get(a.tab)===url&&grants.get(a.tab)===grant
     if(!url)throw Error('此标签未授权')
     if((readOnly.has(a.tab)||ctx.mode===1)&&a.action!=='external_read')throw Error('此标签仅允许读取正文')
     checkSiteOrigin(ctx.siteOrigin,url)
@@ -118,12 +134,12 @@ function bridge(win,policy){
     }
     const id=randomUUID()
     return new Promise((resolve,reject)=>{
-      const cmd={id,tab:a.tab,url,op:write?a.text:'read',ref:a.ref,value:a.value}
+      const cmd={id,tab:a.tab,url,grantId:grant.external,op:write?a.text:'read',ref:a.ref,value:a.value}
       const timer=setTimeout(()=>{pending.delete(id);reject(Error('外部操作结果不明，请勿重发'))},8000)
       pending.set(id,{cmd,valid,resolve:x=>{clearTimeout(timer);resolve(x)},reject:e=>{clearTimeout(timer);reject(e)}})
     })
   }
   win.once('closed',stop)
-  return {ui,run,quote,stop,canRead:id=>id===owner&&[...readOnly].some(tab=>approved.has(tab)),forget:id=>{if(id===owner)stop()}}
+  return {ui,run,quote,stop,canRead:id=>id===owner&&connected()&&[...readOnly].some(tab=>approved.has(tab)),forget:id=>{if(id===owner)stop()}}
 }
 module.exports={bridge,sanitizeReply}

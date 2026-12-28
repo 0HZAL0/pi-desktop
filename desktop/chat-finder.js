@@ -11,11 +11,11 @@ const chatFinder=(()=>{
     node.append(text.slice(start))
     return node
   }
-  function open(){
-    const previous=restore
+  function open(pick=false){
+    const previous=pick?null:restore
     restore=null
     const q=by('filter'),list=by('list'),tools=by('finder-tools'),reader=by('finder-reader')
-    const mode=formSelect('搜索模式',[['-1','全部模式'],...modes.map((t,i)=>[String(i),t[0]])],String(previous?.args.mode??chat.mode))
+    const mode=formSelect('搜索模式',[['-1','全部模式'],...modes.map((t,i)=>[String(i),t[0]])],String(pick?-1:previous?.args.mode??chat.mode))
     const role=formSelect('发送者',[['','所有发送者'],['user','我'],['assistant','助手']],previous?.args.role||'')
     const owner=formSelect('助手或项目',[['','全部助手和项目'],...previous?.owners||[]],previous?.args.owner||'')
     const tag=formSelect('标签',[['','全部标签'],...(previous?.tags||[]).map(v=>[v,v])],previous?.args.tag||'')
@@ -42,14 +42,14 @@ const chatFinder=(()=>{
       d.setDate(d.getDate()+offset)
       return d.getTime()
     }
-    state={reader,previous,owner,tag,extra,start,end,owners:previous?.owners||[],request:query=>({
+    state={reader,previous,pick,origin:chat.id,owner,tag,extra,start,end,owners:previous?.owners||[],request:query=>({
       query,mode:Number(mode.value),owner:owner.value,tag:tag.value,role:role.value,start:date(start),end:date(end,1),archive:archive.checked
     })}
     for(const field of [mode,owner,tag,role,start,end,archive])field.onchange=()=>{
       if(field===mode||field===archive){owner.value='';tag.value=''}
       q.oninput()
     }
-    dialog('搜索会话',results,'搜索标题、正文、助手、项目或路径')
+    dialog(pick?'引用消息':'搜索会话',results,'搜索标题、正文、助手、项目或路径')
     q.maxLength=500
     modal.addEventListener('close',()=>{
       if(!modal.open){
@@ -150,11 +150,38 @@ const chatFinder=(()=>{
         try{
           const context=await call('findChats',{...args,context:c.id,key:hit?.key||c.first})
           if(seq!==token||!modal.open||view!==state)return
+          const snapshot=view.pick&&context.length?await call('referenceContext',{id:c.id,key:context.find(t=>t.matched)?.key||context[0].key}):[]
+          if(seq!==token||!modal.open||view!==state)return
           if(!context.length)body.append(el('p','','没有可预览的正文'))
           for(const item of context){
             const block=el('div',item.matched?'finder-match':'')
             block.append(el('small','',(item.role==='user'?'我':'助手')+(item.at?' · '+new Date(item.at).toLocaleString():'')),
               highlight(el('p',''),item.text,query))
+            const target=snapshot.find(t=>t.key===item.key)
+            if(view.pick&&target?.body){
+              const paragraph=block.querySelector('p')
+              paragraph.replaceChildren()
+              highlight(paragraph,target.body,query)
+              if(target.truncated)block.append(el('small','','正文较长，仅预览前 32,000 字符。请选择片段引用。'))
+              const use=button('quote','引用这条消息',async()=>{
+                use.disabled=true
+                try{
+                  if(seq!==token||!modal.open||view!==state||view.origin!==chat.id)return
+                  const selection=getSelection()
+                  const part=selection&&paragraph.contains(selection.anchorNode)&&paragraph.contains(selection.focusNode)?selection.toString():''
+                  if(target.truncated&&!part.trim()){
+                    use.textContent='请先选取片段'
+                    return
+                  }
+                  const key=favoritesUI.version(item.key,target.body)
+                  const added=await attachmentUI.quoteMessage(c,key,part.trim()?part:target.body,target.role)
+                  if(use.isConnected)use.textContent=added?.length?'已加入草稿':'未添加或已引用'
+                }catch(e){use.textContent=providerError(e)}
+                finally{use.disabled=false}
+              })
+              use.onmousedown=e=>e.preventDefault()
+              block.append(use)
+            }
             body.append(block)
           }
           const target=body.querySelector('.finder-match mark')||body.querySelector('.finder-match')
@@ -164,9 +191,14 @@ const chatFinder=(()=>{
       for(const c of rows){
         const row=el('div','row')
         const b=button(modes[c.mode][1],'',()=>show(c,c===selected?index:0))
-        b.ondblclick=()=>go(c)
-        b.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go(c)}}
-        b.openResult=()=>go(c)
+        const activate=async()=>{
+          if(!view.pick)return go(c)
+          if(selected!==c)await show(c)
+          if(state===view&&selected===c)reader.querySelector('.finder-match button')?.focus()
+        }
+        b.ondblclick=activate
+        b.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();void activate()}}
+        b.openResult=activate
         const title=highlight(el('span',''),c.title,query)
         const detail=[modes[c.mode][0],c.label,c.folder,...(c.tags||[]).map(t=>'#'+t),c.archived?'已归档':''].filter(Boolean).join(' · ')
         title.append(highlight(el('em',''),detail,query))

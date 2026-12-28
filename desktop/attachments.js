@@ -72,7 +72,8 @@ function createAttachments(){
   const meta=f=>f.originalTarget?'PDF 原文件 · '+f.rows.length+' 页':f.pathOnly?'仅发送路径':f.image?f.width+' × '+f.height:f.media?'本地预览':f.unit?f.chosen.size+'/'+f.rows.length+' '+f.unit:fmt(f.body.length)+' 字 · '+fmt(f.lines)+' 行'
   const glyph=f=>f.error?'circle-alert':f.pending?'loader-circle':f.pathOnly?'file':f.media?'play':({xlsx:'table-2',csv:'table-2',tsv:'table-2',pdf:'file-text',pptx:'presentation',docx:'file-text',epub:'book-open',zip:'file-archive',txt:'file-text',md:'file-text'})[ext(f.name)]||'file-code'
   function fileLabel(node,f){
-    node.append(icon(glyph(f)),el('span','att-label',f.name))
+    const index=f.quote?files.filter(t=>t.quote).indexOf(f):-1
+    node.append(icon(index<0?glyph(f):'quote'),el('span','att-label',index<0?f.name:'引用 '+(index+1)))
   }
   const editor=createReferenceEditor(requestRemoval,f=>previews.get(f)?.dirty())
   const rail=el('div','att-rail')
@@ -96,10 +97,57 @@ function createAttachments(){
     rail.scrollLeft+=e.deltaY*(e.deltaMode===1?20:e.deltaMode===2?rail.clientWidth:1)
   },{passive:false})
   const pictureCard=f=>f.image||f.pending&&kind(f.name)==='image'
+  const quoteBar=el('details','draft-quotes')
+  quoteBar.id='draft-quotes'
+  by('attachments').before(quoteBar)
+  function quoteMessage(c,key,text,role){
+    if(opening||submitting||!ready)return note('请等待会话就绪')
+    if(!text?.trim())return note('没有可引用的文字')
+    if(files.some(f=>f.quote?.text===text))return note('这段文字已引用')
+    const quote={source:{id:c.id,mode:c.mode,title:c.title||'当前会话'},key,text,role}
+    return add([source('引用消息.txt',text)],{private:true,quote})
+  }
+  function renderQuotes(){
+    const refs=files.filter(f=>f.quote)
+    quoteBar.hidden=!refs.length
+    quoteBar.replaceChildren()
+    if(!refs.length)return
+    const total=refs.reduce((n,f)=>n+bytes(f.quote.text),0)
+    quoteBar.append(el('summary','','引用 '+refs.length+' 条 · 约 '+fmt(Math.ceil(total*.4))+' Token'))
+    const owner=chat.id
+    const canEdit=()=>!opening&&!submitting&&chat?.id===owner&&ready
+    for(const [i,f] of refs.entries()){
+      const {source:c,key,text,role}=f.quote
+      const item=el('details','draft-quote')
+      item.attachment=f
+      const name=(i+1)+' · '+c.title+' · '+(role==='user'?'我':'助手')
+      item.append(el('summary','',name+'　'+text.slice(0,70)),el('pre','context-copy',text))
+      const move=delta=>{
+        if(!canEdit())return
+        const from=files.indexOf(f),to=files.indexOf(refs[i+delta])
+        if(from<0||to<0)return
+        const other=files[to]
+        ;[f.offset,other.offset]=[other.offset,f.offset]
+        files[from]=other;files[to]=f;cards()
+      }
+      const line=el('div','draft-quote-actions')
+      if(key)line.append(button('arrow-up-right','查看原文',()=>favoritesUI.follow(c,key,{text},owner).catch(fail)))
+      if(i)line.append(button('arrow-up','上移',()=>move(-1)))
+      if(i+1<refs.length)line.append(button('arrow-down','下移',()=>move(1)))
+      line.append(button('x','移除',()=>{if(canEdit())remove(f)}))
+      item.append(line);quoteBar.append(item)
+    }
+    quoteBar.append(button('trash-2','清空引用',()=>{
+      if(!canEdit())return
+      for(const f of refs){const i=files.indexOf(f);if(i>=0)files.splice(i,1)}
+      cards()
+    }))
+  }
   function cards(added=[]){
     displayScope()
     window.piWorkspace?.syncAttachments()
     for(let i=files.length-1;i>=0;i--)if(files[i].duplicate)files.splice(i,1)
+    renderQuotes()
     const issues=files.filter(t=>!t.pending&&problem(t)).length
     countButton.hidden=files.length<2&&!issues
     countButton.replaceChildren(icon(issues?'circle-alert':'paperclip'),el('span','',String(files.length)))
@@ -216,7 +264,8 @@ function createAttachments(){
         if(kind(f.name)==='image')await picture(f)
         else if(kind(f.name)==='media')f.media=true
         else if(!f.pathOnly){
-          Object.assign(f,await call('attachmentParse',{name:f.sourceCode?'source.txt':f.name,bytes:data}))
+          if(f.quote)f.rows=[['',f.quote.text]]
+          else Object.assign(f,await call('attachmentParse',{name:f.sourceCode?'source.txt':f.name,bytes:data}))
           f.chosen=new Set()
           f.rows.forEach((r,i)=>{
             if(ext(f.name)!=='zip'&&(f.unit!=='种视图'||!i)&&r[1].trim())f.chosen.add(i)
@@ -250,6 +299,7 @@ function createAttachments(){
       const name=options.paths?.get(file)||file.name
       if(files.length>=32){rejected.push(name+' · 每次最多 32 项');continue}
       const f={...fileInfo(file,name),pending:true,restoreSelection:options.restoreSelection,sessionOnly:options.sessionOnly===true,private:options.private,sourceCode:options.sourceCode,editable:options.editable,group:files}
+      if(options.quote)f.quote=options.quote
       if(options.citations)f.citations=options.citations
       if(!f.pathOnly&&attachmentSize(files)+file.size>info.attachmentLimit.bytes){rejected.push(name+' · 超过 '+info.attachmentLimit.mb+' MB');continue}
       if(kind(name)!=='image'){
@@ -536,6 +586,11 @@ function createAttachments(){
   }
   async function preview(f){
     if(!files.includes(f))return
+    if(f.quote){
+      const item=[...quoteBar.children].find(t=>t.attachment===f)
+      if(item){quoteBar.open=item.open=true;item.scrollIntoView({block:'nearest'})}
+      return
+    }
     if(f.pending)await pending.get(f)
     if(!files.includes(f))return
     if(window.piWorkspace?.previewTab&&!document.querySelector('dialog:modal'))
@@ -1475,6 +1530,7 @@ function createAttachments(){
     if(chat.mode===1&&preferencesUI.active().observation!=='off')item('app-window','仅观察一次窗口',()=>screenshot(true),'observe')
     item('clipboard','从剪贴板添加',()=>call('attachmentPaste',chat.id),'clipboard')
     item('history','最近使用',reuse,'recent')
+    item('quote','引用消息',()=>chatFinder.open(true),'quote')
     item('bookmark','我的收藏',personal.favorites,'favorites')
     options.append(el('hr',''))
     item('at-sign','搜索引用内容',()=>references({key:'@',accepted:true}),'reference').append(el('kbd','','@'))
@@ -1578,5 +1634,5 @@ function createAttachments(){
       add([file],{private:true})
     }})
   }
-  return {convertForModel,annotate,searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  return {quoteMessage,convertForModel,annotate,searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }

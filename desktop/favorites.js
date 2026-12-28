@@ -83,7 +83,7 @@ const favoritesUI=(()=>{
   function locate(k){
     const attr=k.includes('|v:')?'data-favorite-version':'data-message-key'
     const n=article.querySelector('['+attr+'="'+CSS.escape(k)+'"]')
-    if(!n)return note('原消息已不在当前分支，收藏快照仍保留')
+    if(!n)return note('原消息已不在当前分支，引用或收藏快照仍保留')
     n.scrollIntoView({block:'center'})
     n.classList.add('source-hit');setTimeout(()=>n.classList.remove('source-hit'),1800)
   }
@@ -106,7 +106,7 @@ const favoritesUI=(()=>{
       page.node.append(el('h4','',c.title),jump)
       const target=rows.find(m=>m.selected)
       if(!target||key.includes('|v:')&&version(key.split('|v:')[0],target.body)!==key){
-        page.node.append(el('small','work-muted','当前分支或版本已变化，以下为收藏快照。'),el('pre','context-copy',data.text))
+        page.node.append(el('small','work-muted','当前分支或版本已变化，以下为已保留的快照。'),el('pre','context-copy',data.text))
         return
       }
       for(const m of rows){
@@ -205,5 +205,5 @@ const favoritesUI=(()=>{
   }
   window.addEventListener('pi-marks',sync)
   window.addEventListener('storage',e=>{if(e.key?.startsWith('marks.'))sync()})
-  return {has,title,save,read,panel,source,version,entered(){if(back)updateBack()}}
+  return {has,title,save,read,panel,source,version,follow,entered(){if(back)updateBack()}}
 })()

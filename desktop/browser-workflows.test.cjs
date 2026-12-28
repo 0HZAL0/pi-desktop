@@ -21,12 +21,12 @@ test('本地站点限制同样约束已授权的外部标签和导入操作',asy
   t.after(()=>bridge.stop())
   const ctx={owner:'test',valid:()=>true,siteOrigin:'http://127.0.0.1:50396'}
   const [port,token]=(await bridge.ui(ctx.owner,{cmd:'pair'})).split(' ')
-  const tabs=[ctx.siteOrigin,'http://127.0.0.1:54321'].map((url,i)=>({id:String(i),url:url+'/',granted:true}))
+  const tabs=[ctx.siteOrigin,'http://127.0.0.1:54321'].map((url,i)=>({id:String(i),url:url+'/',grantId:require('node:crypto').randomUUID(),granted:true}))
   const res=await fetch('http://127.0.0.1:'+port+'/pi',{method:'POST',body:JSON.stringify({tabs}),
     headers:{origin:'chrome-extension://'+'a'.repeat(32),'x-pi-pair':token}})
   assert.equal(res.status,200)
   await res.json()
-  const quote={tab:'0',url:tabs[0].url,kind:'link'}
+  const quote={tab:'0',grantId:tabs[0].grantId,url:tabs[0].url,kind:'link'}
   assert.deepEqual(await bridge.quote(ctx.owner,quote,ctx.valid),{url:quote.url})
   await assert.rejects(bridge.quote('wrong',quote,ctx.valid))
   const poll=async reply=>(await fetch('http://127.0.0.1:'+port+'/pi',{method:'POST',body:JSON.stringify({tabs,reply}),
@@ -39,12 +39,22 @@ test('本地站点限制同样约束已授权的外部标签和导入操作',asy
   assert.deepEqual(await pending,{url:quote.url,text:'片段'})
   assert.deepEqual((await bridge.run({action:'external_tabs'},ctx)).tabs,[])
   asks.length=0
-  for(const x of tabs)bridge.ui(ctx.owner,{cmd:'grant',tab:x.id,url:x.url})
+  for(const x of tabs)bridge.ui(ctx.owner,{cmd:'grant',tab:x.id,grantId:x.grantId,url:x.url})
   assert.deepEqual((await bridge.run({action:'external_tabs'},ctx)).tabs.map(x=>x.tab),['0'])
   for(const action of ['external_read','external_action','external_import'])
     await assert.rejects(bridge.run({action,tab:'1'},ctx),/限定的本地站点/)
   assert.deepEqual(asks,[])
   assert.equal((await bridge.run({action:'external_import',tab:'0'},ctx)).url,tabs[0].url)
+  tabs[0].grantId=require('node:crypto').randomUUID()
+  await poll()
+  assert.equal(bridge.ui(ctx.owner,{cmd:'grant',...quote})[0].allowed,false)
+  await assert.rejects(bridge.quote(ctx.owner,quote,ctx.valid),/重新授权/)
+  await assert.rejects(bridge.run({action:'external_read',tab:'0'},ctx),/未授权/)
+  bridge.ui(ctx.owner,{cmd:'grant',...quote,grantId:tabs[0].grantId,readOnly:true})
+  assert.equal(bridge.canRead(ctx.owner),true)
+  t.mock.method(Date,'now',()=>Number.MAX_SAFE_INTEGER)
+  assert.deepEqual(bridge.ui(ctx.owner,{cmd:'list'}),[])
+  assert.equal(bridge.canRead(ctx.owner),false)
 })
 test('无痕参数不能隐式选择登录身份或覆盖当前身份',()=>{
   const {normalizeIdentity}=require('./browser/tool.cjs')

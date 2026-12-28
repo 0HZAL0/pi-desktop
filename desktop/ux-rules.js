@@ -38,6 +38,13 @@ const uxRules=(()=>{
     return levels.filter(l=>l==='off'?canTurnOff(model):
       ['low','medium','high','xhigh','max'].includes(l)&&model.thinkingLevelMap?.[l]!==null)
   }
+  // Keep only the local source pointer. Do not place titles or ids in the prompt.
+  function quoteRef(value){
+    if(!value||typeof value.id!=='string'||!/^[0-9a-f-]{36}$/i.test(value.id)||
+      ![0,1,2].includes(value.mode)||typeof value.key!=='string'||value.key.length>512||
+      !/^(user|assistant):[0-9]+(?::[^|\s]+|#\d+)?(?:\|v:\d+-\d+)?$/.test(value.key))return
+    return {id:value.id,mode:value.mode,key:value.key}
+  }
   function layout(question,parts,draft=question){
     const trimmed=draft.trim()
     const shift=trimmed?Math.max(0,question.indexOf(trimmed))-draft.indexOf(trimmed):0
@@ -45,6 +52,8 @@ const uxRules=(()=>{
       const entry={name:t.name,length:t.body.length}
       if(t.originalTarget||t.pdfOriginal)entry.pdfOriginal=true
       if(t.citations?.length)entry.citations=t.citations
+      const ref=quoteRef(t.quote?{...t.quote.source,key:t.quote.key}:t.quoteRef)
+      if(ref)entry.quoteRef=ref
       if(Number.isSafeInteger(t.size)&&t.size>=0)entry.size=t.size
       if(Number.isSafeInteger(t.offset))entry.offset=Math.max(0,Math.min(question.length,t.offset+shift))
       return entry
@@ -129,6 +138,7 @@ const uxRules=(()=>{
         if(t.pathOnly)item.pathOnly=true
         if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
         if(Array.isArray(t.citations))item.citations=t.citations
+        if(t.quoteRef)item.quoteRef=quoteRef(t.quoteRef)
         items.push(item)
         continue
       }
@@ -138,6 +148,7 @@ const uxRules=(()=>{
       if(t.length>text.length-pos)return full
       const item={name:t.name,body:text.slice(pos,pos+t.length)}
       if(Array.isArray(t.citations))item.citations=t.citations
+      if(t.quoteRef)item.quoteRef=quoteRef(t.quoteRef)
       if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
       if(Number.isSafeInteger(t.offset)&&t.offset>=0&&t.offset<=map.question)item.offset=t.offset
       items.push(item)

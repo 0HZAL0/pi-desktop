@@ -84,6 +84,7 @@ function update(){
   by('send').ariaLabel=stopping?(by('cu-progress').hidden?'停止生成 Esc':'停止生成'):resume?'继续上次任务':features.enabled('enter')?'发送 Enter':'发送 Ctrl + Enter'
   by('add').disabled=!ready||submitting
   by('attachments').inert=by('slash-tags').inert=submitting
+  by('draft-quotes').inert=submitting||opening||!ready
   by('attachment-count').disabled=submitting
   by('workspace-row').inert=!ready||busy
   if(!ready||busy)workspaceMenu.hidePopover()
@@ -2151,11 +2152,8 @@ function messageActions(n,m,text){
       return n&&s&&n.contains(s.anchorNode)&&n.contains(s.focusNode)&&s.toString().trim()||text
     }
     add('quote','引用消息',()=>{
-      const quote=excerpt().split('\n').map(s=>'> '+s).join('\n')
-      if(!input.value.includes(quote)){
-        input.setRangeText(quote+'\n\n',input.selectionStart,input.selectionStart,'end')
-        personal.keep();update()
-      }
+      const chosen=excerpt()
+      attachmentUI.quoteMessage(chat,n?.dataset.favoriteVersion||n?.dataset.messageKey,user&&chosen===text?n?.authored??text:chosen,m.role)
       input.focus()
     })
     if(m.entryId)n.sideAnchor={entryId:m.entryId,role:m.role,timestamp:m.timestamp,text:n.authored??text}
@@ -2753,7 +2751,7 @@ async function submit(replay,extra=[],instruction){
   try{
     if(selected.length||extra.length)await call('attachmentBudget',{id:owner,total:attachmentUI.estimate(raw).total+Math.ceil(attachmentSize(extra)*.4)})
     const originals=selected.some(f=>f.originalTarget)?await attachmentUI.originals(selected):undefined
-    if(originals&&(chat.id!==owner||selected.length!==files.length||selected.some((f,i)=>f!==files[i])))throw Error('草稿已变化，请重新核对附件')
+    if(!replay&&(chat.id!==owner||selected.length!==files.length||selected.some((f,i)=>f!==files[i])))throw Error('草稿已变化，请重新核对附件')
     let originalIndex=0
     const outgoing=selected.map(f=>f.originalTarget?{...f,path:originals[originalIndex++].path}:f)
     const composed=replay||uxRules.compose(message,[...outgoing,...extra],draft)
