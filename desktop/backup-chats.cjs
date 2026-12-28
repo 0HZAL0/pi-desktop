@@ -21,7 +21,7 @@ function inventory(library,root){
   function add(c,trash){
     const mode=c.mode??0,key=projectKey(mode,c.folder)
     if(trash)deletedProject(mode,c.folder,trash)
-    chats.push({mode,key,assistantId:c.assistantId||'',title:c.title,id:c.id,archived:!!c.archivedAt,deleted:!!trash})
+    chats.push({mode,key,parentChat:c.parentChat,assistantId:c.assistantId||'',title:c.title,id:c.id,archived:!!c.archivedAt,deleted:!!trash})
   }
   library.chats.forEach(c=>add(c))
   for(const t of library.trash){

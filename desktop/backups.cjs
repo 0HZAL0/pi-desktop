@@ -4,7 +4,7 @@ const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads')
 const format=require('./backup-format.cjs')
 const config=require('./backup-settings.cjs'),chat=require('./backup-chats.cjs')
 const all={scope:'all',modes:[0,1,2],archived:true,trash:true,attachments:true}
-const extensions={config:['piconfig'],chat:['pichat','html','md','txt','json']}
+const extensions={config:['piconfig'],chat:['pichat','html','md','txt','json','pdf','zip']}
 if(!isMainThread){
   const {op,args}=workerData
   Promise.resolve().then(()=>format[op](...args.map(a=>a instanceof Uint8Array?Buffer.from(a):a)))
@@ -93,6 +93,11 @@ function createBackups(ctx){
           throw error
         }
       }
+      if(op==='readPreview'&&kind==='chat'){
+        if(!extensions.chat.slice(1).includes(opts.format)||!opts.modes?.length)throw Error('请选择阅读格式和模式')
+        const payload=await chat.snapshot(ctx,{...opts,recovery:false},tick)
+        return await runWorker(job,'reading',payload,opts,true)
+      }
       if(op==='export'){
         const ext=opts.format
         if(opts.migration&&(kind!=='config'||ext!=='piconfig'||typeof opts.password!=='string'||opts.password.length<8))
@@ -102,6 +107,7 @@ function createBackups(ctx){
         const folder=await ctx.pick(win,'destination')
         if(!folder)return
         await step('整理数据')
+        const reading=kind==='chat'&&ext!=='pichat'
         const payload=await module.snapshot(ctx,{...opts,recovery:false},tick)
         if(opts.migration){
           const modes=[...new Set(opts.modes||all.modes)]
@@ -116,7 +122,8 @@ function createBackups(ctx){
         }
         if(kind==='chat'&&!payload.chats.length&&!payload.projects.some(p=>p.folder!==root))throw Error('没有可导出的项目或会话')
         await step('生成文件')
-        const bytes=ext===extensions[kind][0]?await runWorker(job,'pack',kind,payload,opts.password||'',version):await runWorker(job,'readable',payload,ext)
+        let bytes=reading?await runWorker(job,'reading',payload,opts,false):await runWorker(job,'pack',kind,payload,opts.password||'',version)
+        if(ext==='pdf'){await step('排版 PDF');bytes=await require('./reading-export.cjs').pdf(bytes)}
         await step('写入备份')
         const now=new Date()
         const stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().replace(/[-:]/g,'').replace('T','-').slice(0,15)

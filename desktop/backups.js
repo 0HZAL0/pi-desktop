@@ -68,7 +68,7 @@ function backupPage(kind,selection={}){
   const summary=el('small','backup-count')
   const opts={format:ext,scope:selection.id||selection.ids?.length?'chats':selection.folder?'projects':'all',
     assistants:[],includeAssistants:false,includeWork:false,modes:selection.mode==null?[0,1,2]:[selection.mode],projects:[],chats:selection.id?[selection.id]:selection.ids?.slice()||[],
-    archived:true,trash:false,attachments:true,includeProviders:false,includeKeys:false,encrypted:false}
+    archived:true,trash:false,attachments:true,images:true,models:true,sources:true,time:false,work:false,includeProviders:false,includeKeys:false,encrypted:false}
   const hint=text=>el('small','',text)
   const date=time=>new Date(time).toLocaleString('zh-CN',{hour12:false})
   function leave(){
@@ -221,7 +221,24 @@ function backupPage(kind,selection={}){
       }
       const encryption=toggle(opts,'encrypted','使用密码加密',refreshPassword)
       const detail=hint('')
+      const reading=el('div','studio-stack')
+      reading.append(toggle(opts,'images','包含图片（需启用已保存的附件）'),toggle(opts,'models','显示模型'),toggle(opts,'time','显示消息时间'),toggle(opts,'sources','列出已保存的资料引用来源'),
+        toggle(opts,'work','包含工具调用和工作记录'),hint('阅读导出使用各会话当前选中版本。ZIP 每个会话一份 HTML，分支关系保存在 index.json。关闭附件后，关联的资料引用也可能被移除。'))
+      if(selection.id)reading.append(button('git-branch','选中完整会话分支树',()=>{
+        const ids=new Set([selection.id])
+        let count
+        do{
+          count=ids.size
+          for(const c of inventory.chats){
+            if(ids.has(c.id)&&c.parentChat)ids.add(c.parentChat)
+            if(ids.has(c.parentChat))ids.add(c.id)
+          }
+        }while(ids.size!==count)
+        opts.chats=inventory.chats.filter(c=>ids.has(c.id)&&eligible(c)).map(c=>c.id)
+        opts.scope='chats';drawScopes();choose()
+      }))
       function formatHint(){
+        reading.hidden=opts.format===ext
         encryption.hidden=opts.format!==ext
         detail.textContent=opts.format===ext?'加密备份还会包含收藏和阅读位置。文件与工具结果可能含有隐私内容。':'阅读格式不能重新导入，且不加密。分享前请检查聊天和工具输出。'
         refreshPassword()
@@ -236,7 +253,7 @@ function backupPage(kind,selection={}){
       content.append(scopes,
         modesBar,selectionArea,summary,toggle(opts,'archived','包含归档会话',choose),toggle(opts,'trash','包含回收站',choose),
         toggle(opts,'attachments','包含已保存的附件'),hint('关闭后会移除图片和有附件记录的文字。编辑过回答的会话只导出当前选中的对话路径。旧消息中无法区分的附件文字会保留，分享前请核对正文。'),hint('导出格式'),
-        segments({pichat:'备份',md:'MD',html:'HTML',json:'JSON',txt:'TXT'},opts.format,v=>{opts.format=v;formatHint()}),detail,encryption)
+        segments({pichat:'备份',md:'MD',html:'HTML',json:'JSON',txt:'TXT',pdf:'PDF',zip:'ZIP'},opts.format,v=>{opts.format=v;formatHint()}),detail,encryption,reading)
       choose()
       formatHint()
     }
@@ -272,11 +289,53 @@ function backupPage(kind,selection={}){
       if(password===undefined)return
       if(!isConfig&&opts.scope!=='all'&&!opts[opts.scope].length)return message('请先选择要导出的内容',true)
       const reading=!isConfig&&password?Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(marks|position)\./.test(k))):undefined
+      if(!isConfig&&opts.format!==ext){
+        const args=structuredClone(opts)
+        return run('readPreview',args,result=>reviewMessages(result,args))
+      }
       run('export',{...opts,password,reading},result=>{
         message('导出成功 · '+result.file)
         for(const field of passwordBox.area.querySelectorAll('input'))field.value=''
       })
     }))
+  }
+  function reviewMessages({rows,stamp},args){
+    if(!rows.length)return message('没有可导出的消息',true)
+    const d=insights.dialog('核对阅读导出','pref-transfer')
+    const selected=new Set(rows.map(r=>r.key)),count=hint(''),list=el('section','studio-stack')
+    const save=button('download','导出 '+args.format.toUpperCase(),()=>{
+      d.close()
+      run('export',{...args,stamp,selected:[...selected]},result=>message('导出成功 · '+result.file))
+    })
+    const update=()=>{
+      save.disabled=!selected.size
+      count.textContent='已选 '+selected.size+' / '+rows.length+' 条消息'
+    }
+    let cursor=0
+    function more(){
+      for(const row of rows.slice(cursor,cursor+40)){
+        const label=el('label',''),check=el('input','')
+        check.type='checkbox';check.checked=selected.has(row.key)
+        check.onchange=()=>{if(check.checked)selected.add(row.key);else selected.delete(row.key);update()}
+        const role=({user:'用户',assistant:'助手',toolResult:'工具结果'})[row.role]
+        label.append(check,el('span','',[row.title,row.parent?'分支':'',role,row.length+' 字',row.images?row.images+' 张图片':'',row.sensitive?'可能包含敏感信息':''].filter(Boolean).join(' · ')))
+        list.append(label,settingsDetails('查看内容',el('p','',row.preview+(row.length>500?'…':'')),hint(row.files.join('、'))))
+      }
+      cursor+=40
+      if(cursor<rows.length){
+        const next=button('chevron-down','显示更多',()=>{next.remove();more()})
+        list.append(next)
+      }
+    }
+    const all=button('list-checks','全选 / 取消全选',()=>{
+      if(selected.size===rows.length)selected.clear()
+      else for(const row of rows)selected.add(row.key)
+      cursor=0;list.replaceChildren();more();update()
+    })
+    d.append(hint('文件未加密。敏感提示仅供参考，旧附件文字可能仍在正文中。部分选取时将隐藏原会话标题。'),all,list,
+      el('footer',''))
+    d.lastChild.append(studio.row(count,button(null,'取消',()=>d.close()),save))
+    more();update();d.showModal()
   }
   function preview(result){
     const finish=motion.measure(modal)

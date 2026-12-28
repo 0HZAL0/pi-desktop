@@ -74,7 +74,8 @@ function readable(data,format){
       if(!m)continue
       const role=m.role==='assistant'?(assistantName({name:m.modelName,id:m.model})||'助手'):
         ({user:'用户',toolResult:'工具结果'})[m.role]||m.role
-      const label=String(role).replace(/[\r\n]+/g,' ')
+      const time=data.reading&&m.timestamp&&Number.isFinite(new Date(m.timestamp).getTime())?' · '+new Date(m.timestamp).toISOString():''
+      const label=String(role+time).replace(/[\r\n]+/g,' ')
       chunks.push(html?'<h3>'+esc(label)+'</h3>':md?'### '+esc(label).replace(/[\\*_`\[\]]/g,'\\$&'):label)
       const content=m.content
       for(const p of Array.isArray(content)?content:[{text:content}]){
@@ -100,4 +101,4 @@ function readable(data,format){
   if(html)chunks.push('</body></html>')
   return chunks.join('\n\n')
 }
-module.exports={pack,unpack,readable,limit}
+module.exports={pack,unpack,readable,limit,reading:(...args)=>require('./reading-export.cjs').produce(...args)}
