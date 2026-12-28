@@ -1,5 +1,7 @@
 # RC3 逐项证据索引
 
+[RC4 增量复验](settings-release-review.md)补充了 06.5.4 代码 ZIP、06.9.1 跨会话引用、06.6.6.4 引用版本恢复、11.6 浏览器扩展的证据。下表保留 RC3 时点的结论。
+
 [原始验收清单](settings-acceptance-matrix.md)的 141 个编号均在下表中。记录 RC2 和本次增量回归的覆盖范围与缺口。列出的脚本只证明其断言覆盖的行为，不能据此认定整组或所有视觉细节已完成。未列专项的编号仍沿用原验收清单中的状态。
 
 脚本简名对应 scripts/test-名称.cjs、scripts/gate-名称.cjs 或 desktop/名称.test.cjs。测试范围和真实环境限制见[候选包报告](settings-release-review.md)。

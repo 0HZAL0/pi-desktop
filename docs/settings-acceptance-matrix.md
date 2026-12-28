@@ -1,6 +1,6 @@
 # 设置和工作面板验收清单
 
-本轮增量结果见[RC3 真实环境与复审](settings-release-review.md)和[141 组逐项证据索引](settings-rc3-evidence.md)。
+本轮增量结果见[RC4 环境复验与复审](settings-release-review.md)和[141 组逐项证据索引](settings-rc3-evidence.md)。
 
 以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 44f8d09 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
 
