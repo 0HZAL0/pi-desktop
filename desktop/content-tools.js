@@ -82,10 +82,14 @@ const contentTools=(()=>{
     const stdin=el('textarea',''),hint=el('small','work-muted')
     stdin.placeholder='程序输入，可通过 input 或 readline() 读取'
     stdin.ariaLabel='程序输入'
+    const interactive=el('label','work-line'),enable=el('input','')
+    enable.type='checkbox'
+    interactive.append(enable,el('span','','运行时输入 · 标准输入，最多 2 分钟'))
     const preview=el('pre','work-log',source)
     preview.style.maxHeight='32vh'
     target.onchange=()=>{
       stdin.hidden=target.value!=='isolated'
+      interactive.hidden=!stdin.hidden
       hint.textContent=stdin.hidden?'将以当前账户在项目中运行，可能修改文件或访问网络。请核对代码。':'离线 QuickJS · 32 MB · 5 秒。无文件、网络或 Node.js 接口。不会切换到本机运行。'
     }
     target.onchange()
@@ -115,8 +119,44 @@ const contentTools=(()=>{
       controls.append(status,stop)
       box.append(controls)
       pre.closest('.code-block').after(box)
+      const live=enable.checked&&target.value==='project'
+      const row=el('div','work-line'),line=el('input','form-input')
+      let timer,done=false,sending=false
+      if(live){
+        line.placeholder='程序输入，Enter 发送一行'
+        line.ariaLabel='运行中的程序输入'
+        const send=button('arrow-up','发送一行',()=>write(false)),end=button('square','结束输入',()=>write(true))
+        const disable=v=>{send.disabled=end.disabled=line.disabled=v}
+        async function write(end){
+          if(sending||line.disabled)return
+          sending=true;disable(true)
+          try{
+            await call('codeInput',{id:owner,token,line:line.value,end})
+            line.value=''
+            if(!end&&!done){disable(false);line.focus()}
+          }catch(e){note(providerError(e))}
+          finally{sending=false}
+        }
+        line.onkeydown=e=>{
+          if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();write(false)}
+        }
+        disable(true)
+        row.append(line,send,end)
+        box.append(out,row)
+        const poll=async()=>{
+          if(done||!box.isConnected||chat?.id!==owner)return
+          try{
+            const state=await call('codeInput',{id:owner,token})
+            if(done)return
+            if(!sending)disable(!state.ready)
+            if(out.textContent!==state.output){out.textContent=state.output;out.scrollTop=out.scrollHeight}
+          }catch{return}
+          timer=setTimeout(poll,250)
+        }
+        timer=setTimeout(poll,250)
+      }
       try{
-        const result=await call('runCode',{id:owner,source,language,token,interpreter,target:target.value,input:stdin.hidden?'':stdin.value})
+        const result=await call('runCode',{id:owner,source,language,token,interpreter,target:target.value,interactive:live,input:stdin.hidden?'':stdin.value})
         if(chat.id!==owner)return
         const text=result.output
         status.textContent=result.ok?'运行完成':'运行失败'
@@ -132,14 +172,14 @@ const contentTools=(()=>{
         controls.append(button('panel-right','在控制台查看',show),button('copy','复制输出',()=>copy(text)))
         if(long||preview)await show()
       }catch(e){status.textContent=providerError(e)}
-      finally{stop.remove();controls.append(button('x','关闭结果',()=>box.remove()))}
+      finally{done=true;clearTimeout(timer);row.remove();stop.remove();controls.append(button('x','关闭结果',()=>box.remove()))}
     })
     run.classList.add('primary')
     const bar=el('footer','')
     bar.append(installButton,button(null,'取消',()=>dialog.close()),run)
     const help=el('details','')
     help.append(el('summary','','如何预览运行结果'),el('p','','输出单个 JSON 数组，数字显示为折线图，对象显示为表格。输出 PNG、JPEG 或 WebP 的 data URL 可查看图片。输出 {"file":"结果.csv","text":"姓名,分数"} 可预览并保存文本。'))
-    dialog.append(target,hint,preview,stdin,help,bar)
+    dialog.append(target,hint,preview,stdin,interactive,help,bar)
     dialog.showModal()
     if(python)check(false)
   }

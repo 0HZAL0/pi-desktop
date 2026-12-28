@@ -1,6 +1,42 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {run}=require('./code-runner.cjs')
+test('cancel releases a pipe left open after the program exits',async t=>{
+  const {PassThrough}=require('node:stream')
+  const child=Object.assign(new (require('node:events').EventEmitter)(),{
+    stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:0
+  })
+  child.stdout.on('close',()=>child.emit('close',0))
+  const path=require.resolve('./project-console.cjs')
+  const saved=require.cache[path]
+  delete require.cache[path]
+  const spawn=t.mock.method(require('node:child_process'),'spawn',()=>child)
+  const {run}=require(path)
+  spawn.mock.restore()
+  if(saved)require.cache[path]=saved
+  else delete require.cache[path]
+  const controller=new AbortController()
+  const result=run(__dirname,'example',[],{},controller.signal,{interactive:true})
+  controller.abort()
+  assert.equal(child.stdout.destroyed,true)
+  assert.equal(child.stderr.destroyed,true)
+  assert.match((await result).output,/已停止.*子进程/)
+})
+test('project console accepts separate lines, closes input and cancels a waiting program',async()=>{
+  const {run}=require('./project-console.cjs')
+  const session={interactive:true},controller=new AbortController()
+  const start=()=>run(__dirname,process.execPath,['-e',"process.stdin.pipe(process.stdout)"],process.env,controller.signal,session)
+  const result=start()
+  assert.throws(()=>session.write('a'.repeat(8193)))
+  session.write('你好')
+  session.write('second')
+  session.write('',true)
+  assert.equal((await result).output,'你好\nsecond\n')
+  assert.equal(session.write,null)
+  const waiting=start()
+  controller.abort()
+  assert.match((await waiting).output,/已停止/)
+})
 const execute=(source,input='')=>run({source,input,language:'js'},new AbortController().signal)
 test('isolation exposes input and output without host APIs',async()=>{
   const result=await execute('console.log(+readline()+1, typeof process, typeof require, typeof fetch, typeof WebSocket)','41')

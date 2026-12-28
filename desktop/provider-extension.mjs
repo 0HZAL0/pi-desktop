@@ -195,7 +195,7 @@ export default async function(pi){
     if(message.role!=='user')return
     if(visible(message)){
       if(seenQuestion&&(generation.queueSearch||services.includes('search'))&&!generation.budget?.automated){
-        const plan=generation.queueSearch&&webSearch.plan(generation.queueSearch,null,attachments.text(message),false)
+        const plan=generation.queueSearch&&webSearch.queued(generation.queueSearch,attachments.text(message))
         services=services.filter(s=>s!=='search')
         if(plan)services.push('search')
         generation.memory=plan?webSearch.guidance(plan)+'\n':undefined

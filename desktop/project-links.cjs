@@ -11,7 +11,7 @@ function locate(root,raw){
   const file=resolve(root,name)
   if(path.resolve(root,name)!==file)throw Error('请使用准确的项目路径')
   const stat=fs.lstatSync(file,{throwIfNoEntry:false})
-  if(!stat)return {missing:true,name:path.basename(file)}
+  if(!stat)return {missing:true,name:path.basename(file),suffix:line?.[0]||''}
   if(!stat.isDirectory()&&(!stat.isFile()||stat.nlink>1))throw Error('请选择普通项目文件')
   const start=Number(line?.[1]||1)
   return {file,relative:path.relative(root,file),name:path.basename(file),dir:stat.isDirectory(),start,end:Math.max(start,Number(line?.[2]||start)),column:Number(line?.[3]||1)}

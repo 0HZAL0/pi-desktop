@@ -58,14 +58,14 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
   const manageSource=sources.manager({library,documents,save,checked:admit?bounded:checked,owner,admit})
   let pending,expiry
   function clearImport(){clearTimeout(expiry);pending=null}
-  return async({id,op,scope,title,body,key,source,on,includeNew,length,baseIds,documentIds,action,rows,values,stamp,left,right,preview,token,q='',budget=3000})=>{
+  return async({id,op,scope,title,body,key,source,url,link,on,includeNew,length,baseIds,documentIds,action,rows,values,stamp,left,right,preview,token,q='',budget=3000})=>{
     const c=owner()
     if(id!==c?.id)throw Error('会话已切换')
     function storeDocuments(items,finish=()=>{},valid=()=>true){
       const commit=notes=>{persist('notes',bounded(notes));return finish()}
       return admit?admit(items,commit,()=>owner()?.id===id&&valid()):commit(checked(items))
     }
-    if(op.startsWith('source'))return manageSource({id,op,key,scope,action,token,rows,on,includeNew,stamp})
+    if(op.startsWith('source'))return manageSource({id,op,key,scope,url,link,action,token,rows,on,includeNew,stamp})
     if(op==='catalog')return admin.catalog(library)
     if(op==='batch')return admin.batch(library.notes||[],{rows,action,values},persist,checked)
     if(op.startsWith('base'))return bases.manage(library,c,root,save,checked,{op,title,key,scope,on})

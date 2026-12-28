@@ -182,7 +182,7 @@ async function previewSource(call,draw,base,options){
   const plan=await call('sourcePreview',{scope,...options})
   if(!plan)return
   const {token,changes,skipped}=plan
-  const d=insights.dialog('检查本地来源','pref-transfer')
+  const d=insights.dialog(plan.web?'检查网页来源':'检查本地来源','pref-transfer')
   const selected=new Set(),error=el('small',''),count=el('small','')
   const check=(label,on,change)=>{
     const node=el('label','studio-row'),box=el('input','')
@@ -191,14 +191,22 @@ async function previewSource(call,draw,base,options){
     return node
   }
   const fresh=check('自动纳入文件夹中后续新增的文件',plan.includeNew,v=>plan.includeNew=v)
-  function show(){fresh.hidden=!plan.folder||!plan.auto}
+  const existingCopy=changes.some(c=>c.attach)
+  let link=!plan.web||!!options.key||existingCopy
+  const associate=check('关联该网页，允许以后手动检查更新',link,v=>{
+    link=v
+    if(!v){plan.auto=false;auto.querySelector('input').checked=false}
+    show()
+  })
+  associate.hidden=!plan.web||!!options.key||existingCopy
+  function show(){fresh.hidden=!plan.folder||!plan.auto;auto.hidden=!link}
   const auto=check('应用运行时，每 15 分钟自动更新所选来源',plan.auto,v=>{plan.auto=v;show()})
   show()
   const list=el('section','studio-stack')
-  const apply=button('check',options.key?'应用更新':'确认关联',async()=>{
+  const apply=button('check',options.key?'应用更新':plan.web?'确认保存':'确认关联',async()=>{
     apply.disabled=true
     try{
-      const n=await call('sourceApply',{scope,token,rows:[...selected],on:plan.auto,includeNew:plan.includeNew})
+      const n=await call('sourceApply',{scope,token,link,rows:[...selected],on:plan.auto,includeNew:plan.includeNew})
       d.close();await draw();note('已更新 '+n+' 份文档')
     }catch(e){error.textContent=providerError(e);refresh()}
   })
@@ -208,14 +216,14 @@ async function previewSource(call,draw,base,options){
   }
   for(const item of changes){
     if(!item.conflict)selected.add(item.id)
-    const title=(item.existing?'更新':'新增')+' · '+item.name+(item.conflict?' · 本地同名或已修改，需确认':'')
+    const title=item.attach?'关联已保存的相同正文 · '+item.name:(item.existing?'更新':'新增')+' · '+item.name+(item.conflict?' · 本地同名或已修改，需确认':'')
     list.append(check(title,!item.conflict,v=>{if(v)selected.add(item.id);else selected.delete(item.id);refresh()}),
       settingsDetails('预览内容',el('pre','document-comparison',item.preview)))
   }
   if(!changes.length)list.append(el('small','','没有待更新的正文'))
   if(skipped.length)list.append(settingsDetails('缺失或跳过 · '+skipped.length,el('pre','document-comparison',skipped.map(s=>s.name+' · '+s.reason).join('\n'))))
   d.classList.add('source-preview')
-  d.append(el('strong','',base.name),el('small','',plan.path),el('small','','只读取本地来源。更新保留历史版本，文件缺失时保留已入库的内容。'),list,auto,fresh,error,
+  d.append(el('strong','',base.name),el('small','',plan.path),el('small','',plan.web?(existingCopy?'已有相同副本。勾选后可手动检查更新，不会新增文档。':options.key?'':'默认仅保存副本。')+'开启自动更新后会定期访问此地址，更新影响所有关联会话。读取失败保留原文。':'只读取本地来源。更新保留历史版本，文件缺失时保留已入库的内容。'),list,associate,auto,fresh,error,
     studio.row(count,button(null,'取消',()=>d.close()),apply))
   d.addEventListener('close',()=>call('sourceDiscard',{token,scope}).catch(()=>{}),{once:true})
   refresh()

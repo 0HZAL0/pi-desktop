@@ -144,7 +144,11 @@ studio.register('memory','资料',async({panel,api,area,hint,draw,insert,btn,tog
     details.append(btn('hard-drive','版本存储与清理',()=>documentStorage(b,api,draw)))
     const check=(action,s)=>previewSource(call,draw,b,{action,key:s?.id,stamp:s?.stamp})
     details.append(row(btn('file-plus','关联文件',()=>check('file')),btn('folder-open','关联文件夹',()=>check('folder'))))
+    const url=field('公开 HTTPS 网页地址')
+    details.append(row(url,btn('globe','预览网页',()=>previewSource(call,draw,b,{action:'web',url:url.value.trim()}))),
+      hint('仅请求公开网页，不携带登录信息。请使用不含账号、参数或片段的直达地址。'))
     for(const s of sources.filter(s=>s.scope===b.scope)){
+      if(s.auto)details.append(btn('pause','停止自动更新 · '+s.path,()=>update('sourceStop',{scope:b.scope,key:s.id,stamp:s.stamp})))
       const status=[s.auto?'每 15 分钟检查':'手动更新',s.count+' 份文档',s.pending?'待确认 '+s.pending+' 项':'',s.issues?'缺失或跳过 '+s.issues+' 项':'',s.error].filter(Boolean).join(' · ')
       details.append(hint(s.path),row(hint(status),btn('refresh-cw','检查更新',()=>check('refresh',s)),
         btn('unlink','解除关联',()=>update('sourceRemove',{scope:b.scope,key:s.id,stamp:s.stamp}))))

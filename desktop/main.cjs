@@ -928,7 +928,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
             retry.attempts=0
             // The SDK retains the tool list for the queue. Never carry a one-shot grant into a new turn.
             if(!retry.automated)retry.searchPlan=retry.queueSearch?
-              require('./web-search.cjs').plan(retry.searchPrefs,null,text,false):null
+              require('./web-search.cjs').queued(retry.searchPrefs,text):null
           }
         }
         send({type:'turn-start',timestamp:m.timestamp,queued:turnSeen?text:undefined})
@@ -1811,7 +1811,16 @@ function createRuntime(win,initialId,deliver,sideLedger){
     stopCode({id,token}){
       if(codeRun&&codeRun.id===id&&codeRun.token===token)codeRun.controller.abort()
     },
-    async runCode({id,language,source,input='',target,token,interpreter}){
+    codeInput({id,token,line,end}){
+      if(!codeRun||current?.id!==id||codeRun.id!==id||codeRun.token!==token||codeRun.controller.signal.aborted||
+        mode()!==2||stale||edits.policy(current)==='read')throw Error('程序已结束或会话已变化')
+      if(line!==undefined||end===true){
+        if(!codeRun.write)throw Error('程序不再接受输入')
+        codeRun.write(line,end===true)
+      }
+      return {ready:!!codeRun.write,output:codeRun.preview?.()||''}
+    },
+    async runCode({id,language,source,input='',target,token,interpreter,interactive}){
       if(!current||id!==current.id||!token||codeRun||stale||![0,2].includes(mode()))throw Error('当前会话无法运行这段代码')
       const controller=new AbortController()
       codeRun={id,token,controller}
@@ -1831,7 +1840,8 @@ function createRuntime(win,initialId,deliver,sideLedger){
           program={file,args:['-B','-c',source]}
         }else if(!['powershell','ps1','pwsh'].includes(language))throw Error('暂不支持该语言的项目运行')
         const command=program?JSON.stringify(program.file)+' '+program.args.slice(0,-1).join(' ')+' '+JSON.stringify(source):source
-        return await actions.workbench({id,op:'shell',command},controller.signal,program)
+        codeRun.interactive=interactive===true
+        return await actions.workbench({id,op:'shell',command},controller.signal,{...program,session:codeRun})
       }finally{codeRun=null}
     },
     async workbench(args,signal,program){
@@ -1914,6 +1924,13 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(!['steering','followUp'].includes(kind))throw Error('队列类型无效')
       const message=String(text??'').trim()
       if(['add','edit'].includes(action)&&(!message||message.length>50000))throw Error('请输入 1–50000 个字符')
+      const incoming=action==='resume'&&Array.isArray(items)?items:['add','edit'].includes(action)?[message]:[]
+      for(const value of incoming){
+        if(typeof value!=='string')continue
+        const choice=require('./ux-rules.js').queueChoice(value)
+        if(choice.key&&!choice.text.trim())throw Error('请输入消息正文')
+        if(choice.key&&choice.key!=='skip'&&!retry?.queueSearch)throw Error('当前任务不支持联网，请取消本次搜索或等待任务结束')
+      }
       editingQueue=true
       try{
         if(retry)retry.blocked=true
@@ -2558,7 +2575,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
         const searchPlan=automated?undefined:freefallTurn||webReport||resume||version||forkReplay?null:
           webSearch.plan(config,searchOnce,require('./ux-rules.js').split(message,attachmentLayout).question,selectedOnly)
         const backupsForTurn=config.fallback?config.fallbacks:[]
-        const queueSearch=!automated&&!selectedOnly&&!webReport&&!freefallTurn&&['smart','explicit'].includes(config.webPolicy)
+        const queueSearch=!automated&&!selectedOnly&&!webReport&&!freefallTurn&&!autoStrategy&&['manual','smart','explicit'].includes(config.webPolicy)
         const state={settingsRevision,autoStrategy,selectedOnly,queueSearch,searchPlan,searchPrefs:config,pdfCost:pdfDelivery?.cost,freefall:freefallTurn,automated,webReport,annotationIds,computerEnabled,cuMotion,cuRev:cuRevision(),cuLevel:computerLevel(),cuVision:vision,message,images,system,policy,quickWindows:current.quickWindows,resume,runId:randomUUID(),primary:originalModel,switched:!!temporary,temporary:!!temporary,
           targets:retrieval?.downloadBatch||temporary||pdfDelivery||freefallTurn||automated||resume||webReport?[]:backupsForTurn.map(modelInfo).filter(m=>m&&!matches(activeModel,m))}
         const citations=[]

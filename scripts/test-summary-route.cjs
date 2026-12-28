@@ -102,6 +102,22 @@ smoke.check=async win=>{
     assert.doesNotMatch(JSON.stringify(requests.at(-1).messages.at(-1)),/本次请使用/)
     assert.ok(!requests.at(-1).tools?.some(t=>t.function.name==='desktop_resource'))
     console.log('PASS queued denial removes search tool and guidance')
+    for(const [webPolicy,key,enabled] of [['manual','search',true],['smart','skip',false],['manual','compare',true]]){
+      releaseQueue=undefined
+      await js("preferencesUI.save(0,{webPolicy:'"+webPolicy+"'})")
+      await js("input.value='等待排队测试';submit();void 0")
+      for(let i=0;i<200&&!releaseQueue;i++)await new Promise(resolve=>setTimeout(resolve,30))
+      assert.ok(releaseQueue)
+      await js("attachmentUI.searchOnce.set(chat.id,'"+key+"');input.value='核对天气';dispatchDraft('followUp')")
+      await wait("navigation.pending.followUp.length===1&&!attachmentUI.searchOnce.has(chat.id)")
+      releaseQueue()
+      await wait("!busy&&!submitting")
+      const request=requests.at(-1)
+      assert.equal(!!request.tools?.some(t=>t.function.name==='desktop_resource'),enabled)
+      if(key==='compare')assert.match(JSON.stringify(request.messages.at(-1)),/逐项对照多个来源/)
+    }
+    console.log('PASS queued manual search, smart skip and compare')
+    await js("preferencesUI.save(0,{webPolicy:'explicit'})")
     await js("preferencesUI.save(0,{fallback:true,fallbacks:[{provider:'fixture',id:'alternate'}]})")
     await js("input.value='备用模型引用测试';submit();void 0")
     await wait("!busy&&!submitting")

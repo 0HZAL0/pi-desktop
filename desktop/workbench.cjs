@@ -71,9 +71,11 @@ async function workbench(c,edits,{op,name,original,content,command,offset=0},env
     await edits.authorize(c,{name:shell?'bash':'write',input:{path:name,content,command},id},true)
     if(shell){
       if(signal?.aborted)throw Error('已停止运行')
-      if(program)return await run(cwd,program.file,program.args,env,signal)
+      if(program?.file)return program.session?await require('./project-console.cjs').run(cwd,program.file,program.args,env,signal,program.session):await run(cwd,program.file,program.args,env,signal)
       const file=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
-      return await run(cwd,file,['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command],env,signal)
+      const args=['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command]
+      if(program?.session)return await require('./project-console.cjs').run(cwd,file,args,env,signal,program.session)
+      return await run(cwd,file,args,env,signal)
     }
     const file=checkedPath()
     if(capture(file)!==original)throw Error('文件已在外部修改，请重新读取后再保存')

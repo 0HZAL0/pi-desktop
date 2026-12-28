@@ -202,6 +202,9 @@ dialog.code-dialog textarea{height:14vh;min-height:72px;resize:vertical}
 .code-dialog .work-log,.code-execution .work-log{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .code-execution{padding:0 10px 10px;border-bottom:1px solid var(--line)}
 .code-execution .work-line{flex-wrap:wrap}
+.code-execution .work-line input{flex:1;min-width:120px}
+.code-execution .work-log{max-height:30vh}
+.code-dialog .work-line[hidden]{display:none}
 .code-execution .work-line small{margin:0 auto 0 0}
 
 .run-grid{border-collapse:collapse;user-select:text}

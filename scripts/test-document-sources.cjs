@@ -55,6 +55,29 @@ smoke.check=async win=>{
     await click('解除关联')
     await wait("memo('get').then(v=>!v.sources.length&&v.items.length===2)")
     console.log('PASS linked folder, selective refresh, retained revision and detach')
+    const reader=require('../desktop/public-document.cjs')
+    reader.read=async url=>{assert.equal(url,'https://example.org/trail');return '网页路线'}
+    async function web(){
+      await wait("document.querySelector('.studio[open] .studio-body')?.ariaBusy!=='true'")
+      await js("document.querySelector('.studio[open] input[placeholder^=公开]').value='https://example.org/trail'")
+      await click('预览网页')
+      await wait("document.querySelector('.source-preview[open]')?.textContent.includes('网页路线')")
+    }
+    await web()
+    await js("document.querySelector('.source-preview[open]').close()")
+    assert.equal(await js("memo('get').then(v=>v.items.length)"),2)
+    await web()
+    await click('确认保存')
+    await wait("memo('get').then(v=>!v.sources.length&&v.items.length===3)")
+    await web()
+    await js("[...document.querySelectorAll('.source-preview[open] label')].filter(l=>/每 15 分钟|已保存的相同正文/.test(l.textContent)).forEach(l=>l.querySelector('input').click())")
+    await shot('web-source')
+    await click('确认保存')
+    await wait("memo('get').then(v=>v.sources[0]?.auto&&v.items.length===3)")
+    await wait("document.querySelector('.studio[open]')?.textContent.includes('停止自动更新')")
+    await js("[...document.querySelectorAll('.studio[open] button')].find(b=>b.textContent.startsWith('停止自动更新')).click()")
+    await wait("memo('get').then(v=>v.sources.length===1&&!v.sources[0].auto)")
+    console.log('PASS webpage snapshot, cancel, link existing, opt-in refresh and stop')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
 }

@@ -37,12 +37,14 @@ window.inlineQueue=(()=>{
     finally{locked=false;panel.inert=false;render()}
   }
   function send(text,kind){
-    const owner=chat
-    if(!text.trim()||text.length>50000)return note('排队与追加支持 1–50000 个字符')
+    const owner=chat,choice=attachmentUI.searchChoice(owner.id)
+    const message=uxRules.queueText(text,choice.key)
+    if(!text.trim()||!uxRules.queueChoice(message).text.trim()||message.length>50000)return note('排队与追加支持 1–50000 个字符')
     return run(async()=>{
       const list=paused(owner.id)
-      if(list&&kind==='followUp')hold(owner.id,[...list,text.trim()])
-      else await call('queue',{id:owner.id,kind,action:'add',text})
+      if(list&&kind==='followUp')hold(owner.id,[...list,message])
+      else await call('queue',{id:owner.id,kind,action:'add',text:message})
+      attachmentUI.consumeSearch(owner.id,choice)
       if(chat===owner&&input.value===text){input.value='';personal.keep();update()}
     })
   }
@@ -56,7 +58,8 @@ window.inlineQueue=(()=>{
     if(!busy&&rest.length){
       const i=single??0
       if(!ready||submitting||!model)throw Error('请先等待会话就绪并选择模型')
-      if(!await submit({message:rest[i],images:[],attachmentBytes:0}))return
+      const choice=uxRules.queueChoice(rest[i])
+      if(!await submit({message:rest[i],images:[],attachmentBytes:0,searchChoice:choice.key?choice:undefined}))return
       rest.splice(i,1);hold(id,rest)
       if(single!=null||chat.id!==id)return
     }
@@ -116,7 +119,10 @@ window.inlineQueue=(()=>{
           else run(()=>call('queue',{id,action:'move',kind,index:drag.index,to:index,expected:drag.text}))
         }
         const more=opButton('ellipsis','更多',()=>menu(more,[
-          ['pencil','编辑消息',()=>edit(text,v=>change('edit',null,v))],
+          ['pencil','编辑消息',()=>{
+            const choice=uxRules.queueChoice(text)
+            edit(choice.text,v=>change('edit',null,uxRules.queueText(v,choice.key)))
+          }],
           ['message-square-plus','在侧边聊天中打开',()=>window.piWorkspace.side(text)],
           ...(index?[['arrow-up','上移',()=>change('move',index-1)]]:[]),
           ...(index<rows.length-1?[['arrow-down','下移',()=>change('move',index+1)]]:[]),

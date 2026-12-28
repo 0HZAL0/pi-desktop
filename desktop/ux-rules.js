@@ -156,6 +156,19 @@ const uxRules=(()=>{
     for(const draft of drafts.values())attachments+=draft.files.filter(f=>!f.duplicate).length
     return attachments?attachments+' 个待发附件':''
   }
-  return {orderedModels,searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
+  // The SDK and the recovery journal both store plain text. Keep the choice
+  // visible on each message through pause, reorder, edits and recovery.
+  const searchLabels={search:'本次搜索',skip:'本次不搜索',compare:'本次多源核对'}
+  function queueText(text,key){
+    return Object.hasOwn(searchLabels,key)?'【'+searchLabels[key]+'】\n'+text.trim():text.trim()
+  }
+  function queueChoice(text){
+    for(const [key,label] of Object.entries(searchLabels)){
+      const prefix='【'+label+'】\n'
+      if(text.startsWith(prefix))return {key,text:text.slice(prefix.length)}
+    }
+    return {text}
+  }
+  return {queueText,queueChoice,orderedModels,searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
 })()
 if(typeof module!=='undefined')module.exports=uxRules

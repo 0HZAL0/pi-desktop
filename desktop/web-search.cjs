@@ -71,4 +71,8 @@ async function search(plan,query,{custom,confirm,request,check}){
   if(!groups.length)throw Error(missed.join('，')||'搜索不可用')
   return [missed.join('，'),...merge(groups).map(t=>[t.title,t.source,...t.excerpts.map(s=>s.label+' · '+s.body)].join('\n'))].filter(Boolean).join('\n\n').slice(0,24000)
 }
-module.exports={plan,guidance,parse,merge,search}
+function queued(p,text){
+  const choice=require('./ux-rules.js').queueChoice(text)
+  return plan(p,choice.key,choice.text,false)
+}
+module.exports={queued,plan,guidance,parse,merge,search}

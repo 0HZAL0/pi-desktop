@@ -814,6 +814,34 @@ document.addEventListener('keydown',e=>{
 updateOverviewButton()
 const dirtyOwners=()=>[...pagesByOwner].filter(([,pages])=>[...pages.values()].some(p=>p.media&&p.dirty())).map(([id])=>id)
 const dirtyMedia=()=>dirtyOwners().length>0
+function relocate(owner,target,operation){
+ if(owner!==chat?.id)return
+ const dialog=insights.dialog('重新定位文件','large-draft')
+ const input=el('input','form-input'),list=el('div','studio-stack')
+ input.value=target.name
+ input.ariaLabel='在当前项目中搜索文件'
+ let timer,revision=0
+ const search=async()=>{
+   const name=input.value.trim(),request=++revision
+   list.replaceChildren()
+   if(!name||owner!==chat?.id)return
+   try{
+     const result=await call('workbench',{id:owner,op:'search',name,content:false})
+     if(request!==revision||!dialog.open||owner!==chat?.id)return
+     for(const {file} of result.rows){
+       list.append(button('file-text',file,()=>{
+         dialog.close()
+         if(owner===chat?.id)openProjectLink(encodeURIComponent(file)+target.suffix,false,operation)
+       }))
+     }
+     if(!result.rows.length||result.partial)list.append(el('small','work-muted',result.partial?'仅显示部分结果，请缩小搜索范围':'未找到文件，请尝试其他名称'))
+   }catch(e){if(request===revision)list.append(el('small','work-muted',providerError(e)))}
+ }
+ input.oninput=()=>{revision++;list.replaceChildren();clearTimeout(timer);timer=setTimeout(search,220)}
+ dialog.onclose=()=>{revision++;clearTimeout(timer)}
+ dialog.append(el('small','work-muted','选择当前项目中的文件，保留原行号，仅对本次打开生效。'),input,list)
+ dialog.showModal();input.select();search()
+}
 async function openProjectLink(raw,reverse=false,op){
  const owner=chat.id
  const operation=op||((preferencesUI.active().fileLink==='editor')!==reverse?'editor':'view')
@@ -822,7 +850,7 @@ async function openProjectLink(raw,reverse=false,op){
    if(owner!==chat.id||target.opened)return
    if(target.missing){
      const message=el('span','','未找到 '+target.name+' ')
-     message.append(button('folder','重新定位',()=>currentFile('')))
+     message.append(button('folder','重新定位',()=>relocate(owner,target,operation)))
      return note(message)
    }
    if(operation==='reveal')return
