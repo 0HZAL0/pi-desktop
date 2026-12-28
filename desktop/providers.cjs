@@ -1,5 +1,7 @@
 const fs=require('node:fs')
 const path=require('node:path')
+const {isDeepStrictEqual}=require('node:util')
+const {applySessionHeaders}=require('./provider-headers.cjs')
 const protocols={
   gpt:{name:'GPT',api:'openai-completions',url:'https://api.openai.com/v1'},
   claude:{name:'Claude',api:'anthropic-messages',url:'https://api.anthropic.com'},
@@ -30,7 +32,7 @@ function auth(id,key){
   return headers
 }
 async function discover({id,baseUrl,key},fetch){
-  const headers=auth(id,key)
+  const headers=applySessionHeaders(auth(id,key),{baseUrl},randomUUID())
   const url=new URL(baseUrl+'/models')
   const signal=AbortSignal.timeout(20000),models=new Set(),seen=new Set()
   for(;;){
@@ -87,19 +89,29 @@ function apiFor(item,m){
   return (m.api||item.api)==='responses'?'openai-responses':'openai-completions'
 }
 async function probe({id,baseUrl,key},api,model,fetch){
-  const headers={...auth(id,key),'Content-Type':'application/json'}
+  const headers=applySessionHeaders({...auth(id,key),'Content-Type':'application/json'},{baseUrl},randomUUID())
   const messages=[{role:'user',content:'Reply OK'}]
-  const [suffix,body]=api==='openai-responses'?['/responses',{model,input:'Reply OK',max_output_tokens:16,store:false}]
-    :id==='gemini'?['/models/'+encodeURIComponent(model)+':generateContent',{contents:[{parts:[{text:'Reply OK'}]}],generationConfig:{maxOutputTokens:16}}]
-    :id==='claude'?['/messages',{model,messages,max_tokens:16}]
-    :['/chat/completions',{model,messages,max_completion_tokens:16}]
+  const [suffix,body]=api==='openai-responses'?['/responses',{model,input:'Reply OK',max_output_tokens:128,store:false}]
+    :id==='gemini'?['/models/'+encodeURIComponent(model)+':generateContent',{contents:[{parts:[{text:'Reply OK'}]}],generationConfig:{maxOutputTokens:128}}]
+    :id==='claude'?['/messages',{model,messages,max_tokens:128}]
+    :['/chat/completions',{model,messages,max_completion_tokens:128}]
   let response
   try{response=await fetch(baseUrl+suffix,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(25000),redirect:'error'})}
   catch{throw Error('连接失败，请检查网络和接口地址')}
   if(!response.ok)throw Error('测试失败（HTTP '+response.status+'），请检查地址、协议、模型和密钥')
   const result=await response.json().catch(()=>null)
   const output=api==='openai-responses'?result?.output:id==='gemini'?result?.candidates:id==='claude'?result?.content:result?.choices
-  if(result?.error||!Array.isArray(output)||!output.length)throw Error('没有收到有效的模型回复')
+  const text=v=>typeof v==='string'&&!!v.trim()
+  const parts=v=>Array.isArray(v)&&v.some(p=>!p?.thought&&(!p?.type||['text','output_text'].includes(p.type))&&text(p?.text))
+  const blocked=value=>/^(failed|error|cancelled|canceled|content_filter|safety|blocked|blocklist|prohibited_content|recitation|refusal|spii)$/i.test(value)
+  const valid=!blocked(result?.status)&&!result?.promptFeedback?.blockReason&&Array.isArray(output)&&output.some(item=>{
+    if(item?.error||[item?.status,item?.finish_reason,item?.finishReason,item?.stop_reason,result?.stop_reason].some(blocked))return false
+    if(api==='openai-responses')return item?.type==='message'&&parts(item.content)
+    if(id==='gemini')return parts(item?.content?.parts)
+    if(id==='claude')return item?.type==='text'&&text(item.text)
+    return text(item?.message?.content)||parts(item?.message?.content)
+  })
+  if(result?.error||!valid)throw Error('服务已响应，但没有收到有效的模型文本回复')
 }
 function cleanCapabilities(values,protocol,models){
   if(values==null)return
@@ -136,6 +148,10 @@ function stampRates(item,previous){
 }
 function createProviders(dir,storage,fetch,catalog){
   const file=path.join(dir,'providers.json')
+  // The editor only receives an opaque revision, never the encrypted key.
+  const revisionKey=randomUUID()
+  const revision=({secret,baseUrl,...item})=>require('node:crypto').createHmac('sha256',revisionKey)
+    .update(JSON.stringify([secret,baseUrl,item])).digest('hex')
   function read(){
     if(!fs.existsSync(file))return []
     const data=JSON.parse(fs.readFileSync(file,'utf8'))
@@ -191,7 +207,8 @@ function createProviders(dir,storage,fetch,catalog){
       return includeKeys?{providers,keys}:{providers}
     },
     async prepareImport(data,{includeProviders,includeKeys,overwrite,restore}){
-      const items=restore?[]:read(),ids=new Map(),names=new Set()
+      const baseline=read()
+      const items=restore?[]:structuredClone(baseline),ids=new Map(),names=new Set()
       let imported=0,secrets=0,skipped=0
       for(const p of data.providers){
         if(!/^(gpt|claude|gemini|[0-9a-f-]{36})$/.test(p.id)||ids.has(p.id)||!p.name?.trim()||names.has(p.name.trim()))
@@ -232,7 +249,10 @@ function createProviders(dir,storage,fetch,catalog){
         const order=[...ids.values()]
         items.sort((a,b)=>(order.indexOf(a.id)+1||Infinity)-(order.indexOf(b.id)+1||Infinity))
       }
-      return {ids,imported,secrets,skipped,commit:()=>write(items)}
+      return {ids,imported,secrets,skipped,commit:()=>{
+        if(!isDeepStrictEqual(read(),baseline))throw Error('提供商配置已变化，请重新预览导入')
+        return write(items)
+      }}
     },
     visionModels:()=>read().filter(p=>p.enabled&&p.protocol==='gpt').flatMap(p=>{
       const provider='desktop-'+p.id
@@ -241,7 +261,7 @@ function createProviders(dir,storage,fetch,catalog){
         label:p.name+' · '+m.id+' · '+new URL(p.baseUrl).origin
       }))
     }),
-    list:()=>read().map(({secret,baseUrl,...item})=>({...item,hasKey:!!secret,
+    list:()=>read().map(({secret,baseUrl,...item})=>({...item,revision:revision({secret,baseUrl,...item}),hasKey:!!secret,
       models:item.models.map(m=>({...m,supportedLevels:supportedLevels(m,item.protocol)}))})),
     discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),
     async test(arg){
@@ -256,6 +276,7 @@ function createProviders(dir,storage,fetch,catalog){
       }
       const prev=find(arg.id)
       if(arg.id&&!prev)throw Error('提供商已移除')
+      if(prev&&arg.revision!=null&&arg.revision!==revision(prev))throw Error('提供商已变化，请刷新后重试')
       if(arg.remove)return write(read().filter(p=>p.id!==arg.id))
       if(arg.toggle&&prev)return write(read().map(p=>p.id===arg.id?{...p,enabled:!p.enabled}:p))
       const rules=Object.hasOwn(arg,'capabilities')?arg.capabilities:prev?.capabilities
@@ -270,6 +291,7 @@ function createProviders(dir,storage,fetch,catalog){
         secret=(await storage.encryptStringAsync(key)).toString('base64')
       }
       const all=read()
+      if(prev&&!isDeepStrictEqual(prev,all.find(p=>p.id===prev.id)))throw Error('提供商已变化，请刷新后重试')
       if(all.some(p=>p.name===name&&p.id!==arg.id))throw Error('提供商名称已存在')
       const item={id:prev?.id||randomUUID(),name,protocol:arg.protocol,enabled:arg.enabled!==false,manualOrder:arg.manualOrder===undefined?!!prev?.manualOrder:arg.manualOrder===true,
         url:arg.url.trim(),autoSuffix:arg.autoSuffix??prev?.autoSuffix??true,

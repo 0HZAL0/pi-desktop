@@ -387,6 +387,12 @@ function refresh(){
  if(overviewMode==='tasks')renderDetail('tasks',detailPage).catch(fail)
 }
 function start(node){
+ const owner=chat.id,tab=selected.id,mode=chat.mode
+ const current=()=>node.isConnected&&chat?.id===owner&&selected?.id===tab&&blank(selected)&&web.visible
+ async function saveTools(next){
+   if(!current())return
+   if(await preferencesUI.save(mode,{quickTools:next}))cards()
+ }
  const center=box('start-center'),q=el('input',''),grid=box('start-grid'),results=box('start-results')
  const search=el('label','start-search')
  search.append(icon('search'),q)
@@ -400,10 +406,11 @@ function start(node){
      d.append(sortable(list,k=>[providerSwitch(launches[k][1],pinned().includes(k),async on=>{
        const next=on?[...pinned(),k]:pinned().filter(t=>t!==k)
        if(!next.length)return
-       await preferencesUI.save(chat.mode,{quickTools:next});draw();cards()
-     })],async order=>{await preferencesUI.save(chat.mode,{quickTools:order.filter(k=>pinned().includes(k))});draw();cards()}))
+       await saveTools(next);draw()
+     })],async order=>{await saveTools(order.filter(k=>pinned().includes(k)));draw()}))
    }
    draw()
+   d.append(button('rotate-ccw','恢复默认顺序',async()=>{await saveTools([]);draw()}))
    d.append(button('globe','浏览器工具与设置',()=>{d.close();desk.querySelector('[data-op=settings]').click()}))
    d.showModal()
  })
@@ -413,35 +420,96 @@ function start(node){
    return (p.length?p:chat.mode===2?['side','file','log','star']:['side','file','star']).filter(allowed)
  }
  function cards(){
-   grid.replaceChildren()
+   if(chat?.id!==owner)return
    const tools=pinned()
+   if(grid.dataset.order===tools.join(','))return
+   grid.dataset.order=tools.join(',')
+   grid.replaceChildren()
+   let drag
    grid.style.setProperty('--tool-count',Math.min(4,tools.length))
    for(const k of tools){
-     const b=button(...launches[k],()=>launch(k));b.dataset.launch=k;grid.append(b)
+     const b=button(...launches[k],()=>{if(current())launch(k)})
+     b.dataset.launch=k;b.draggable=true
+     b.ondragstart=e=>{drag=k;e.dataTransfer.setData('text/plain',k)}
+     b.ondragover=e=>{if(drag)e.preventDefault()}
+     b.ondragend=()=>{drag=null}
+     b.ondrop=e=>{
+       if(!drag)return
+       e.preventDefault()
+       const next=tools.filter(t=>t!==drag)
+       next.splice(tools.indexOf(k),0,drag)
+       drag=null;void saveTools(next)
+     }
+     b.oncontextmenu=e=>{
+       e.preventDefault()
+       const menu=el('div','queue-actions link-actions')
+       menu.popover='auto'
+       const add=(ic,label,next)=>menu.append(button(ic,label,()=>{menu.hidePopover();void saveTools(next)}))
+       const rest=tools.filter(t=>t!==k)
+       if(tools[0]!==k)add('pin','移到首位',[k,...rest])
+       if(rest.length)add('pin-off','从新标签页移除',rest)
+       add('rotate-ccw','恢复默认顺序',[])
+       menu.ontoggle=()=>{if(!menu.matches(':popover-open'))menu.remove()}
+       node.append(menu);menu.showPopover()
+       menu.style.left=Math.max(4,Math.min(innerWidth-menu.offsetWidth-6,e.clientX))+'px'
+       menu.style.top=Math.max(4,Math.min(innerHeight-menu.offsetHeight-6,e.clientY))+'px'
+     }
+     grid.append(b)
    }
  }
+ node.refreshTools=cards
  cards();center.append(search,box('start-label',el('span','','打开'),more),grid,results);node.append(center)
- let timer
- const full=value=>/^(https?:\/\/|localhost[:/]|127\.0\.0\.1|\[::1\])/i.test(value)
- q.oninput=()=>{
-   clearTimeout(timer)
-   const text=q.value.trim()
-   results.replaceChildren();grid.hidden=!!text
-   if(!text)return
-   results.append(button('globe',text,()=>navigate(text)))
-   if(!chat.mode||chat.folder===info.root||full(text))return
-   timer=setTimeout(async()=>{
+ let timer,seq=0,lookup
+ const full=value=>/^(https?:\/\/|(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$))/i.test(value)
+ const local=text=>mode!==0&&!full(text)
+ const navigate=text=>{if(current()&&text)window.piNavigate(text)}
+ function lookupFiles(text){
+   if(lookup?.text===text)return lookup.promise
+   const ticket=seq
+   const valid=()=>ticket===seq&&current()&&q.value.trim()===text
+   const promise=(async()=>{
      try{
-       const out=await call('workbench',{id:chat.id,op:'search',name:text,content:false})
-       if(!q.isConnected||q.value.trim()!==text)return
-       for(const f of out.rows.slice(0,8)){
-         const b=button('file-text',f.name,()=>launch('file',f.file));b.append(el('small','',f.file));results.append(b)
+       const rows=chat.folder===info.root?[]:(await call('workbench',{id:owner,op:'search',name:text,content:false})).rows
+       if(!valid())return
+       for(const f of rows.slice(0,8)){
+         const b=button('file-text',f.name,()=>{if(valid())launch('file',f.file)})
+         b.append(el('small','',f.file));results.append(b)
        }
-     }catch(e){if(q.isConnected)results.append(el('small','',providerError(e)))}
-   },180)
+       if(!rows.length)results.append(el('small','','没有匹配的项目文件'))
+       results.append(button('globe','在网页中打开或搜索',()=>{if(valid())navigate(text)}))
+       return rows[0]
+     }catch(e){if(valid())results.append(el('small','',providerError(e)))}
+   })()
+   lookup={text,promise}
+   return promise
  }
- const navigate=value=>{if(selected&&value)window.piNavigate(value)}
- q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)navigate(q.value.trim())}
+ function reset(){
+   clearTimeout(timer);seq++;lookup=null;results.replaceChildren()
+ }
+ node.addEventListener('deactivate',()=>{reset();q.value='';grid.hidden=false})
+ q.oninput=()=>{
+   reset()
+   const text=q.value.trim()
+   grid.hidden=!!text
+   if(!text)return
+   if(!local(text))results.append(button('globe',text,()=>navigate(text)))
+   else timer=setTimeout(()=>lookupFiles(text),180)
+ }
+ q.onkeydown=async e=>{
+   if(e.isComposing||e.keyCode===229)return
+   if(e.key==='Escape'&&q.value){e.preventDefault();e.stopPropagation();q.value='';q.oninput();return}
+   const text=q.value.trim()
+   if(!text||!['Enter','ArrowDown'].includes(e.key))return
+   e.preventDefault()
+   if(e.repeat)return
+   const ticket=seq
+   clearTimeout(timer)
+   const hit=local(text)?await lookupFiles(text):null
+   if(ticket!==seq||!current()||q.value.trim()!==text||document.activeElement!==q)return
+   if(e.key==='ArrowDown')results.querySelector('button')?.focus()
+   else if(hit)launch('file',hit.file)
+   else if(!local(text))navigate(text)
+ }
 }
 function sideKey(owner,anchor){
  return anchor?favoritesUI.version(owner+'|'+anchor.entryId,anchor.text):owner
@@ -522,7 +590,12 @@ function sidePage(node,owner,initial){
    }catch(e){data.error=providerError(e);data.history.pop();data.draft=[text,data.draft].filter(Boolean).join('\n');if(data.field)data.field.value=data.draft}
    finally{data.running=false;data.draw?.()}
  }
- field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!data.running){e.preventDefault();send.click()}}
+ field.onkeydown=e=>{
+   if(e.key!=='Enter'||e.shiftKey||e.altKey||e.metaKey||e.isComposing||e.keyCode===229||data.running)return
+   if(modeSettings.sendKey(preferencesUI.active(),false,e.ctrlKey)==='newline')return
+   e.preventDefault()
+   if(!e.repeat)send.click()
+ }
  data.field=field;node.append(tools,log,jump,box('side-compose',field,send));draw()
 }
 async function filePage(node,owner,name,target){
@@ -637,6 +710,7 @@ function updateTabs(){
  }
  if(entry&&panel.firstChild!==entry.node){
    panel.replaceChildren(entry.node)
+   entry.node.refreshTools?.()
    entry.node.refreshFavorites?.()
  }
  for(const b of head.querySelectorAll('[data-op=show]')){
@@ -901,5 +975,7 @@ function currentFile(file,target){
    filePage(page.node,owner,file,target).catch(e=>page.node.append(el('p','work-muted',providerError(e))))
  })
 }
-return {showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
+const dirtySide=()=>[...sideChats.values()].some(t=>t.running||t.draft.trim())
+const refreshTools=()=>panel.firstChild?.refreshTools?.()
+return {dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
 })()

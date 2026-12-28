@@ -1,4 +1,4 @@
-const {app,nativeImage}=require('electron')
+const {app,nativeImage,screen}=require('electron')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const {setTimeout:wait}=require('node:timers/promises')
@@ -8,7 +8,19 @@ require('../desktop/smoke.cjs').check=async win=>{
   try{
     for(let i=0;i<160&&!await js("!!window.preferencesUI&&ready");i++)await wait(60)
     assert.ok(await js('ready'))
-    for(const [w,h,dark] of [[1172,818,true],[760,550,true],[1172,818,false],[1240,950,false]]){
+    const cross=process.argv.includes('--cross-display')
+    const displays=cross?screen.getAllDisplays():[null]
+    if(cross)assert.ok(displays.length>=2,'Two displays are required')
+    for(const display of displays)for(const [w,h,dark] of [[1172,818,true],[760,550,true],[1172,818,false],[1240,950,false]]){
+      if(display){
+        const {x,y}=display.workArea
+        win.setBounds({x:x+20,y:y+20,width:w,height:h})
+        await wait(400)
+        assert.equal(screen.getDisplayMatching(win.getBounds()).id,display.id)
+        const ratio=await js('devicePixelRatio')
+        console.log('display',display.id,'scale',ratio,'bounds',win.getBounds())
+        assert.ok(Math.abs(display.scaleFactor-ratio)<0.02)
+      }
       win.setContentSize(w,h)
       await js('theme('+dark+')')
       if(!await js("modal.open"))await js("settings();void 0")
@@ -21,7 +33,7 @@ require('../desktop/smoke.cjs').check=async win=>{
       console.log(metrics)
       assert.ok(metrics.open&&metrics.top>=metrics.bar+7&&metrics.bottom>=11)
       if(process.env.PI_REVIEW_DIR&&w===1172){
-        const name='caption-'+(dark?'dark':'light')
+        const name=(display?display.id+'-':'')+'caption-'+(dark?'dark':'light')
         const dir=process.env.PI_REVIEW_DIR
         fs.mkdirSync(dir,{recursive:true})
         fs.writeFileSync(path.join(dir,name+'.png'),(await win.webContents.capturePage()).toPNG())

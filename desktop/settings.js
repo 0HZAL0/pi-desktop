@@ -58,6 +58,7 @@ window.preferencesUI=(()=>{
     appearance()
     if(!active().predict)composerPrediction.invalidate()
     applyFeatures()
+    window.piWorkspace?.refreshTools?.()
     if(view&&modal.open&&!pending)draw()
   }
   async function save(i,patch,remember=false){

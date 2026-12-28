@@ -156,7 +156,7 @@ smoke.check=async win=>{
     assert.ok(await js(`(()=>{
       const block=$('.tool-call[open] .tool-code'),style=getComputedStyle(block)
       return block.offsetHeight>0&&parseFloat(style.borderTopWidth)>0&&style.backgroundColor!=='rgba(0, 0, 0, 0)'&&
-        block.querySelectorAll('.tool-actions button').length===2&&block.querySelector('pre').innerText.includes('one.txt')
+        Array.from(block.querySelectorAll('.tool-actions button'),b=>b.textContent).join('|')==='换行|复制|在右侧查看'&&block.querySelector('pre').innerText.includes('one.txt')
     })()`))
     await shot('tool-code')
     await js("$('.tool-code .tool-actions button').click()")

@@ -14,6 +14,8 @@ if(process.argv.includes('--mcp-sample')){
 }
 const {app,shell}=require('electron')
 const base=path.resolve('dist/release-gate')
+fs.mkdirSync(base,{recursive:true})
+const x64Dir=process.argv.find(a=>a.startsWith('--x64-dir='))?.slice(10)
 const temp=fs.mkdtempSync(path.join(base,'windows-'))
 app.setPath('userData',temp)
 app.whenReady().then(async()=>{
@@ -26,8 +28,8 @@ app.whenReady().then(async()=>{
   console.log('PASS v1.6 and v2 product identity, install scope, elevation and directory flags')
   const link=path.join(temp,'隔离快捷方式.lnk')
   try{
-    for(const [arch,platform] of [['x64','win-unpacked'],['arm64','win-arm64-unpacked']]){
-      const cwd=path.resolve('dist/preflight-build',arch,platform)
+    for(const [arch,platform] of x64Dir?[['x64','win-unpacked']]:[['x64','win-unpacked'],['arm64','win-arm64-unpacked']]){
+      const cwd=x64Dir?path.resolve(x64Dir):path.resolve('dist/preflight-build',arch,platform)
       const target=path.join(cwd,'Pi Desktop.exe'),icon=path.join(cwd,'resources/icon.ico')
       assert.ok(fs.existsSync(target))
       assert.ok(fs.readFileSync(icon).equals(fs.readFileSync('build/icon.ico')))
@@ -40,7 +42,7 @@ app.whenReady().then(async()=>{
       console.log('PASS',arch,'temporary .lnk target, icon, AppID and Unicode path, icon dimensions',iconImage.getSize())
     }
   }finally{if(fs.existsSync(link))fs.unlinkSync(link)}
-  const root=path.resolve('dist/preflight-build/x64/win-unpacked/resources/app')
+  const root=path.resolve(x64Dir||'dist/preflight-build/x64/win-unpacked','resources/app')
   const {studio}=require(path.join(root,'desktop/studio.cjs'))
   const c={mode:0,id:'temporary'}
   const api=studio({library:{},root:temp,owner:()=>c,save(){},test:false})

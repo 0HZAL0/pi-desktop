@@ -43,7 +43,7 @@ test('automatic suffix, manual paths, saved addresses and key reuse',async t=>{
     isAsyncEncryptionAvailable:async()=>true
   },async url=>{
     urls.push(url)
-    return Response.json({models:[],data:[],choices:[{}],content:[{}],candidates:[{}]})
+    return Response.json({models:[],data:[],choices:[{message:{content:'OK'}}],content:[{type:'text',text:'OK'}],candidates:[{content:{parts:[{text:'OK'}]}}]})
   })
   for(const [protocol,suffix,route] of [['gpt','/v1','/chat/completions'],['claude','/v1','/messages'],['gemini','/v1beta','/models/demo:generateContent']]){
     const url='https://example.org/gateway/'
@@ -234,7 +234,7 @@ test('empty list, migration, multiple providers, sorting, disabled state and pro
   const calls=[]
   const store=createProviders(dir,{decryptStringAsync:async()=>({result:'legacy-key'})},async(url,req)=>{
     calls.push({url,req})
-    return Response.json({choices:[{}],output:[{}],content:[{}],candidates:[{}]})
+    return Response.json({choices:[{message:{content:'OK'}}],output:[{type:'message',content:[{type:'output_text',text:'OK'}]}],content:[{type:'text',text:'OK'}],candidates:[{content:{parts:[{text:'OK'}]}}]})
   })
   assert.deepEqual(store.list(),[])
   const url='http://localhost:9900/v1'
@@ -307,8 +307,86 @@ test('提供商能力与单模型覆盖分层，恢复后自动匹配数据不�
   assert.deepEqual(restored.input,['text','image'])
   assert.equal(restored.contextWindow,32000)
   assert.equal(restored.maxTokens,2000)
-  const mixed={...p,capabilities:{contextWindow:64000},models:[{...p.models[0],manual:['maxTokens'],maxTokens:40000}]}
+  const mixed={...store.list()[0],capabilities:{contextWindow:64000},models:[{...p.models[0],manual:['maxTokens'],maxTokens:40000}]}
   await store.save(mixed)
   assert.equal((await store.runtime())[0].config.models[0].maxTokens,40000)
-  await assert.rejects(store.save({...mixed,capabilities:{}}),/最大输出/)
+  await assert.rejects(store.save({...store.list()[0],capabilities:{}}),/最大输出/)
+})
+
+test('设置页获取模型与连接测试按服务隔离临时请求标识',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-probe-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const ids=new Set()
+  const store=createProviders(dir,{},async(url,{headers,redirect})=>{
+    assert.equal(redirect,'error')
+    assert.equal(headers.Authorization,'Bearer synthetic')
+    const id=headers['x-opencode-session']
+    if(new URL(url).origin==='https://api.91vip.cloud'){
+      assert.match(id,/^[a-f0-9-]{36}$/)
+      assert.match(headers['user-agent'],/^Pi-Desktop\//)
+      ids.add(id)
+    }else{
+      assert.equal(id,undefined)
+      assert.equal(headers['user-agent'],undefined)
+    }
+    return Response.json({data:[{id:'demo'}],choices:[{message:{content:'OK'}}]})
+  })
+  for(const host of ['api.91vip.cloud','api.91vip.cloud.example.org']){
+    const args={protocol:'gpt',url:'https://'+host+'/v1',key:'synthetic'}
+    await store.discover(args)
+    await store.test({...args,model:{id:'demo'}})
+  }
+  assert.equal(ids.size,2)
+})
+
+test('连接测试拒绝空回复和仅包含思考内容的响应',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-empty-probe-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{},async()=>Response.json({
+    choices:[{message:{content:' ',reasoning_content:'thinking'},finish_reason:'length'}],
+    output:[{type:'reasoning',content:[{text:'thinking'}]}],
+    content:[{type:'thinking',thinking:'thinking'}],
+    candidates:[{content:{parts:[{thought:true,text:'thinking'}]}}]
+  }))
+  for(const [protocol,api] of [['gpt','chat'],['gpt','responses'],['claude'],['gemini']])
+    await assert.rejects(store.test({protocol,api,url:'https://example.org',model:{id:'demo'}}),/文本回复/)
+})
+
+test('延迟保存和已准备的导入不能恢复已清除的密钥',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-provider-race-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const wait=Promise.withResolvers(),entered=Promise.withResolvers()
+  const store=createProviders(dir,{
+    isAsyncEncryptionAvailable:async()=>true,
+    encryptStringAsync:async value=>Buffer.from(value),
+    decryptStringAsync:async value=>{entered.resolve();await wait.promise;return {result:value.toString()}}
+  })
+  const args={name:'test',protocol:'gpt',url:'https://example.org/v1',models:['demo']}
+  const id=await store.save({...args,key:'synthetic'})
+  const [editor]=store.list()
+  const plan=await store.prepareImport(await store.backup(false),{includeProviders:true,overwrite:true})
+  const stale=store.save({...args,id})
+  await entered.promise
+  await store.save({...args,id,clearKey:true,enabled:false})
+  wait.resolve()
+  await assert.rejects(stale,/已变化/)
+  assert.throws(()=>plan.commit(),/已变化/)
+  await assert.rejects(store.save(editor),/已变化/)
+  const [item]=store.list()
+  assert.equal(item.hasKey,false)
+  assert.equal(item.enabled,false)
+})
+
+test('明确拒绝、推理片段和失败状态不作为连接成功',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-refused-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  for(const [protocol,api,result] of [
+    ['gpt','chat',{choices:[{finish_reason:'error',message:{content:'partial'}}]}],
+    ['gpt','chat',{choices:[{message:{content:[{type:'reasoning',text:'partial'}]}}]}],
+    ['gpt','responses',{status:'failed',output:[{type:'message',content:[{text:'partial'}]}]}],
+    ['gemini',null,{candidates:[{finishReason:'SAFETY',content:{parts:[{text:'partial'}]}}]}]
+  ]){
+    const store=createProviders(dir,{},async()=>Response.json(result))
+    await assert.rejects(store.test({protocol,api,url:'https://example.org',model:{id:'demo'}}),/文本回复/)
+  }
 })

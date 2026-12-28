@@ -2,7 +2,7 @@
 const personal=(()=>{
   const drafts=new Map()
   const store=(mode=chat?.mode??0)=>window.preferencesUI?.restoreFor(mode)??true
-  const owners=new Map()
+  const owners=new Map(),fileVersions=new Map()
   function modeOf(id){
     if(!id.startsWith('new.'))return owners.get(id)
     try{return JSON.parse(id.slice(4))[0]}catch{return undefined}
@@ -12,11 +12,15 @@ const personal=(()=>{
       const id=/^draft(?:-files)?\.(.+)$/s.exec(k)?.[1]
       if(id&&[0,1,2].includes(modeOf(id))&&!store(modeOf(id)))localStorage.removeItem(k)
     }
+    for(const id of fileVersions.keys())if(!store(modeOf(id)))fileVersions.delete(id)
     for(const [id,draft] of drafts)if(!store(modeOf(id)))draft.saved=''
   }
   function resumeMode(mode){
     // Re-enable only the chosen mode. retry preserves newer text from other windows.
-    for(const [id,draft] of drafts)if(modeOf(id)===mode)retry(id,draft)
+    for(const [id,draft] of drafts)if(modeOf(id)===mode){
+      retry(id,draft)
+      if(draft.files.length||missing.has(id))rememberFiles(id,draft.files)
+    }
   }
   async function syncModes(){
     cleanDisabled()
@@ -66,7 +70,7 @@ const personal=(()=>{
           const index=list.indexOf(ref)
           if(index<0)return
           list.splice(index,1);row.remove()
-          if(!list.length){missing.delete(id);localStorage.removeItem(metaKey(id));d.close()}
+          if(!list.length){missing.delete(id);writeRefs(id,null);d.close()}
           keep();showMissing()
         }
         const label=el('span','',ref.name)
@@ -97,15 +101,26 @@ const personal=(()=>{
     })
     strip.append(inspect,el('small','','发送前请重新选择或移除'))
   }
-  function rememberFiles(id){
+  function writeRefs(id,next){
+    // Only replace the version this window restored or successfully wrote.
+    const current=localStorage.getItem(metaKey(id))
+    if(current!==(fileVersions.get(id)??null)&&current!==next)return
+    if(next===null){
+      localStorage.removeItem(metaKey(id))
+      fileVersions.delete(id)
+    }else{
+      localStorage.setItem(metaKey(id),next)
+      fileVersions.set(id,next)
+    }
+  }
+  function rememberFiles(id,items=files){
     const refs=[...(missing.get(id)||[])]
-    for(const f of files){
+    for(const f of items){
       if(f.private||f.pending||f.error||!f.hash||f.pathOnly||!f.file||!window.pi.filePath(f.file))continue
       refs.push({name:f.file.name,size:f.file.size,offset:f.offset||0,hash:f.hash,sessionOnly:f.sessionOnly===true,chosen:f.chosen?[...f.chosen]:undefined})
     }
     try{
-      if(refs.length)localStorage.setItem(metaKey(id),JSON.stringify(refs))
-      else localStorage.removeItem(metaKey(id))
+      writeRefs(id,refs.length?JSON.stringify(refs):null)
     }catch{note('无法保存本地附件核对信息')}
   }
   function keep(){
@@ -129,10 +144,15 @@ const personal=(()=>{
     drafts.delete(id)
     // A quota failure or a programmatic edit can leave our previous revision
     // on disk. Never remove an unrelated revision written by another window.
-    const current=localStorage.getItem('draft.'+id)
-    if(expected===undefined||current===expected||current===draft?.saved){
+    const current=localStorage.getItem('draft.'+id)??''
+    const sameFiles=localStorage.getItem(metaKey(id))===(fileVersions.get(id)??null)
+    if(expected===undefined||sameFiles&&(current===expected||current===draft?.saved)){
       localStorage.removeItem('draft.'+id)
-      if(!textOnly){localStorage.removeItem(metaKey(id));missing.delete(id)}
+      if(!textOnly)localStorage.removeItem(metaKey(id))
+    }
+    if(!textOnly){
+      fileVersions.delete(id)
+      missing.delete(id)
     }
   }
   function load(c){
@@ -145,7 +165,10 @@ const personal=(()=>{
     const draft=load(c),id=key(c)
     if(store(c.mode)&&features.enabled('attachments')&&!draft?.files.length&&!missing.has(id)){
       try{
-        const refs=JSON.parse(localStorage.getItem(metaKey(id)))
+        const raw=localStorage.getItem(metaKey(id))
+        if(raw===null)fileVersions.delete(id)
+        else fileVersions.set(id,raw)
+        const refs=JSON.parse(raw)
         if(Array.isArray(refs)&&refs.length&&refs.length<=32&&refs.every(r=>typeof r?.name==='string'&&typeof r.hash==='string'&&Number.isSafeInteger(r.offset)))missing.set(id,refs)
       }catch{}
     }
@@ -197,7 +220,7 @@ const personal=(()=>{
     if(submitting||opening){note('请等待当前操作完成再关闭窗口');return false}
     keep()
     const risk=uxRules.loss(drafts)
-    const detail=[risk,window.piWorkspace?.dirtyMedia?.()?'未保存的文件、表格或作品修改':'',attachmentUI.hasFailed()?'后台发送失败的附件':'',article.querySelector('.message-editor')?'正在编辑的消息':''].filter(Boolean).join('、')
+    const detail=[risk,window.piWorkspace?.dirtySide?.()?'未发送或正在处理的侧边聊天':'',window.piWorkspace?.dirtyMedia?.()?'未保存的文件、表格或作品修改':'',attachmentUI.hasFailed()?'后台发送失败的附件':'',article.querySelector('.message-editor')?'正在编辑的消息':''].filter(Boolean).join('、')
     if(!detail)return true
     if(confirmation.open)return false
     const exit=await ask('closeDrafts',detail)
