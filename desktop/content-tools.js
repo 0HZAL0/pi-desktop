@@ -29,6 +29,120 @@ const contentTools=(()=>{
     }))
     d.append(bar);d.showModal()
   }
+  function resultPreview(text){
+    const value=text.trim()
+    const image=src=>typeof src==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)
+    if(image(value))return imagePreview.thumbnail('运行结果',value)
+    if(!/^[\[{]/.test(value))return
+    let data
+    try{data=JSON.parse(value)}catch{return}
+    if(image(data?.image))return imagePreview.thumbnail('运行结果',data.image)
+    if(typeof data?.file==='string'&&typeof data.text==='string'){
+      const language=data.file.split('.').pop().toLowerCase()
+      const container=el('section','run-file')
+      container.append(el('h4','',data.file.slice(0,160)),el('pre','work-log',data.text),
+        button('download','保存文本文件',()=>download([{text:data.text,language:['txt','md','csv','json','log','xml'].includes(language)?language:'txt'}])))
+      return container
+    }
+    if(!Array.isArray(data)||!data.length||data.length>1000)return
+    if(data.every(Number.isFinite)){
+      const graph=el('canvas','run-plot')
+      graph.width=840;graph.height=300
+      graph.ariaLabel='数值序列折线图'
+      const ctx=graph.getContext('2d'),scale=Math.max(...data.map(Math.abs))||1
+      ctx.strokeStyle=getComputedStyle(document.body).color
+      ctx.lineWidth=3
+      for(const [i,v] of data.entries())ctx.lineTo(12+816*i/Math.max(1,data.length-1),150-138*v/scale)
+      ctx.stroke()
+      return data.length>1?graph:null
+    }
+    if(!data.every(x=>x&&typeof x==='object'&&!Array.isArray(x)))return
+    const keys=[...new Set(data.flatMap(Object.keys))].slice(0,30)
+    if(!keys.length)return
+    const grid=el('table','run-grid')
+    for(const row of [null,...data]){
+      const tr=el('tr','')
+      for(const k of keys){
+        const v=row?Object.hasOwn(row,k)?row[k]:'':k
+        tr.append(el(row?'td':'th','',typeof v==='object'?'[…]':String(v)))
+      }
+      grid.append(tr)
+    }
+    return grid
+  }
+  function execute(pre,source,language){
+    const owner=chat.id,js=['js','javascript'].includes(language)
+    const local=chat.mode===2&&chat.folder!==info.root&&info.permission!=='read'
+    const environments=[]
+    if(js)environments.push(['isolated','隔离环境 · JavaScript'])
+    if(local)environments.push(['project','项目本地 · '+chat.folder])
+    if(!environments.length)return note('此模式无法运行这段代码')
+    const dialog=insights.dialog('运行代码','large-draft code-dialog')
+    const target=formSelect('运行环境',environments,environments[0][0])
+    const stdin=el('textarea',''),hint=el('small','work-muted')
+    stdin.placeholder='程序输入，可通过 input 或 readline() 读取'
+    stdin.ariaLabel='程序输入'
+    const preview=el('pre','work-log',source)
+    preview.style.maxHeight='32vh'
+    target.onchange=()=>{
+      stdin.hidden=target.value!=='isolated'
+      hint.textContent=stdin.hidden?'将以当前账户在项目中运行，可能修改文件或访问网络。请核对代码。':'离线 QuickJS · 32 MB · 5 秒。无文件、网络或 Node.js 接口。不会切换到本机运行。'
+    }
+    target.onchange()
+    const python=['py','python','python3'].includes(language)
+    let interpreter
+    const check=async install=>{
+      run.disabled=true;installButton.hidden=true
+      try{
+        const result=await call('projectPython',{id:owner,install})
+        if(!dialog.open)return
+        interpreter=result.file
+        hint.textContent=interpreter?'本机运行 · '+interpreter+'。请确认解释器可信，项目代码可能修改文件或联网。':'未找到 Python，请检查项目 .venv 或本机安装路径。'
+        run.disabled=!interpreter
+        installButton.hidden=!!interpreter||!result.canInstall
+      }catch(e){hint.textContent=providerError(e)}
+    }
+    const installButton=button('download','安装 Python',()=>check(true))
+    installButton.hidden=true
+    const run=button('play','运行',async()=>{
+      if(chat.id!==owner||!pre.isConnected)return dialog.close()
+      const token=crypto.randomUUID()
+      dialog.close()
+      const box=el('section','code-execution'),status=el('small','work-muted','运行中…')
+      const stop=button('square','停止运行',()=>call('stopCode',{id:owner,token}).catch(fail))
+      const out=el('pre','work-log')
+      const controls=el('div','work-line')
+      controls.append(status,stop)
+      box.append(controls)
+      pre.closest('.code-block').after(box)
+      try{
+        const result=await call('runCode',{id:owner,source,language,token,interpreter,target:target.value,input:stdin.hidden?'':stdin.value})
+        if(chat.id!==owner)return
+        const text=result.output
+        status.textContent=result.ok?'运行完成':'运行失败'
+        const long=text.length>1200||text.split('\n').length>12
+        const preview=result.ok&&resultPreview(text)
+        const show=()=>piWorkspace.previewTab(token,'运行结果','square-terminal',page=>{
+          page.node.append(el('h4','',status.textContent))
+          if(preview)page.node.append(preview)
+          page.node.append(el('pre','work-log',text),button('download','下载输出',()=>download([{text,language:'txt'}])))
+        })
+        out.textContent=long?text.slice(0,280)+'…':text
+        box.append(out)
+        controls.append(button('panel-right','在控制台查看',show),button('copy','复制输出',()=>copy(text)))
+        if(long||preview)await show()
+      }catch(e){status.textContent=providerError(e)}
+      finally{stop.remove();controls.append(button('x','关闭结果',()=>box.remove()))}
+    })
+    run.classList.add('primary')
+    const bar=el('footer','')
+    bar.append(installButton,button(null,'取消',()=>dialog.close()),run)
+    const help=el('details','')
+    help.append(el('summary','','如何预览运行结果'),el('p','','输出单个 JSON 数组，数字显示为折线图，对象显示为表格。输出 PNG、JPEG 或 WebP 的 data URL 可查看图片。输出 {"file":"结果.csv","text":"姓名,分数"} 可预览并保存文本。'))
+    dialog.append(target,hint,preview,stdin,help,bar)
+    dialog.showModal()
+    if(python)check(false)
+  }
   function choices(pre,part=''){
     const {text,language}=block(pre)
     const items={}
@@ -45,6 +159,12 @@ const contentTools=(()=>{
       const hidden=nums.matches('.hide-numbers')||!nums.matches('.force-numbers')&&!features.enabled('lineNumbers')
       nums.classList.toggle('force-numbers',hidden);nums.classList.toggle('hide-numbers',!hidden)
     })
+    if(chat?.mode!==1){
+      const lang=language.toLowerCase()
+      if(['js','javascript'].includes(lang)||chat?.mode===2&&chat.folder!==info.root&&info.permission!=='read'&&['ps1','pwsh','powershell','py','python','python3'].includes(lang))
+        action('play','运行代码',()=>execute(pre,part||text,lang))
+      action('bot','让 Pi 执行',()=>quote('请先核对这段代码和运行环境，再执行并说明结果。\n'+fence+language+'\n'+(part||text)+'\n'+fence))
+    }
     action('file-pen','编辑代码副本',()=>singleFile.open(text,language))
     if(chat?.mode===2&&chat.folder!==info.root&&info.permission!=='read')action('folder-down','保存到项目',()=>singleFile.open(text,language,'',true))
     action('download','下载代码',()=>download([{text,language}]))

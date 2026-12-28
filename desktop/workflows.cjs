@@ -8,16 +8,53 @@ function validate(entry){
   if(!name.trim()||name.length>80||time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('请检查名称或每日执行时间')
   if(!Number.isFinite(budget)||budget<0)throw Error('预算应为非负数')
   if(!Array.isArray(steps)||!steps.length||steps.length>8)throw Error('仅支持 1 至 8 步')
-  return {id:randomUUID(),name,time,budget,...schedules.normalize(entry),enabled:false,steps:steps.map(step=>{
+  return {id:randomUUID(),name,time,budget,...schedules.normalize(entry),enabled:false,steps:steps.map((step,index)=>{
     const {assistantId,model,message}=step
     if(!model?.id||!model.provider||!message?.trim()||message.length>10000)throw Error('请为每一步选择模型并填写指令')
     if(step.knowledge!=null&&(typeof step.knowledge!=='string'||step.knowledge.length>64))throw Error('请检查步骤知识库')
-    return {...projects.clean(step),...(step.knowledge?{knowledge:step.knowledge}:{}),assistantId,model:{id:model.id,provider:model.provider,name:model.name},message}
+    const when=step.when
+    if(when&&(!index||!['contains','excludes'].includes(when.op)||typeof when.text!=='string'||!when.text.trim()||when.text.length>200))
+      throw Error('条件只适用于后续步骤，请填写 1–200 个字符')
+    return {...projects.clean(step),...(when?{when:{op:when.op,text:when.text}}:{}),...(step.knowledge?{knowledge:step.knowledge}:{}),assistantId,model:{id:model.id,provider:model.provider,name:model.name},message}
   })}
 }
 // Older previews persisted only the localized status and inflight flag.
 const pending=r=>r.status!=='已中止'&&(r.inflight||r.pending||/已暂停|待恢复|未完成|运行中|本步结束后暂停|无法恢复/.test(r.status))
-function workflows({library,save,pool,locked,previousText,root,identity}){
+function workflows({library,save,pool,locked,previousText,root,identity,downloads=()=>[]}){
+  // Event subscriptions are local to this process. Never rearm imported paths.
+  const subscriptions=new WeakMap(),checking=new Set()
+  const eventTask=t=>['directory','download'].includes(t.schedule)
+  async function snapshot(folder){
+    if(!projects.targets(library,root).some(t=>t.folder===folder))throw Error('请重新选择已关联项目')
+    const fs=require('node:fs/promises')
+    if(await fs.realpath(folder)!==folder)throw Error('请选择原始项目目录')
+    const dir=await fs.opendir(folder)
+    const files=new Set()
+    let visited=0
+    for await(const item of dir){
+      if(++visited>4096)throw Error('目录条目超过 4096 项')
+      if(item.isFile()&&!/\.(crdownload|tmp|part)$/i.test(item.name))files.add(item.name)
+    }
+    return files
+  }
+  async function subscription(t,runtime){
+    if(t.schedule==='directory')return {files:await snapshot(t.trigger)}
+    if(!downloads(runtime).some(d=>d.id===t.trigger&&d.status==='下载中'))throw Error('下载已结束或不可用，请重新选择')
+    return {runtime}
+  }
+  async function poll(t){
+    const sub=subscriptions.get(t)
+    if(!sub)return 'disable'
+    if(sub.files){
+      const files=await snapshot(t.trigger)
+      if([...files].some(name=>!sub.files.has(name)))return 'fire'
+      sub.files=files
+    }else{
+      const file=downloads(sub.runtime).find(d=>d.id===t.trigger)
+      if(file?.status==='已保存')return 'fire'
+      if(file?.status!=='下载中')return 'disable'
+    }
+  }
   function checked(entry,bindModel){
     const task=validate(entry)
     for(const step of task.steps){
@@ -42,7 +79,7 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
   function patch(task,change){
     update({workflows:tasks().map(t=>t===task?{...t,...change}:t)})
   }
-  async function execute(task,resume,scheduled=false,runtime=pool()){
+  async function execute(task,resume,scheduled=false,runtime=pool(),trial){
     if(!runtime||locked()||active.has(task.id))throw Error('工作流运行中或客户端忙')
     if(resume&&((resume.revision??'initial')!==(task.revision??'initial')||
       resume.budget!=null&&resume.budget!==task.budget||resume.currency&&resume.currency!==task.currency))
@@ -60,17 +97,21 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
       }
       let previous=''
       if(resume){
-        const last=resume.steps.findLast(s=>!s.failed)
+        const last=resume.steps.findLast(s=>!s.failed&&!s.skipped)
         if(last)previous=previousText(last.id,last.entryId)
         if(last&&previous&&((last.outputHash&&last.outputHash!==outputHash(previous))||scheduled&&!last.outputHash)){result.status='上一步输出已变化或未验证，无法恢复';return}
         if(last&&!previous){result.status='上一步会话缺失，无法恢复';return}
         if(task.budget&&(result.rate!==startRate||(result.inrRate??null)!==inrRate)){result.status='汇率变化，已暂停';return}
         result.pause=false;result.status='运行中';save()
-      }else update({executions:retained([result,...history()])})
+      }else if(!trial)update({executions:retained([result,...history()])})
       for(const step of task.steps.slice(result.steps.filter(s=>!s.failed).length)){
         if(result.pause){result.status='已暂停';return}
         if(task.budget&&(result.cost==null||result.cost>=task.budget||state().currency!==task.currency)){
           result.status='预算已达或费用未知，后续步骤已停止';return
+        }
+        if(step.when&&previous.slice(0,24000).includes(step.when.text)!==(step.when.op==='contains')){
+          result.steps.push({skipped:true,mode:step.mode||0,model:step.model.name,cost:0,tokens:0})
+          continue
         }
         const message=step.message+(previous?'\n\n上一步输出（仅供参考）\n'+previous.slice(0,24000):'')
         delete result.chatId
@@ -88,7 +129,7 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
         let row
         for(let attempt=0;attempt<3;attempt++){
           try{
-            row=await runtime.runSingle({...step,message,scheduled,cancelled:()=>result.pause,
+            row=await runtime.runSingle({...step,message,scheduled,...(trial?{testId:trial.testId}:{}),cancelled:()=>result.pause,
           onStart:id=>{verifyDispatch();result.chatId=id;save()},
           onDispatch:()=>{
             verifyDispatch()
@@ -135,7 +176,8 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
       result.ms=Date.now()-result.at
       delete result.pending
       result.pending=!!pending(result)
-      update({executions:retained([result,...history().filter(r=>r!==result)]),...(disable?{workflows:tasks().map(t=>t.id===task.id?{...t,enabled:false}:t)}:{})})
+      if(trial)trial.result=result
+      else update({executions:retained([result,...history().filter(r=>r!==result)]),...(disable?{workflows:tasks().map(t=>t.id===task.id?{...t,enabled:false}:t)}:{})})
     }
   }
   async function action({op,key,entry,at,revision,enabled,testId},runtime=pool?.(),bindModel,confirmFull){
@@ -143,6 +185,16 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
       const full=task.steps.filter(s=>s.tools==='full')
       if(full.length&&!confirmFull?.(task,op))throw Error('未确认工作流完全访问')
       return task
+    }
+    if(op==='list')return {...state(),downloads:downloads(runtime).filter(d=>d.status==='下载中')}
+    if(op==='trial'){
+      if(locked()||!runtime||typeof testId!=='string'||!testId||testId.length>64)throw Error('无法开始试运行')
+      const task=confirm(checked({...entry,schedule:'manual',time:''},bindModel))
+      task.currency=state().currency
+      task.name='试运行 · '+task.name
+      const trial={testId}
+      await execute(task,null,false,runtime,trial)
+      return trial.result
     }
     if(op==='testStep'){
       if(locked()||!runtime||entry?.steps?.length!==1)throw Error('请先检查步骤配置')
@@ -167,13 +219,18 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
       if(bindModel&&(['run','retry','resume'].includes(op)||op==='enable'&&enabled)){
         for(const step of t.steps)if(step.modelPin!==bindModel(step))throw Error('模型连接已变化，请编辑并重新保存工作流')
       }
-      if(op==='enable'&&(t.time||['interval','after'].includes(t.schedule))){
+      if(op==='enable'&&(eventTask(t)||t.time||['interval','after'].includes(t.schedule))){
         if(typeof enabled!=='boolean')throw Error('请明确选择是否启用定时')
         if(enabled===!!t.enabled)return state()
         if(enabled)for(const step of t.steps)projects.check(library,root,step,false,identity)
         if(enabled)schedules.verifyLink(tasks(),t,t.id)
         if(enabled)confirm(t)
-        patch(t,{enabled,armedAt:Date.now(),lastTick:undefined})
+        const sub=enabled&&eventTask(t)?await subscription(t,runtime):null
+        if(!tasks().includes(t)||active.has(key)||locked())throw Error('任务已变化，请刷新')
+        const next={...t,enabled,armedAt:Date.now(),lastTick:undefined}
+        update({workflows:tasks().map(item=>item===t?next:item)})
+        subscriptions.delete(t)
+        if(sub)subscriptions.set(next,sub)
       }
       if(op==='edit'){
         if(run)throw Error('请先恢复或中止上一轮任务')
@@ -181,9 +238,10 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
         schedules.verifyLink(tasks(),entry,key)
         patch(t,{...confirm(checked(entry,bindModel)),id:key,revision:randomUUID(),currency:state().currency})
       }
+      if(op==='edit')subscriptions.delete(t)
       if(op==='remove'&&tasks().some(v=>v.schedule==='after'&&v.after===key))throw Error('请先解除下游工作流关联')
       if(op==='remove'&&run)throw Error('请先恢复或中止上一轮任务')
-      if(op==='remove')update({workflows:tasks().filter(task=>task!==t)})
+      if(op==='remove'){update({workflows:tasks().filter(task=>task!==t)});subscriptions.delete(t)}
       const suspended=!!run
       if(op==='abandon'&&suspended){run.status='已中止';run.pending=false;delete run.inflight;update({executions:retained([run,...history().filter(r=>r!==run)])})}
       if(op==='retry'){
@@ -217,6 +275,18 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
         }
         save()
       }
+      if(eventTask(task)){
+        if(!task.enabled||checking.has(task.id)||run)continue
+        checking.add(task.id)
+        try{
+          const action=await poll(task).catch(()=>'disable')
+          if(!action||!tasks().includes(task)||locked()||active.has(task.id)||outstanding(task.id))continue
+          patch(task,{enabled:false})
+          subscriptions.delete(task)
+          if(action==='fire')execute(task,null,true).catch(()=>{})
+        }finally{checking.delete(task.id)}
+        continue
+      }
       const slot=schedules.due(task,now,history())
       if(!slot)continue
       patch(task,slot)
@@ -226,12 +296,13 @@ function workflows({library,save,pool,locked,previousText,root,identity}){
   }
   function recover(){
     let changed=false
+    for(const t of tasks())if(eventTask(t)&&t.enabled){t.enabled=false;changed=true}
     for(const r of history())if(!active.has(r.taskId)&&['运行中','本步结束后暂停'].includes(r.status)){
       r.pending=true
       const task=tasks().find(t=>t.id===r.taskId)
       const finished=r.steps?.filter(t=>!t.failed).length||0
       if(r.status==='运行中'&&!r.pause&&!r.inflight&&r.phase==='committed'&&finished>0&&
-         r.steps.findLast(s=>!s.failed)?.outputHash&&task&&finished<task.steps.length&&r.revision===(task.revision||'initial'))r.autoResume=true
+         r.steps.findLast(s=>!s.failed&&!s.skipped)?.outputHash&&task&&finished<task.steps.length&&r.revision===(task.revision||'initial'))r.autoResume=true
       r.status=r.inflight||!r.taskId?'未完成 · 请核对执行结果':'待恢复'
       changed=true
     }

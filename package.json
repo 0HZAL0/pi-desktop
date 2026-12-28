@@ -50,6 +50,7 @@
     "mermaid": "11.17.2",
     "pdfjs-dist": "^4.10.38",
     "pinyin-pro": "3.29.5",
+    "quickjs-wasi": "3.6.2",
     "sanitize-html": "2.18.2"
   },
   "optionalDependencies": {

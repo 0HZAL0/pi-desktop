@@ -219,3 +219,33 @@ test('手动保存落盘失败保留原文并清理临时文件，拒绝路径�
   assert.deepEqual(fs.readdirSync(c.folder),['sample.md'])
   await assert.rejects(workbench(c,m,{op:'view',name:' sample.md'}),/特殊字符/)
 })
+
+test('自定义权限按目录校验并继承，默认拒绝命令，失效规则回退只读',async t=>{
+  const {manager:m,chat:c,library}=setup(t)
+  const rules={directory:'docs',files:'allow',commands:'deny'}
+  for(const directory of ['../docs','C:/docs','docs/..','/docs'])assert.throws(()=>m.setPolicy(c,'custom',false,{...rules,directory}))
+  m.setPolicy(c,'custom',false,rules)
+  const {permissionFor}=require('./changes.cjs')
+  assert.deepEqual(permissionFor({folder:c.folder},library.permissions).rules,rules)
+  const e={id:'a',name:'write',input:{path:'docs2/a.md',content:'hi'}}
+  await assert.rejects(m.authorize(c,e),/自定义/)
+  await assert.rejects(m.authorize(c,{...e,name:'bash',input:{command:'echo hi'}},true),/自定义/)
+  e.input.path='docs/a.md'
+  await m.authorize(c,e)
+  m.finish('a')
+  delete c.sessionPermission.rules
+  assert.equal(permissionFor(c,library.permissions).value,'read')
+})
+test('替我审批仅放行小幅普通文本编辑，命令及规则文件要求单次确认',async t=>{
+  const {manager:m,chat:c,file,events}=setup(t)
+  fs.writeFileSync(file,'old')
+  m.setPolicy(c,'review')
+  const edit={id:'doc',name:'edit',input:{path:file,oldText:'old',newText:'new'}}
+  await m.authorize(c,edit);m.finish('doc')
+  for(const event of [{...edit,input:{...edit.input,path:'AGENTS.md'}},{id:'cmd',name:'bash',input:{command:'echo hi'}}]){
+    const job=m.authorize(c,event)
+    assert.equal(events.at(-1).onceOnly,true)
+    m.answer({id:event.id,choice:'session'})
+    await assert.rejects(job,/未授权/)
+  }
+})

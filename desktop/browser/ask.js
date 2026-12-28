@@ -25,7 +25,7 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
   const labels={text:'文字',fontFamily:'字体',fontSize:'字号',fontWeight:'字重',color:'文字颜色',backgroundColor:'背景颜色',borderRadius:'圆角',width:'宽度',height:'高度',padding:'内边距',margin:'外边距',gap:'间距',lineHeight:'行高'}
   const pixelKeys=['fontSize','borderRadius','width','height','padding','margin','gap']
   function draw(){
-    trigger.disabled=!current()?.url||!!current()?.busy||screen.hidden||![0,2].includes(chat?.mode)
+    trigger.disabled=!current()?.url||!!current()?.busy||screen.hidden||![0,1,2].includes(chat?.mode)
     tray.replaceChildren()
     for(const n of list(chat?.id)){
       const row=el('div','ask-chip'),open=el('button','', '#'+n.no+' '+(n.data.name||n.data.tag).slice(0,12)+' · '+n.status)
@@ -132,7 +132,7 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
   async function toggle(){
     if(active)return exit()
     const t=current()
-    if(screen.hidden||!t?.url||![0,2].includes(chat?.mode))return error(Error('请在聊天或编程模式打开网页'))
+    if(screen.hidden||!t?.url||![0,1,2].includes(chat?.mode))return error(Error('请先打开网页'))
     const s=active={id:t.id,owner:chat.id,tail:Promise.resolve()}
     try{
       const r=await request(s,'start')

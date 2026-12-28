@@ -88,3 +88,14 @@ test('限定资料提问不能以普通权限续接，后续普通提问正常�
   assert.throws(()=>api.prepare({},rows,'a1',4000),/重新选择资料/)
   assert.ok(api.decorate({},[...rows,user,{...abort,entryId:'a2'}]).at(-1).resumePoint)
 })
+
+test('仅对明确临时故障续接一次，有队列、未确认结果或敏感错误时暂停',()=>{
+  const reply={stopReason:'error',errorMessage:'503 service unavailable'}
+  const state={accepted:true}
+  assert.equal(api.recoverable(state,reply),true)
+  for(const key of ['resume','uncertain','queued','switched','automated','readTab','selectedOnly','computer','pdfCost'])
+    assert.equal(api.recoverable({...state,[key]:true},reply),false,key)
+  assert.equal(api.recoverable({...state,pendingCalls:new Set(['id'])},reply),false)
+  for(const errorMessage of ['503 auth','503 quota','503 取消','network error','服务暂时不可用，余额不足'])
+    assert.equal(api.recoverable(state,{...reply,errorMessage}),false)
+})

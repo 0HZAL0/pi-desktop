@@ -59,3 +59,51 @@ test('等待期间汇率发生变化在派发前暂停',async()=>{
   assert.equal(result.runs[0].status,'已暂停')
   assert.ok(!result.runs[0].inflight)
 })
+
+test('完整试运行保留条件和预算，不登记任务、不留下可恢复执行',async()=>{
+  const library={},sent=[]
+  const pool=()=>({runSingle:async a=>{sent.push(a);return {id:'c',text:'通过',cost:1}}})
+  const engine=workflows({library,pool,locked:()=>false,save(){}})
+  const step={model:{provider:'p',id:'m'},message:'检查'}
+  const entry={name:'试运行',budget:0,steps:[step,{...step,when:{op:'excludes',text:'通过'}},{...step,when:{op:'contains',text:'通过'}}]}
+  const trial=()=>engine.action({op:'trial',entry,testId:'example'})
+  const result=await trial()
+  assert.equal(result.steps[1].skipped,true)
+  assert.equal(sent.length,2)
+  assert.equal(sent[1].testId,'example')
+  assert.match(sent[1].message,/上一步输出/)
+  assert.equal(library.workflows,undefined)
+  assert.equal(library.executions,undefined)
+  entry.budget=1
+  assert.match((await trial()).status,/预算/)
+  assert.equal(sent.length,3)
+  entry.steps.shift()
+  await assert.rejects(trial(),/条件/)
+})
+test('触发仅消费一次，不携带文件名，重启不自动订阅',async t=>{
+  const fs=require('node:fs'),path=require('node:path')
+  const folder=fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pi-trigger-')))
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}))
+  const library={projectsByMode:{1:{folders:[folder]}}},sent=[]
+  const runtime={runSingle:async a=>{sent.push(a.message);return {id:'c',text:'ok',cost:0}}}
+  const download={id:'d',status:'下载中'}
+  const engine=workflows({library,pool:()=>runtime,downloads:()=>[download],locked:()=>false,save(){}})
+  async function arm(schedule,trigger){
+    const entry={schedule,trigger,name:'检查',budget:0,steps:[{model:{provider:'p',id:'m'},message:'检查'}]}
+    const key=(await engine.action({op:'add',entry})).tasks[0].id
+    await engine.action({op:'enable',key,enabled:true})
+  }
+  await arm('directory',folder)
+  await arm('download','d')
+  await engine.tick()
+  assert.deepEqual(sent,[])
+  fs.writeFileSync(path.join(folder,'private.txt'),'')
+  await Promise.all([engine.tick(),engine.tick()])
+  download.status='已保存'
+  await engine.tick()
+  await engine.tick()
+  assert.deepEqual(sent,['检查','检查'])
+  await arm('directory',folder)
+  engine.recover()
+  assert.ok(library.workflows.every(w=>!w.enabled))
+})

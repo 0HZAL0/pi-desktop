@@ -10,15 +10,17 @@ function create(win,owner,api=require('electron')){
     if(busy||!win.isFocused())throw Error('请回到当前窗口再截图')
     busy=true
     try{
-      if(action==='list'){
+      if(action==='list'||action==='observe'){
+        const observe=action==='observe'
+        if(observe&&session.mode!==1)throw Error('仅限查阅模式')
         grant=null
         const {response}=await api.dialog.showMessageBox(win,{type:'question',title:'添加截图',
-          message:'选择要截取的屏幕或窗口？',detail:'仅在本次选择时读取可用窗口列表。截图在本地预览，确认后加入草稿。',
+          message:observe?'只观察一次选定的窗口？':'选择要截取的屏幕或窗口？',detail:'仅在本次选择时读取可用窗口列表。截图在本地预览，确认后加入草稿。',
           buttons:['继续','取消'],defaultId:0,cancelId:1})
         if(response!==0||!active())return
-        const rows=await api.desktopCapturer.getSources({types:['screen','window'],thumbnailSize:{width:0,height:0}})
+        const rows=await api.desktopCapturer.getSources({types:observe?['window']:['screen','window'],thumbnailSize:{width:0,height:0}})
         if(!active())return
-        const choices=rows.map(s=>({token:randomUUID(),name:s.name,screen:s.id.startsWith('screen:'),id:s.id,display:s.display_id}))
+        const choices=rows.filter(s=>!observe||s.id.startsWith('window:')).map(s=>({token:randomUUID(),name:s.name,screen:s.id.startsWith('screen:'),id:s.id,display:s.display_id}))
         grant={id,choices,until:Date.now()+120000}
         return choices.map(({token,name,screen})=>({token,name,screen}))
       }

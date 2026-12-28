@@ -126,4 +126,15 @@ function decorate(chat,rows){
   }
   return out
 }
-module.exports={type,record,prepare,decorate,project,visiblePartial,fallbackHistory,hasImage,restore}
+// Only a definitive, temporary server failure can start one bounded continuation.
+// An ambiguous disconnect, an incomplete tool call or a paid model switch needs a person.
+function recoverable(state,reply){
+  if(!state?.accepted||state.resume||state.automated||state.selectedOnly||state.webReport||state.freefall||
+    state.annotationIds?.length||state.pdfCost||state.switched||state.revisit||state.uncertain||
+    state.pendingCalls?.size||state.readTab||state.computer||state.queued||reply?.stopReason!=='error')return false
+  if(reply.content?.some(p=>p.type==='toolCall'))return false
+  const error=String(reply.errorMessage||'')
+  return /\b(?:502|503|504)\b|temporarily unavailable|service unavailable|服务暂时不可用/i.test(error)&&
+    !/auth|quota|billing|payment|token limit|abort|cancel|余额|鉴权|权限|取消|中止|超限/i.test(error)
+}
+module.exports={recoverable,type,record,prepare,decorate,project,visiblePartial,fallbackHistory,hasImage,restore}

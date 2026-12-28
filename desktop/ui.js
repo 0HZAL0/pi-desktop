@@ -1565,7 +1565,11 @@ function addFiles(items){return attachmentUI.add(items)}
 // Keep Marked's escaped language token without allowing CSS classes in model output.
 class AnswerRenderer extends marked.Renderer{
   code(token){
-    return super.code(token).replace('<code class="language-','<code data-language="')
+    const raw=token.raw||''
+    const fence=raw.match(/^ {0,3}([~]{3,}|\x60{3,})/)
+    const last=raw.trimEnd().split('\n').at(-1).trim()
+    const closed=fence&&raw.trimEnd().includes('\n')&&last.startsWith(fence[1])&&last.split(fence[1][0]).join('')===''
+    return super.code(token).replace('<code class="language-',closed?'<code data-complete="true" data-language="':'<code data-language="')
   }
 }
 const answerRenderer=new AnswerRenderer()
@@ -1685,6 +1689,17 @@ function setCodeWrap(button,on){
   if(on)markLineStarts(body.querySelector('pre'))
 }
 const deferredHighlights=new WeakSet()
+// Marked adds a synthetic final newline even for an unfinished line.
+function highlightPartial(code){
+  if(code.childElementCount)return
+  if(code.dataset.complete)return highlightCode(code)
+  const text=code.textContent,end=text.lastIndexOf('\n',text.length-2)+1
+  if(!end||end>32768)return
+  const prefix=code.cloneNode(false)
+  prefix.textContent=text.slice(0,end)
+  highlightCode(prefix)
+  if(prefix.childElementCount)code.replaceChildren(...prefix.childNodes,text.slice(end))
+}
 // Keep the scroll container and button mounted between streaming deltas, even
 // when a delta arrives between pointerdown and click inside a list or quote.
 function updateMarkdown(parent,next,streaming){
@@ -1693,12 +1708,16 @@ function updateMarkdown(parent,next,streaming){
     const old=parent.childNodes[i]
     const pre=node.nodeName==='PRE'&&old?.matches?.('.code-block')&&old.querySelector('pre')
     if(!old)parent.append(node)
+    else if(streaming&&old.isEqualNode(node))continue
+    else if(streaming&&old.nodeName==='TABLE'&&node.nodeName==='TABLE'&&old.tHead?.isEqualNode(node.tHead)&&old.tBodies.length===1&&node.tBodies.length===1){
+      updateMarkdown(old.tBodies[0],node.tBodies[0],true)
+    }
     else if(pre&&pre.cloneNode(false).isEqualNode(node.cloneNode(false))){
       const code=node.firstElementChild
       // Keep completed blocks intact. Deferred highlighting needs clean code
       // without the temporary fades and line markers on the last pass.
       if((streaming||!deferredHighlights.has(pre))&&code?.matches('code[data-language]')&&node.childNodes.length===1&&
-        code.dataset.language===pre.firstElementChild?.dataset.language&&pre.textContent===node.textContent&&
+        code.dataset.language===pre.firstElementChild?.dataset.language&&code.dataset.complete===pre.firstElementChild?.dataset.complete&&pre.textContent===node.textContent&&
         !pre.querySelector('.stream-fade'))continue
       pre.replaceChildren(...node.childNodes)
       updateLineNumbers(pre)
@@ -1715,7 +1734,7 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     node.removeAttribute('title')
   }
   answerOutline.detach(n)
-  if(n.querySelector('.code-block'))updateMarkdown(n,content,streaming)
+  if(streaming||n.querySelector('.code-block'))updateMarkdown(n,content,streaming)
   else n.replaceChildren(content)
   for(const pre of n.querySelectorAll('pre')){
     if(pre.parentElement.closest('pre'))continue
@@ -1760,7 +1779,10 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
       updateLineNumbers(pre)
     }
     const code=pre.querySelector(':scope > code')
-    if(streaming)deferredHighlights.add(pre)
+    if(streaming){
+      deferredHighlights.add(pre)
+      if(code)highlightPartial(code)
+    }
     else{
       deferredHighlights.delete(pre)
       if(code)highlightCode(code)
@@ -1771,7 +1793,11 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     const lang=code?.dataset.language||'纯文本'
     bar.ariaLabel=languageNames.get(lang.toLowerCase())||lang
   }
-  if(!streaming){contentTools.tables(n);if(renderer===answerRenderer)answerMedia.render(n)}
+  if(!streaming)contentTools.tables(n)
+  if(renderer===answerRenderer){
+    if(streaming)answerMedia.progress(n)
+    else answerMedia.render(n)
+  }
   if(renderer===answerRenderer)answerOutline.render(n,t)
 }
 let pausedFollow=false
@@ -2331,7 +2357,7 @@ function render(messages,follow=true,completed=null,running=null){
   by('directory').hidden=!messages.length
   if(follow)bottom()
 }
-async function finish(checkThreshold=true,predictionId){
+async function finish(checkThreshold=true,predictionId,resuming=false){
   const owner=chat.id,turnChat=chat
   let entryId
   try{
@@ -2354,7 +2380,7 @@ async function finish(checkThreshold=true,predictionId){
   finally{
     if(owner===chat.id&&!opening){
       busy=false
-      const recovered=navigation.recover()
+      const recovered=resuming?null:navigation.recover()
       memorySuggestions.scan()
       update()
       const refreshed=insights.refresh(checkThreshold)
@@ -2521,7 +2547,12 @@ window.pi.listen(async e=>{
     void window.piAsk?.settle(chat.id,e.aborted||e.failed||e.budgetError)
     attachmentUI.recover(chat.id,!e.aborted&&(e.failed||e.budgetError))
     const owner=chat.id,success=!e.failed&&!e.aborted&&!e.budgetError
-    await finish(success&&!e.skipThreshold,success&&!e.paused?e.predictionId:null)
+    const source=chat
+    await finish(success&&!e.skipThreshold,success&&!e.paused?e.predictionId:null,!!e.autoResume)
+    if(e.autoResume&&chat===source&&!busy&&!opening&&!submitting&&ready){
+      note('服务暂时不可用，正在从中断处继续…')
+      await continueTask({...e.autoResume,latest:true})
+    }
     if(e.budgetError&&chat.id===owner&&!busy)attachmentUI.warn(e.budgetError)
     return
   }
@@ -2571,7 +2602,7 @@ async function continueTask(point=pausedPoint){
       busy=submitting=true;update();note()
       article.append(live,status)
       insights.start();bottom()
-      await call('prompt',{owner,resumeId:point.id,versionToken,cuMotion:features.enabled('motion'),
+      await call('prompt',{owner,resumeId:point.id,autoToken:point.token,versionToken,cuMotion:features.enabled('motion'),
         warmPrediction:features.enabled('predictions')})
     }catch(e){
       output?.cancel()
@@ -2583,7 +2614,7 @@ async function continueTask(point=pausedPoint){
         return fail(e)
       }
       const error=errorDisclosure(chatError(e,{local:'PI_SEND_FAILED'}))
-      error.append(continueButton(()=>continueTask({...point,latest:true})))
+      error.append(continueButton(()=>continueTask({id:point.id,latest:true})))
       note(error)
     }finally{submitting=false}
   }catch(e){fail(e)}

@@ -234,9 +234,9 @@
     button('login-again').hidden=!tab.attention||!tab.manual||tab.handoffKind!=='login'
     button('pause').hidden=button('take').hidden=tab.manual
     button('pause').textContent=tab.paused?'继续':'暂停'
-    button('ask').disabled=!tab.url||!!tab.busy||!settings.hidden||![0,2].includes(chat?.mode)
+    button('ask').disabled=!tab.url||!!tab.busy||!settings.hidden||![0,1,2].includes(chat?.mode)
     button('give').hidden=!tab.manual||!s.enabled||!tab.url
-    if(tab.owner!==previous?.owner)glyph('give','sparkles',tab.owner?'交还 Pi':'交给 Pi')
+    glyph('give','sparkles',chat?.mode===1?(tab.readGranted?'撤销只读':'仅本次只读'):tab.owner?'交还 Pi':'交给 Pi')
     button('stop').hidden=!tab.owner
     const target=$('.wb-target')
     target.hidden=!tab.target||tab.manual
@@ -308,7 +308,7 @@
     if(op==='settings'||op==='erase'){
       if(op==='erase')await call('erase')
       else settings.hidden=!settings.hidden
-      button('ask').disabled=!settings.hidden||!tab?.url||!!tab.busy||![0,2].includes(chat?.mode)
+      button('ask').disabled=!settings.hidden||!tab?.url||!!tab.busy||![0,1,2].includes(chat?.mode)
       button('settings').setAttribute('aria-pressed',String(!settings.hidden))
       screen.hidden=!settings.hidden
       layout()

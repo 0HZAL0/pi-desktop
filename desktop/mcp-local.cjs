@@ -32,4 +32,18 @@ async function stdio(spec,fn){
   }
   try{return await fn(send)}finally{lines.close();child.kill()}
 }
-module.exports={localSpec,stdio}
+const packages=new Map([['node.exe','OpenJS.NodeJS.LTS'],['python.exe','Python.Python.3.13']])
+function dependency(command){
+  const id=packages.get(path.win32.basename(command).toLowerCase())
+  return id?{id}:null
+}
+async function install(id){
+  if(process.platform!=='win32'||![...packages.values()].includes(id)||!process.env.LOCALAPPDATA)throw Error('该依赖不支持自动安装')
+  const exe=path.join(process.env.LOCALAPPDATA,'Microsoft','WindowsApps','winget.exe')
+  try{
+    await require('node:util').promisify(require('node:child_process').execFile)(exe,
+      ['install','--id',id,'--source','winget','--exact','--interactive'],
+      {shell:false,windowsHide:true,timeout:600000})
+  }catch{throw Error('无法完成安装，请检查 Windows 软件包管理器或手动安装后重新选择路径')}
+}
+module.exports={localSpec,stdio,dependency,install}

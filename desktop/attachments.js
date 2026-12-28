@@ -1343,15 +1343,15 @@ function createAttachments(){
     if(!project())return
     api('list','').then(result=>{if(d.open){loaded=true;catalog=result.rows;partial=result.partial;draw()}}).catch(e=>error.textContent=providerError(e))
   }
-  async function screenshot(){
+  async function screenshot(observe=false){
     const id=chat.id
     const request=(action,token)=>call('attachmentCapture',{id,action,token})
-    const choices=await request('list')
+    const choices=await request(observe?'observe':'list')
     if(!choices||chat.id!==id)return
-    const {d,body,footer}=panel('选择截图目标')
+    const {d,body,footer}=panel(observe?'仅观察一次窗口':'选择截图目标')
     const list=el('section','reference-list')
     let taking=false,received=false
-    body.append(el('small','','可在下一步选择区域。截取屏幕时会短暂最小化当前窗口。'),list)
+    body.append(el('small','',observe?'仅将本次选定的画面加入草稿。发送后模型才能看到，不能操作窗口。':'可在下一步选择区域。截取屏幕时会短暂最小化当前窗口。'),list)
     for(const item of choices)list.append(button(item.screen?'monitor':'app-window',item.name,async()=>{
       if(taking||id!==chat.id)return
       taking=true
@@ -1360,7 +1360,7 @@ function createAttachments(){
         if(!src||!d.open||id!==chat.id){d.close();return}
         received=true
         d.close()
-        await cropAttachment({panel,label,id,src,again:()=>screenshot().catch(fail),accept:file=>{
+        await cropAttachment({panel,label,id,src,again:()=>screenshot(observe).catch(fail),accept:file=>{
           if(files.length>=32||file.size+attachmentSize(files)>info.attachmentLimit.bytes)throw Error('截图超过附件限制，请缩小区域')
           add([file],{private:true})
         }})
@@ -1385,6 +1385,7 @@ function createAttachments(){
     item('paperclip','添加文件或图片',()=>native(false),'file').autofocus=true
     item('folder-plus','添加文件夹',()=>native(true),'folder')
     item('camera','截图',screenshot,'capture')
+    if(chat.mode===1)item('app-window','仅观察一次窗口',()=>screenshot(true),'observe')
     item('clipboard','从剪贴板添加',()=>call('attachmentPaste',chat.id),'clipboard')
     item('history','最近使用',reuse,'recent')
     item('bookmark','我的收藏',personal.favorites,'favorites')
@@ -1484,5 +1485,11 @@ function createAttachments(){
     terminal.set(id,text)
     if(terminal.size>8)terminal.delete(terminal.keys().next().value)
   }
-  return {searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  function annotate(src){
+    return cropAttachment({panel,label,id:chat.id,src,copy:true,accept:file=>{
+      if(files.length>=32||file.size+attachmentSize(files)>info.attachmentLimit.bytes)throw Error('超出附件限制，请缩小区域')
+      add([file],{private:true})
+    }})
+  }
+  return {annotate,searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }

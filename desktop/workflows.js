@@ -9,26 +9,45 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
   const {field,row,select}=studio
   const req=(op,arg)=>api('workflows',{op,...arg})
   const state=await req('list')
-  const operationsFor=(mode,assistant)=>state.operations?.[Number(mode)?'mode:'+mode:'assistant:'+(assistant||'default')]||[]
+  const operationsFor=(mode,assistant,folder)=>state.operations?.[Number(mode)?(folder?'project:'+mode+':'+folder:'mode:'+mode):'assistant:'+(assistant||'default')]||[]
   const top=row(hint('每一步新建会话并接收上一步输出。查阅只读，外部工具需逐次审批。编程步骤仅在确认完全访问后免除本地操作审批。'),btn('refresh-cw','刷新',()=>draw()))
   panel.append(top)
   const create=btn('plus','新建工作流',()=>editorFor())
-  const cadence={manual:'仅手动',once:'一次性',daily:'每日',weekdays:'工作日',weekly:'每周',interval:'自定义间隔（分钟）',after:'工作流完成后'}
+  const cadence={manual:'仅手动',once:'一次性',daily:'每日',weekdays:'工作日',weekly:'每周',interval:'自定义间隔（分钟）',after:'工作流完成后',directory:'目录新增文件',download:'下载完成'}
   const days=['周日','周一','周二','周三','周四','周五','周六']
   function describe(task){
     const type=task.schedule||(task.time?'daily':'manual')
     if(type==='manual')return ''
     if(type==='after')return (state.tasks.find(t=>t.id===task.after)?.name||'上游不存在')+' 完成后'
+    if(type==='directory')return '下次新增文件 · '+task.trigger
+    if(type==='download')return '下载完成 · '+(state.downloads?.find(d=>d.id===task.trigger)?.name||'原任务不可用')
     if(type==='interval')return '每 '+task.minutes+' 分钟'
     return [cadence[type],type==='weekly'?days[task.weekday]:type==='once'?task.date:'',task.time].filter(Boolean).join(' ')
   }
-  function editorFor(original,copy=false){
+  function draft(fromChat){
+    const dialog=insights.dialog('生成工作流草稿','large-draft')
+    const text=field('描述任务，按行或用「然后」「接着」「最后」分步','','area')
+    if(fromChat)text.value=[...article.querySelectorAll('[data-message-key]')].map(n=>n.authored?.trim()).filter(Boolean).slice(-8).join('\n')
+    const bar=el('footer','')
+    bar.append(btn('x','取消',()=>dialog.close()),button('check','生成可编辑草稿',()=>{
+      const messages=text.value.split(/(?:\r?\n+|[，,。；;]\s*(?:然后|接着|最后|再))/).map(v=>v.trim()).filter(Boolean)
+      if(!messages.length||messages.length>8||messages.some(m=>m.length>10000))return note('请保留 1–8 步，每步最多一万字')
+      if(!models.length)return note('请先设置可用模型')
+      const target=models.find(m=>m.id===model?.id&&m.provider===model.provider)||models[0]
+      editorFor({name:messages[0].slice(0,40),steps:messages.map(message=>({message,mode:0,model:target}))},true,true)
+      dialog.close()
+    }))
+    dialog.append(hint('仅在本机分步，不调用模型。默认使用聊天步骤，不携带附件、工具授权或定时设置。'),text,bar)
+    dialog.showModal()
+  }
+  function editorFor(original,copy=false,drafted=false){
     if(create.hidden)throw Error('请先保存或取消当前编辑')
     const editing=original&&!copy
     create.hidden=true
+    fromText.hidden=fromChat.hidden=true
     const name=field('任务名称'),time=field('每日时间'),budget=field('不限制','','number')
     if(original){
-      name.value=original.name+(copy?' · 副本':'')
+      name.value=original.name+(copy&&!drafted?' · 副本':'')
       time.value=original.time||''
       budget.value=original.budget||''
     }
@@ -58,9 +77,13 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
     const weekday=select('星期',days.map((d,i)=>[i,d]),original?.weekday??1)
     const date=field('计划日期',original?.date||'','date')
     const interval=field('分钟',original?.minutes||60,'number');interval.min=1
+    const directory=select('触发目录',[['','选择已关联项目'],...[...new Set(state.targets.map(t=>t.folder))].map(f=>[f,f])],original?.trigger||'')
+    const download=select('下载任务',[['','选择正在下载的任务'],...(state.downloads||[]).map(d=>[d.id,d.name+' · '+d.id.slice(0,8)])],original?.trigger||'')
+    const warning=hint('仅本次启动有效，触发一次后关闭。目录每 15 秒检查顶层新增文件，不发送文件或文件名。')
     const after=select('上游工作流',state.tasks.filter(t=>!editing||t.id!==original.id).map(t=>[t.id,t.name]),original?.after)
     const updatePlan=()=>{
       const type=schedule.value
+      directory.hidden=type!=='directory';download.hidden=type!=='download';warning.hidden=directory.hidden&&download.hidden
       clock.hidden=!['daily','weekdays','weekly','once'].includes(type)
       if(!clock.hidden&&!time.value)time.value='09:00'
       weekday.hidden=type!=='weekly';date.hidden=type!=='once';interval.hidden=type!=='interval';after.hidden=type!=='after'
@@ -90,7 +113,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
       function refreshTools(ids=[]){
         selected.clear()
         for(const id of ids)selected.add(id)
-        const options=operationsFor(mode.value,assistant.value)
+        const options=operationsFor(mode.value,assistant.value,project.value)
         function choice(id,label){
           const b=providerSwitch(label,selected.has(id),on=>{
             if(on)selected.add(id)
@@ -105,7 +128,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
         external.replaceChildren(settingsDetails('外部工具 · 逐次审批',hint(options.length?'仅向本步提供勾选的工具。切换模式或助手会清空选择。':'请先在对应助手或模式的扩展中心启用工具和模型调用。'),...rows))
       }
       assistant.onchange=()=>{updateLibrary();refreshTools()}
-      project.onchange=()=>updateLibrary()
+      project.onchange=()=>{updateLibrary();refreshTools()}
       const updateTarget=(initial=false)=>{
         const i=Number(mode.value)
         assistant.hidden=!!i
@@ -142,17 +165,23 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
         if(e.clientY<step.getBoundingClientRect().top+step.offsetHeight/2)step.before(dragging)
         else step.after(dragging)
       }
+      const condition=select('执行条件',[['','总是执行'],['contains','上次输出包含'],['excludes','上次输出不含']],source?.when?.op||'')
+      const phrase=field('匹配文本',source?.when?.text||'')
+      phrase.maxLength=200
+      phrase.hidden=!condition.value
+      condition.onchange=()=>{phrase.hidden=!condition.value}
       step.read=()=>{
         if(mode.value!=='0'&&!project.value)throw Error('请先为步骤选择有效项目')
         if((mode.value==='0'&&assistant.selectedIndex<0)||!models[model.value])throw Error('请重新选择失效的助手或模型')
-        return {operations:[...selected],mode:Number(mode.value),knowledge:knowledge.value,...(mode.value==='0'?{assistantId:assistant.value}:{folder:project.value,tools:tools.value}),model:models[model.value],message:prompt.value}
+        return {...(condition.value?{when:{op:condition.value,text:phrase.value}}:{}),operations:[...selected],mode:Number(mode.value),knowledge:knowledge.value,...(mode.value==='0'?{assistantId:assistant.value}:{folder:project.value,tools:tools.value}),model:models[model.value],message:prompt.value}
       }
-      step.append(row(handle,mode,assistant,model,btn('arrow-up','上移',()=>step.previousElementSibling?.before(step)),btn('arrow-down','下移',()=>step.nextElementSibling?.after(step)),btn('trash-2','',()=>step.remove())),row(project,tools,knowledge),external,prompt)
+      step.append(row(handle,mode,assistant,model,btn('arrow-up','上移',()=>step.previousElementSibling?.before(step)),btn('arrow-down','下移',()=>step.nextElementSibling?.after(step)),btn('trash-2','',()=>step.remove())),row(project,tools,knowledge),external,prompt,row(condition,phrase))
       const testResult=hint(''),approvals=el('div','studio-stack')
       step.append(approvals)
       step.append(row(btn('play','单步测试',async()=>{
         const current=step.read()
-        if(!await ask('runWorkflow',current.model.name+' · 单步测试仅发送本步指令，不计入工作流预算'))return
+        delete current.when
+        if(!await ask('runWorkflow',current.model.name+' · 单步测试忽略条件，仅发送本步指令，不计入工作流预算'))return
         const testId=crypto.randomUUID()
         testApprovals.set(testId,approvals)
         testResult.textContent='测试中…'
@@ -171,25 +200,58 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
       if(time.value&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time.value)){
         time.focus();throw Error('请按 24 小时制输入时间，例如 09:30，或留空')
       }
-      const entry={name:name.value,schedule:schedule.value,weekday:+weekday.value,minutes:+interval.value,date:date.value,after:after.value,time:clock.hidden?'':time.value,budget:Number(budget.value),steps:[...list.children].map(n=>n.read())}
+      const entry={name:name.value,schedule:schedule.value,weekday:+weekday.value,minutes:+interval.value,date:date.value,after:after.value,trigger:schedule.value==='directory'?directory.value:download.value,time:clock.hidden?'':time.value,budget:Number(budget.value),steps:[...list.children].map(n=>n.read())}
       if(editing)entry.revision=original.revision
       await req(editing?'edit':'add',{entry,key:original?.id});await draw()
     },'primary')
-    const editor=area(editing?'编辑工作流 · 保存后需重新启用定时':'新建工作流',name,row(schedule,date,weekday,clock,interval,after),row(hint('每次预算 · '+state.currency),budget),
-      hint('定时默认关闭。预算按步骤结算，达到上限或费用未知将停止下一步，单步可能超支。'),list,
-      row(btn('plus','增加步骤',add),btn('x','取消',()=>draw()),submit))
+    const graph=el('div','studio-stack workflow-graph')
+    const refreshGraph=()=>{
+      graph.replaceChildren()
+      for(const [i,step] of [...list.children].entries()){
+        if(i)graph.append(icon('arrow-down'))
+        let data
+        try{data=step.read()}catch(e){graph.append(hint((i+1)+' · '+e.message));continue}
+        graph.append(btn('workflow',(i+1)+' · '+['聊天','查阅','编程'][data.mode]+' · '+data.model.name+' · '+
+          (data.when?(data.when.op==='contains'?'包含':'不含')+'「'+data.when.text+'」时 · ':'')+
+          (data.message.slice(0,64)||'未填写'),()=>step.querySelector('textarea').focus()))
+      }
+    }
+    const graphView=settingsDetails('流程图',graph)
+    graphView.addEventListener('toggle',()=>{if(graphView.open)refreshGraph()})
+    const report=hint(''),approvals=el('div','studio-stack')
+    const trial=btn('play','完整试运行',async()=>{
+      const steps=[...list.children].map(n=>n.read())
+      const entry={name:name.value.trim()||'草稿',steps,budget:Number(budget.value)}
+      if(!await ask('runWorkflow','完整试运行会实际请求模型、使用所选工具并保留测试会话，不保存或定时运行草稿。\n'+steps.map((s,i)=>(i+1)+' · '+s.model.name+' · '+(s.folder||'聊天')+' · '+s.message.slice(0,80)).join('\n')))return
+      const testId=crypto.randomUUID()
+      testApprovals.set(testId,approvals)
+      report.textContent='试运行中…'
+      try{
+        const result=await req('trial',{entry,testId})
+        report.textContent=result.status+' · 执行 '+result.steps.filter(s=>!s.skipped).length+' 步，跳过 '+result.steps.filter(s=>s.skipped).length+' 步'
+      }catch(e){report.textContent='试运行未完成';throw e}
+      finally{testApprovals.delete(testId);approvals.replaceChildren()}
+    })
+    const editor=area(editing?'编辑工作流 · 保存后需重新启用定时':'新建工作流',name,row(schedule,date,weekday,clock,interval,after,directory,download),warning,row(hint('每次预算 · '+state.currency),budget),
+      hint('定时默认关闭。预算按步骤结算，达到上限或费用未知将停止下一步，单步可能超支。'),graphView,list,approvals,report,
+      row(btn('plus','增加步骤',add),trial,btn('x','取消',()=>draw()),submit))
+    const updateGraph=()=>{if(graphView.open)refreshGraph()}
+    list.addEventListener('input',updateGraph)
+    list.addEventListener('change',updateGraph)
+    new MutationObserver(updateGraph).observe(list,{childList:true})
     top.after(editor)
-    const snapshot=()=>JSON.stringify([name.value,schedule.value,date.value,weekday.value,interval.value,after.value,time.value,budget.value,...[...list.querySelectorAll('select,textarea,[data-operation]')].map(n=>n.dataset.operation?[n.dataset.operation,n.ariaChecked]:n.value)])
+    const snapshot=()=>JSON.stringify([name.value,schedule.value,date.value,weekday.value,interval.value,after.value,directory.value,download.value,time.value,budget.value,...[...list.querySelectorAll('select,textarea,input,[data-operation]')].map(n=>n.dataset.operation?[n.dataset.operation,n.ariaChecked]:n.value)])
     const initial=snapshot()
-    protect(()=>editor.isConnected&&snapshot()!==initial)
+    protect(()=>editor.isConnected&&(drafted||snapshot()!==initial))
     name.focus()
   }
-  top.append(create)
+  const fromText=btn('wand-sparkles','描述任务',()=>draft(false)),fromChat=btn('messages-square','从当前对话提取',()=>draft(true))
+  top.append(create,fromText,fromChat)
   for(const task of state.tasks){
     const key=task.id
     const run=state.runs.find(r=>r.taskId===key&&r.pending)
     const pendingStep=task.steps[run?.steps.filter(s=>!s.failed).length||0]
-    const summary=task.steps.map((s,i)=>(i+1)+'. '+(s.mode?['聊天','查阅','编程'][s.mode]+' · '+s.folder+' · '+({none:'不用工具',read:'只读',edit:'读写',command:'读写和命令',full:'完全访问 · 跨目录读写和命令无需逐次审批'})[s.tools]:assistantTitle(s.assistantId))+' · '+s.model.name+(s.knowledge?' · 知识库 '+(state.bases.find(b=>b.id===s.knowledge)?.name||'已失效'):'')+(s.operations?.length?' · '+s.operations.map(id=>operationsFor(s.mode,s.assistantId).find(o=>o.id===id)?.label||'失效工具').join('、'):'')+'　'+s.message).join('\n')
+    const summary=task.steps.map((s,i)=>(i+1)+'. '+(s.mode?['聊天','查阅','编程'][s.mode]+' · '+s.folder+' · '+({none:'不用工具',read:'只读',edit:'读写',command:'读写和命令',full:'完全访问 · 跨目录读写和命令无需逐次审批'})[s.tools]:assistantTitle(s.assistantId))+' · '+s.model.name+(s.knowledge?' · 知识库 '+(state.bases.find(b=>b.id===s.knowledge)?.name||'已失效'):'')+(s.operations?.length?' · '+s.operations.map(id=>operationsFor(s.mode,s.assistantId,s.folder).find(o=>o.id===id)?.label||'失效工具').join('、'):'')+(s.when?' · 上次输出'+(s.when.op==='contains'?'包含':'不含')+'「'+s.when.text+'」':'')+'　'+s.message).join('\n')
     const change=async (op,enabled)=>{await req(op,{key,revision:task.revision??'initial',enabled});await draw()}
     const go=btn('play','运行一次',async()=>{
       if(await ask('runWorkflow',task.name+' · '+task.steps.length+' 步\n'+summary)){
@@ -250,7 +312,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
     const cost=usage('cost','costSummary',amount)
     const timestamp=hint(new Date(r.at).toLocaleString()+' · '+(cost==='未知'?'费用未知':cost))
     const totals=row(hint('预算 '+(r.budget?amount(r.budget):'未设置')+' · '+usage('tokens','tokenSummary',String)+' Token'+(r.over?' · 超出 '+amount(r.over):'')))
-    const steps=r.steps.map(step=>row(hint(['聊天','查阅','编程'][step.mode||0]+' · '+step.model+' · '+amount(step.cost)+(step.failed?' · 未完成':'')),btn('messages-square','查看会话',()=>{d.close();openChat(step.id,0,info.root,false,true,{navigate:true})})))
+    const steps=r.steps.map(step=>step.skipped?hint('条件不满足 · 已跳过'):row(hint(['聊天','查阅','编程'][step.mode||0]+' · '+step.model+' · '+amount(step.cost)+(step.failed?' · 未完成':'')),btn('messages-square','查看会话',()=>{d.close();openChat(step.id,0,info.root,false,true,{navigate:true})})))
     log.append(settingsDetails(r.name+' · '+r.status,timestamp,totals,...steps))
   }
 })

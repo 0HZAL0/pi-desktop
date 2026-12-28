@@ -44,7 +44,7 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   }
   async function reference(t,kind){
     const owner=chat?.id
-    if(!owner||![0,2].includes(chat.mode))throw Error('请先打开普通聊天或编程对话')
+    if(!owner||![0,1,2].includes(chat.mode))throw Error('请先打开对话')
     const entry=await call('mention',{id:t.id,title:t.title,url:t.url,kind})
     if(entry)ask.addReference(entry,owner)
   }
@@ -53,7 +53,7 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   const picker=make(document.body,'dialog')
   picker.className='wb-mentions'
   input.addEventListener('input',e=>{
-    if(e.isComposing||!/(^|\s)@$/.test(input.value.slice(0,input.selectionStart))||!state().tabs?.some(t=>t.url)||![0,2].includes(chat?.mode))return
+    if(e.isComposing||!/(^|\s)@$/.test(input.value.slice(0,input.selectionStart))||!state().tabs?.some(t=>t.url)||![0,1,2].includes(chat?.mode))return
     const pos=input.selectionStart
     picker.replaceChildren()
     make(picker,'strong','引用网页标签')
@@ -120,7 +120,7 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     if(origin){
       make(basic,'p',origin+(origin.startsWith('https:')?' · HTTPS 加密连接':' · 连接未加密'))
       const share=section('引用网页内容与标注')
-      for(const [kind,label] of Object.entries({tab:'@ 标签',selection:'选中文字',view:'视口截图',full:'整页截图'}))
+      for(const [kind,label] of Object.entries({tab:'@ 标签',body:'引用正文',selection:'选中文字',view:'视口截图',full:'整页截图'}))
         button(share,label,()=>reference(t,kind))
       for(const target of ['edge','chrome'])button(basic,'在 '+target+' 打开',()=>call('external',{target,id:t.id}))
       button(share,'选择元素',()=>{hideSettings();ask.toggle()})

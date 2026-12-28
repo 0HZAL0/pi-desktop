@@ -243,6 +243,10 @@ exports.check=async win=>{
     })()`)
   }
   async function quickPick(id,index,cancel=false){
+    // Pointer capture is cancelled by a window blur during a synthetic long press.
+    if(!win.isFocused())win.focus()
+    win.webContents.focus()
+    await wait("document.hasFocus()")
     const [x,y,height]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2),innerHeight]})()`)
     const mouse=(type,y)=>win.webContents.sendInputEvent({type,x,y,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
     mouse('mouseDown',y)

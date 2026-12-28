@@ -1,8 +1,12 @@
-const names={manual:'仅手动',once:'一次性',daily:'每日',weekdays:'工作日',weekly:'每周',interval:'每隔',after:'工作流完成后'}
+const names={directory:'目录新增文件',download:'下载完成',manual:'仅手动',once:'一次性',daily:'每日',weekdays:'工作日',weekly:'每周',interval:'每隔',after:'工作流完成后'}
 function normalize(entry){
   const type=entry.schedule||(entry.time?'daily':'manual')
   if(!Object.hasOwn(names,type))throw Error('运行计划无效')
   const result={schedule:type}
+  if(type==='directory'||type==='download'){
+    if(typeof entry.trigger!=='string'||!entry.trigger||entry.trigger.length>4096)throw Error('请选择触发来源')
+    return {...result,trigger:entry.trigger,time:''}
+  }
   if(type==='manual')return {...result,time:''}
   if(type==='after'){
     if(!/^[a-f0-9-]{36}$/i.test(entry.after))throw Error('请指定上游工作流')
@@ -27,7 +31,7 @@ function normalize(entry){
 function due(t,now,runs){
   if(!t.enabled)return
   const schedule=t.schedule||(t.time?'daily':'manual')
-  if(schedule==='manual')return
+  if(['manual','download','directory'].includes(schedule))return
   if(schedule==='after'){
     const last=runs.find(r=>r.taskId===t.after)
     if(!last||!last.status.startsWith('已完成')||last.at<=Math.max(t.armedAt||0,t.lastSource||0))return

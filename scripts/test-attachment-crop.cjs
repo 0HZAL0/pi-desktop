@@ -64,6 +64,28 @@ smoke.check=async win=>{
     await wait("!!document.querySelector('.att-panel[open] .attachment-crop')")
     await js("[...document.querySelectorAll('.att-panel[open]')].at(-1).close()")
     assert.equal(await js('files[0].width'),width)
+    await click('裁剪')
+    await wait("!!document.querySelector('.att-panel[open] .attachment-crop')")
+    await js(`(()=>{
+      const frame=document.querySelector('.att-panel[open] .attachment-crop')
+      const tool=frame.closest('dialog').querySelector('select')
+      tool.value='mask';tool.onchange()
+      const r=frame.getBoundingClientRect()
+      frame.setPointerCapture=()=>{}
+      const event=v=>({isPrimary:true,clientX:r.left+r.width*v,clientY:r.top+r.height*v,pointerId:2,preventDefault(){}})
+      frame.onpointerdown(event(.25))
+      frame.onpointerup({...event(.75),type:'pointerup'})
+    })()`)
+    await click('应用裁剪')
+    await wait("files.length===1&&!files[0].pending&&!document.querySelector('.att-panel[open] .attachment-crop')")
+    const pixel=await js(`(async()=>{
+      const img=new Image();img.src=files[0].image;await img.decode()
+      const c=document.createElement('canvas');c.width=img.width;c.height=img.height
+      const g=c.getContext('2d');g.drawImage(img,0,0)
+      return [...g.getImageData(img.width/2,img.height/2,1,1).data]
+    })()`)
+    assert.deepEqual(pixel,[20,20,20,255])
+    console.log('PASS redaction flattened into a single draft image')
     console.log('PASS simulated screenshot chooser, pointer crop, draft only, cancelled edit')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}

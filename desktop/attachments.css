@@ -205,3 +205,5 @@ dialog.image-preview.image-full{width:100vw;height:100vh;max-width:100vw;max-hei
 
 .att-panel .att-snapshot{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;margin:auto}
 .att-panel .att-row[hidden]{display:none}
+
+.attachment-crop canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}

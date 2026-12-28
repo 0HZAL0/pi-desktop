@@ -46,3 +46,15 @@ test('同一助手并行 MCP 的日志更新不撤销其他请求，撤回授权
   approve(true)
   await assert.rejects(last,/授权发生变化/)
 })
+
+test('工作流跟随扩展范围，停用或收紧工具后拒绝旧配置',()=>{
+  const s=config(),library={resources:{'assistant:default':s}}
+  const step={operations:['mcp/m/list']}
+  verify(library,step,true)
+  s.mcp[0].manualTools=['list']
+  assert.throws(()=>verify(library,step),/不可用/)
+  s.mcp[0].manualTools=[]
+  s.mcp[0].scopeRules={disabled:true}
+  assert.throws(()=>verify(library,step),/不可用/)
+  assert.ok(!catalog(library)['assistant:default'].some(t=>t.id==='mcp/m/list'))
+})

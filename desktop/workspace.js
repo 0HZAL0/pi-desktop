@@ -299,6 +299,22 @@ async function showContext(content,id){
    }))
    d.showModal();field.focus()
  }
+ for(const [title,decision] of [['决策来源',true],['待办与阻塞',false]]){
+   const items=result.markers.filter(t=>(t.status==='决策')===decision)
+   const group=el('details','context-record')
+   group.open=!!items.length
+   group.append(el('summary','',title+' · '+items.length))
+   if(!items.length)group.append(el('p','work-muted',decision?'在消息中用「决策[名称] 内容」标记决定。':'用「待办[名称] 内容」标记任务，「已完成[名称]」结束。'))
+   for(const t of items){
+     const locate=button('arrow-up','定位原文',()=>{
+       const source=[...article.querySelectorAll('[data-message-key]')].find(n=>n.dataset.messageKey.endsWith(':'+encodeURIComponent(t.entry)))
+       if(!source)return note('这条原文已折叠或不在当前显示范围。')
+       source.scrollIntoView({block:'center'})
+     })
+     group.append(el('p','context-copy',t.text),box('work-line',el('small','','用户消息'+(t.time?' · '+new Date(t.time).toLocaleString():'')),locate))
+   }
+   content.append(group)
+ }
  content.append(el('h4','','保留原文与纠正 · 约 '+result.tokens+' Token'))
  for(const t of result.records){
    const row=box('work-line',el('small','',t.kind==='quote'?'保留原文':'摘要纠正'))

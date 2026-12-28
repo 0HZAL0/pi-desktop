@@ -25,7 +25,7 @@ function host(win){
     win.webContents.send('pi-event',{type:'browser-state',selected,enabled,sound,visible,history,downloads,engine:policy.data.engine,bar:policy.data.bar,bookmarks:policy.data.bookmarks,
       space:spaces.current,tabs:spaces.list().map(t=>({id:t.id,url:t.view.webContents.getURL(),title:t.view.webContents.getTitle().slice(0,70),
         back:t.view.webContents.navigationHistory.canGoBack(),forward:t.view.webContents.navigationHistory.canGoForward(),
-        dialog:t.dialog,profile:t.profile,capable:t.capable,epoch:t.epoch,pinned:t.pinned,recording:t.recording,job:t.job?.status,persistent:t.persistent,status:t.status,manual:t.manual,paused:t.paused,owner:!!t.owner,chatId:t.owner,attention:t.attention,handoffKind:t.handoffKind,
+        readGranted:!!t.readGrant,dialog:t.dialog,profile:t.profile,capable:t.capable,epoch:t.epoch,pinned:t.pinned,recording:t.recording,job:t.job?.status,persistent:t.persistent,status:t.status,manual:t.manual,paused:t.paused,owner:!!t.owner,chatId:t.owner,attention:t.attention,handoffKind:t.handoffKind,
         direct:!!t.run&&!t.job&&!t.manual&&!String(t.run).startsWith('ui-'),lastAction:t.lastAction,
         running:!!t.job?.running&&t.job.t===t,jobId:t.job?.id,jobCurrent:t.job?.t===t,phase:t.job?.phase,steps:t.job?.steps,cursor:t.cursor,target:t.target,note:t.note,busy:t.busy,crashed:t.crashed}))})
   }
@@ -83,6 +83,7 @@ function host(win){
     t.job=null
   }
   function take(t,reason,kind){
+    t.readGrant=null
     releaseFinishedJob(t)
     t.handoffKind=reason?(kind||'manual'):null
     t.version++
@@ -199,6 +200,7 @@ function host(win){
       if(!/^https?:/.test(url))e.preventDefault()
     })
     wc.on('did-start-navigation',(_,url,inPlace,main)=>{
+      if(main&&t.readGrant){t.readGrant=null;t.status='手动浏览';emit()}
       if(main&&t.picking){
         t.picking=t.pick=null
         win.webContents.send('pi-event',{type:'ask-cancel',id:t.id})
@@ -626,7 +628,7 @@ function host(win){
       case 'sound':sound=typeof a.value==='boolean'?a.value:!sound;policy.data.sound=sound;policy.save();break
       case 'enabled':
         enabled=typeof a.value==='boolean'?a.value:!enabled;policy.data.enabled=enabled;policy.save()
-        if(!enabled){external.stop();for(const x of tabs.values())if(x.owner)take(x)}
+        if(!enabled){external.stop();for(const x of tabs.values())if(x.owner||x.readGrant)take(x)}
         else jobs.pump()
         break
       case 'clear':history.length=0;policy.save();return library.ui(t,{op:'clear-category',key:'downloads'},owner)
@@ -680,6 +682,21 @@ function host(win){
         if(t&&!t.manual){t.version++;if(t.busy)t.view.webContents.stop();t.paused=!t.paused;t.status=t.paused?'已暂停':'后台就绪';if(!t.paused)jobs.resume(t)}
         break
       case 'give':
+        if(mode===1){
+          if(!t||!enabled||!ctx.owner||ctx.owner!==t.space||!t.manual||t.owner||t.busy||t.job)
+            throw Error('请在本会话选择手动浏览的标签')
+          if(t.readGrant){t.readGrant=null;t.status='手动浏览';break}
+          const wc=t.view.webContents,url=wc.getURL(),epoch=t.epoch
+          if(!/^https?:/.test(url)||wc.isLoadingMainFrame())throw Error('请等待网页加载完成')
+          if(t.persistent&&!people.lookup(t.profile)?.allowed)throw Error('请先在身份中心允许模型使用此身份')
+          policy.check(t,'read',url)
+          if(dialog.showMessageBoxSync(win,{message:'允许下一次提问读取此标签的正文？',detail:new URL(url).origin+' · 仅本页，不允许操作。导航、撤销或任务结束后失效。',buttons:['取消','允许只读'],defaultId:0,cancelId:0})!==1)break
+          if(wc.isDestroyed()||wc.getURL()!==url||t.epoch!==epoch||!spaces.belongs(t))throw Error('页面已变化，请重新选择')
+          for(const other of tabs.values())if(other.readGrant?.owner===ctx.owner){other.readGrant=null;other.status='手动浏览'}
+          t.readGrant={owner:ctx.owner,url,epoch}
+          t.status='下一次提问可只读'
+          break
+        }
         if(t&&owner&&(!t.space||owner===t.space)&&enabled&&!t.busy&&(!t.owner||owner===t.owner)){
           if([...tabs.values()].some(x=>x.session===t.session&&x.owner&&x.owner!==owner))
             throw Error('同一会话已交给其他对话，请新建临时标签')
@@ -706,7 +723,29 @@ function host(win){
     }
     sync()
   }
-  const api={ui,consumeBatch:batches.consume,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
+  function beginRead(owner,run){
+    const t=[...tabs.values()].find(t=>t.readGrant?.owner===owner&&!t.readGrant.run&&spaces.belongs(t))
+    if(!enabled||!t||!run)return
+    t.readGrant.run=run
+    return t.id
+  }
+  async function readPage(a,ctx){
+    const t=tabs.get(ctx.readTab),g=t?.readGrant
+    if(a?.action!=='observe'||a.tab&&a.tab!==ctx.readTab||!g||!g.run||g.run!==ctx.run||g.owner!==ctx.owner)
+      throw Error('仅允许读取本次指定的标签正文')
+    const wc=t.view.webContents
+    function check(){
+      if(!enabled||!ctx.valid()||!spaces.belongs(t)||t.readGrant!==g||t.epoch!==g.epoch||!t.manual||t.owner||
+        t.busy||wc.isDestroyed()||wc.isLoadingMainFrame()||wc.getURL()!==g.url||t.persistent&&!people.lookup(t.profile)?.allowed)
+        throw Error('标签授权已失效')
+      policy.check(t,'read',g.url)
+    }
+    check()
+    const text=await wc.executeJavaScriptInIsolatedWorld(999,[{code:"(document.body?.innerText||'').slice(0,24000)"}])
+    check()
+    return {tab:t.id,origin:safe(g.url),text}
+  }
+  const api={ui,beginRead,consumeBatch:batches.consume,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
     batches.forget(owner)
     spaces.forget(owner)
     if(!win.isDestroyed())win.webContents.send('pi-event',{type:'workspace-forgotten',owner})
@@ -715,16 +754,18 @@ function host(win){
     library.checkpoint()
     for(const grants of [people.grants,policy.grants])for(const key of grants.keys())if(key.startsWith(owner+' '))grants.delete(key)
   },async request(a,ctx){
-    const {image,...result}=await run(a,ctx)
+    const {image,...result}=ctx.mode===1?await readPage(a,ctx):await run(a,ctx)
     return {text:JSON.stringify(result),image}
   },end(id){
     for(const [key,run] of calls)if(run===id)calls.delete(key)
     stopped.delete(id)
     let changed=false
+    for(const t of tabs.values())if(t.readGrant?.run===id){t.readGrant=null;t.status='手动浏览';changed=true}
     for(const t of tabs.values())if(t.run===id){t.version++;t.run=null;t.directSiteOrigin=undefined;changed=true}
     if(changed)emit()
   }}
   jobs=require('./jobs.cjs').jobs({execute,create,emit,policy,api,tabs,people,win,take,files,enabled:()=>enabled})
+  api.downloadEvents=()=>downloads.map(({id,name,status})=>({id,name,status}))
   hosts.set(win,api)
   win.once('closed',()=>{
     closing=true;clearInterval(timer);batches.forget()
@@ -737,4 +778,4 @@ function host(win){
   })
   return api
 }
-module.exports={host,forget:(win,id)=>hosts.get(win)?.forget(id)}
+module.exports={host,downloads:win=>hosts.get(win)?.downloadEvents()||[],forget:(win,id)=>hosts.get(win)?.forget(id)}

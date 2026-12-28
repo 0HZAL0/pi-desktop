@@ -3,11 +3,32 @@ const {randomUUID,createHash}=require('node:crypto')
 const {diffLines}=require('diff')
 const {sanitize}=require('./usage.cjs')
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
-const policies=['read','ask','edit','full']
+const policies=['read','ask','review','edit','custom','full']
+function customRules(input){
+  const {directory='',files,commands}=input||{}
+  if(!['deny','ask','allow'].includes(files)||!['deny','ask'].includes(commands)||
+    typeof directory!=='string'||directory.length>512||directory&&directory.split(/[\\/]/).some(p=>!p||p!==p.trim()||/[. ]$|[:*?"<>|\x00-\x1f]/.test(p)))
+    throw Error('请检查权限，子目录只能填写项目内的相对路径')
+  return {directory,files,commands}
+}
+function routineEdit(root,file,event){
+  if(event.name!=='edit'||!file||!inside(root,file)||!/[.](md|txt|rst)$/i.test(file))return false
+  const relative=path.relative(root,file)
+  if(relative.split(path.sep).some(s=>s.startsWith('.')||['node_modules','vendor'].includes(s.toLowerCase()))||
+    /^(agents|claude|skill|instructions|requirements|security)\./i.test(path.basename(file)))return false
+  const edits=event.input.edits??[event.input]
+  if(!Array.isArray(edits)||!edits.length||edits.length>8||JSON.stringify(edits).length>4096)return false
+  if(!edits.every(e=>typeof e?.oldText==='string'&&e.oldText.trim()&&typeof e.newText==='string'&&e.newText.trim()))return false
+  try{return capture(file)!==null}catch{return false}
+}
 const projectId=(folder,identity)=>hash(identity?identity(folder):path.resolve(folder).toLowerCase())
 function permissionFor(c,defaults,identity){
   const project=projectId(c.folder,identity),local=c.sessionPermission
-  const value=local?(local.project===project?local.value:'ask'):defaults?.[project]
+  const item=local?(local.project===project?local:'ask'):defaults?.[project]
+  const value=typeof item==='string'?item:local||item?.value==='custom'?item?.value:undefined
+  if(value==='custom'){
+    try{return {project,value,rules:customRules(item.rules)}}catch{return {project,value:'read'}}
+  }
   return {project,value:policies.includes(value)?value:'ask'}
 }
 const locks=new Set()
@@ -68,7 +89,8 @@ function changes({data,library,save,send,storage,identity}){
       if(!c.title&&c.sessionPermission.value==='full'&&library.fullScope?.[key(c)])c.sessionPermission.crossDirectory=true
     }
   }
-  function setPolicy(c,value,confirmed=false){
+  function setPolicy(c,value,confirmed=false,input){
+    const extra=value==='custom'?{rules:customRules(input)}:{}
     if(c.mode!==2||!policies.includes(value))throw Error('无效的项目权限')
     const project=key(c),defaults=library.permissions,previous=c.sessionPermission
     // Older versions saved only the directory preference. Freeze it for
@@ -84,8 +106,8 @@ function changes({data,library,save,send,storage,identity}){
       if(oldTasks)library.workflows=oldTasks.map(task=>task.enabled&&task.steps.some(step=>step.tools==='full'&&key(step)===project)?{...task,enabled:false}:task)
     }
     library.fullScope={...scopes,[project]:extended}
-    c.sessionPermission={project,value,...(extended?{crossDirectory:true}:{})}
-    library.permissions={...defaults,[project]:value}
+    c.sessionPermission={project,value,...extra,...(extended?{crossDirectory:true}:{})}
+    library.permissions={...defaults,[project]:value==='custom'?{value,...extra}:value}
     try{save()}catch(e){
       library.permissions=defaults;library.fullScope=scopes;library.workflows=oldTasks;library.fullEpoch=epochs
       c.sessionPermission=previous
@@ -178,7 +200,7 @@ function changes({data,library,save,send,storage,identity}){
     if(level==='read')throw Error('当前会话设为只读，已拒绝修改或命令')
     if(!command&&!['write','edit'].includes(e.name))throw Error('未知工具')
     const item=turn,rev=revision,root=c.folder
-    const onceOnly=recheck||workflow
+    const onceOnly=recheck||workflow||level==='review'||level==='custom'
     const extended=!workflow&&level==='full'&&c.sessionPermission?.crossDirectory===true&&!manual
     let file,untracked=false
     if(!command){
@@ -186,13 +208,22 @@ function changes({data,library,save,send,storage,identity}){
       try{file=resolve(root,e.input.path)}
       catch(error){if(!extended)throw error;untracked=true}
     }
+    let automatic=level==='edit'&&!command||level==='review'&&routineEdit(root,file,e)
+    if(level==='custom'){
+      const {directory,files,commands}=permissionFor(c,library.permissions,identity).rules
+      if(command&&commands==='deny')throw Error('自定义权限禁止运行命令')
+      if(!command){
+        if(files==='deny'||directory&&!inside(resolve(root,directory),file))throw Error('自定义权限禁止修改此路径')
+        automatic=files==='allow'
+      }
+    }
     // Approval is tied to the displayed project and command, not the shell tool.
     const scope=command?'bash:'+hash(JSON.stringify([root,e.input])):JSON.stringify([root,e.name])
-    if(!manual&&(onceOnly||level!=='full'&&!(level==='edit'&&!command)&&!grants.has(scope))){
+    if(!manual&&(workflow||recheck||level!=='full'&&!automatic&&(onceOnly||!grants.has(scope)))){
       const preview=command?e.input.command:e.name==='write'?e.input.content:JSON.stringify(e.input.edits??{oldText:e.input.oldText,newText:e.input.newText},null,2)
       const answer=await new Promise(resolve=>{
         pending.set(e.id,resolve)
-        send({type:'approval',id:e.id,tool:e.name,folder:root,path:untracked?e.input.path:file,untracked,preview:sanitize(preview),recheck,workflow})
+        send({type:'approval',id:e.id,tool:e.name,folder:root,path:untracked?e.input.path:file,untracked,preview:sanitize(preview),recheck,workflow,onceOnly})
       })
       pending.delete(e.id)
       if(answer?.denied)throw Error(answer.denied)

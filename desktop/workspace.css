@@ -197,3 +197,15 @@ dialog.file-review{width:min(1000px,94vw)}
 .file-review .diff-code pre{min-width:0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 .file-review>strong,.file-review>small{display:block;margin:6px 0;overflow-wrap:anywhere}
 .file-review footer{justify-content:flex-end}
+
+dialog.code-dialog textarea{height:14vh;min-height:72px;resize:vertical}
+.code-dialog .work-log,.code-execution .work-log{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.code-execution{padding:0 10px 10px;border-bottom:1px solid var(--line)}
+.code-execution .work-line{flex-wrap:wrap}
+.code-execution .work-line small{margin:0 auto 0 0}
+
+.run-grid{border-collapse:collapse;user-select:text}
+.run-grid :is(th,td){padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);max-width:30em;overflow-wrap:anywhere}
+.run-plot{width:100%;max-width:840px;flex:none}
+.run-file{overflow-wrap:anywhere}
+.run-file pre{white-space:pre-wrap}

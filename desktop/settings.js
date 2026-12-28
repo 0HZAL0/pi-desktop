@@ -11,9 +11,9 @@ window.preferencesUI=(()=>{
     ['send','send','输入与发送','send during predict prediction restore'],
     ['read','text','消息与阅读','density width follow reasoning log foldTools statsView statsWhen statModel statProvider statEffort statDuration statFirst speed tokens statIO statCache cost statTime statRetries'],
     ['code','code','代码与作品','syntax lineNumbers codeWrap codeFold codeTheme'],
-    ['context','chart-pie','上下文与压缩','summaryModel compression threshold'],
+    ['context','chart-pie','上下文与压缩','summaryModel compression threshold continuation'],
     ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link webPolicy webPrimary webFallback'],
-    ['tools','blocks','工具与权限','quickTools']
+    ['tools','blocks','工具与权限','quickTools resourcePolicy']
   ]
   const common=()=>modeSettings.read(snapshot?.data,-1)
   const profile=i=>modeSettings.read(snapshot?.data,i)
@@ -154,7 +154,7 @@ window.preferencesUI=(()=>{
     if(fn===manageUpdates)b.querySelector('em').id='update-summary'
     b.append(icon('chevron-right'));view.append(b)
   }
-  const labels={webPolicy:'联网搜索',webPrimary:'主搜索来源',webFallback:'允许使用备用来源',retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
+  const labels={continuation:'中断后续接',resourcePolicy:'扩展调用',webPolicy:'联网搜索',webPrimary:'主搜索来源',webFallback:'允许使用备用来源',retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
     defaultModel:'新会话模型',effort:'默认思考强度',order:'模型顺序',hidden:'隐藏的模型',fallback:'自动使用备用模型',fallbacks:'备用模型顺序',
     advanced:'高级生成参数',temperature:'温度',topP:'Top P',output:'单次回复上限',width:'内容宽度',density:'阅读密度',follow:'自动跟随',
     statsView:'回答统计',statsWhen:'显示时机',statModel:'模型',statProvider:'提供商',statEffort:'思考强度',statDuration:'用时',statFirst:'首字响应',statIO:'输入与输出 Token',statCache:'缓存读写',statTime:'完成时间',statRetries:'重试次数',
@@ -286,6 +286,7 @@ window.preferencesUI=(()=>{
         jump('chart-no-axes-combined','使用统计','用量趋势、请求与预估费用',insights.dashboard,true)
         break
       case 'extensions':
+        launch('extensions','sliders-horizontal','扩展使用范围','按模式、助手或项目和会话启停')
         jump('puzzle','插件市场','安装、更新与管理插件',pluginStore.open)
         launch('mcp','blocks','MCP','管理当前打开的'+modes[chat.mode][0]+'会话');launch('skills','sparkles','Skills','管理当前打开的'+modes[chat.mode][0]+'会话');break
       case 'tasks':
@@ -348,6 +349,7 @@ window.preferencesUI=(()=>{
         toggle('codeFold','长代码显示部分内容，复制和下载保留全文。')
         preview(p);break
       case 'context':
+        choice('continuation',[['manual','手动继续'],['read','只读续接'],['smart','智能续接']],'临时服务故障时在当前会话尝试一次。主动停止、授权变化或执行结果不明时保留手动继续。','history')
         pick('summaryModel','跟随当前会话模型',models,m=>set('summaryModel',m),
           p.summaryModel&&!models.some(m=>modeSettings.key(m)===modeSettings.key(p.summaryModel))?
             modelName(p.summaryModel)+'，请重新选择。':'手动与自动压缩共用。所选模型会收到待压缩的会话内容，可能产生费用。')
@@ -379,7 +381,10 @@ window.preferencesUI=(()=>{
         jump('globe','内置浏览器','身份与网页任务的独立授权',()=>manageBrowserSettings(false,scope))
         launch('web','search','搜索接口与网页读取');break
       case 'tools':
-        launch('mcp','blocks','MCP');launch('skills','sparkles','Skills')
+        choice('resourcePolicy',[['inherit','沿用原设置'],['manual','仅手动指定'],['ask','逐次申请'],['smart','智能调用']],'仅自动使用已确认的纯说明技能及无参数本地只读工具。外部服务仍需申请。','blocks')
+        if(scope===chat.mode)launch('extensions','sliders-horizontal','扩展使用范围','当前会话 · '+modes[chat.mode][0])
+        if(scope===chat.mode){launch('mcp','blocks','MCP');launch('skills','sparkles','Skills')}
+        else item('blocks','扩展使用范围','请在对应模式打开会话，再调整项目、助手和会话的启停设置。')
         jump('puzzle','插件市场','与通用设置共用。管理电脑操作、FreeFall 等插件。',pluginStore.open)
         break
     }

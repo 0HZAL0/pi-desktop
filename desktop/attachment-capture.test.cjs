@@ -30,3 +30,13 @@ test('取消截取后主进程不再交付画面',async()=>{
   release()
   assert.equal(await result,undefined)
 })
+
+test('查阅窗口观察仅授权一个窗口一帧',async()=>{
+  const {run,chat}=setup()
+  await assert.rejects(run('observe'),/仅限查阅/)
+  chat.mode=1
+  const [row]=await run('observe')
+  assert.equal(row.screen,false)
+  assert.equal(await run('capture',row.token),'synthetic')
+  await assert.rejects(run('capture',row.token),/重新选择/)
+})

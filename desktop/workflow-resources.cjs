@@ -13,10 +13,25 @@ function options(s,readonly){
   }
   return list
 }
+const scopes=require('./extension-scopes.cjs')
+function effective(library,step){
+  const c={mode:step.mode||0,folder:step.folder,assistantId:step.assistantId}
+  const base=library.resources?.[scope(c)]||{},policy=scopes.policy(library,c)
+  if(policy==='manual'||policy==='inherit'&&!base.auto)return []
+  const items=kind=>scopes.catalog(library,c,kind).filter(({item})=>scopes.allowed(item)).map(({item})=>({
+    ...item,on:true,tools:item.tools?.filter(t=>scopes.allowed(item,t.title))
+  }))
+  return options({...base,auto:true,skills:items('skills'),mcp:items('mcp')},c.mode===1)
+}
 function catalog(library){
-  return Object.fromEntries(Object.entries(library.resources||{}).map(([key,s])=>[
-    key,options(s,key==='mode:1').map(({id,label})=>({id,label}))
-  ]))
+  const keys=new Set(['assistant:default','mode:1','mode:2',...Object.keys(library.resources||{}),
+    ...(library.assistants||[]).filter(a=>!a.deleted).map(a=>'assistant:'+a.id)])
+  const rows=c=>effective(library,c).map(({id,label})=>({id,label}))
+  const entries=[...keys].map(key=>[key,rows(key.startsWith('mode:')?{mode:+key.slice(5)}:{assistantId:key.slice(10)})])
+  for(const mode of [1,2])for(const folder of library.projectsByMode?.[mode]?.folders||[]){
+    entries.push(['project:'+mode+':'+folder,rows({mode,folder})])
+  }
+  return Object.fromEntries(entries)
 }
 function clean(step){
   const ids=step.operations??[]
@@ -28,7 +43,7 @@ function clean(step){
 function verify(library,step,bind=false){
   const ids=clean(step).operations
   if(!ids)return []
-  const key=scope(step),list=options(library.resources?.[key],step.mode===1)
+  const key=scope(step),list=effective(library,step)
   const values=ids.map(id=>{
     const entry=list.filter(t=>t.id===id)
     if(entry.length!==1)throw Error('步骤的外部工具不可用，请检查扩展授权并重新保存工作流')

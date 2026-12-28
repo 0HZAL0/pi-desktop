@@ -3,9 +3,9 @@ const {execFile}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {resolve,capture}=require('./changes.cjs')
 const {sanitize}=require('./usage.cjs')
-function run(cwd,file,args,env){
+function run(cwd,file,args,env,signal){
   return new Promise(resolve=>{
-    execFile(file,args,{cwd,timeout:30000,maxBuffer:256*1024,windowsHide:true,encoding:'utf8',
+    execFile(file,args,{cwd,signal,timeout:30000,maxBuffer:256*1024,windowsHide:true,encoding:'utf8',
       env:{...env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}},
     (e,out,err)=>resolve({ok:!e,output:sanitize(out+err||(e?.message??'执行完成'))})).stdin?.end()
   })
@@ -45,7 +45,7 @@ function git(cwd,op,env){
     ['diff','--no-ext-diff','--no-textconv','--ignore-submodules=all',...(op==='staged'?['--cached']:[])]
   return run(cwd,file,['-c','core.fsmonitor=false','-c','core.quotePath=false','--no-pager',...args],env)
 }
-async function workbench(c,edits,{op,name,original,content,command,offset=0},env=process.env){
+async function workbench(c,edits,{op,name,original,content,command,offset=0},env=process.env,signal,program){
   const cwd=c.folder
   if(['status','diff','staged','log'].includes(op))return git(cwd,op,env)
   if(op==='search')return searchFiles(cwd,name,!!content)
@@ -70,8 +70,10 @@ async function workbench(c,edits,{op,name,original,content,command,offset=0},env
   try{
     await edits.authorize(c,{name:shell?'bash':'write',input:{path:name,content,command},id},true)
     if(shell){
+      if(signal?.aborted)throw Error('已停止运行')
+      if(program)return await run(cwd,program.file,program.args,env,signal)
       const file=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
-      return await run(cwd,file,['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command],env)
+      return await run(cwd,file,['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command],env,signal)
     }
     const file=checkedPath()
     if(capture(file)!==original)throw Error('文件已在外部修改，请重新读取后再保存')

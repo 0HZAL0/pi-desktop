@@ -104,7 +104,11 @@ function library({win,tabs,policy,emit,downloads,files,delivery,spaces,selected}
       t.busy=true;t.guard=session.guard
       try{
         await t.connect()
-        if(a.kind==='selection')data.text=clean((await t.eval('selection')).text)
+        if(a.kind==='body'){
+          const body=await wc.executeJavaScriptInIsolatedWorld(999,[{code:"(document.body?.innerText||'').slice(0,24000)"}])
+          session.guard()
+          data.text=clean(body)
+        }else if(a.kind==='selection')data.text=clean((await t.eval('selection')).text)
         else before='data:image/png;base64,'+(await shot(t,{full:a.kind==='full'})).image
       }finally{
         if(!wc.isDestroyed()&&wc.debugger.isAttached())wc.debugger.detach()
@@ -112,7 +116,7 @@ function library({win,tabs,policy,emit,downloads,files,delivery,spaces,selected}
       }
     }
     if(epoch!==t.epoch||wc.getURL()!==url||wc.getTitle()!==title)throw Error('标签已更新，请重新添加')
-    return {id:randomUUID(),tab:t.id,identity:{epoch,title:title.slice(0,70),url},data,before,comment:'请参考此网页'+(before?'截图':data.text?'选区':'标签')+'。'}
+    return {id:randomUUID(),tab:t.id,identity:{epoch,title:title.slice(0,70),url},data,before,comment:'请参考此网页'+(before?'截图':a.kind==='body'?'正文':data.text?'选区':'标签')+'。'}
   }
   async function ui(t,a,owner){
     const wc=t?.view.webContents,url=wc?.getURL()

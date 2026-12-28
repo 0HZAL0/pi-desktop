@@ -135,6 +135,7 @@ export default async function(pi){
     requests.clear()
   })
   pi.on('tool_call',event=>{
+    if(generation.budget?.readResume&&!['read','find','ls','grep',attachments.reader].includes(event.toolName))return {block:true,reason:'本次仅自动续接回答和只读操作'}
     if(generation.budget?.selectedOnly)return {block:true,reason:'本次仅依据所选资料回答'}
     if(generation.budget?.automated){
       const b=generation.budget
@@ -493,6 +494,10 @@ export default async function(pi){
         pi.setActiveTools(['freefall'])
       }
       runtime.configure(next.budget,session)
+      if(next.budget?.readResume){
+        previousTools=pi.getActiveTools()
+        pi.setActiveTools(previousTools.filter(t=>['read','find','grep','ls',attachments.reader].includes(t)))
+      }
       if(next.budget?.selectedOnly){
         previousTools=pi.getActiveTools()
         pi.setActiveTools([])

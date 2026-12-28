@@ -12,7 +12,18 @@ function inspect(chat,branch){
     const m=index.get(t.entry)
     return m&&(t.kind==='correction'?m.role==='compaction':t.kind==='quote'&&['user','assistant'].includes(m.role)&&prose(m).includes(t.text))
   })
-  return {records,revision:chat.contextRevision||0,tokens:records.reduce((s,t)=>s+estimate(t.text),0),
+  // Only user-authored markers on this branch can supersede earlier decisions.
+  const latest=new Map()
+  for(const m of branch)if(m.role==='user'&&m.entryId){
+    for(const line of prose(m).split(/\r?\n/)){
+      const match=line.match(/^\s*(决策|待办|阻塞|撤销|已完成|已解决|重开)[\[【]([\p{L}\d_-]{1,48})[\]】]/u)
+      if(!match)continue
+      const [,status,key]=match
+      latest.set(key,{status,key,entry:m.entryId,text:line.trim().slice(0,2000),time:m.timestamp})
+    }
+  }
+  const markers=[...latest.values()].filter(t=>!['撤销','已完成','已解决'].includes(t.status))
+  return {markers,records,revision:chat.contextRevision||0,tokens:records.reduce((s,t)=>s+estimate(t.text),0),
     summaries:branch.filter(m=>m.role==='compaction')}
 }
 function update(chat,branch,{revision,op,entry,key,text}){

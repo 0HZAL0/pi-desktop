@@ -61,6 +61,28 @@ async function test(){
   await ui('set-identity',{key:'chat',value:'isolated'})
   await open('/c')
   assert.notEqual(active().profile,b.profile)
+  await new Promise(r=>setTimeout(r,500))
+  await ui('access',{cmd:'rule',url:origin,type:'read',value:'allow'})
+  const dialog=require('electron').dialog,original=dialog.showMessageBoxSync
+  dialog.showMessageBoxSync=()=>1
+  try{
+    await assert.rejects(ui('give',{id:active().id}),/身份/)
+    await ui('people',{cmd:'allow',person:active().profile})
+    await ui('give',{id:active().id})
+    assert.equal(host.beginRead('B','wrong'),undefined)
+    const readTab=host.beginRead('C','once')
+    assert.equal(readTab,active().id)
+    const read=(action,tab=readTab)=>host.request({action,tab},{mode:1,owner:'C',run:'once',readTab,valid:()=>true})
+    await assert.rejects(read('click'),/仅允许/)
+    await assert.rejects(read('observe',b.id),/仅允许/)
+    assert.match(JSON.parse((await read('observe')).text).text,/ok/)
+    host.end('once')
+    await assert.rejects(read('observe'),/仅允许/)
+    await ui('give',{id:readTab})
+    await ui('give',{id:readTab})
+    assert.equal(host.beginRead('C','revoked'),undefined)
+    console.log('PASS selected page read only, cross-tab denial, revoke and task end')
+  }finally{dialog.showMessageBoxSync=original}
   await enter('A')
   assert.equal(active().id,slow.id)
   assert.equal(state.tabs.length,3)

@@ -187,7 +187,46 @@ const answerMedia=(()=>{
       paint()
     },false,'media-'+kind)
   }
+  const liveMedia=new WeakMap()
+  function progress(node){
+    const cache=liveMedia.get(node)||new Map()
+    liveMedia.set(node,cache)
+    function paint(holder,kind,source,display){
+      const key=JSON.stringify([kind,source,display,document.body.classList.contains('dark')])
+      if(!cache.has(key)){
+        if(cache.size>=32)return
+        cache.set(key,draw(kind,source,display).catch(()=>null))
+      }
+      cache.get(key).then(result=>{
+        if(!result||liveMedia.get(node)!==cache||!node.contains(holder))return
+        holder.className=display?'media-block':'media-inline'
+        holder.replaceChildren(image(result,source))
+      })
+    }
+    for(const code of node.querySelectorAll('.code-body pre>code[data-complete]')){
+      const lang=code.dataset.language?.toLowerCase()
+      const kind=['math','latex','tex'].includes(lang)?'math':lang
+      if(kind!=='math'&&kind!=='mermaid')continue
+      const block=code.closest('.code-block')
+      let slot=block.querySelector('[data-live-preview]')
+      const source=code.textContent.trimEnd()
+      if(slot?.previewSource===source)continue
+      slot?.remove()
+      slot=el('span','')
+      slot.dataset.livePreview='true'
+      slot.previewSource=source
+      block.append(slot)
+      paint(slot,kind,source,true)
+    }
+    for(const holder of node.querySelectorAll('span[data-equation]')){
+      if(holder.closest('code,pre,a,button'))continue
+      const display=holder.dataset.equation==='block',size=display?2:1
+      paint(holder,'math',holder.textContent.slice(size,-size),display)
+    }
+  }
   function render(node){
+    liveMedia.delete(node)
+    for(const slot of node.querySelectorAll('.code-block > [data-live-preview]'))slot.remove()
     let index=0
     // The final streaming paint precedes history reconciliation. Read identity on click.
     const key=()=>{
@@ -222,5 +261,5 @@ const answerMedia=(()=>{
       inline('math',source,display,holder,()=>editor(id(),'math',source))
     }
   }
-  return {render,draw,editor}
+  return {render,draw,editor,progress}
 })()

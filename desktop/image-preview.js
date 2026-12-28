@@ -136,6 +136,7 @@ const imagePreview=(()=>{
       iconAction('chevron-left','上一张',()=>step(-1))
       iconAction('chevron-right','下一张',()=>step(1))
     }
+    iconAction('pencil','标注后加入草稿',()=>{dialog.close();attachmentUI.annotate(src).catch(fail)})
     iconAction('rotate-cw','旋转',()=>{rotation=(rotation+90)%360;draw()})
     iconAction('maximize-2','适合宽度',()=>{x=y=0;zoom=view.clientWidth/(rotation%180?img.height:img.width);draw()})
     iconAction('info','图片信息',()=>{details.hidden=!details.hidden})
