@@ -1,6 +1,35 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+test('托管窗口只允许同级普通进程或中完整性宿主中的低完整性应用',()=>{
+  const {checkHosted}=require('./cu/admin.cjs')
+  const check=(integrity,childIntegrity,previous)=>checkHosted({integrity,childIntegrity},previous)
+  check(8192,4096)
+  check(8192,8192)
+  for(const args of [[8192,4096,8192],[8192,-2],[8192,12288],[8192,0],[4096,8192],[12288,12288],[8192,undefined]])
+    assert.throws(()=>check(...args))
+})
+test('打开文件交还后只在绑定和空闲复核均通过时放行一次',async()=>{
+  const {resumeFileOpen}=require('./cu/coordination.cjs')
+  const original={handle:'42',title:'blank',parentTitle:'editor'}
+  async function check(at,change){
+    let reads=0,bindings=0,waits=0
+    const blocked=await resumeFileOpen(original,{
+      probe:async()=>({...original,...(++reads===at?change:{})}),
+      focused:()=>reads!==at||!change.blur,
+      bind:async()=>bindings++,quiet:async()=>waits++
+    })
+    assert.equal(bindings,at===1?0:1)
+    assert.equal(waits,bindings)
+    return blocked?.transition
+  }
+  assert.equal(await check(0,{}),undefined)
+  for(const at of [1,2]){
+    assert.equal(await check(at,{minimized:true}),'minimized')
+    for(const change of [{title:'other'},{handle:'43'},{parentTitle:'changed'},{popup:true},{blur:true}])
+      assert.equal(await check(at,change),at===1?'resumed':'refreshed')
+  }
+})
 const {createSession}=require('./cu/chat.cjs')
 const {shortcut,parse,fileName,authorized,prepare}=require('./cu/input.cjs')
 test('允许应用快捷键，文件及跨窗口动作单独处理，拒绝任意键码和多行输入',async()=>{
@@ -223,4 +252,13 @@ test('续接快捷键仅限明确指向原进程、句柄与文档的指令，�
       assert.deepEqual(calls,changed?['list']:['list','bind','hotkey'])
     }finally{chat.stop()}
   }
+})
+
+test('禁止在选区上再次拖动不授权文件拖放，也不把打开路径当作当前窗口标题',async()=>{
+  const s=mock('full',false,'使用 VS Code 打开 D:/sample.txt，拖选文字，不要在选区上再次拖动。')
+  try{
+    await s.run({action:'select',query:'VS Code'})
+    assert.deepEqual(s.calls.map(c=>c.action),['list','bind'])
+    assert.match(JSON.parse(await s.run({action:'pick_file',ref:'missing'})).error,/明确要求拖放/)
+  }finally{s.stop()}
 })

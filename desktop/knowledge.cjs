@@ -28,21 +28,41 @@ async function pages(file){
   for(let i=0;i<lines.length;i+=25)rows.push(['行 '+(i+1)+'–'+Math.min(i+25,lines.length),lines.slice(i,i+25).join('\n')])
   return rows
 }
-async function directory(dir){
+async function directory(dir,skipped){
   const result=[]
   let size=0,count=0
   async function walk(base,depth){
     if(depth>10)return
-    for(const item of await fs.readdir(base,{withFileTypes:true})){
+    let entries
+    try{entries=await fs.readdir(base,{withFileTypes:true})}
+    catch(error){
+      if(!skipped||!depth)throw error
+      skipped.push({name:path.relative(dir,base),reason:'无法读取子目录'})
+      return
+    }
+    for(const item of entries){
       if(++count>5000)throw Error('文件过多，请选择更小的目录')
       if(item.name.startsWith('.')||item.isSymbolicLink()||['node_modules','build','dist','target','vendor'].includes(item.name))continue
       const file=path.join(base,item.name)
       if(item.isDirectory()){await walk(file,depth+1);continue}
-      if(!item.isFile()||!/[.](js|jsx|ts|tsx|py|cpp|go|java|css|md|rs|c|h|cs|mjs|cjs)$/i.test(file))continue
-      const stat=await fs.lstat(file)
-      if(stat.nlink>1||stat.size>180000||stat.isSymbolicLink())continue
-      if((size+=stat.size)>2000000)throw Error('代码总量超过 2 MB，请选择子目录')
-      result.push({name:path.basename(dir)+'/'+path.relative(dir,file),bytes:await fs.readFile(file)})
+      if(!item.isFile()||!/[.](js|jsx|ts|tsx|py|cpp|go|java|css|md|rs|c|h|cs|mjs|cjs|txt|csv|json|pdf|docx|xlsx)$/i.test(file))continue
+      const name=path.basename(dir)+'/'+path.relative(dir,file)
+      try{
+        const stat=await fs.lstat(file)
+        if(stat.nlink>1||stat.isSymbolicLink()||!stat.isFile())continue
+        if(stat.size>(/\.(pdf|docx|xlsx)$/i.test(file)?16000000:180000)){
+          skipped?.push({name,reason:'超过单文件上限'})
+          continue
+        }
+        if(size+stat.size>16000000)throw Error('资料总量超过 16 MB，请选择子目录')
+        const bytes=await fs.readFile(file)
+        if(bytes.length!==stat.size)throw Error('文件已变化')
+        size+=bytes.length
+        result.push({name,bytes})
+      }catch(error){
+        if(!skipped)throw error
+        skipped.push({name,reason:'无法读取或超过本批 16 MB 上限'})
+      }
     }
   }
   await walk(dir,0)
@@ -60,10 +80,11 @@ function vector(value){
   for(const [k,n] of v)v.set(k,n/norm)
   return v
 }
-function rank(items,q,budget){
+function rank(items,q,budget,byDocument=false){
   const words=Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(q.toLowerCase())).filter(w=>w.isWordLike).slice(0,60).map(w=>w.segment)
   const query=vector(q.slice(0,600)),parts=[]
   for(const t of items.filter(t=>t.on)){
+    const stamp=t.doc&&t.id?require('./document-links.cjs').identity(t):null
     for(const [index,section] of (t.sections||[['',t.body]]).entries()){
       const [location,source]=section
       for(const [part,block] of (source.match(/[\s\S]{1,900}/gu)||[]).entries()){
@@ -74,16 +95,23 @@ function rank(items,q,budget){
           const v=vector(value)
           for(const [k,n] of query)cosine+=n*(v.get(k)||0)
         }
-        if(keyword||cosine>.14||!words.length||!t.doc)parts.push({key:t.id+'-'+index+'-'+part,title:t.title,location,block,doc:t.doc,score:keyword+cosine})
+        if(keyword||cosine>.14||!words.length||!t.doc)parts.push({key:t.id+'-'+index+'-'+part,title:t.title,location,block,...(stamp?{citation:{key:t.id,stamp,left:index,right:part,title:t.title,location}}:{}),doc:t.doc,score:keyword+cosine})
       }
     }
   }
   const rows=[],seen=new Set()
   for(const p of parts.sort((a,b)=>b.score-a.score)){
-    if(seen.has(p.block))continue
-    seen.add(p.block)
+    const unique=byDocument?p.citation?.key:p.block
+    if(seen.has(unique))continue
+    seen.add(unique)
     const text='['+[p.title,p.location].filter(Boolean).join(' · ')+']\n'+p.block
-    rows.push({...p,text:text.slice(0,budget)})
+    const clipped=text.slice(0,budget).replace(/[\uD800-\uDBFF]$/,'')
+    const length=clipped.length-(text.length-p.block.length)
+    if(p.citation){
+      if(length>0)p.citation.length=length
+      else delete p.citation
+    }
+    rows.push({...p,text:clipped})
     budget-=text.length+2
     if(budget<=0||rows.length===40)break
   }

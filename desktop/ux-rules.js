@@ -38,17 +38,29 @@ const uxRules=(()=>{
     return levels.filter(l=>l==='off'?canTurnOff(model):
       ['low','medium','high','xhigh','max'].includes(l)&&model.thinkingLevelMap?.[l]!==null)
   }
+  // Keep only the local source pointer. Do not place titles or ids in the prompt.
+  function quoteRef(value){
+    if(!value||typeof value.id!=='string'||!/^[0-9a-f-]{36}$/i.test(value.id)||
+      ![0,1,2].includes(value.mode)||typeof value.key!=='string'||value.key.length>512||
+      !/^(user|assistant):[0-9]+(?::[^|\s]+|#\d+)?(?:\|v:\d+-\d+)?$/.test(value.key))return
+    return {id:value.id,mode:value.mode,key:value.key}
+  }
   function layout(question,parts,draft=question){
     const trimmed=draft.trim()
     const shift=trimmed?Math.max(0,question.indexOf(trimmed))-draft.indexOf(trimmed):0
     const files=parts.filter(t=>!t.image).map(t=>{
       const entry={name:t.name,length:t.body.length}
+      if(t.originalTarget||t.pdfOriginal)entry.pdfOriginal=true
+      if(t.citations?.length)entry.citations=t.citations
+      const ref=quoteRef(t.quote?{...t.quote.source,key:t.quote.key}:t.quoteRef)
+      if(ref)entry.quoteRef=ref
       if(Number.isSafeInteger(t.size)&&t.size>=0)entry.size=t.size
       if(Number.isSafeInteger(t.offset))entry.offset=Math.max(0,Math.min(question.length,t.offset+shift))
       return entry
     })
     const images=parts.filter(t=>t.image).map(t=>t.name)
     const map={v:1,question:question.length,files,images}
+    if(parts.some(t=>t.file))map.reuse=parts.map(t=>!!(t.file&&(!t.private||t.allowReuse)&&!t.sessionOnly&&!t.pathOnly&&!t.media&&!t.originalTarget&&!t.citations?.length))
     // File text and image blocks travel separately. Only local history needs their visual order.
     if(files.length&&images.length)map.order=parts.map(t=>t.image?'i':'f').join('')
     return map
@@ -122,8 +134,11 @@ const uxRules=(()=>{
           !Number.isSafeInteger(t.offset)||t.offset<0||t.offset>question.length)return full
         try{mention(t.path)}catch{return full}
         const item={name:t.name,path:t.path,body:t.body,offset:t.offset}
+        if(t.pdfOriginal)item.pdfOriginal=true
         if(t.pathOnly)item.pathOnly=true
         if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
+        if(Array.isArray(t.citations))item.citations=t.citations
+        if(t.quoteRef)item.quoteRef=quoteRef(t.quoteRef)
         items.push(item)
         continue
       }
@@ -132,6 +147,8 @@ const uxRules=(()=>{
       pos+=header.length
       if(t.length>text.length-pos)return full
       const item={name:t.name,body:text.slice(pos,pos+t.length)}
+      if(Array.isArray(t.citations))item.citations=t.citations
+      if(t.quoteRef)item.quoteRef=quoteRef(t.quoteRef)
       if(Number.isSafeInteger(t.size)&&t.size>=0)item.size=t.size
       if(Number.isSafeInteger(t.offset)&&t.offset>=0&&t.offset<=map.question)item.offset=t.offset
       items.push(item)
@@ -150,6 +167,19 @@ const uxRules=(()=>{
     for(const draft of drafts.values())attachments+=draft.files.filter(f=>!f.duplicate).length
     return attachments?attachments+' 个待发附件':''
   }
-  return {orderedModels,searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
+  // The SDK and the recovery journal both store plain text. Keep the choice
+  // visible on each message through pause, reorder, edits and recovery.
+  const searchLabels={search:'本次搜索',skip:'本次不搜索',compare:'本次多源核对'}
+  function queueText(text,key){
+    return Object.hasOwn(searchLabels,key)?'【'+searchLabels[key]+'】\n'+text.trim():text.trim()
+  }
+  function queueChoice(text){
+    for(const [key,label] of Object.entries(searchLabels)){
+      const prefix='【'+label+'】\n'
+      if(text.startsWith(prefix))return {key,text:text.slice(prefix.length)}
+    }
+    return {text}
+  }
+  return {queueText,queueChoice,orderedModels,searchModels,undo,split,join,layout,compose,mention,imageHints,orderedParts,canTurnOff,effortLevels,sameContext,loss}
 })()
 if(typeof module!=='undefined')module.exports=uxRules

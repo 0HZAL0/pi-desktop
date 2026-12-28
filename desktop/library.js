@@ -128,7 +128,9 @@ function confirmAction(trigger,kind,label,run,chatTitle=null,project=null){
       name.dataset.tip=project.name
       const scope=el('div','project-scope')
       scope.id='project-scope'
-      scope.append(name,el('div','',project.summary),el('div','','仅将当前模式的项目和会话移入回收站，保留磁盘文件。'))
+      scope.append(name,el('div','',project.summary),el('div','',project.keepHistory?
+        '当前模式保留历史会话和分支，可在「已移除项目」查看或重新关联。保留磁盘文件。':
+        '仅将当前模式的项目和会话移入回收站，保留磁盘文件。'))
       pop.setAttribute('aria-describedby',scope.id)
       pop.append(actions,scope)
     }else pop.append(accept,cancel)
@@ -188,18 +190,43 @@ async function refreshLibrary(change){
     by('title').textContent=current.title
   }
   recent(change)
+  if(document.querySelector('.favorite-list'))window.dispatchEvent(new Event('pi-marks'))
   if(modal.open&&modal.classList.contains('library'))renderLibrary()
+}
+async function selectLinkedMemories(key,restore=false){
+  const rows=await call('linkedMemories',{key,restore})
+  if(!rows.length)return []
+  const d=insights.dialog(restore?'同时恢复记忆':'同时移入记忆回收站','pref-transfer')
+  const selected=new Map()
+  d.append(el('p','',restore?'仅列出随此会话移入回收站的记忆。冲突项保留在回收站，请在记忆管理中核对。':'默认保留记忆。以下记忆的所有版本均来自本会话，勾选后一起移入回收站。'))
+  for(const t of rows){
+    const label=el('label',''),check=el('input','')
+    check.type='checkbox';check.disabled=t.conflict
+    check.onchange=()=>check.checked?selected.set(t.id,{id:t.id,stamp:t.stamp}):selected.delete(t.id)
+    label.append(check,el('span','',t.scope+' · '+t.title+(t.conflict?' · 存在冲突':'')))
+    d.append(label,settingsDetails('查看正文',el('p','',t.body)))
+  }
+  d.append(studio.row(button(null,'取消',()=>d.close()),button('check',restore?'确认恢复':'确认移入',()=>d.close('apply'))))
+  return new Promise(resolve=>{
+    d.addEventListener('close',()=>resolve(d.returnValue==='apply'?[...selected.values()]:null),{once:true})
+    d.showModal()
+  })
 }
 async function moveToTrash(kind,key,scope){
   if(busy||opening)throw Error('请先结束当前操作')
+  const mode=info.mode
+  const memories=kind==='chat'?await selectLinkedMemories(key):[]
+  if(!memories||info.mode!==mode||busy||opening)return
   if(kind==='project'?chat?.folder===key:chat?.id===key){
     await openChat(null,chat.mode,info.root)
     if(!ready)throw Error('无法切换到默认工作区')
   }
-  await call('remove',{kind,key,expected:scope&&{mode:scope.mode,ids:scope.ids,archived:scope.archived}})
-  await refreshLibrary({removing:true,removedProject:kind==='project'?key:null})
+  await call('remove',{kind,key,memories,keepHistory:scope?.keepHistory===true,expected:scope&&{mode:scope.mode,ids:scope.ids,archived:scope.archived}})
+  const regroup=kind==='project'&&(scope?.keepHistory||info.library.projectMeta[key]?.removedAt)
+  await refreshLibrary({removing:!regroup,removedProject:kind==='project'&&!regroup?key:null})
 }
 function manageLibrary(tab){
+  chatOrganizer.reset()
   if(!info.mode&&tab==='project')tab='chat'
   const resized=motion.measure(modal)
   const direction=['project','chat','archive','trash']
@@ -231,6 +258,50 @@ async function libraryAction(fn){
     libraryStatus.textContent=e.message
   }finally{libraryPending=false}
 }
+async function changeRetention(settings,base=info.library.retentionRules){
+  const {stamp,counts}=await call('retention',{settings,base})
+  const detail=['会话','项目','助手','长期记忆'].map((name,i)=>name+' '+counts[i]).join(' · ')
+  if(counts.some(Boolean)&&!await ask('retention',detail))return false
+  await call('retention',{settings,base,confirm:stamp})
+  await refreshLibrary()
+  return true
+}
+function retentionDialog(){
+  const d=insights.dialog('自动删除时间','pref-transfer')
+  const base=info.library.retentionRules,settings=structuredClone(base)
+  const choices=[0,1,7,30].map(n=>[String(n),duration(n)])
+  const control=(label,obj,key,inherit)=>{
+    const select=formSelect(label,inherit?[['',inherit],...choices]:choices,String(obj[key]??''))
+    select.onchange=()=>obj[key]=select.value===''?null:Number(select.value)
+    return studio.row(el('span','',label),select)
+  }
+  if(settings.protectedCount){
+    const note=el('p','',settings.protectedCount+' 条导入的回收记录已暂停自动删除。手动删除和恢复仍可用。')
+    const release=button(null,'按当前规则清理导入记录并在保存时核对',()=>{delete settings.protectedCount;note.remove();release.remove()})
+    d.append(note,release)
+  }
+  if(settings.guards){
+    const rows=Object.entries(settings.guards).flatMap(([i,g])=>Object.entries(g).map(([k,v])=>
+      ['聊天','查阅','编程'][i]+' · '+({chat:'会话',project:'项目',assistant:'助手',memory:'长期记忆'})[k]+' · '+duration(v)))
+    const notice=el('p','','迁移保护优先于以下设置，避免提前清理。'+rows.join('，'))
+    const release=button(null,'移除迁移保护并在保存时核对',()=>{delete settings.guards;notice.remove();release.remove()})
+    d.append(notice,release)
+  }
+  d.append(control('通用默认',settings,'general'))
+  for(const [i,name] of ['聊天','查阅','编程'].entries())d.append(control(name,settings.modes,i,'跟随通用'))
+  const details=settingsDetails('按内容类型单独设置')
+  for(const [kind,name] of Object.entries({chat:'会话',project:'项目',assistant:'助手',memory:'长期记忆'}))
+    details.querySelector('.details-panel').append(control(name,settings.types,kind,'跟随所属模式'))
+  const error=el('small','')
+  const apply=button('check','保存',async()=>{
+    apply.disabled=true
+    try{if(await changeRetention(settings,base))d.close()}
+    catch(e){error.textContent=providerError(e)}
+    finally{apply.disabled=false}
+  })
+  d.append(details,el('p','','类型设置优先于模式。助手归聊天模式，全局记忆跟随通用默认。仅清理已移入回收站的内容。'),error,studio.row(button(null,'取消',()=>d.close()),apply))
+  d.showModal()
+}
 function renderLibrary(navigating=false){
   const restoreFocus=libraryTools.querySelector('.library-options')?.contains(document.activeElement)
   const resized=navigating===true?null:motion.measure(modal)
@@ -242,6 +313,7 @@ function renderLibrary(navigating=false){
   const archived=libraryTab==='archive'
   list.replaceChildren()
   libraryTools.replaceChildren()
+  by('organize-tools').replaceChildren()
   const group=el('div','library-options')
   function option(label,active,fn){
     const b=button(null,label,fn)
@@ -255,10 +327,9 @@ function renderLibrary(navigating=false){
     for(const days of [0,1,7,30]){
       const b=option(duration(days),days===retention,()=>libraryAction(async()=>{
         if(days===retention)return
-        const count=trash.filter(t=>Date.now()-t.deletedAt>=days*86400000).length
-        if(days&&count&&!await ask('retention',duration(days)+' · '+count+' 项已到期'))return
-        await call('retention',days)
-        await refreshLibrary()
+        const settings=structuredClone(info.library.retentionRules)
+        settings.modes[info.mode]=days
+        await changeRetention(settings)
       }))
       b.dataset.days=days
     }
@@ -269,7 +340,7 @@ function renderLibrary(navigating=false){
     }))
     empty.disabled=!trash.length
     empty.id='empty-trash'
-    libraryTools.append(empty)
+    libraryTools.append(button('sliders-horizontal','分层设置',retentionDialog),empty)
   }else{
     libraryTools.append(group)
     const count=chats.filter(c=>c.archivedAt).length
@@ -298,11 +369,13 @@ function renderLibrary(navigating=false){
       const title=project?(t.projectMeta?.title||folderName(t.folder))+' · '+t.chats.length+' 条会话':t.chats[0].title
       const detail=info.mode?t.folder:assistantTitle(t.chats[0]?.assistantId)
       if(!match([title,detail,...t.chats.map(c=>c.title)].join(' ')))continue
-      const time=retention?t.deletedAt+retention*86400000:t.deletedAt
+      const time=t.period?t.deletedAt+t.period*86400000:t.deletedAt
       const date=new Date(time).toLocaleString('zh-CN',{hour12:false})
-      const line=row(project?'folder':'message-square',title,(!project&&t.chats[0].archivedAt?'已归档 · ':'')+detail+' · '+date+(retention?' 到期':' 移入'))
+      const line=row(project?'folder':'message-square',title,(!project&&t.chats[0].archivedAt?'已归档 · ':'')+detail+' · '+date+(t.period?' 到期':' 移入'))
       action(line,'undo-2','还原',async()=>{
-        await call('restore',t.id)
+        const memories=project?[]:await selectLinkedMemories(t.id,true)
+        if(!memories)return
+        await call('restore',{id:t.id,memories})
         await refreshLibrary()
       })
       action(line,'trash-2','永久删除',async()=>{
@@ -320,18 +393,25 @@ function renderLibrary(navigating=false){
       const line=row('folder',projectName(folder)+' · '+summary,original?'未关联 · '+original:folder)
       if(original)action(line,'link','关联文件夹',()=>call('associate',folder))
       if(folder===info.root)line.append(el('span','default-workspace','默认工作区'))
-      else action(line,'trash-2','删除项目',async()=>{
-        if(await ask('removeProject',scope.name+'\n'+folder+'\n包含 '+summary))await moveToTrash('project',folder,scope)
-      })
+      else {
+        if(!original)action(line,'folder-minus','移除项目并保留会话',async()=>{
+          if(await ask('detachProject',scope.name+' · '+summary))await moveToTrash('project',folder,{...scope,keepHistory:true})
+        })
+        action(line,'trash-2','项目和会话移入回收站',async()=>{
+          if(await ask('removeProject',scope.name+'\n'+folder+'\n包含 '+summary))await moveToTrash('project',folder,scope)
+        })
+      }
     }
   }else{
     const sessions=chats.filter(c=>Boolean(c.archivedAt)===archived)
     if(archived)sessions.sort((a,b)=>b.archivedAt-a.archivedAt)
-    for(const c of sessions){
+    const organizer=chatOrganizer.render(sessions,archived,match)
+    for(const c of organizer.visible){
       const detail=info.mode?c.folder:assistantTitle(c.assistantId)
-      if(!match(c.title+' '+detail))continue
       const date=archived?' · '+new Date(c.archivedAt).toLocaleString('zh-CN',{hour12:false})+' 归档':''
-      const line=row(modes[c.mode][1],c.title,modes[c.mode][0]+' · '+detail+date)
+      const line=row(modes[c.mode??0][1],c.title,modes[c.mode??0][0]+' · '+detail+date+
+        [info.library.chatGroups?.find(g=>g.id===c.chatGroup)?.name,...(c.tags||[]).map(t=>'#'+t)].filter(Boolean).map(t=>' · '+t).join(''))
+      organizer.decorate(line,c)
       action(line,'message-square','打开会话',()=>{
         if(busy||opening)throw Error('请先结束当前操作')
         modal.close()
@@ -344,7 +424,7 @@ function renderLibrary(navigating=false){
   }
   if(!list.children.length)list.append(el('p','',query?'没有匹配的结果':bin?'回收站为空':archived?'暂无归档会话':'暂无会话'))
   libraryStatus.textContent=bin
-    ?retention?'移入 '+duration(retention)+' 后永久删除。应用关闭期间到期的内容将在下次启动时清理。':'已关闭自动删除。回收站中的内容会保留到手动删除。'
+    ?'当前模式默认 · '+duration(retention)+'。单独设置的内容按类型清理，具体到期时间见各项。'
     :archived?'归档会话不参与自动清理。取消归档后会重新显示在侧栏和搜索中。'
      :info.mode?'删除后可在回收站还原。磁盘上的项目文件会保留。':'删除后可在回收站还原。'
   resized?.()

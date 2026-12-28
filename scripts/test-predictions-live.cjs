@@ -218,8 +218,8 @@ function ui(){
     const js=code=>win.webContents.executeJavaScript(code)
     try{
       await js(`new Promise(resolve=>{const t=setInterval(()=>{if(ready&&!opening){clearInterval(t);resolve(true)}},50)})`)
-      await js(`features.set('predictions',true);window.pi.listen(e=>{if(e.type==='done')window.lastDone=performance.now()});
-        call('setPredictionModel',{provider:'fixture',id:${JSON.stringify(selected)}})`)
+      await js(`window.pi.listen(e=>{if(e.type==='done')window.lastDone=performance.now()});
+        preferencesUI.save(chat.mode,{predict:true,prediction:{provider:'fixture',id:${JSON.stringify(selected)}}})`)
       for(const sample of samples){
         row=sample.row
         version=sample.version

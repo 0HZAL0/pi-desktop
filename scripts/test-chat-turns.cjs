@@ -75,7 +75,7 @@ smoke.check=async win=>{
     assert.ok(await js("!$('.turn-process .message-actions,.turn-process .answer-metrics')&&$('.final-answer .answer-metrics').textContent.includes('Token/s')"))
     const detailsVisible=visible=>wait("['.answer-metrics','.turn-duration','.finished-time'].every(s=>getComputedStyle($(s)).opacity==='"+Number(visible)+"')")
     await detailsVisible(false)
-    assert.ok(await js("getComputedStyle($('.sent-time')).opacity==='0'&&[...article.querySelectorAll('.final-answer .message-actions button')].every(b=>getComputedStyle(b).opacity==='1')"))
+    assert.ok(await js("getComputedStyle($('.sent-time')).opacity==='0'&&[...article.querySelectorAll('.final-answer .message-actions button:not([hidden])')].every(b=>getComputedStyle(b).opacity==='1')"))
     await align(false);await shot('done')
     const hover=async selector=>{
       const point=await js("(()=>{const r=$('"+selector+"').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()")
@@ -156,7 +156,7 @@ smoke.check=async win=>{
     assert.ok(await js(`(()=>{
       const block=$('.tool-call[open] .tool-code'),style=getComputedStyle(block)
       return block.offsetHeight>0&&parseFloat(style.borderTopWidth)>0&&style.backgroundColor!=='rgba(0, 0, 0, 0)'&&
-        block.querySelectorAll('.tool-actions button').length===2&&block.querySelector('pre').innerText.includes('one.txt')
+        Array.from(block.querySelectorAll('.tool-actions button'),b=>b.textContent).join('|')==='换行|复制|在右侧查看'&&block.querySelector('pre').innerText.includes('one.txt')
     })()`))
     await shot('tool-code')
     await js("$('.tool-code .tool-actions button').click()")

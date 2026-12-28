@@ -27,6 +27,13 @@ async function showIndicator({owner,job,model,observe,front=false,border=true,po
   const contents=owner.webContents
   const surfaces=new Map()
   let closed=false,paused=false,activity,dockTimer
+  let target=''
+  close.target=value=>{
+    const next=value?modelLabel(value).slice(0,32):''
+    if(closed||target===next)return
+    target=next
+    for(const {win} of surfaces.values())if(!win.isDestroyed())win.webContents.send('cu-target',target)
+  }
   close.activity=state=>{
     if(closed||activity===state)return
     const wasBackground=activity==='background'
@@ -97,6 +104,7 @@ async function showIndicator({owner,job,model,observe,front=false,border=true,po
     const query={...(!animations?{motion:'0'}:{}),...(!border?{border:'0'}:{}),...(!pointerEnabled?{pointer:'0'}:{}),model:modelLabel(model),observe:observe?'1':'0',...(front?{front:'1'}:{})}
     entry.ready=win.loadFile(path.join(__dirname,'indicator.html'),{query}).then(()=>{
       if(!current())return
+      if(target)win.webContents.send('cu-target',target)
       if(activity)win.webContents.send('cu-activity',activity)
       if(paused)win.webContents.send('cu-paused',true)
       win.showInactive()

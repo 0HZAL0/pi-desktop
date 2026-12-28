@@ -37,8 +37,8 @@ smoke.check=async win=>{
     throw Error('timeout '+code)
   }
   const type=text=>js("input.focus();input.value="+JSON.stringify(text)+";input.dispatchEvent(new Event('input'))")
-  const press=async keyCode=>{
-    for(const type of ['keyDown','keyUp'])wc.sendInputEvent({type,keyCode})
+  const press=async (keyCode,modifiers=[])=>{
+    for(const type of ['keyDown','keyUp'])wc.sendInputEvent({type,keyCode,modifiers})
     await delay(75)
   }
   const menu="!!$('.skill-menu:popover-open')"
@@ -259,7 +259,7 @@ smoke.check=async win=>{
     await press('Escape')
     for(const [command,selector] of [
       ['skills','.studio[open] [data-page=skills]'],['memory','.studio[open] [data-page=memory]'],
-      ['usage','.usage-dialog[open] .usage-scope'],['settings','dialog[open] .preference-group'],['search','dialog[open].chat-search']
+      ['usage','.usage-dialog[open] .usage-scope'],['settings','dialog[open] #prefrail'],['search','dialog[open].chat-search']
     ]){
       await execute(command)
       await wait("!!$('"+selector+"')&&!input.value")
@@ -308,6 +308,9 @@ smoke.check=async win=>{
     assert.equal(await js(header),mixed)
     await type('/compact')
     await press('Enter')
+    await wait("!insights.working&&!input.value")
+    assert.ok(await js("!article.innerText.includes('/compact')"))
+    await js("by('context-ring').click();by('context-card').querySelector('.compact-actions-local button+button').click()")
     await wait("!!$('.compact-dialog[open]')")
     await js("$('.compact-dialog').close()")
     await type('单项成功')
@@ -380,7 +383,7 @@ smoke.check=async win=>{
     await press('Escape')
     await execute('diff');await press('Down');await press('Enter')
     await wait("$('.slash-dialog[open] pre')?.innerText.includes('+new text')");await close()
-    await type('/review ');await press('Enter')
+    await type('/review ');await press('Enter',['control'])
     await wait("$('.slash-dialog[open] .answer')?.innerText.includes('Hello Pi')")
     assert.match(JSON.stringify(requests.at(-1)),/\+new text/);await close()
     await execute('rewind');await wait("!!$('.slash-options [aria-selected=true]')");await press('Enter')
@@ -393,7 +396,7 @@ smoke.check=async win=>{
     await wait("by('notice').innerText.includes('文件已恢复')")
     assert.equal(fs.readFileSync(file,'utf8'),'old text\n')
     await execute('changes');await wait("!!$('#changes-menu:popover-open')");await js("by('changes-menu').hidePopover()")
-    await type('/init ');await press('Enter')
+    await type('/init ');await press('Enter',['control'])
     await wait("!busy&&article.innerText.includes('AGENTS.md')")
     await execute('fork');await press('Enter')
     await wait("ready&&!!chat.parentChat")

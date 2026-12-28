@@ -38,6 +38,7 @@ function documentNames(text,labels){
     const before=text.slice(start,ext.index)
     const part=before.split(/[\\/"“‘「《,，;；:：!！?？。、\n]/u).at(-1)
     let base=part.trim()
+    if(part!==before&&/^[，,。；;]$/u.test(before.at(-part.length-1)))base=base.replace(/^(?:读取当前|查看当前|打开文件)\s+/u,'')
     if(part===before){
       // Strip application context only once, never words inside the name.
       const app=labels.find(label=>contains(base,label))
@@ -53,6 +54,20 @@ function documentNames(text,labels){
     start=end
   }
   return docs
+}
+// A document after an explicit switch belongs to the destination application.
+// Keep the full instruction for unknown targets and ambiguous transitions.
+function documentScope(text,query){
+  const hint=normalize(query)
+  if(!hint||!fileExt.test(text))return text
+  const parts=text.split(/(?:。|；|;|\n)\s*(?:然后|再)?切(?:换)?到\s*/u)
+  if(parts.length!==2||fileExt.test(parts[0])||!fileExt.test(parts[1]))return text
+  const [first,second]=parts.map(normalize)
+  if(!contains(first,hint)||contains(second,hint))return text
+  const dest=second.replace(/^(?:已经|已)?打开的\s*/u,'')
+  const target=Object.keys(aliases).find(app=>names(app).some(label=>dest.startsWith(label)&&contains(dest,label)))
+  if(!target||names(target).some(label=>contains(first,label)))return text
+  return parts[0]
 }
 function withoutSource(text,file){
   if(!file)return text
@@ -112,4 +127,4 @@ function resolveWindow(windows,instruction,query='',{dragSourceWindow=false}={})
   })
   return exact.length===1?{window:exact[0]}:{choose:true}
 }
-module.exports={resolveWindow,names,contains,normalize,fileExt,withoutSource}
+module.exports={documentScope,resolveWindow,names,contains,normalize,fileExt,withoutSource}

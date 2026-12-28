@@ -88,6 +88,24 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
     const current=resolve(id,state.current),previous=resolve(id,state.previous)
     return {state,current,previous}
   }
+  function trust(ticket){
+    if(!ticket||source?.local||!source?.url?.startsWith('https://'))return null
+    for(const key of source.keys||[]){
+      try{
+        parseCatalog(ticket,key)
+        const publicKey=key.type==='public'?key:crypto.createPublicKey(key)
+        return crypto.createHash('sha256').update(source.url).update('\0').update(publicKey.export({type:'spki',format:'der'})).digest('hex')
+      }catch{}
+    }
+    return null
+  }
+  function automatic(state,current,item,ticket){
+    return !!(state?.autoSource&&!state.locked&&current&&item&&
+      state.autoSource===trust(state.current)&&state.autoSource===trust(ticket)&&
+      item.publisher===current.publisher&&item.name===current.name&&item.api===current.api&&
+      item.permissions.every(p=>current.permissions.includes(p))&&
+      !Object.keys(item).some(k=>!['id','version','name','description','publisher','changes','permissions','size','file','api','arch','minApp','maxApp','sha256','indexHash'].includes(k)))
+  }
   function snapshot(){
     const ids=new Set(catalog?.items.map(p=>p.id))
     for(const name of fs.readdirSync(plugins))if(validId(name)&&fs.existsSync(stateFile(name)))ids.add(name)
@@ -102,7 +120,9 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
       const update=!!(available&&current&&compare(available.version,current.version)>0)
       const candidate=update||!current?available:current
       const progress=jobs.get(id)?.progress
-      items.push({id,name:item?.name||id,publisher:item?.publisher,description:item?.description,
+      const approved=!!state?.autoSource&&state.autoSource===trust(state.current)
+      items.push({id,locked:state?.locked===true,auto:approved,canAuto:!!trust(state?.current),
+        needsReview:update&&approved&&!automatic(state,current,available,envelope),name:item?.name||id,publisher:item?.publisher,description:item?.description,
         changes:item?.changes,permissions:candidate?.permissions||[],version:current?.version,
         available:available?.version,size:candidate?.size,installed:!!state||fs.existsSync(stateFile(id)),
         previous:previous?.version,enabled:!!(state?.enabled&&current&&compatible(current)),update,
@@ -157,10 +177,20 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
           !source?.url&&!source?.local?'正式目录尚未配置':
           e.message.startsWith('下载失败')?e.message:'目录不可用或校验失败，保留上次记录'
       }
-    })()
+      if(!error){
+        for(const item of snapshot().items){
+          if(!item.enabled||!item.update||!item.auto||item.needsReview||item.active||!item.canInstall||busy(item.id))continue
+          try{
+            await act(item.id,'install',async({item:next})=>{
+              const {state,current}=record(item.id)
+              return state?.enabled&&!active(item.id)&&!error&&automatic(state,current,next,envelope)
+            })
+          }catch{} // act records per-plugin failures; keep checking the remaining plugins.
+        }
+      }
+    })().finally(()=>{checking=undefined;changed()}).then(()=>snapshot())
     changed()
-    try{await checking}finally{checking=undefined;changed()}
-    return snapshot()
+    return checking
   }
   function enabled(id){
     try{
@@ -206,7 +236,7 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
     if(!validId(id))throw Error('插件标识无效')
     if(op==='cancel'){jobs.get(id)?.controller.abort();return snapshot()}
     if(jobs.has(id))throw Error('该插件正忙')
-    if(!['install','enable','disable','rollback','uninstall'].includes(op))throw Error('未知插件操作')
+    if(!['install','enable','disable','rollback','uninstall','lock','unlock','auto','manual'].includes(op))throw Error('未知插件操作')
     if(!fs.existsSync(stateFile(id))&&(op!=='install'||!catalog?.items.some(p=>p.id===id)))
       throw Error('插件未安装或目录中不存在')
     if(active(id)&&op!=='install')throw Error('请先停止运行中的任务')
@@ -251,12 +281,34 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
         return
       }
       const {state,current,previous}=record(id)
+      if(state?.locked&&['install','rollback','auto'].includes(op))throw Error('请先解除版本锁定')
+      if(['lock','unlock','auto','manual'].includes(op)){
+        if(!current)throw Error('插件未安装')
+        const next={...state}
+        if(op==='auto'){
+          const stamp=trust(state.current)
+          if(!stamp)throw Error('仅正式 HTTPS 签名来源可开启自动更新')
+          if(!await confirm({op,id,item:current,name:current.name,signal}))return
+          signal.throwIfAborted()
+          next.autoSource=stamp
+        }else{
+          if(op==='lock'||op==='unlock')next.locked=op==='lock'
+          delete next.autoSource
+        }
+        write(stateFile(id),next)
+        return
+      }
       if(op==='install'){
         const ticket=envelope,item=catalog?.items.find(p=>p.id===id)
         if(!item||expired()||!compatible(item))throw Error('请先取得兼容且未过期的插件目录')
         if(current&&compare(item.version,current.version)<=0)throw Error('没有更高版本')
         if(!await confirm({op,id,item,name:item.name,signal}))return
         signal.throwIfAborted()
+        function checkTicket(){
+          signal.throwIfAborted()
+          if(ticket.payload!==envelope?.payload||ticket.signature!==envelope?.signature||expired())throw Error('目录已变化，请重试')
+        }
+        checkTicket()
         progress('下载中',0)
         const buf=await bytes(item.file,item.size,signal,n=>progress('下载中',Math.floor(85*n/item.size)))
         signal.throwIfAborted()
@@ -266,6 +318,7 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
         await validate(stage,item)
         signal.throwIfAborted()
         progress('检查启动',96)
+        checkTicket()
         await probe(stage,item,execPath,signal)
         signal.throwIfAborted()
         if(ticket.payload!==envelope?.payload||expired())throw Error('目录已变化，请重试')
@@ -273,11 +326,21 @@ function createMarket({root,version,arch=process.arch,source,execPath=process.ex
         if(fs.existsSync(final)){
           await validate(final,item)
         }else{
-          fs.renameSync(stage,final)
+          // Windows can briefly retain native module handles after the probe exits.
+          for(let retry=0;;retry++){
+            signal.throwIfAborted()
+            if(ticket.payload!==envelope?.payload||expired())throw Error('目录已变化，请重试')
+            try{fs.renameSync(stage,final);break}
+            catch(e){
+              if(retry>=5||!['EBUSY','EPERM','EACCES'].includes(e.code)||fs.existsSync(final))throw e
+              await require('node:timers/promises').setTimeout(60*(retry+1),null,{signal})
+            }
+          }
           stage=undefined
         }
-        signal.throwIfAborted()
-        write(stateFile(id),{current:ticket,previous:state?.current,enabled:!!state?.enabled})
+        checkTicket()
+        write(stateFile(id),{current:ticket,previous:state?.current,enabled:!!state?.enabled,
+          ...(automatic(state,current,item,ticket)?{autoSource:state.autoSource}:{})})
       }else{
         if(!current)throw Error('插件未安装')
         if(op==='rollback'){

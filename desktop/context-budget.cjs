@@ -18,7 +18,7 @@ function estimate(text){
 }
 function assertFits(b,input,what){
   if(!Number.isSafeInteger(input)||input<0)throw Error('无法估算上下文，请检查附件和模型设置')
-  if(input+b.reserve>b.limit)throw Error(what+'预计需要 '+input+' Token，另需预留 '+b.reserve+' 输出，超过可用窗口 '+b.limit+'。请缩短内容、压缩历史或调大窗口。')
+  if(input+b.reserve>b.limit)throw Error(what+'预计需要 '+input+' Token，另需预留 '+b.reserve+' 输出，超过可用窗口 '+b.limit+'，预计缺口 '+(input+b.reserve-b.limit)+' Token。请缩短内容、压缩历史或调大窗口。')
 }
 function assessInput(b,used,extra,system){
   const fixed=extra+system
@@ -51,21 +51,21 @@ function estimatePayload(payload){
   })
   return estimate(json)+images*2048+16
 }
-function measureRequest(payload,api,b={}){
+function measureRequest(payload,api,b={},extra=0){
   const google=api?.startsWith('google-')
   const config=google?payload?.config:payload
   if(!config||!(payload.messages||payload.input||payload.contents||payload.conversation))
     throw Error('无法估算该接口的请求，请检查模型协议')
-  const serialized=estimatePayload(payload)
+  const serialized=estimatePayload(payload)+extra
   const valid=b.floorRevision===undefined||b.floorRevision===b.revision&&b.floorModelKey===b.modelKey
   const input=Math.max(valid?b.floor??0:0,serialized)
   const field=google?'maxOutputTokens':api?.includes('responses')?'max_output_tokens':
     'max_completion_tokens' in config?'max_completion_tokens':'max_tokens'
   return {input,serialized,field,google:!!google}
 }
-function fitRequest(payload,api,b,report){
+function fitRequest(payload,api,b,report,extra=0){
   if(!b)return
-  const {input,field,google}=measureRequest(payload,api,b)
+  const {input,field,google}=measureRequest(payload,api,b,extra)
   const config=google?payload.config:payload
   report?.(input)
   assertFits(b,input,'含提示词、工具和附件的上下文')

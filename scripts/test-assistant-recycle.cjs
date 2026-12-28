@@ -1,0 +1,50 @@
+const {app}=require('electron')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+if(!process.argv.includes('--smoke'))throw Error('需要隔离测试环境')
+const smoke=require('../desktop/smoke.cjs')
+smoke.check=async win=>{
+  const js=code=>win.webContents.executeJavaScript(code)
+  async function until(expression){
+    for(let i=0;i<150;i++){
+      if(await js(expression))return
+      await new Promise(r=>setTimeout(r,60))
+    }
+    throw Error('等待超时 '+expression+' '+await js("by('notice').textContent"))
+  }
+  try{
+    assert.match(path.basename(app.getPath('userData')),/^pi-test-/)
+    win.setContentSize(1390,870)
+    await until('ready&&!!window.piWorkspace')
+    await js("call('saveAssistant',{entry:{name:'回收验收',text:'测试角色'}}).then(id=>window.roleId=id)")
+    await js("openChat(null,0,info.root,false,true,{assistantId:roleId})")
+    assert.ok(await js("chat.assistantId===roleId"))
+    await js("input.value='关联会话';submit();void 0")
+    await until("!!chat.title&&!busy&&!submitting")
+    await js("window.historyId=chat.id;openChat(null,0,info.root,false,true,{assistantId:''})")
+    await js("settings();manageAssistants(()=>settings());void 0")
+    await until("!!document.querySelector('.assistant-manage-row')")
+    await js("document.querySelector('.assistant-manage-row button').click()")
+    await until("!!document.querySelector('.assistant-editor[open] [aria-label=删除助手]')")
+    await js("document.querySelector('.assistant-editor[open] [aria-label=删除助手]').click()")
+    await until("document.querySelector('#confirmation[open] select')?.value==='keep'")
+    await js("document.querySelector('#confirmation[open] select').value='trash';by('confirm-enter').click()")
+    await until("document.querySelector('#confirmation[open]')?.textContent.includes('同时移入会话回收站')")
+    await js("by('confirm-enter').click()")
+    await until("info.assistants.some(a=>a.deleted&&a.recoverable===1)")
+    assert.ok(await js("!info.library.chats.some(c=>c.id===historyId)"))
+    await js("Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.includes('一并恢复助手')).click()")
+    await until("info.library.chats.some(c=>c.id===historyId&&c.assistantId===roleId)")
+    await js("modal.close();void 0")
+    await js("call('assistantRemovalPlan',roleId).then(plan=>call('removeAssistantSessions',{...plan,id:roleId,action:'transfer',target:''}))")
+    await js("openChat(historyId)")
+    await until("document.querySelector('.final-answer')?.dataset.originalAuthor==='回收验收'")
+    assert.equal(await js('chat.assistantId'),'')
+    await js("input.value='下一条';submit();void 0")
+    await until("!busy&&!submitting&&article.querySelectorAll('.final-answer').length===2")
+    assert.equal(await js("article.querySelectorAll('.final-answer[data-original-author]').length"),1)
+    console.log('PASS assistant removal default, double confirmation, linked trash and restore')
+    app.exit(0)
+  }catch(e){console.error(e);app.exit(1)}
+}
+require('../desktop/main.cjs')

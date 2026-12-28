@@ -29,7 +29,9 @@ const insights=(()=>{
   }
   const currentWindow=()=>contextWindows.resolve(contextWindows.forChat(info?.insights?.windows,chat),chat?.mode,model)
   function draw(){
-    const b=by('context-ring'),u=stats?.contextUsage,n=u?.tokens,max=u?.contextWindow??currentWindow().limit
+    const b=by('context-ring'),u=stats?.contextUsage,used=u?.tokens,max=u?.contextWindow??currentWindow().limit
+    const draft=attachmentUI.estimate(input.value.trim())
+    const n=Number.isFinite(used)?used+(input.value.trim()||draft.attachments?draft.total:0):used
     const p=Number.isFinite(n)&&max>0?n/max*100:null
     b.hidden=!on('contextRing')
     b.classList.toggle('unknown',p===null)
@@ -59,10 +61,19 @@ const insights=(()=>{
       hint.prepend(icon('info'))
       rows.push(hint)
     }
-    if((info?.continuity||info?.insights?.continuity)&&Number.isFinite(stats?.reserve))
+    if(Number.isFinite(stats?.reserve))
       rows.splice(5,0,line('输出预留',fmt(stats.reserve)),line('预计还可输入',p==null?waiting:fmt(Math.max(0,max-n-stats.reserve))))
-    attachmentUI.meter(rows,line,b,n,max)
-    const compress=button('minimize-2','压缩上下文',()=>confirmCompact())
+    attachmentUI.meter(rows,line,b,used,max-(stats?.reserve||0))
+    if(stats?.breakdown){
+      const detail=el('details','meter-note')
+      detail.append(el('summary','','当前上下文构成（估算）'))
+      for(const [key,title] of Object.entries({system:'系统提示',schemas:'工具和技能说明',history:'历史消息',tools:'工具结果',summary:'历史摘要'}))
+        detail.append(line(title,fmt(stats.breakdown[key])))
+      rows.push(detail)
+    }
+    const compress=button('minimize-2','立即压缩',()=>runCompact())
+    const more=button('chevron-down','',()=>confirmCompact())
+    more.ariaLabel=more.dataset.tip='指定本次压缩保留重点'
     compress.disabled=!!(busy||working||!ready||!chat?.title||!model||chat.unlinked)
     const focusIndex=[...card().querySelectorAll('button')].indexOf(document.activeElement)
     const old=card().querySelector('.quick-window')
@@ -80,7 +91,10 @@ const insights=(()=>{
     quick.querySelector('.window-editor')?.updateUsage()
     const view=button('chart-column','查看使用统计',()=>{card().hidePopover();dashboard()})
     const actions=el('div','meter-actions')
-    actions.append(compress,view)
+    more.disabled=compress.disabled
+    const split=el('div','compact-actions-local')
+    split.append(compress,more)
+    actions.append(split,view)
     // Keep the quick editor mounted across async refreshes, including its pointer capture.
     if(quick===old){
       while(quick.previousSibling)quick.previousSibling.remove()
@@ -97,7 +111,17 @@ const insights=(()=>{
       if(seq!==epoch||chat?.id!==id)return
       stats=next
       draw();metrics()
-      const u=next?.contextUsage,p=info.insights
+      const u=next?.contextUsage,p={...info.insights}
+      const prefs=preferencesUI.active()
+      if(prefs.compression==='remind'||prefs.compression==='needed')return
+      if(prefs.compression==='smart'){
+        const available=u?.contextWindow-(next.reserve||0)
+        const lastTools=history.filter(m=>m.role==='toolResult').slice(-3)
+        const estimate=lastTools.reduce((n,m)=>n+Math.ceil(JSON.stringify(m.tool||{}).length*.4),0)
+        const target=Math.min(.8*u?.contextWindow,available-Math.min(available*.25,estimate))
+        Object.assign(p,{enabled:true,policy:'custom',threshold:Math.max(30,Math.floor(100*target/u?.contextWindow))})
+      }
+      if(prefs.compression==='threshold')Object.assign(p,{enabled:true,policy:'custom',threshold:prefs.threshold})
       if(!threshold||busy||working||!contextWindows.due(u,p))return
       const key=[id,next.assistantMessages,u.tokens,u.contextWindow,model?.provider,model?.id,p.policy,p.threshold].join(':')
       if(prompted===key)return
@@ -133,6 +157,15 @@ const insights=(()=>{
     })
     d.showModal()
   }
+  async function runCompact(focus=''){
+    if(!ready||busy||working||!chat?.title||!model||chat.unlinked){
+      note('请在已有消息且空闲的会话中压缩上下文')
+      return false
+    }
+    if(focus.length>3000){note('压缩保留重点最多 3000 个字符');return false}
+    if(card().matches(':popover-open'))card().hidePopover()
+    return compact(chat.id,focus)
+  }
   function confirmCompact(threshold=false){
     if(busy||working||!chat?.title)return
     if(card().matches(':popover-open'))card().hidePopover()
@@ -158,7 +191,7 @@ const insights=(()=>{
     try{
       const result=await call('compress',{id,focus})
       if(chat.id!==id)return
-      note();render(result.messages)
+      note();render(result.messages,following());return true
     }catch(e){
       if(chat.id===id)compactFailure(e)
     }finally{
@@ -167,7 +200,7 @@ const insights=(()=>{
   }
   function detail(title,cls,open=false){
     const d=el('details','run-detail '+cls)
-    d.open=open;d.append(el('summary','',title))
+    d.open=cls==='public-summary'?preferencesUI.active().reasoning==='open'||open&&preferencesUI.active().reasoning==='auto':open;d.append(el('summary','',title))
     return d
   }
   const activity=toolActivity.create(detail,on)
@@ -198,7 +231,7 @@ const insights=(()=>{
     countdown(e)
   }
   function beginRetry(e){
-    const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+    const follow=following()
     retries=retryDetails(e.attempt===1?null:retries,e.attempt)
     if(!retries.isConnected)status.before(retries)
     if(runSummary&&runSummary.dataset.liveId===live.dataset.liveId)retries.append(runSummary)
@@ -216,7 +249,7 @@ const insights=(()=>{
     countdown(e)
     if(follow)bottom()
   }
-  function render(messages){
+  function resetHistory(messages){
     resetRetry()
     activity.reset();runSummary=null;history=messages
   }
@@ -224,7 +257,15 @@ const insights=(()=>{
     if(m.role==='compaction'){
       const d=detail('上下文已压缩'+(m.tokensBefore?' · 压缩前 '+fmt(m.tokensBefore)+' Token':''),'compact-result')
       d.firstChild.prepend(icon('minimize-2'))
-      d.append(el('p','',m.content))
+      const copy=button('copy','复制摘要',async()=>{
+        try{await call('copy',m.content);note('已复制摘要')}catch(e){fail(e)}
+      })
+      copy.className='context-restore'
+      const meta=[m.summaryModel,m.trigger,m.routeReason,m.timestamp&&new Date(m.timestamp).toLocaleString(),m.after&&'压缩后 '+fmt(m.after)+' Token'].filter(Boolean)
+      if(meta.length)d.append(el('small','',meta.join(' · ')))
+      const manage=button('chart-pie','管理上下文',()=>window.piWorkspace.context())
+      manage.className='context-restore'
+      d.append(el('p','',m.content),copy,manage)
       if(m.restorable&&m.entryId){
         const owner=chat.id
         const restore=button('git-branch','从压缩前恢复到新分支',()=>{
@@ -262,10 +303,45 @@ const insights=(()=>{
         version.dataset.tip=['回答版本',m?.model,m?.timestamp&&new Date(m.timestamp).toLocaleString(),
           showTotal(tokenCount([u]),fmt)+' Token',r?.cost!=null&&money(r.cost)].filter(Boolean).join(' · ')
       }
-      const labels=[]
-      if(on('tokens'))labels.push(showTotal(tokenCount([u]),fmt)+' Token')
-      if(on('speed'))labels.push(r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s')
-      if(on('cost'))labels.push(r?.cost==null?'费用未知':'约 '+money(r.cost))
+      const p=preferencesUI.active(),message=messages.get(id),mode=p.statsView
+      const bar=answer.querySelector('.message-actions')
+      if(!bar)continue
+      const duration=bar.querySelector('.turn-duration'),time=bar.querySelector('.finished-time')
+      const custom=mode==='custom'
+      const always=mode==='brief'||mode==='detail'||custom&&p.statsWhen==='always'
+      bar.classList.toggle('persistent-stats',always)
+      if(duration)duration.hidden=mode==='minimal'||custom&&!p.statDuration
+      if(time)time.hidden=['minimal','brief'].includes(mode)||custom&&!p.statTime
+      const details={
+        statModel:['模型',r?.model||message?.model||'未知'],
+        statProvider:['提供商',r?.provider||message?.provider||'未知'],
+        statEffort:['思考强度',r?.effort||'未知'],
+        statFirst:['首字响应',r?.first!=null?fmt(r.first)+' ms':'未知'],
+        tokens:['总量',showTotal(tokenCount([u]),fmt)+' Token'],
+        speed:['生成速度',r?.speed==null?'速度未知':fmt(r.speed,1)+' Token/s'],
+        statIO:['输入 / 输出',fmt(u.input)+' / '+fmt(u.output)],
+        statCache:['缓存读取 / 写入',fmt(u.cacheRead)+' / '+fmt(u.cacheWrite)],
+        cost:['预估费用',r?.costReason==='monthly'?'包月订阅':r?.costReason==='usage'?'仅统计用量':r?.cost==null?'费用未知':'约 '+money(r.cost)],
+        statRetries:['重试',fmt(r?.retries)]
+      }
+      const chosen=Object.keys(details).filter(k=>mode==='detail'||(custom&&p[k])||
+        (mode==='brief'&&['tokens','speed'].includes(k))||(mode==='hover'&&['tokens','speed','cost'].includes(k)&&on(k)))
+      const labels=chosen.map(k=>['speed','tokens','cost','statModel'].includes(k)?details[k][1]:details[k].join(' '))
+      const show=()=>{
+        const d=dialog('回答统计','usage-dialog')
+        for(const [name,value] of Object.values(details))d.append(line(name,value))
+        if(duration)d.append(line('用时',duration.textContent.replace(/^用时\s*/,'')))
+        if(time)d.append(line('完成时间',time.textContent.replace(/^完成于\s*/,'')))
+        d.showModal()
+      }
+      function trigger(n){
+        n.tabIndex=0;n.setAttribute('role','button');n.dataset.tip='查看回答统计'
+        n.onclick=show
+        n.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show()}}
+      }
+      bar.showResponseStats=show
+      if(duration)trigger(duration)
+      if(time)trigger(time)
       if(labels.length){
         const metrics=el('span','answer-metrics')
         for(const text of labels){
@@ -273,8 +349,7 @@ const insights=(()=>{
           if(text.endsWith('Token/s'))label.prepend(icon('gauge'))
           metrics.append(label)
         }
-        const bar=answer.querySelector('.message-actions')
-        const duration=bar.querySelector('.turn-duration')
+        trigger(metrics)
         bar.insertBefore(metrics,duration)
       }
     }
@@ -310,7 +385,7 @@ const insights=(()=>{
     if(e.type==='meter-error')note('本次用量未能写入，稍后将从历史恢复')
     if(!busy)return
     if(e.type==='summary-end'&&runSummary&&(!e.liveId||runSummary.dataset.liveId===e.liveId)){
-      runSummary.open=false
+      if(preferencesUI.active().reasoning==='auto')runSummary.open=false
       runSummary.firstChild.textContent='推理摘要 · '+elapsedLabel(e.ms)
       return
     }
@@ -341,11 +416,11 @@ const insights=(()=>{
   async function savePrefs(values){
     await call('setInsights',{...info.insights,...values})
   }
-  function policyDrawer(list){
+  function policyDrawer(list,initialMode){
     const p=info.insights
     if(!p)return
-    windowControls.drawer(list)
-    const drawer=settingsDrawer(list,'compact','minimize-2','自动压缩上下文','')
+    windowControls.drawer(list,initialMode)
+    const drawer=settingsDrawer(list,'compact','minimize-2','共用压缩设置','仅用于选择「沿用原设置」的模式')
     const {panel,row}=drawer
     const control=providerSwitch('',p.enabled,async enabled=>{
       await savePrefs({enabled});control.ariaChecked=String(enabled);syncPolicy()
@@ -410,7 +485,7 @@ const insights=(()=>{
     panel.append(choice,label,option,hint,health,reset);syncPolicy()
     void showHealth()
   }
-  function priceEditor(parent,id,m){
+  function priceEditor(parent,id,m,billing){
     tokenPricing.set(info.prices||{})
     const fields=el('div','price-grid'),label=el('small','')
     let manual=!!m.price,currency=m.price?.currency||'USD'
@@ -423,7 +498,7 @@ const insights=(()=>{
     })
     function sync(){
       const key=id.value.trim(),rule=tokenPricing.lookup(key),gap=info.priceGaps?.[key.toLowerCase()]
-      const price=manual?m.price:tokenPricing.automatic(key)
+      const price=manual?m.price:tokenPricing.quote(key,{},undefined,billing).price
       const period=price?.period?' · 当前为'+price.period+'价，按请求时间自动切换峰谷价':''
       const thresholds=[price?.limit,price?.upperLimit].filter(Boolean).map(n=>fmt(n)).join('、')
       const tiers=thresholds?' · 超过 '+thresholds+' 输入 Token '+(price.high?'自动切换单价':'单价未知'):''
@@ -432,6 +507,10 @@ const insights=(()=>{
       label.textContent=manual?'手动价格':price?[price.maker+' 文本参考单价'+period+tiers,tokenPricing.sourceLabel(price.source),
         price.referenceId?'按 '+price.referenceId+' 估算':'',price.maker==='Anthropic'?'5 分钟缓存写入':'',price.note,price.source].filter(Boolean).join(' · '):
         ['当前费用未知',reason,rule?.source||gap?.source,gap?.reference?'已对照 models.dev':''].filter(Boolean).join(' · ')
+      if(!manual&&billing){
+        const desc={free:'免费或本地',monthly:'包月订阅',usage:'仅统计用量',custom:'提供商自定义单价',multiply:'官方价格 × '+billing.multiplier}
+        label.textContent='沿用提供商 · '+desc[billing.mode]+(!price&&billing.mode==='multiply'?' · 当前费用未知':'')
+      }
       inputs.forEach((n,i)=>n.value=price?.[keys[i]]??'')
       units.setValue(currency=price?.currency||'USD')
     }
@@ -535,8 +614,11 @@ const insights=(()=>{
         if(missing)card.append(el('small','','缺 '+fmt(missing)+' 条'))
         return card
       }
+      const metered=list=>list.filter(r=>!['monthly','usage'].includes(r.costReason))
+      const skipped=list=>list.every(r=>r.costReason==='monthly')?'包月订阅':list.every(r=>r.costReason==='usage')?'仅统计用量':'不按量计费'
+      const billable=metered(rows)
       headline.append(metric('总 Token',tokenCount(rows),fmt),line('成功 / 失败 / 中止 / 未提交',results.join(' / ')),
-        metric('预估费用',aggregate(rows,'cost'),money))
+        billable.length?metric(billable.length===rows.length?'预估费用':'预估按量费用',aggregate(billable,'cost'),money):line('计费方式',skipped(rows)))
       const bars=el('div','usage-bars')
       const dayKey=t=>new Date(t).toLocaleDateString('sv-SE')
       const series=Map.groupBy(rows,r=>dayKey(r.stamp))
@@ -566,6 +648,10 @@ const insights=(()=>{
       grid.append(line('平均首字',fmt(mean('first'))+' ms'),line('平均生成速度',fmt(mean('speed'),1)+' T/s'),
         line('请求总时长',total(requests,'duration',n=>elapsedLabel(n).replace(/^用时 /,''))),line('模型请求次数',fmt(requests.length)))
       report.append(headline,bars)
+      const subscriptions=new Set()
+      for(const r of rows)if(r.subscription)subscriptions.add(r.provider+' · '+r.subscription.amount+' '+r.subscription.currency+' / 月')
+      if(subscriptions.size)report.append(el('small','usage-legend','包月订阅不计入按量费用。'+[...subscriptions].join('，')))
+      if(rows.some(r=>r.costReason==='usage'))report.append(el('small','usage-legend','仅统计用量的请求不计入费用。'))
       if(dots.some(([,n])=>n.value===0||n.value==null||n.missing))report.append(el('small','usage-legend','– 无请求　 0 零用量　 ? 未知　 斜纹为已知小计'))
       report.append(grid)
       bars.scrollLeft=bars.scrollWidth
@@ -574,12 +660,12 @@ const insights=(()=>{
         if(selection&&selection!==id)continue
         const b=button(null,names.get(id),()=>{selection=selection?'':id;paint()})
         b.firstChild.dataset.tip=names.get(id)+' · '+id
-        b.append(el('span','',count(list)+' Token'),el('span','',total(list,'cost',money)))
+        b.append(el('span','',count(list)+' Token'),el('span','',metered(list).length?total(metered(list),'cost',money):skipped(list)))
         table.append(b)
       }
       report.append(table)
     }
     await reload()
   }
-  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
+  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},runCompact,confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render:resetHistory,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
 })()

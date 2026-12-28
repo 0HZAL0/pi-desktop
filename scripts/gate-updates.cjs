@@ -1,20 +1,46 @@
 // Feed the original updater real installer bytes. Never launch an installer or connect to GitHub.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 const {Readable}=require('node:stream'),{compileFunction}=require('node:vm')
-const base=path.resolve('dist/release-gate'),build=path.resolve('dist/preflight-build')
-const assets=['arm64','x64'].map(arch=>{
+// Pass a checked x64 candidate directory to exercise its installer and updater.
+const candidate=process.argv[2]&&path.resolve(process.argv[2])
+const released=process.argv[3]&&path.resolve(process.argv[3])
+const base=candidate?path.join(candidate,'update-check'):path.resolve('dist/release-gate')
+const build=candidate?path.join(candidate,process.argv.includes('--x64-layout')?'x64':'dist'):path.resolve('dist/preflight-build')
+const manifest=candidate&&JSON.parse(fs.readFileSync(path.join(candidate,'payloads.json'))).find(row=>row.arch==='x64')
+if(candidate){
+  assert.ok(manifest&&manifest.version===require('../package.json').version)
+  fs.mkdirSync(base,{recursive:true})
+}
+const arches=candidate?['x64']:['arm64','x64']
+const assets=arches.map(arch=>{
+  if(candidate){
+    const name='Pi-Desktop-Setup-'+arch+'.exe'
+    return {name,state:'uploaded',size:fs.statSync(path.join(build,name)).size,digest:'sha256:'+manifest.digest}
+  }
   const {bytes,sha256}=JSON.parse(fs.readFileSync(path.join(build,arch,'audit.json')))
   return {name:'Pi-Desktop-Setup-'+arch+'.exe',state:'uploaded',size:bytes,digest:'sha256:'+sha256}
 })
 async function run(arch,old){
-  const tree=old?arch==='x64'?'dist/v1.6.0/win-unpacked':'dist/arm64/win-arm64-unpacked':path.join(build,arch,arch==='x64'?'win-unpacked':'win-arm64-unpacked')
+  const legacy=arch==='x64'?'dist/v1.6.0/win-unpacked':'dist/arm64/win-arm64-unpacked'
+  const current=candidate?path.join(build,'win-unpacked'):path.join(build,arch,arch==='x64'?'win-unpacked':'win-arm64-unpacked')
+  const tree=old==='2.1.0'?released:old?legacy:current
   const source=fs.readFileSync(path.join(tree,'resources/app/desktop/updater.cjs'),'utf8')
+  if(old==='2.1.0'){
+    assert.equal(arch,'x64')
+    const pkg=JSON.parse(fs.readFileSync(path.join(tree,'resources/app/package.json')))
+    assert.equal(pkg.version,old)
+    assert.equal(pkg.main,'desktop/main.cjs')
+    assert.equal(require('node:crypto').createHash('sha256').update(source).digest('hex'),
+      'f9cb7d11c30b258932947af988e0cc461b127864f2e56454f166c58957f1555c','Unexpected released updater')
+  }
   const module={exports:{}}
   compileFunction(source,['module','require','process'])(module,require,{arch})
   const {releaseInfo,createUpdater}=module.exports
-  const version=old?'1.6.0':'2.0.0'
+  const currentVersion=manifest?.version||'2.0.0'
+  const version=old||currentVersion
   const asset=assets.find(a=>a.name.endsWith('-'+arch+'.exe'))
-  const release={tag_name:old?'v2.0.0':'v2.0.1',assets}
+  const next=old?currentVersion:currentVersion.replace(/\d+$/,n=>String(Number(n)+1))
+  const release={tag_name:'v'+next,assets}
   assert.equal(releaseInfo({...release,tag_name:'v'+version},version),null)
   assert.equal(releaseInfo({...release,prerelease:true},version),null)
   assert.throws(()=>releaseInfo({...release,assets:assets.filter(a=>a!==asset)},version))
@@ -26,7 +52,7 @@ async function run(arch,old){
       if(address.endsWith('/releases/latest'))return Response.json(release)
       url=address
       assert.ok(url.endsWith('/'+release.tag_name+'/'+asset.name))
-      const file=path.join(build,arch,asset.name)
+      const file=candidate?path.join(build,asset.name):path.join(build,arch,asset.name)
       return new Response(Readable.toWeb(fs.createReadStream(file,served==='truncated'?{end:4095}:{})))
     },
     install:file=>{assert.ok(path.dirname(file)===dir);accepted=file}
@@ -53,4 +79,4 @@ async function run(arch,old){
   fs.unlinkSync(accepted)
   fs.rmdirSync(dir)
 }
-;(async()=>{for(const old of [true,false])for(const arch of ['x64','arm64'])await run(arch,old)})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const old of (released?['1.6.0','2.1.0',null]:['1.6.0',null]))for(const arch of arches)await run(arch,old)})().catch(e=>{console.error(e);process.exitCode=1})

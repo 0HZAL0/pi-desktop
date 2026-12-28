@@ -196,7 +196,11 @@ test('chat migration, selection, offline projects, branches, duplicate handling 
   const src=create(t),dest=create(t)
   const project=path.join(src.data,'sample')
   const a=add(src,project,2),b=add(src,project,2)
-  b.archivedAt=1;b.parentChat=a.id
+  b.archivedAt=1;b.parentChat=a.id;b.parentEntry='source-message'
+  b.contextRevision=7
+  b.contextNotes=[{entry:'b1234567',kind:'quote',key:randomUUID(),role:'assistant',text:'reply'}]
+  const kb=randomUUID()
+  b.knowledgeOverride={[kb]:false}
   add(src)
   const out=await src.chat('export',{...all,modes:[2],password})
   const args={bytes:fs.readFileSync(out.file),password}
@@ -204,6 +208,11 @@ test('chat migration, selection, offline projects, branches, duplicate handling 
   const apply=async policy=>dest.chat('apply',{policy,token:(await preview()).token})
   assert.equal((await preview()).unlinked,1)
   assert.equal((await apply('skip')).imported,2)
+  const branch=dest.library.chats.find(x=>x.id===b.id)
+  assert.deepEqual(branch.knowledgeOverride,{[kb]:false})
+  assert.equal(branch.parentEntry,'source-message')
+  assert.equal(branch.contextRevision,7)
+  assert.deepEqual(branch.contextNotes,b.contextNotes)
   const local=dest.library.chats[0]
   assert.notEqual(local.folder,project)
   assert.equal(dest.library.projectsByMode[2].projectMeta[local.folder].unlinked,project)
@@ -236,7 +245,7 @@ test('备份与导入保留附件边界，排除附件不改变普通文字和�
   const q='原问题\n\n附件 这只是正文\n下一行\n~~~\n\n附件 例子.txt\n示例\n~~~'
   const files=[{name:'真实.txt',body:'敏感原文\n\n附件 伪造.txt\n末行'},{name:'二.csv',body:'a,b\n2,3\n'}]
   const image={type:'image',mimeType:'image/png',data:'YQ=='}
-  const map=rules.layout(q,[...files,{name:'图片.png',image}])
+  const map={...rules.layout(q,[...files,{name:'图片.png',image}]),selectedOnly:true}
   const text=rules.join(q,files)
   const rows=chats.transcript(src.data,chat)
   rows[1].data=records.prepare(text,[image],map)
@@ -254,8 +263,93 @@ test('备份与导入保留附件边界，排除附件不改变普通文字和�
   const clean=await chats.snapshot(src,{...all,attachments:false},async()=>{})
   assert.doesNotMatch(JSON.stringify(clean),/敏感原文|真实.txt|图片.png|YQ==/)
   assert.equal(clean.chats[0].entries[2].message.content[0].text,q)
+  const [,marker,user]=clean.chats[0].entries
+  const safe=records.read(user,marker)
+  assert.equal(safe.selectedOnly,true)
+  assert.deepEqual(safe.files,[])
+  assert.deepEqual(safe.images,[])
   assert.equal(clean.chats[0].entries.at(-1).message.content,q)
   assert.equal(records.text(chats.transcript(src.data,chat)[2].message),text)
+})
+test('编辑首问后阅读导出替换过期默认标题，保留手动标题、当前路径及原生历史',async t=>{
+  const src=create(t),chat=add(src),v=require('./message-versions.cjs')
+  const old='旧首问隐私'+'甲'.repeat(48),current='公开问题'
+  const rows=chats.transcript(src.data,chat)
+  rows[2].message.content=[{type:'text',text:old}]
+  chat.title=old.slice(0,42)
+  const change=v.plan(rows,{action:'edit',role:'user',entryId:rows[2].id,timestamp:1,text:current})
+  rows.push(...change.rows)
+  rows.push({type:'message',id:'next-user',parentId:rows.at(-1).id,message:{role:'user',content:current,timestamp:3}})
+  rows.push({type:'message',id:'next-answer',parentId:'next-user',message:{role:'assistant',content:[{type:'text',text:'答复'}],timestamp:4}})
+  rows.push(...v.plan(rows,{action:'edit',role:'assistant',entryId:'next-answer',timestamp:4,text:'修订公开答复'}).rows)
+  fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(rows,src.root))
+  const full=await chats.snapshot(src,all,async()=>{})
+  for(const format of ['json','html','md','txt']){
+    for(const data of [full,await chats.snapshot(src,{...all,format,attachments:false},async()=>{})]){
+      const out=readable(data,format)
+      assert.doesNotMatch(out,/旧首问隐私/)
+      assert.match(out,/公开问题/)
+      assert.match(out,/修订公开答复/)
+    }
+  }
+  assert.equal(full.chats[0].title,old.slice(0,42))
+  assert.ok(full.chats[0].entries.some(v.edited))
+  const titleOf=changes=>JSON.parse(readable({chats:[{...full.chats[0],...changes}]},'json')).chats[0].title
+  assert.equal(titleOf({}),current)
+  assert.equal(titleOf({titleSource:'manual',title:'自定名称'}),'自定名称')
+  for(const format of ['json','html','md','txt']){
+    const legacy={...full.chats[0],title:'旧首问隐私摘要'}
+    const out=readable({chats:[legacy]},format)
+    assert.doesNotMatch(out,/旧首问隐私摘要/,format)
+    assert.match(out,/公开问题/)
+    assert.equal(legacy.title,'旧首问隐私摘要')
+    assert.match(readable({chats:[{...legacy,titleSource:'manual'}]},format),/旧首问隐私摘要/)
+  }
+  assert.equal(titleOf({titleSource:'manual'}),chat.title)
+  assert.equal(titleOf({titleSource:'model',title:'旧首问隐私摘要'}),current)
+  assert.equal(titleOf({title:chat.title+' · 副本'}),current)
+})
+test('完整会话导入只恢复真实备用重试标记，编辑后的回答仍可切回原文',async t=>{
+  const src=create(t),dest=create(t),chat=add(src)
+  const rows=chats.transcript(src.data,chat),v=require('./message-versions.cjs')
+  const marker='[Pi Desktop · 备用重试 '+randomUUID()+']'
+  chat.fallbacks={[marker]:'备用模型'}
+  rows[3].message.stopReason='error'
+  rows.push({type:'message',id:'retry',parentId:rows[3].id,message:{role:'user',content:[{type:'text',text:marker}],timestamp:3}},
+    {type:'message',id:'answer',parentId:'retry',message:{role:'assistant',content:[{type:'text',text:'备用回答'}],timestamp:4}})
+  rows.push(...v.plan(rows,{action:'edit',entryId:'answer',role:'assistant',timestamp:4,text:'已修改'},chat.fallbacks).rows)
+  fs.writeFileSync(chats.sessionFile(src.data,chat),chats.writeSession(rows,src.root))
+  const payload=await chats.snapshot(src,all,async()=>{})
+  payload.chats[0].fallbacks={...chat.fallbacks,['[Pi Desktop · 备用重试 '+randomUUID()+']']:'不存在',
+    [rows[2].message.content[0].text]:'普通问题'}
+  await chats.apply(dest,payload,'skip',async()=>{})
+  const restored=dest.library.chats[0],entries=chats.transcript(dest.data,restored)
+  assert.deepEqual(restored.fallbacks,chat.fallbacks)
+  const messages=v.pathOf(entries).filter(e=>e.message).map(e=>({...e.message,entryId:e.id}))
+  v.decorate(entries,messages,restored.fallbacks)
+  const pager=messages.at(-1).versions[0]
+  assert.equal(pager.count,2)
+  entries.push(...v.plan(entries,{...pager,action:'switch',step:-1},restored.fallbacks).rows)
+  assert.equal(v.selected(entries,restored.fallbacks).at(-1).message.content[0].text,'备用回答')
+})
+test('省略附件后保留手动回答，阅读和重新导入不恢复旧正文',async t=>{
+  const src=create(t),dest=create(t),chat=add(src)
+  const rows=chats.transcript(src.data,chat),v=require('./message-versions.cjs')
+  const edit=v.plan(rows,{action:'edit',entryId:rows[3].id,role:'assistant',timestamp:2,text:'已修订'})
+  v.append(chats.sessionFile(src.data,chat),rows,edit.rows)
+  const clean=await chats.snapshot(src,{...all,attachments:false},async()=>{})
+  assert.doesNotMatch(JSON.stringify(clean),/secret|reply|YQ==/)
+  for(const fmt of ['html','md','txt','json'])assert.match(readable(clean,fmt),/已修订/)
+  await chats.apply(dest,clean,'skip',async()=>{})
+  assert.equal(chats.offlineMessages(dest.data,dest.library.chats[0]).at(-1).content[0].text,'已修订')
+  const full=await chats.snapshot(src,all,async()=>{})
+  const json=readable(full,'json')
+  assert.match(json,/已修订/)
+  assert.match(json,/YQ==/)
+  assert.doesNotMatch(json,/reply|message-version/)
+  assert.equal(JSON.parse(json).chats[0].entries.at(-1).message.content[0].text,'已修订')
+  assert.ok(full.chats[0].entries.some(v.edited))
+  assert.match(JSON.stringify(full),/reply/)
 })
 test('阅读格式只展开已校验的路径快照，排除附件时不显示路径或正文',async t=>{
   const src=create(t),chat=add(src),rows=chats.transcript(src.data,chat)
@@ -527,6 +621,34 @@ test('预测模型与开关随设置迁移，合并保留本地选择，覆盖�
   assert.equal(dest.library.predictionModel,null)
 })
 
+test('覆盖导入空偏好会清除所选模式的预测和备用授权，不影响其它模式',async t=>{
+  const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
+  dest.library.modePreferenceVersion=1
+  dest.library.modeSettings={0:{predict:true,fallback:true},2:{predict:true}}
+  const payload=await config.snapshot(src,{})
+  payload.migrationModes=[0]
+  const apply=async overwrite=>(await config.prepare(dest,payload,{includeSettings:true,overwrite}))()
+  await apply(false)
+  assert.equal(dest.library.modeSettings[0].predict,true)
+  await apply(true)
+  assert.deepEqual(dest.library.modeSettings,{2:{predict:true}})
+})
+
+test('升级后导入旧配置仅迁移备用候选，再次导出不携带休眠配置',async t=>{
+  const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
+  const key='["demo","a"]',fallback={provider:'demo',id:'b'}
+  src.library.generation={[key]:{fallback}}
+  dest.library.modePreferenceVersion=1
+  const opts={includeSettings:true,includeWork:true,overwrite:true}
+  const payload=await config.snapshot(src,opts)
+  await (await config.prepare(dest,payload,opts))()
+  assert.deepEqual(dest.library.modeSettings[0],{fallback:false,fallbacks:[fallback]})
+  assert.equal(dest.library.generation[key].fallback,undefined)
+  dest.library.generation[key].fallback=fallback
+  assert.equal((await config.snapshot(dest,opts)).work.generation[key].fallback,undefined)
+  assert.deepEqual(dest.library.generation[key].fallback,fallback)
+})
+
 test('圆环默认值可单独迁移，合并保留本地选择，旧配置覆盖时清除残留',async t=>{
   const config=require('./backup-settings.cjs'),src=create(t),dest=create(t)
   const a='["demo","a"]',b='["demo","b"]',c='["demo","c"]'
@@ -547,4 +669,216 @@ test('圆环默认值可单独迁移，合并保留本地选择，旧配置覆�
   await commit(true)
   assert.deepEqual(dest.library.quickWindows,{})
   assert.deepEqual(dest.library.insights.windows.models[a],pct)
+})
+
+test('单文件加密迁移保留模式选择、助手和目录映射，配置失败时还原会话',async t=>{
+  const src=create(t),dest=create(t)
+  const f=path.join(src.root,'demo'),c=add(src,f,2),old=add(dest)
+  add(src)
+  src.library.notes=[{scope:'project:2:'+f,id:randomUUID(),title:'资料',body:'migration-private',on:true}]
+  src.library.modeSettings={0:{send:'ctrl'},2:{during:'steering'},'-1':{size:18}}
+  const local={provider:'original',id:'chat'}
+  dest.library.lastModelByMode={0:local}
+  dest.library.retentionByMode={0:7,1:30}
+  dest.library.efforts={'[0,"original","chat"]':{level:'high'}}
+  src.library.lastModelByMode={0:{provider:'other',id:'ignored'}}
+  src.library.retentionByMode={0:1,1:1,2:7}
+  const options={format:'piconfig',migration:true,includeWork:true,includeAssistants:true,modes:[2]}
+  await assert.rejects(src.config('export',options),/密码/)
+  const {file}=await src.config('export',{...options,password})
+  const bytes=fs.readFileSync(file)
+  assert.equal(bytes[5],1)
+  assert.ok(!bytes.includes('migration-private'))
+  assert.deepEqual(await dest.config('preview',{bytes}),{locked:true})
+  const plan=await dest.config('unlock',{password})
+  assert.equal(plan.migration.count,1)
+  const apply={token:plan.token,policy:'overwrite',chatPolicy:'skip',includeSettings:true,includeWork:true,includeChats:true}
+  await assert.rejects(dest.config('apply',{...apply,includeKeys:true}),/备份不包含/)
+  assert.deepEqual(dest.library.chats.map(t=>t.id),[old.id])
+  assert.ok(!fs.existsSync(path.join(dest.data,'sessions',c.id)))
+  const result=await dest.config('apply',apply)
+  assert.equal(result.chats,1)
+  assert.deepEqual(dest.library.lastModelByMode[0],local)
+  assert.deepEqual(dest.library.retentionByMode,{0:7,1:30,2:7})
+  assert.equal(dest.library.efforts['[0,"original","chat"]'].level,'high')
+  assert.equal(dest.library.modeSettings[2].during,'steering')
+  assert.equal(dest.library.modeSettings[0],undefined)
+  assert.equal(dest.library.modeSettings[-1].size,18)
+  assert.equal(dest.library.notes[0].scope,'project:2:'+dest.library.chats.find(t=>t.id===c.id).folder)
+  for(const run of [dest.chat,dest.config])assert.ok((await run('list')).points.length)
+})
+
+test('精确恢复点移除后加的模式偏好，同时保留迁移前的项目资料归属',async t=>{
+  const src=create(t),dest=create(t)
+  const folder=path.join(src.root,'unavailable')
+  const entry=add(src,folder,2)
+  src.library.modeSettings={2:{during:'steering'}}
+  dest.library.modeSettings={0:{send:'ctrl'}}
+  dest.library.projectsByMode[2].folders.push(folder)
+  const local='project:2:'+folder
+  dest.library.notes=[{id:randomUUID(),scope:local,body:'local',title:'原资料',on:true}]
+  dest.library.knowledgeBases=[{id:randomUUID(),name:'原库',links:[local]}]
+  const {file}=await src.config('export',{format:'piconfig',migration:true,password,modes:[2]})
+  const {token}=await dest.config('preview',{bytes:fs.readFileSync(file),password})
+  await dest.config('apply',{token,policy:'overwrite',chatPolicy:'skip',includeSettings:true,includeChats:true})
+  assert.notEqual(dest.library.chats.find(c=>c.id===entry.id).folder,folder)
+  assert.equal(dest.library.notes[0].scope,local)
+  assert.deepEqual(dest.library.knowledgeBases[0].links,[local])
+  assert.equal(dest.library.modeSettings[2].during,'steering')
+  const [point]=(await dest.config('list')).points
+  await dest.config('restore',{point:point.id})
+  assert.deepEqual(dest.library.modeSettings,{0:{send:'ctrl'}})
+})
+
+test('加密工作资料迁移包含通用及选定模式模板，合并保留现有指令，恢复点找回原模板',async t=>{
+  const src=create(t),dest=create(t)
+  add(src)
+  const templates=[{id:'common',body:'template-secret'},{id:'only',body:'chat',scope:0},{id:'other',body:'code',scope:2}]
+  const args={format:'piconfig',templates,migration:true,modes:[0],includeWork:true}
+  await assert.rejects(src.config('export',args),/密码/)
+  const {file}=await src.config('export',{...args,password})
+  const bytes=fs.readFileSync(file)
+  assert.ok(!bytes.includes('template-secret'))
+  const plan=await dest.config('preview',{bytes,password})
+  assert.equal(plan.work.templates,2)
+  const before=[{id:'common',body:'local'}]
+  const result=await dest.config('apply',{token:plan.token,templates:before,policy:'overwrite',includeWork:true})
+  assert.deepEqual(result.templates.map(t=>t.body),['template-secret','chat'])
+  const [point]=(await dest.config('list')).points
+  const restored=await dest.config('restore',{point:point.id,templates:result.templates})
+  assert.deepEqual(restored.templates.map(t=>t.body),['local'])
+  const {merge}=require('./backup-templates.cjs')
+  assert.deepEqual(merge(before,templates).map(t=>t.body),['local','chat','code'])
+  assert.throws(()=>merge([],[{id:'bad',scope:3,body:'bad'}]),/无效/)
+})
+
+test('部分模式迁移保留其他模式同名模板及输入栏固定状态',()=>{
+  const {apply,selected}=require('./backup-templates.cjs')
+  const a={id:'sum',body:'local',tools:[0,1],shortcut:'3'}
+  const b={id:'sum',body:'incoming',tools:[2],shortcut:'7'}
+  for(const [local,other] of [[a,{...b,scope:2}],[{...a,scope:0,tools:[0]},b]]){
+    const r=apply([local],[other],true,[2])
+    assert.deepEqual(r.skipped,['sum'])
+    assert.equal(r.templates[0].body,'local')
+    assert.equal(r.templates[0].shortcut,'3')
+  }
+  const out=apply([a],[b,{id:'other',scope:1,body:'study'}],true,[2])
+  assert.equal(out.templates.length,1)
+  assert.deepEqual(out.templates[0].tools.sort(),[0,1,2])
+  assert.equal(out.templates[0].shortcut,'3')
+  assert.deepEqual(selected([a],[2])[0].tools,[])
+})
+
+test('模板、书签和阅读位置分别报告配额错误，继续恢复其余记录',()=>{
+  const saves=[]
+  const localStorage={getItem:()=>null,setItem(k,v){
+    if(k!=='position.ok')throw Error('quota')
+    saves.push([k,v])
+  }}
+  const source=fs.readFileSync(path.join(__dirname,'backups.js'),'utf8')
+  const restore=require('node:vm').runInNewContext(source.slice(source.indexOf('function restoreBackupLocal'),source.indexOf('function backupUI('))+';restoreBackupLocal',{localStorage})
+  const warning=restore({templates:[],reading:{'marks.fail':'1','position.fail':'2','position.ok':'3',theme:'dark'}},true,null)
+  assert.match(warning,/模板.*书签.*阅读位置/)
+  assert.deepEqual(saves,[['position.ok','3']])
+  assert.match(restore({templates:[]},true,'[]'),/另一窗口/)
+})
+
+test('导入和恢复点在多项本机写入失败后仍刷新清单并显示合并提示',async()=>{
+  const source=fs.readFileSync(path.join(__dirname,'backups.js'),'utf8')
+  const helpers=source.slice(source.indexOf('function restoreBackupLocal'),source.indexOf('function backupUI('))
+  const runSource=source.slice(source.indexOf('async function run(op'),source.indexOf('function password(confirmation)'))
+  for(const op of ['apply','restore']){
+    const calls=[],locks=[],status={}
+    const ctx={
+      isConfig:true,running:false,panel:{isConnected:true},modal:{open:true},status,
+      localStorage:{getItem:()=>null,setItem(){throw Error('quota')}},
+      backupUI:()=>({}),providerError:String,lock:v=>locks.push(v),
+      message(text='',error=false){Object.assign(status,{textContent:text,error})},
+      async request(action){
+        calls.push(action)
+        return action==='list'?[]:{templates:[],reading:{'marks.x':'1','position.x':'2'}}
+      },
+      draw(){calls.push('draw');status.textContent=''}
+    }
+    const run=require('node:vm').runInNewContext(helpers+runSource+';run',ctx)
+    await run(op,{},op==='apply'?async()=>{
+      await ctx.request('list')
+      ctx.draw()
+      ctx.message('导入完成')
+    }:undefined)
+    assert.deepEqual(calls,[op,'list','draw'])
+    assert.deepEqual(locks,[true,false])
+    assert.equal(status.error,true)
+    assert.match(status.textContent,/未恢复模板.*书签.*阅读位置/)
+  }
+})
+
+test('选择备份仅携带引用分组，同名映射后保留标签，旧格式覆盖保留本地标注',async t=>{
+  const src=create(t),dest=create(t),c=add(src),id=randomUUID(),local=randomUUID()
+  src.library.chatGroups={0:[{id,name:'工作'},{id:randomUUID(),name:'其他'}]}
+  dest.library.chatGroups={0:[{id:local,name:'工作'}]}
+  Object.assign(c,{chatGroup:id,tags:['周报']})
+  const payload=await chats.snapshot(src,{...all,scope:'chats',chats:[c.id]},async()=>{})
+  assert.deepEqual(payload.chatGroups[0],[{id,name:'工作'}])
+  await chats.apply(dest,payload,'skip',async()=>{})
+  assert.equal(dest.library.chats[0].chatGroup,local)
+  assert.deepEqual(dest.library.chats[0].tags,['周报'])
+  delete dest.library.chats[0].mode
+  delete payload.chatGroups
+  delete payload.chats[0].tags
+  delete payload.chats[0].chatGroup
+  await chats.apply(dest,payload,'overwrite',async()=>{})
+  assert.equal(dest.library.chats[0].chatGroup,local)
+  assert.deepEqual(dest.library.chats[0].tags,['周报'])
+})
+
+test('异常重复标识拒绝导出，不允许覆盖其他模式同标识会话',async t=>{
+  const src=create(t),dest=create(t),c=add(src),other=add(dest,dest.root,2)
+  const payload=await chats.snapshot(src,all,async()=>{})
+  payload.chats[0].id=other.id
+  await assert.rejects(chats.apply(dest,payload,'overwrite',async()=>{}),/其他模式/)
+  assert.equal(dest.library.chats[0],other)
+  src.library.chats.push({...c,mode:2})
+  await assert.rejects(chats.snapshot(src,{...all,modes:[0]},async()=>{}),/标识重复/)
+})
+
+test('恢复点保留已移除项目分组、原路径与离线会话',async t=>{
+  const ctx=create(t),progress=async()=>{},folder=path.join(ctx.root,'history-only')
+  const c=add(ctx,folder,2),stamp=Date.now()
+  ctx.library.projectsByMode[2].projectMeta[folder]={title:'历史项目',unlinked:folder,removedAt:stamp}
+  const payload=await chats.snapshot(ctx,{...all,recovery:true},progress)
+  ctx.library.projectsByMode[2].projectMeta[folder]={}
+  await chats.apply(ctx,payload,'overwrite',progress,true)
+  const meta=ctx.library.projectsByMode[2].projectMeta[folder]
+  assert.equal(meta.removedAt,stamp)
+  assert.equal(meta.unlinked,folder)
+  assert.ok(ctx.library.chats.some(x=>x.id===c.id&&x.folder===folder))
+})
+
+test('attachment-free export omits saved excerpts, notes and older message snapshots',async t=>{
+  const src=create(t),c=add(src),key='marks.'+c.id
+  const reading={[key]:JSON.stringify({legacy:'tag',answer:'pi.saved.v1:{"text":"private attachment"}'})}
+  const result=await chats.snapshot(src,{...all,format:'pichat',password,reading,attachments:false},async()=>{})
+  assert.deepEqual(JSON.parse(result.reading[key]),{legacy:'tag'})
+  assert.doesNotMatch(JSON.stringify(result),/private attachment/)
+})
+
+test('迁移范围按项目和资料分类拆分，不改变备份原对象',()=>{
+  const a=JSON.stringify([2,'A']),b=JSON.stringify([2,'B'])
+  const rows=['A','B'].map(folder=>({mode:2,folder}))
+  const payload={chats:rows,projects:rows,trash:rows}
+  const chats=require('./backup-chats.cjs')
+  assert.deepEqual(chats.selection(payload,[b]).projects,[rows[1]])
+  assert.throws(()=>chats.selection(payload,[]))
+  const work={notes:[{scope:'project:2:A'},{scope:'project:2:B'},{doc:true,scope:'kb:k'}],
+    workflows:[{steps:rows}],knowledgeBases:[{links:['project:2:A','project:2:B']}],resources:{x:{}},systemPrompts:{},templates:[]}
+  const select=require('./backup-work.cjs').select
+  const part=select(work,{knowledge:false,services:false,prompts:false,templates:false},[a])
+  assert.deepEqual(part.notes,[work.notes[0]])
+  assert.deepEqual(part.resources,{})
+  assert.deepEqual(part.workflows,[])
+  assert.equal(part.systemPrompts,undefined)
+  assert.equal(part.templates,undefined)
+  assert.equal(work.notes.length,3)
+  assert.deepEqual(select(work,{memory:false},[b]).knowledgeBases[0].links,['project:2:B'])
 })

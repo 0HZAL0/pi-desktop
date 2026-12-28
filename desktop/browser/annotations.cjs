@@ -41,7 +41,7 @@ function create(sync){
   }
   async function ui(t,a,ctx){
     const {owner,mode,folder}=ctx
-    if(!t||!owner||![0,2].includes(mode)||t.owner&&t.owner!==owner||t.busy||t.crashed)throw Error('请在原对话中等待网页空闲')
+    if(!t||!owner||![0,1,2].includes(mode)||t.owner&&t.owner!==owner||t.busy||t.crashed)throw Error('请在原对话中等待网页空闲')
     const wc=t.view.webContents
     if(a.op==='pick-start'){
       if(!/^https?:/.test(wc.getURL())||t.picking)throw Error('请先打开网页')

@@ -94,7 +94,9 @@ test('relocate active, archived, trash and external projects without changing me
   l.permissions={test:'full'}
   l.workflows=[{enabled:true}]
   const now=move()
+  l.documentSources=[{auto:true,path:'old-host'}]
   relocate(l,now,now.save)
+  assert.equal(l.documentSources,undefined)
   assert.equal(chat.folder,path.join(now.root,'项目 A'))
   assert.equal(l.projectsByMode[2].projectMeta[chat.folder].title,'Test')
   assert.equal(l.lastWorkspace.folder,chat.folder)

@@ -145,6 +145,7 @@ function relocate(library,now,save){
   }
   restoreNotes(library.notes||[],old,now)
   library.permissions={}
+  delete library.documentSources
   for(const task of library.workflows||[])task.enabled=false
   const journal=path.join(now.profile,'relocating.json')
   const files=sessionFiles(now.profile)

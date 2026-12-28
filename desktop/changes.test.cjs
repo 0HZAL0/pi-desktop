@@ -66,6 +66,29 @@ test('重试历史写入即使在完全权限下也要单次确认，保留只�
   m.setPolicy(c,'read')
   await assert.rejects(m.authorize(c,e,false,true),/只读/)
 })
+test('one turn records net edits and excludes reverted files and transient output',async t=>{
+  const {manager:m,chat:c,file}=setup(t)
+  const restored=path.join(c.folder,'restored.md'),temp=path.join(c.folder,'scratch.md')
+  fs.writeFileSync(file,'first\nold\nlast\n')
+  fs.writeFileSync(restored,'original')
+  m.setPolicy(c,'full')
+  for(const id of ['a','b','c']){
+    await m.authorize(c,{id,name:'bash',input:{command:'fixture'}})
+    fs.writeFileSync(file,id==='c'?'first\nnew\nextra\nlast\n':'intermediate '+id)
+    fs.writeFileSync(restored,id==='c'?'original':'pending')
+    if(id==='a')fs.writeFileSync(temp,'scratch')
+    if(id==='c')fs.unlinkSync(temp)
+    m.finish(id)
+  }
+  m.end()
+  const rows=m.list(c)
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].files.length,1)
+  const net=m.view(c,rows[0].id,0)
+  assert.equal(net.name,'sample.md')
+  assert.deepEqual(net.parts.filter(p=>p.mode!=='same'),[{mode:'del',text:'old\n'},{mode:'add',text:'new\nextra\n'}])
+})
+
 test('command diff, whole turn conflict precheck and inverse checkpoints',async t=>{
   const {manager:m,chat:c,file}=setup(t)
   const b=file+'.b',d=file+'.d'
@@ -102,4 +125,150 @@ test('workbench respects read-only, file conflicts and checkpoint restore',async
   await workbench(c,m,update)
   m.revert(c,m.list(c)[0].id)
   assert.equal(fs.readFileSync(file,'utf8'),'start')
+})
+
+test('旧版完全访问需要重新确认跨目录权限，且只向同项目新会话继承',async t=>{
+  const {manager:m,chat:c,events}=setup(t)
+  const action={id:'scope',name:'write',input:{path:'../outside.txt',content:'x'}}
+  m.setPolicy(c,'full')
+  await assert.rejects(m.authorize(c,action),/项目目录外/)
+  m.setPolicy(c,'full',true)
+  assert.equal(await m.authorize(c,action),true)
+  assert.equal(events.at(-1).type,'checkpoint-unavailable')
+  m.finish('scope')
+  const next={id:'new',folder:c.folder,mode:2}
+  m.inheritPolicy(next)
+  assert.equal(next.sessionPermission.crossDirectory,true)
+  m.setPolicy(c,'read')
+  await assert.rejects(m.authorize(c,action),/只读/)
+})
+
+test('工作流独立确认，普通完全访问保持原范围，历史重试仅允许单次审批',async t=>{
+  const {manager:m,chat:c,events}=setup(t)
+  m.setPolicy(c,'full',true)
+  const action={id:'one',name:'write',input:{path:'inside.txt',content:'x'}}
+  for(const workflow of [true,false]){
+    const job=m.authorize(c,action,false,!workflow,workflow)
+    assert.equal(events.at(-1).workflow,workflow)
+    assert.equal(events.at(-1).recheck,!workflow)
+    m.answer({id:action.id,choice:'session'})
+    await assert.rejects(job,/未授权/)
+  }
+  await assert.rejects(m.authorize(c,{...action,input:{path:'../outside.txt'}},false,false,true),/项目目录外/)
+  const retry=m.authorize(c,{...action,input:{path:'../outside.txt',content:'new'}},false,true)
+  assert.equal(events.at(-1).path,'../outside.txt')
+  assert.equal(events.at(-1).untracked,true)
+  m.answer({id:action.id,choice:'deny'})
+  await assert.rejects(retry,/未授权/)
+  assert.equal(await m.authorize(c,action),true)
+  m.finish(action.id)
+})
+
+test('降权立即停用相关计划，恢复项目权限不会恢复旧工作流的授权',t=>{
+  const {manager:m,library,chat:c}=setup(t)
+  const step={folder:c.folder,tools:'full',mode:2}
+  const projects=require('./workflow-project.cjs')
+  library.projectsByMode={2:{folders:[c.folder],projectMeta:{}}}
+  const root=path.dirname(c.folder)
+  m.setPolicy(c,'full',true)
+  projects.check(library,root,step,true)
+  library.workflows=[{enabled:true,steps:[step]},{enabled:true,steps:[{...step,tools:'edit'}]}]
+  m.setPolicy(c,'read')
+  assert.deepEqual(library.workflows.map(t=>t.enabled),[false,true])
+  m.setPolicy(c,'full',true)
+  assert.throws(()=>projects.check(library,root,step),/撤销/)
+  projects.check(library,root,step,true)
+  assert.doesNotThrow(()=>projects.check(library,root,step))
+})
+
+test('命令会话授权绑定原始命令、参数和项目路径',async t=>{
+  const {manager:m,chat:c,events,data}=setup(t)
+  const run=(id,command)=>m.authorize(c,{id,name:'bash',input:{command}})
+  let first=run('one','echo one')
+  m.answer({id:'one',choice:'session'})
+  await first;m.finish('one')
+  const count=events.filter(e=>e.type==='approval').length
+  await run('same','echo one');m.finish('same')
+  assert.equal(events.filter(e=>e.type==='approval').length,count)
+  const second=run('two','echo two')
+  assert.equal(events.at(-1).id,'two')
+  m.answer({id:'two',choice:'deny'})
+  await assert.rejects(second,/未授权/)
+  c.folder=data
+  const moved=run('moved','echo one')
+  assert.equal(events.at(-1).id,'moved')
+  m.answer({id:'moved',choice:'deny'})
+  await assert.rejects(moved,/未授权/)
+})
+
+test('拒绝时将补充要求返回模型，不产生会话授权',async t=>{
+  const {manager,chat,events}=setup(t)
+  const e={id:'denied',name:'bash',input:{command:'echo test'}}
+  const first=manager.authorize(chat,e)
+  manager.answer({id:e.id,choice:'deny',feedback:'请先说明计划'})
+  await assert.rejects(first,/请先说明计划/)
+  const next=manager.authorize(chat,e)
+  assert.equal(events.filter(e=>e.type==='approval').length,2)
+  manager.answer({id:e.id,choice:'deny'})
+  await assert.rejects(next,/未授权/)
+})
+
+test('新代码文件仅允许独占创建，重名不覆盖，可从检查点撤销',async t=>{
+  const {workbench}=require('./workbench.cjs')
+  const {manager:m,chat:c,file}=setup(t)
+  const update={op:'write',name:'sample.md',original:null,content:'new'}
+  m.setPolicy(c,'read')
+  await assert.rejects(workbench(c,m,update),/只读/)
+  assert.equal(fs.existsSync(file),false)
+  m.setPolicy(c,'ask')
+  await workbench(c,m,update)
+  const checkpoint=m.list(c)[0].id
+  await assert.rejects(workbench(c,m,{...update,content:'collision'}),/外部修改/)
+  assert.equal(fs.readFileSync(file,'utf8'),'new')
+  m.revert(c,checkpoint)
+  assert.equal(fs.existsSync(file),false)
+})
+
+test('手动保存落盘失败保留原文并清理临时文件，拒绝路径歧义',async t=>{
+  const {workbench}=require('./workbench.cjs')
+  const {manager:m,chat:c,file}=setup(t)
+  fs.writeFileSync(file,'原始内容')
+  m.setPolicy(c,'ask')
+  const update={op:'write',name:'sample.md',original:'原始内容',content:'替换'}
+  const sync=t.mock.method(fs,'fsyncSync',()=>{throw Error('磁盘已满')})
+  await assert.rejects(workbench(c,m,update),/磁盘已满/)
+  sync.mock.restore()
+  assert.equal(fs.readFileSync(file,'utf8'),'原始内容')
+  assert.deepEqual(fs.readdirSync(c.folder),['sample.md'])
+  await assert.rejects(workbench(c,m,{op:'view',name:' sample.md'}),/特殊字符/)
+})
+
+test('自定义权限按目录校验并继承，默认拒绝命令，失效规则回退只读',async t=>{
+  const {manager:m,chat:c,library}=setup(t)
+  const rules={directory:'docs',files:'allow',commands:'deny'}
+  for(const directory of ['../docs','C:/docs','docs/..','/docs'])assert.throws(()=>m.setPolicy(c,'custom',false,{...rules,directory}))
+  m.setPolicy(c,'custom',false,rules)
+  const {permissionFor}=require('./changes.cjs')
+  assert.deepEqual(permissionFor({folder:c.folder},library.permissions).rules,rules)
+  const e={id:'a',name:'write',input:{path:'docs2/a.md',content:'hi'}}
+  await assert.rejects(m.authorize(c,e),/自定义/)
+  await assert.rejects(m.authorize(c,{...e,name:'bash',input:{command:'echo hi'}},true),/自定义/)
+  e.input.path='docs/a.md'
+  await m.authorize(c,e)
+  m.finish('a')
+  delete c.sessionPermission.rules
+  assert.equal(permissionFor(c,library.permissions).value,'read')
+})
+test('替我审批仅放行小幅普通文本编辑，命令及规则文件要求单次确认',async t=>{
+  const {manager:m,chat:c,file,events}=setup(t)
+  fs.writeFileSync(file,'old')
+  m.setPolicy(c,'review')
+  const edit={id:'doc',name:'edit',input:{path:file,oldText:'old',newText:'new'}}
+  await m.authorize(c,edit);m.finish('doc')
+  for(const event of [{...edit,input:{...edit.input,path:'AGENTS.md'}},{id:'cmd',name:'bash',input:{command:'echo hi'}}]){
+    const job=m.authorize(c,event)
+    assert.equal(events.at(-1).onceOnly,true)
+    m.answer({id:event.id,choice:'session'})
+    await assert.rejects(job,/未授权/)
+  }
 })

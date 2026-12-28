@@ -48,7 +48,7 @@ smoke.check=async win=>{
     console.log('PASS mandatory, optional, unsupported, wheel, IPC and model switch')
     await js("void assistantEditor({name:'验证',model:{id:'mandatory',provider:'fixture'},level:'off'})")
     await js("$('.assistant-options').open=true")
-    const track="$('.assistant-models + span + .segments')"
+    const track="$('.assistant-models ~ .segments')"
     assert.ok(await js("!"+track+".querySelector('[value=off]')&&"+track+".querySelector('[value=auto]').ariaPressed==='true'"))
     await js("[...document.querySelectorAll('.assistant-models button')].find(b=>b.textContent.includes('Pi Local')).click()")
     assert.ok(await js("!!"+track+".querySelector('[value=off]')"))

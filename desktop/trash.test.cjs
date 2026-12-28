@@ -69,6 +69,55 @@ function fixture(t,modes=[0,0,0]){
   }
   return {library,folder,source,files,chats,trash:store(library),restart:()=>store(JSON.parse(fs.readFileSync(index)))}
 }
+test('linked notes require one proven source and an unchanged revision on both actions',t=>{
+  const {library,trash,chats}=fixture(t)
+  const key=chats[0].id,origin={chat:key,source:'u',change:'add'}
+  const note={scope:'global',title:'偏好',body:'靠窗',origin,id:'one'}
+  library.notes=[note,{...note,id:'many',title:'其他',body:'多来源',revisions:[{origin:{...origin,chat:'else'}}]},
+    {...note,id:'unknown',title:'历史',body:'未知',revisions:[{}]}]
+  const memories=trash.linked(key,0)
+  assert.deepEqual(memories.map(t=>t.id),['one'])
+  note.body='过道'
+  assert.throws(()=>trash.remove({kind:'chat',key,memories}),/变化/)
+  assert.equal(library.trash.length,0)
+  trash.remove({kind:'chat',key,memories:trash.linked(key,0)})
+  assert.ok(library.notes[0].deletedAt)
+  const id=library.trash[0].id
+  const rows=trash.linked(id,0,true)
+  assert.equal(rows.length,1)
+  library.notes.push({...note,id:'copy'})
+  assert.equal(trash.linked(id,0,true)[0].conflict,true)
+  assert.throws(()=>trash.restore(id,0,rows),/冲突/)
+  library.notes.pop()
+  trash.restore(id,0,rows)
+  assert.equal(library.notes[0].deletedAt,undefined)
+  trash.remove({kind:'chat',key})
+  assert.equal(library.notes[0].deletedAt,undefined)
+})
+test('retention preview checks concurrent expiry, type precedence, global and legacy exclusions',t=>{
+  const {trash,library,chats}=fixture(t)
+  const old=Date.now()-3*day
+  library.assistants=[{id:'deleted',deleted:true,deletedAt:old},{id:'active'}]
+  library.notes=['global','mode:0','assistant:a','project:2:here','mode:1'].map(scope=>({scope,id:scope,deletedAt:old}))
+  trash.retention(1)
+  assert.equal(library.notes.length,5)
+  assert.equal(library.assistants.length,2)
+  trash.remove({kind:'chat',key:chats[0].id})
+  library.trash[0].deletedAt=old
+  const settings={general:1,modes:[1,null,7],types:{chat:0,project:30,assistant:null,memory:null}}
+  const plan=trash.configure({settings})
+  assert.deepEqual(plan.counts,[0,0,1,4])
+  assert.equal(library.notes.length,5)
+  library.notes[0].deletedAt=Date.now()
+  assert.throws(()=>trash.configure({settings,confirm:plan.stamp}),/变化/)
+  trash.configure({settings,confirm:trash.configure({settings}).stamp})
+  assert.deepEqual(library.notes.map(t=>t.scope),['global','project:2:here'])
+  assert.equal(library.assistants.length,1)
+  assert.equal(library.trash.length,1)
+  assert.equal(trash.period(1,'project'),30)
+  assert.equal(trash.period(1),1)
+  assert.throws(()=>trash.configure({settings:{...settings,general:-1}}))
+})
 for(const days of [1,7,30]){
   test('project expiration after '+days+' days across restart',t=>{
     const {trash,library,folder,source,files,restart}=fixture(t)
@@ -147,4 +196,35 @@ test('project confirmation checks the current mode, chat set and archive count b
   trash.restore(trash.list(1)[0].id,1)
   assert.equal(library.chats.length,3)
   assert.equal(fs.readFileSync(source,'utf8'),'original')
+})
+
+test('清空会话回收站不会清空独立的助手回收站',t=>{
+  const {trash,library,chats}=fixture(t)
+  const assistant={id:randomUUID(),name:'已删除角色',deleted:true,deletedAt:Date.now()}
+  library.assistants=[assistant]
+  chats[0].assistantId=assistant.id
+  trash.remove({kind:'chat',key:chats[0].id})
+  trash.purge([library.trash[0].id])
+  assert.deepEqual(library.assistants,[assistant])
+})
+
+test('保留项目历史时隔离模式、保留分支和归档，过期清理不会触及项目',t=>{
+  const {library,trash,chats,folder,files}=fixture(t,[2,2,1])
+  chats[1].parentChat=chats[0].id
+  chats[1].archivedAt=Date.now()
+  const expected={mode:2,ids:chats.slice(0,2).map(c=>c.id),archived:1}
+  const item={kind:'project',key:folder,keepHistory:true,expected}
+  assert.throws(()=>trash.remove({...item,expected:null},2))
+  library.workflows=[{steps:[{mode:2,folder}]}]
+  assert.throws(()=>trash.remove(item,2),/工作流/)
+  library.workflows=[]
+  trash.remove(item,2)
+  assert.equal(library.projectsByMode[2].projectMeta[folder].unlinked,folder)
+  assert.ok(!library.projectsByMode[1].projectMeta[folder]?.unlinked)
+  assert.equal(library.trash.length,0)
+  trash.retention(1)
+  trash.expire(Date.now()+30*day)
+  assert.deepEqual(library.chats,chats)
+  assert.equal(library.chats[1].parentChat,chats[0].id)
+  assert.ok(files.every(f=>fs.existsSync(f)))
 })

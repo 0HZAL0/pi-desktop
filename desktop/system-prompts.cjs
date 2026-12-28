@@ -12,7 +12,12 @@ function validate(entries){
       throw Error('系统提示词配置无效')
     const {enabled,text}=item,native=mode===2&&item.native
     if(enabled&&!native&&!text.trim())throw Error('请填写提示词或关闭该模式的系统提示词')
-    return mode===2?{enabled,native,text}:{enabled,text}
+    const value=mode===2?{enabled,native,text}:{enabled,text}
+    if(mode&&item.extra!==undefined){
+      if(typeof item.extra!=='string'||item.extra.length>100000)throw Error('追加要求无效或超过 10 万字符')
+      if(item.extra.trim())value.extra=item.extra
+    }
+    return value
   })
 }
 
@@ -20,6 +25,6 @@ function validate(entries){
 function resolve(entries,mode){
   const item=(entries??defaults)[mode]
   if(!item?.enabled)return ''
-  return mode===2&&item.native?null:item.text
+  return mode===2&&item.native?null:[item.text,item.extra].filter(Boolean).join('\n\n')
 }
 module.exports={defaults,validate,resolve}

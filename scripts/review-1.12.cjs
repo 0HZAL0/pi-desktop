@@ -33,7 +33,7 @@ module.exports=async({wc,win,sleep,js,act,wait,snap,close,longComparison})=>{
   await close()
   await js("openChat(null,0,info.root)")
   await js("call('model',{provider:'fixture',id:'fixture'}).then(m=>{model=m;showModel()})")
-  await js("call('generation',{provider:'fixture',id:'fixture',values:{fallback:{id:'alternate',provider:'fixture'}}})")
+  await js("preferencesUI.save(chat.mode,{fallback:true,fallbacks:[{id:'alternate',provider:'fixture'}]})")
   await act("input.value='模拟切换 · 汇总本周计划';submit()")
   await wait("!busy&&model.id==='alternate'&&article.innerText.includes('Hello')")
   await snap('普通对话故障转移')

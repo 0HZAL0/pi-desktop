@@ -90,6 +90,32 @@ const tokenPricing=(()=>{
     }
     return result
   }
+  function billing(rule){
+    const mode=rule?.mode
+    if(rule==null||mode==='reference')return
+    if(mode==='free'||mode==='usage')return {mode}
+    if(mode==='multiply'&&Number.isFinite(rule.multiplier)&&rule.multiplier>0&&rule.multiplier<=1e6)
+      return {mode,multiplier:rule.multiplier}
+    if(mode==='custom'){
+      if(rule.price?.currency!==undefined&&!['USD','CNY','INR'].includes(rule.price.currency))throw Error('不支持该计费币种')
+      const price=clean(rule.price)
+      if(price&&keys.some(k=>price[k]!=null))return {mode,price}
+    }
+    if(mode==='monthly'&&Number.isFinite(rule.amount)&&rule.amount>0&&rule.amount<=1e9&&['USD','CNY','INR'].includes(rule.currency))
+      return {mode,amount:rule.amount,currency:rule.currency}
+    throw Error('请检查计费规则，倍率和月费必须为正数，自定义单价至少填写一项')
+  }
+  function quote(model,counts,options,rule,manual){
+    if(manual)return {mode:'override',price:manual}
+    if(rule?.mode==='custom')return {mode:rule.mode,price:rule.price}
+    if(rule?.mode==='free')return {mode:rule.mode,price:{currency:'USD',input:0,output:0,cacheRead:0,cacheWrite:0}}
+    if(rule?.mode==='usage'||rule?.mode==='monthly')return {mode:rule.mode,subscription:rule.mode==='monthly'?rule:undefined}
+    const price=automatic(model,counts,options)
+    if(price&&rule?.mode==='multiply'){
+      for(const k of keys)if(price[k]!=null)price[k]*=rule.multiplier
+    }
+    return {mode:rule?.mode||'reference',price}
+  }
   function estimate(counts,price){
     if(!price||!counts)return null
     let cost=0
@@ -100,7 +126,7 @@ const tokenPricing=(()=>{
     }
     return cost/1e6
   }
-  return {set,automatic,clean,estimate,keys,sourceLabel,lookup,deepSeekBase,resolveId}
+  return {set,automatic,clean,billing,quote,estimate,keys,sourceLabel,lookup,deepSeekBase,resolveId}
 })()
 if(typeof module!=='undefined')module.exports=tokenPricing
 

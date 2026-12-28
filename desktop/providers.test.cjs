@@ -43,7 +43,7 @@ test('automatic suffix, manual paths, saved addresses and key reuse',async t=>{
     isAsyncEncryptionAvailable:async()=>true
   },async url=>{
     urls.push(url)
-    return Response.json({models:[],data:[],choices:[{}],content:[{}],candidates:[{}]})
+    return Response.json({models:[],data:[],choices:[{message:{content:'OK'}}],content:[{type:'text',text:'OK'}],candidates:[{content:{parts:[{text:'OK'}]}}]})
   })
   for(const [protocol,suffix,route] of [['gpt','/v1','/chat/completions'],['claude','/v1','/messages'],['gemini','/v1beta','/models/demo:generateContent']]){
     const url='https://example.org/gateway/'
@@ -208,13 +208,33 @@ test('discover, save, select and stream from all three protocols', {timeout:3000
   }
 })
 
+test('旧模型列表和旧备份保留排列，新提供商自动排序，显式设置优先',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-order-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{})
+  const args={name:'legacy',protocol:'gpt',url:'http://localhost:9900/v1',models:['z','a']}
+  const id=await store.save(args)
+  assert.equal(store.list()[0].manualOrder,false)
+  const file=path.join(dir,'providers.json'),data=JSON.parse(fs.readFileSync(file,'utf8'))
+  delete data[0].manualOrder
+  fs.writeFileSync(file,JSON.stringify(data))
+  assert.equal(store.list()[0].manualOrder,true)
+  await store.save({...args,id})
+  assert.equal((await store.runtime())[0].manualOrder,true)
+  await store.save({...args,id,manualOrder:false})
+  assert.equal(store.list()[0].manualOrder,false)
+  const imported=await store.prepareImport({providers:data},{includeProviders:true,overwrite:true})
+  imported.commit()
+  assert.equal(store.list()[0].manualOrder,true)
+  assert.deepEqual(store.list()[0].models.map(m=>m.id),['z','a'])
+})
 test('empty list, migration, multiple providers, sorting, disabled state and probes',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-provider-'))
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
   const calls=[]
   const store=createProviders(dir,{decryptStringAsync:async()=>({result:'legacy-key'})},async(url,req)=>{
     calls.push({url,req})
-    return Response.json({choices:[{}],output:[{}],content:[{}],candidates:[{}]})
+    return Response.json({choices:[{message:{content:'OK'}}],output:[{type:'message',content:[{type:'output_text',text:'OK'}]}],content:[{type:'text',text:'OK'}],candidates:[{content:{parts:[{text:'OK'}]}}]})
   })
   assert.deepEqual(store.list(),[])
   const url='http://localhost:9900/v1'
@@ -240,4 +260,148 @@ test('empty list, migration, multiple providers, sorting, disabled state and pro
   await store.test({...args,protocol:'gemini',model:{id:'demo'}})
   assert.deepEqual(calls.map(c=>c.url),['/responses','/chat/completions','/messages','/models/demo:generateContent'].map(s=>url+s))
   for(const {req} of calls)assert.equal(req.headers.Authorization,undefined)
+})
+
+test('提供商计费规则保存、覆盖、重置和备份恢复',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-billing-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{}),billing={mode:'multiply',multiplier:1.8}
+  const id=await store.save({protocol:'gpt',name:'test',url:'http://127.0.0.1:12345',billing,models:[{id:'m'}]})
+  const [p]=store.list()
+  assert.deepEqual(p.billing,billing)
+  const data=await store.backup(false)
+  assert.ok(p.ratesFrom>0)
+  await assert.rejects(store.save({...p,billing:{mode:'custom',price:{input:1,currency:'EUR'}}}),/币种/)
+  await assert.rejects(store.save({...p,billing:{mode:'multiply',multiplier:0}}),/计费规则/)
+  await assert.rejects(store.save({...p,billing:{mode:'custom',price:{input:-1}}}),/单价/)
+  await store.save({...p,billing:null})
+  assert.equal(store.list()[0].billing,undefined)
+  const plan=await store.prepareImport(data,{includeProviders:true,overwrite:true,restore:true})
+  plan.commit()
+  assert.equal(store.list()[0].id,id)
+  assert.deepEqual(store.list()[0].billing,billing)
+})
+
+test('提供商能力与单模型覆盖分层，恢复后自动匹配数据不丢失',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-model-cap-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{})
+  const capabilities={contextWindow:64000,maxTokens:4000,images:false,supportedLevels:['low','high']}
+  await store.save({protocol:'gpt',name:'test',url:'http://127.0.0.1:12345',capabilities,
+    models:[{id:'a',manual:[],images:true,contextWindow:32000,maxTokens:2000},
+      {id:'b',images:true,manual:['images','contextWindow','supportedLevels'],supportedLevels:['off'],contextWindow:20000,maxTokens:1000},
+      {id:'legacy',images:false,supportedLevels:['off'],contextWindow:12000,maxTokens:500}]})
+  const [p]=store.list()
+  assert.equal(p.models[0].images,true)
+  const [r]=await store.runtime()
+  const [a,b]=r.config.models
+  assert.deepEqual(a.input,['text'])
+  assert.deepEqual(b.input,['text','image'])
+  assert.deepEqual(r.levels,['low','off','off'])
+  assert.equal(r.config.models[2].contextWindow,12000)
+  assert.deepEqual([a.contextWindow,b.contextWindow,a.maxTokens,b.maxTokens],[64000,20000,4000,4000])
+  assert.equal(store.visionModels().length,1)
+  await assert.rejects(store.save({...p,capabilities:{maxTokens:33000}}),/最大输出/)
+  await store.save({...p,capabilities:{}})
+  const restored=(await store.runtime())[0].config.models[0]
+  assert.deepEqual(restored.input,['text','image'])
+  assert.equal(restored.contextWindow,32000)
+  assert.equal(restored.maxTokens,2000)
+  const mixed={...store.list()[0],capabilities:{contextWindow:64000},models:[{...p.models[0],manual:['maxTokens'],maxTokens:40000}]}
+  await store.save(mixed)
+  assert.equal((await store.runtime())[0].config.models[0].maxTokens,40000)
+  await assert.rejects(store.save({...store.list()[0],capabilities:{}}),/最大输出/)
+})
+
+test('设置页获取模型与连接测试按服务隔离临时请求标识',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-probe-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const ids=new Set()
+  const store=createProviders(dir,{},async(url,{headers,redirect})=>{
+    assert.equal(redirect,'error')
+    assert.equal(headers.Authorization,'Bearer synthetic')
+    const id=headers['x-opencode-session']
+    if(new URL(url).origin==='https://api.91vip.cloud'){
+      assert.match(id,/^[a-f0-9-]{36}$/)
+      assert.match(headers['user-agent'],/^Pi-Desktop\//)
+      ids.add(id)
+    }else{
+      assert.equal(id,undefined)
+      assert.equal(headers['user-agent'],undefined)
+    }
+    return Response.json({data:[{id:'demo'}],choices:[{message:{content:'OK'}}]})
+  })
+  for(const host of ['api.91vip.cloud','api.91vip.cloud.example.org']){
+    const args={protocol:'gpt',url:'https://'+host+'/v1',key:'synthetic'}
+    await store.discover(args)
+    await store.test({...args,model:{id:'demo'}})
+  }
+  assert.equal(ids.size,2)
+})
+
+test('连接测试拒绝空回复和仅包含思考内容的响应',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-empty-probe-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{},async()=>Response.json({
+    choices:[{message:{content:' ',reasoning_content:'thinking'},finish_reason:'length'}],
+    output:[{type:'reasoning',content:[{text:'thinking'}]}],
+    content:[{type:'thinking',thinking:'thinking'}],
+    candidates:[{content:{parts:[{thought:true,text:'thinking'}]}}]
+  }))
+  for(const [protocol,api] of [['gpt','chat'],['gpt','responses'],['claude'],['gemini']])
+    await assert.rejects(store.test({protocol,api,url:'https://example.org',model:{id:'demo'}}),/文本回复/)
+})
+
+test('延迟保存和已准备的导入不能恢复已清除的密钥',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-provider-race-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const wait=Promise.withResolvers(),entered=Promise.withResolvers()
+  const store=createProviders(dir,{
+    isAsyncEncryptionAvailable:async()=>true,
+    encryptStringAsync:async value=>Buffer.from(value),
+    decryptStringAsync:async value=>{entered.resolve();await wait.promise;return {result:value.toString()}}
+  })
+  const args={name:'test',protocol:'gpt',url:'https://example.org/v1',models:['demo']}
+  const id=await store.save({...args,key:'synthetic'})
+  const [editor]=store.list()
+  const plan=await store.prepareImport(await store.backup(false),{includeProviders:true,overwrite:true})
+  const stale=store.save({...args,id})
+  await entered.promise
+  await store.save({...args,id,clearKey:true,enabled:false})
+  wait.resolve()
+  await assert.rejects(stale,/已变化/)
+  assert.throws(()=>plan.commit(),/已变化/)
+  await assert.rejects(store.save(editor),/已变化/)
+  const [item]=store.list()
+  assert.equal(item.hasKey,false)
+  assert.equal(item.enabled,false)
+})
+
+test('明确拒绝、推理片段和失败状态不作为连接成功',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-refused-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  for(const [protocol,api,result] of [
+    ['gpt','chat',{choices:[{finish_reason:'error',message:{content:'partial'}}]}],
+    ['gpt','chat',{choices:[{message:{content:[{type:'reasoning',text:'partial'}]}}]}],
+    ['gpt','responses',{status:'failed',output:[{type:'message',content:[{text:'partial'}]}]}],
+    ['gemini',null,{candidates:[{finishReason:'SAFETY',content:{parts:[{text:'partial'}]}}]}]
+  ]){
+    const store=createProviders(dir,{},async()=>Response.json(result))
+    await assert.rejects(store.test({protocol,api,url:'https://example.org',model:{id:'demo'}}),/文本回复/)
+  }
+})
+
+test('模型列表仅对明确缺少工具支持的条目启用仅讨论',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-tools-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{},async()=>({ok:true,json:async()=>({data:[
+    {id:'plain',supported_parameters:['temperature']},{id:'unknown'},{id:'agent',supported_parameters:['tools']}
+  ]})}))
+  const arg={protocol:'gpt',name:'fixture',url:'http://127.0.0.1:12345'}
+  const details=await store.discover({...arg,details:true})
+  assert.deepEqual(details.noTools,['plain'])
+  assert.deepEqual(await store.discover(arg),details.ids)
+  await store.save({...arg,models:[{id:'plain',tools:false},{id:'unknown'}]})
+  assert.equal(store.list()[0].models[0].tools,false)
+  assert.deepEqual((await store.runtime())[0].noTools,['plain'])
 })

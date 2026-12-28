@@ -48,7 +48,7 @@ export function toolRuntime(pi,Type,workEstimator,observe,stream,events=process)
     const phase=(phase,error,category)=>send({type:'context-phase',phase,error,operationId,category,
       interrupted:cancel.aborted||version!==queueVersion})
     try{
-      const result=await checkpoint({...options,ctx,budget,estimate:workEstimator(ctx),signal,operationId,stream:
+      const result=await checkpoint({...options,ctx,budget,valid:()=>!signal.aborted&&version===queueVersion,estimate:workEstimator(ctx),signal,operationId,stream:
         (m,context,opts)=>stream(ctx,m,context,opts),phase,
         usage:data=>send({type:'context-usage',data})})
       if(version!==queueVersion)throw Error('排队消息已变化，已丢弃过期摘要')
@@ -202,7 +202,8 @@ export function toolRuntime(pi,Type,workEstimator,observe,stream,events=process)
     observe(b,'tools',result.before,fixed,result.before-result.after)
     const valid=()=>budget===b&&current(ctx)&&manager.getLeafId()===leaf&&!controller.signal.aborted
     if(!valid())return
-    const decision=policy.decide(candidate,{input:result.after,fixed})
+    const nextToolTokens=event.toolResults.reduce((sum,m)=>sum+limits.estimatePayload(m.content||[]),0)
+    const decision=policy.decide({...candidate,nextToolTokens},{input:result.after,fixed})
     const summary=managed&&decision.action==='summarize'
     const edits=[...prior,...result.edits]
     const drafts=[...edits]

@@ -1,0 +1,16 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os')
+const {prepare,save}=require('./image-export.cjs')
+const src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+test('图片批量导出保留原字节、清理路径并避开大小写及磁盘重名',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'pi-images-'))
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}))
+  const rows=prepare(['A.png','a.png','../out.png','CON.jpg'].map(name=>({name,src})))
+  assert.deepEqual(rows.map(r=>r.file),['A.png','a (2).png','.._out.png','_CON.png'])
+  await fs.writeFile(path.join(dir,'A.png'),'old')
+  await save(dir,rows[0])
+  assert.equal(await fs.readFile(path.join(dir,'A.png'),'utf8'),'old')
+  assert.equal((await fs.readFile(path.join(dir,'A (2).png'))).toString('base64'),src.split(',')[1])
+  assert.throws(()=>prepare([{src:'https://example.org/file.png'}]))
+  assert.throws(()=>prepare([{src:src.replace('png','jpeg')}]))
+})

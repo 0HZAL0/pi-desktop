@@ -81,3 +81,20 @@ body:has(#quick-menu.assistants:popover-open) #assistant{opacity:0;transition-du
 .assistant-extra button:last-child:hover{color:var(--accent)}
 .dark .assistant-extra button:last-child:hover{color:var(--danger)}
 .assistant-editor .provider-status{color:var(--accent)}
+
+.assistant-manage-row{padding:6px 0;border-bottom:1px solid var(--line)}
+.assistant-manage-row>svg{cursor:grab;color:var(--soft);width:15px}
+.assistant-manage-row>button:first-of-type,.assistant-group-title{flex:1;justify-content:flex-start;min-width:0;gap:8px}
+.assistant-group-title{color:var(--soft);padding:6px;font-size:13px}
+
+#assistant-history-view{margin:2px 6px 6px;width:calc(100% - 12px);font-size:13px;color:var(--soft)}
+#recent .assistant-group-title{width:100%;min-width:0}
+#recent .assistant-group-title span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+
+.branch-origin{display:flex;align-items:center;gap:6px;padding:6px 0;color:var(--soft);font-size:13px;max-width:100%}
+.branch-origin span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.branch-origin svg{width:15px;flex:none}
+
+.assistant-transfer .slash-saved details{margin:6px 0 12px 24px;font-size:13px;color:var(--soft)}
+.assistant-transfer .slash-saved pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.assistant-transfer input[type=checkbox]{width:auto;flex:none}

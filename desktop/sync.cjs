@@ -3,13 +3,28 @@ const {randomUUID}=require('node:crypto')
 const {uiValues}=require('./backup-settings.cjs')
 const {prefs}=require('./usage.cjs')
 const {cleanQuick}=require('./context-window.js')
-function clean({ui,insights,quickWindows,attachmentMB,concurrency}){
+function clean({ui,insights,quickWindows,attachmentMB,concurrency,modeSettings}){
   if(!Number.isInteger(attachmentMB)||attachmentMB<1||attachmentMB>100||
     !Number.isInteger(concurrency)||concurrency<1||concurrency>6)throw Error('同步数据格式不正确')
-  return {ui:uiValues(ui),insights:prefs(insights),quickWindows:cleanQuick(quickWindows),attachmentMB,concurrency}
+  const profiles={}
+  if(modeSettings)for(const i of [-1,0,1,2]){
+    if(!modeSettings[i])continue
+    const p=require('./mode-settings.js').clean(i,modeSettings[i])
+    // A model selection must be verified on this device before sending predictions.
+    delete p.defaultModel
+    delete p.fallback
+    delete p.fallbacks
+    delete p.summaryModel
+    delete p.prediction
+    delete p.predict
+    delete p.retrieval
+    delete p.memoryWrite
+    profiles[i]=p
+  }
+  return {...(modeSettings?{modeSettings:profiles}:{}),ui:uiValues(ui),insights:prefs(insights),quickWindows:cleanQuick(quickWindows),attachmentMB,concurrency}
 }
-function localSettings(ui,{insights,quickWindows,attachmentMB,concurrency}){
-  return clean({ui,insights,quickWindows,attachmentMB:attachmentMB??5,concurrency:concurrency??3})
+function localSettings(ui,{insights,quickWindows,attachmentMB,concurrency,modeSettings}){
+  return clean({ui,insights,quickWindows,modeSettings,attachmentMB:attachmentMB??5,concurrency:concurrency??3})
 }
 function describe(folder,ui,library){
   const file=path.join(folder,'pi-desktop-settings-v1.json')
@@ -18,7 +33,7 @@ function describe(folder,ui,library){
   if(stat&&(!stat.isFile()||stat.size>1024**2))throw Error('无效的同步文件')
   const bytes=stat&&fs.readFileSync(file)
   const revision=require('node:crypto').createHash('sha256').update(JSON.stringify(local)).update(bytes||'').digest('hex')
-  const labels={ui:'外观与偏好',insights:'上下文和用量',quickWindows:'新会话上下文窗口',attachmentMB:'附件上限',concurrency:'并发数'}
+  const labels={modeSettings:'通用与模式偏好',ui:'外观与偏好',insights:'上下文和用量',quickWindows:'新会话上下文窗口',attachmentMB:'附件上限',concurrency:'并发数'}
   let remote
   if(bytes){
     const raw=JSON.parse(bytes)
@@ -48,6 +63,11 @@ function exchange(folder,{op,ui,revision},library,save){
     const raw=JSON.parse(fs.readFileSync(file,'utf8'))
     if(raw.version!==1)throw Error('同步版本不兼容')
     const {ui,...patch}=clean(raw.settings)
+    if(patch.modeSettings){
+      const merged={...library.modeSettings}
+      for(const [scope,values] of Object.entries(patch.modeSettings))merged[scope]={...merged[scope],...values}
+      patch.modeSettings=merged
+    }
     const old=Object.fromEntries(Object.keys(patch).filter(k=>Object.hasOwn(library,k)).map(k=>[k,library[k]]))
     Object.assign(library,patch)
     try{save()}catch(e){

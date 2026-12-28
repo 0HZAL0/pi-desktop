@@ -16,7 +16,7 @@ const slashMenu=(()=>{
   const read=key=>{try{const data=JSON.parse(localStorage.getItem(key));return Array.isArray(data)?data:[]}catch{return []}}
   const identity=t=>t.skill?'skill:'+t.skill:t.custom?'custom:'+t.id:t.id
   const recent=()=>read('slash.recent')
-  const custom=()=>read('slash.custom').map(({id,body})=>slashRules.index({
+  const custom=()=>templates().filter(t=>allowed(t,chat.mode)).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).map(({id,body})=>slashRules.index({
     id,name:id,body,custom:true,group:'自定义',glyph:'square-pen',desc:body.slice(0,80)
   }))
   function remember(item){
@@ -84,30 +84,173 @@ const slashMenu=(()=>{
     if(!tags.some(a=>identity(a)===identity(t)))tags.push(t)
     replace(s,'');repaint();personal.keep()
   }
-  function editCustom(s){
-    const d=insights.dialog('自定义指令','usage-dialog slash-dialog'),name=studio.field('指令名称，例如 summary')
-    const body=studio.field('提示词','','area'),error=el('small',''),saved=el('section','slash-saved')
-    name.maxLength=32;body.maxLength=4000
-    const save=button('plus','创建并试用',()=>{
+  const scopeNames=['聊天','查阅','编程']
+  function templates(){
+    return read('slash.custom').filter(t=>typeof t?.body==='string'&&typeof t.id==='string')
+  }
+  const allowed=(t,mode)=>t.scope==null||t.scope===mode
+  function bindKey(t,value){
+    const all=templates(),entry=all.find(x=>x.id===t.id&&x.scope===t.scope)
+    if(!entry||entry.shortcut!==t.shortcut)throw Error('模板已变化，请重新打开设置')
+    if(value){
+      const name=preferencesUI.occupied('Ctrl+Shift+'+value)
+      if(name)throw Error('已用于'+name)
+      const other=all.find(x=>x!==entry&&x.shortcut===value&&(x.scope==null||entry.scope==null||x.scope===entry.scope))
+      if(other)throw Error('已用于模板 /'+other.id+'（'+(other.scope==null?'全部模式':modes[other.scope][0])+'）')
+    }
+    entry.shortcut=value
+    localStorage.setItem('slash.custom',JSON.stringify(all))
+    t.shortcut=value
+    refreshPins()
+  }
+  function fill(t,s,selected=''){
+    const before=input.value,fields=new Map()
+    const pattern=/\{\{([^{}|\n]{1,64})(?:\|([^{}\n]*))?\}\}/g
+    for(const [,raw,opts] of t.body.matchAll(pattern)){
+      const k=raw.trim()
+      if(!k||fields.has(k))continue
+      const choices=opts?.split('|')||[]
+      const node=k==='选中内容'&&selected?studio.field(k,selected,'area'):choices.length>1?
+        formSelect(k,choices.map(v=>[v,v]),choices[0]):studio.field(k,choices[0]||'')
+      fields.set(k,node)
+    }
+    function insert(){
+      if(submitting||opening||input.readOnly||!ready)return note('请等待当前操作完成后再插入模板')
+      if(chat!==s.owner||input.value!==before)return note('会话或草稿已变化，请重新选择模板')
+      const text=t.body.replace(pattern,(raw,k)=>fields.get(k.trim())?.value??raw)
+      if(text.length>1000000)return note('模板展开后过长，请缩短内容')
+      replace(s,text);personal.keep()
+    }
+    if(!fields.size||selected&&fields.size===1&&fields.has('选中内容'))return insert()
+    const d=insights.dialog('填写模板 · /'+t.id,'usage-dialog slash-dialog')
+    for(const [k,n] of fields)d.append(el('span','',k),n)
+    const use=button('arrow-down-to-line','插入草稿',()=>{
+      const missing=[...fields.values()].find(n=>!n.value.trim())
+      if(missing)return missing.focus()
+      d.close();insert()
+    })
+    use.className='primary';d.append(use);d.showModal()
+    fields.values().next().value.focus()
+  }
+  function draftTarget(){
+    return {owner:chat,token:{start:input.selectionStart,end:input.selectionEnd},skills:[]}
+  }
+  function library(scope=chat.mode,selected=''){
+    editCustom(draftTarget(),scope,selected,false)
+  }
+  function refreshPins(){
+    document.querySelectorAll('#tools .template-pin').forEach(n=>n.remove())
+    if(!chat)return
+    const pins=templates().filter(t=>allowed(t,chat.mode)&&t.tools?.includes(chat.mode))
+    if(!pins.length)return
+    const b=button('scroll-text','',()=>{
+      if(submitting||opening||input.readOnly||!ready)return
+      const d=insights.dialog('常用模板','usage-dialog slash-dialog')
+      for(const t of pins)d.append(button('scroll-text','/'+t.id,()=>{d.close();fill(t,draftTarget())}))
+      d.showModal()
+    })
+    b.className='template-pin';b.ariaLabel=b.dataset.tip='常用模板'
+    by('studio').after(b)
+  }
+  window.addEventListener('storage',e=>{if(e.key==='slash.custom')refreshPins()})
+  window.addEventListener('keydown',e=>{
+    if(!e.ctrlKey||!e.shiftKey||e.altKey||e.metaKey||e.isComposing||e.repeat||!ready||submitting||opening||input.readOnly||document.querySelector('dialog[open]'))return
+    const key=e.code.match(/^Digit([1-9])$/)?.[1]
+    const t=key&&templates().find(t=>t.shortcut===key&&allowed(t,chat.mode))
+    if(t){e.preventDefault();e.stopImmediatePropagation();close();fill(t,draftTarget())}
+  },true)
+  function editCustom(s,mode=chat.mode,selected='',slash=true){
+    const d=insights.dialog('提示词模板与自定义指令','usage-dialog slash-dialog template-library')
+    const name=studio.field('指令名称，例如 summary'),category=studio.field('分类')
+    const body=studio.field('提示词','','area'),error=el('small','provider-status'),saved=el('section','slash-saved')
+    const scope=formSelect('适用范围',[['','通用'],...scopeNames.map((v,i)=>[String(i),v])],'')
+    const shortcut=formSelect('快捷键',[['','不设快捷键'],...Array.from({length:9},(_,i)=>[String(i+1),'Ctrl + Shift + '+(i+1)])],'')
+    const search=studio.field('搜索名称、分类或内容')
+    const all=templates()
+    let original=localStorage.getItem('slash.custom'),editing,pinned=false,tools=[]
+    name.maxLength=32;body.maxLength=4000;category.maxLength=32
+    const pin=providerSwitch('置顶',false,on=>{pinned=on;pin.ariaChecked=String(on)})
+    const tool=providerSwitch('固定到'+scopeNames[mode]+'输入栏',false,on=>{
+      tools=on?[...new Set([...tools,mode])]:tools.filter(i=>i!==mode);tool.ariaChecked=String(on)
+    })
+    function persist(next){
+      if(original!==localStorage.getItem('slash.custom')){error.textContent='模板已在其他窗口更新，请重新打开。';return false}
+      try{localStorage.setItem('slash.custom',JSON.stringify(next))}
+      catch{error.textContent='无法保存，请检查本地存储空间。';return false}
+      original=localStorage.getItem('slash.custom')
+      all.splice(0,all.length,...next);refreshPins();draw();return true
+    }
+    function load(t,copy=false){
+      editing=copy?null:t
+      name.value=t?t.id+(copy?'-copy':''):''
+      category.value=t?.category||'';body.value=t?.body||''
+      scope.value=copy?String(mode):String(t?.scope??'')
+      shortcut.value=copy?'':t?.shortcut||''
+      pinned=!copy&&!!t?.pinned;tools=copy?[]:[...(t?.tools||[])]
+      pin.ariaChecked=String(pinned);tool.ariaChecked=String(tools.includes(mode))
+      error.textContent='';name.focus()
+    }
+    function submit(tryIt){
       const id=name.value.trim().replace(/^[/／]/,'').toLowerCase(),text=body.value.trim()
-      if(!/^[\p{L}\p{N}_-]+$/u.test(id)||!text||[...slashRules.commands,...custom(),...s.skills].some(t=>t.primary.includes(id))){
+      const range=scope.value===''?null:Number(scope.value)
+      const others=all.filter(t=>t!==editing)
+      const overlaps=t=>range===null||allowed(t,range)
+      if(!/^[\p{L}\p{N}_-]+$/u.test(id)||id.length>32||!text||others.some(t=>t.id===id&&overlaps(t))||
+        [...slashRules.commands,...s.skills].some(t=>t.primary.includes(id))){
         error.textContent='请填写未占用的指令名和提示词，名称中不能有空格。';return
       }
-      localStorage.setItem('slash.custom',JSON.stringify([...read('slash.custom'),{id,body:text}]))
+      const assigned=shortcut.value&&preferencesUI.occupied('Ctrl+Shift+'+shortcut.value)
+      if(assigned){error.textContent='快捷键已用于'+assigned;return}
+      if(shortcut.value&&others.some(t=>t.shortcut===shortcut.value&&overlaps(t))){
+        error.textContent='快捷键已被其他模板占用。';return
+      }
+      const next={id,body:text,category:category.value.trim(),scope:range,pinned,shortcut:shortcut.value,tools:tools.filter(i=>range===null||range===i)}
+      if(!persist(editing?all.map(t=>t===editing?next:t):[...all,next]))return
+      if(!tryIt||!allowed(next,chat.mode)){load(null);return}
       d.close()
-      if(chat===s.owner){replace(s,'/'+id);refresh()}
-    })
-    save.className='primary'
-    for(const t of custom()){
-      const row=el('div','meter-line'),remove=button('trash-2','',()=>{
-        localStorage.setItem('slash.custom',JSON.stringify(read('slash.custom').filter(a=>a.id!==t.id)));row.remove()
-      })
-      remove.ariaLabel='删除 /'+t.id
-      row.append(el('span','','/'+t.id),remove);saved.append(row)
+      if(chat!==s.owner)return
+      if(slash){replace(s,'/'+id);refresh()}
+      else fill(next,s,selected)
     }
+    function draw(){
+      saved.replaceChildren()
+      const rows=all.filter(t=>allowed(t,mode)&&[t.id,t.category,t.body].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
+        .sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))
+      for(const [i,t] of rows.entries()){
+        const use=button(t.pinned?'pin':'scroll-text','/'+t.id,()=>{
+          d.close();if(modal.open)modal.close();fill(t,s,selected)
+        })
+        use.disabled=!allowed(t,chat.mode)
+        use.lastChild.append(el('em','',[scopeNames[t.scope]||'通用',t.category].filter(Boolean).join(' · ')))
+        const row=el('div','meter-line')
+        row.append(use)
+        function control(icon,title,fn){
+          const b=button(icon,'',fn)
+          b.ariaLabel=b.dataset.tip=title+' /'+t.id;row.append(b);return b
+        }
+        for(const dir of [-1,1]){
+          const neighbor=rows[i+dir]
+          control(dir<0?'arrow-up':'arrow-down',dir<0?'上移':'下移',()=>{
+            const list=all.slice(),a=list.indexOf(t),b=list.indexOf(neighbor)
+            list[a]=neighbor;list[b]=t;persist(list)
+          }).disabled=!neighbor||!!neighbor.pinned!==!!t.pinned
+        }
+        control('pencil','编辑',()=>load(t))
+        control('copy','复制',()=>load(t,true))
+        const remove=control('trash-2','删除',()=>confirmAction(remove,'delete','删除模板',()=>{
+          if(persist(all.filter(a=>a!==t))&&editing===t)load(null)
+        }))
+        saved.append(row)
+      }
+    }
+    const save=button('plus',slash?'保存并试用':'保存',()=>submit(slash))
+    save.className='primary'
+    search.oninput=draw
     name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();body.focus()}}
-    d.append(name,body,error,save,saved)
-    d.showModal();name.focus()
+    d.append(studio.row(name,scope),studio.row(category,shortcut),body,
+      el('small','','变量示例  {{选中内容}}  {{字数|300}}  {{风格|简洁|详细}}'),pin,tool,error,
+      studio.row(button('plus','清空新建',()=>load(null)),save),search,saved)
+    draw();d.showModal();(selected?search:name).focus()
   }
   function finish(s,t,run){
     if(!active()||session!==s||!slashActions.available(t.id))return close()
@@ -118,7 +261,7 @@ const slashMenu=(()=>{
     if(!active())return close()
     const s=session
     if(t.skill||t.prompt)return attach(s,t)
-    if(t.custom){close();remember(t);return replace(s,t.body)}
+    if(t.custom){close();remember(t);return fill(t,s)}
     if(!slashActions.available(t.id))return close()
     if(t.id==='custom'){
       close();remember(t)
@@ -240,7 +383,7 @@ const slashMenu=(()=>{
     close()
   }
   function refresh(){
-    if(replacing||composition||!ready||submitting)return
+    if(replacing||composition||!ready||submitting||input.closest('#draft-dialog'))return
     if(input.selectionStart!==input.selectionEnd)return close()
     const before=input.value.slice(0,input.selectionStart)
     // A pasted "/btw question" and a space just typed after an inline command
@@ -388,7 +531,7 @@ const slashMenu=(()=>{
     input.focus();show(token)
     return true
   }
-  return {key,close,guardSend,mode,setGoal,
+  return {key,templates,bindKey,close,guardSend,mode,setGoal,library,refreshPins,
     get composing(){return !!composition},
     get tags(){return [...tags]},
     restore(next=[]){tags=[...next];repaint()},

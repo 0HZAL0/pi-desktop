@@ -58,6 +58,7 @@ export class Task{
          current.lowRisk!==item.lowRisk||item.matches&&!await item.matches(current))
         throw Error('界面已变化，请重新观察')
       this.signal.throwIfAborted()
+      adapter.preflight?.(current,text)
       try{
         await adapter.act(current,text,this.signal)
         this.signal.throwIfAborted()

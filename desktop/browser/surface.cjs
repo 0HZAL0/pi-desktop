@@ -3,13 +3,33 @@ const {safe}=require('./actions.cjs')
 const {clean}=require('./page.cjs')
 function install(t,emit){
   const wc=t.view.webContents
-  t.onDialog=p=>{
+  // Electron 45 opens an OS message box in parallel with the CDP notification.
+  // Replace only the built-in handler on this newly created Pi view. Keep
+  // disableDialogs enabled so an incompatible Electron upgrade fails closed.
+  const handlers=wc.listeners('-run-dialog')
+  let respond
+  if(handlers.length===1){
+    wc.off('-run-dialog',handlers[0])
+    wc.on('-run-dialog',(info,callback)=>{
+      if(t.dialog||typeof info.messageText!=='string')return callback(false,'')
+      respond=callback
+      t.onDialog({type:info.dialogType,message:info.messageText},true)
+    })
+    wc.on('-cancel-dialogs',()=>{
+      if(!respond)return
+      respond=null;clearTimeout(t.dialogTimer);t.dialog=null;emit()
+    })
+    wc.once('destroyed',()=>{respond=null;clearTimeout(t.dialogTimer)})
+  }
+  t.onDialog=(p,native=false)=>{
+    if(!native&&handlers.length===1&&p.type!=='beforeunload')return
     const ref=randomUUID(),now=Date.now()
     const sensitive=/支付|登录|删除|发送|提交|身份|密码|购买|授权|付款|转账|delete|pay|send|submit|password|purchase|sign.in|token|allow|confirm order/i.test(p.message)
     const repeated=now-(t.lastDialog||0)<1000
     t.lastDialog=now
     t.dialog={ref,type:p.type,message:clean(p.message).slice(0,320),manual:sensitive||p.type==='beforeunload'||p.type==='prompt'}
     t.status='等待处理网页对话框'
+    t.dialogWake?.({dialog:t.dialog})
     emit()
     clearTimeout(t.dialogTimer)
     t.dialogTimer=setTimeout(()=>{if(t.dialog?.ref===ref)void t.answer({ref,checked:false},true).catch(()=>{})},repeated?10:90000)
@@ -17,7 +37,14 @@ function install(t,emit){
   t.answer=async(a,user=false)=>{
     if(!t.dialog||a.ref!==t.dialog.ref||t.dialog.manual&&!user)throw Error('请用户核实网页对话框')
     if(!user&&a.checked&&t.dialog.type!=='alert')await t.policy.ask(t,'write',wc.getURL(),t.dialog.message,true)
-    await t.command('Page.handleJavaScriptDialog',{accept:a.checked===true,promptText:user?String(a.text||'').slice(0,500):''})
+    if(a.ref!==t.dialog?.ref)throw Error('网页对话框已变化')
+    const accept=a.checked===true,promptText=user?String(a.text||'').slice(0,500):''
+    if(respond){
+      const callback=respond
+      respond=null
+      callback(accept,promptText)
+    }else await t.command('Page.handleJavaScriptDialog',{accept,promptText})
+    if(t.dialog&&a.ref!==t.dialog.ref)return {answered:true}
     clearTimeout(t.dialogTimer);t.dialog=null;t.uncertain=true;t.status='请核实结果';emit()
     return {answered:true}
   }

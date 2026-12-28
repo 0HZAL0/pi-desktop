@@ -118,8 +118,8 @@ smoke.check=async win=>{
       return img.src===$('.tool-images img').src&&a.width>$('.tool-images img').width&&
         a.width<=innerWidth*.76+1&&a.height<=innerHeight*.7+1&&
         !$('.tool-picture .tool-call').open&&d.ariaLabel==='screen.png'&&
-        getComputedStyle(d).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(d).outlineStyle==='none'&&!d.textContent&&
-        !d.querySelector('header,footer')&&d.querySelectorAll('button').length===1&&!close.matches(':focus-visible')&&
+        getComputedStyle(d).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(d).outlineStyle==='none'&&d.querySelector('.image-actions')?.textContent==='复制另存为批量与转换'&&
+        !d.querySelector('header')&&d.querySelectorAll(':scope>button').length===1&&!close.matches(':focus-visible')&&
         b.top>a.bottom&&b.bottom<=innerHeight&&Math.abs(b.left+b.width/2-a.left-a.width/2)<1
     })()`))
     await shot(stage+'-preview')

@@ -1,0 +1,55 @@
+const {app}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
+if(!process.argv.includes('--smoke'))throw Error('仅限隔离测试')
+require('../desktop/smoke.cjs').check=async win=>{
+ const js=s=>win.webContents.executeJavaScript(s)
+ async function wait(s){
+  for(let i=0;i<200;i++){if(await js(s))return;await new Promise(r=>setTimeout(r,60))}
+  throw Error('等待超时 '+s+' '+await js("by('list').textContent.slice(0,100)+' '+by('notice').textContent"))
+ }
+ try{
+  win.setContentSize(1350,860)
+  await wait("ready&&!!model")
+  await js("openChat(null,0,info.root)")
+
+  for(const text of ['本周计划','下周计划']){
+    await js("openChat(null,0,info.root)")
+    await js("input.value="+JSON.stringify(text)+";submit();void 0")
+    await wait("!!chat.title&&!busy&&!submitting")
+  }
+  await js("refreshLibrary()")
+  await js("manageLibrary('chat');window.org=by('organize-tools');void 0")
+  const click=title=>js("[...org.querySelectorAll('button')].find(b=>b.textContent==="+JSON.stringify(title)+").click()")
+  await click('分组')
+  await js("org.querySelector('input').value='规划'")
+  await click('新建分组')
+  await wait("!libraryPending&&info.library.chatGroups.length===1")
+  await click('分组')
+  await click('多选')
+  await js("window.choices=by('list').querySelectorAll('input[type=checkbox]');choices[0].click();window.tagDraft=org.querySelector('input');tagDraft.value='日程，进展';tagDraft.dispatchEvent(new Event('input'));choices[1].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))")
+  assert.equal(await js("org.querySelector('input').value"),'日程，进展')
+  assert.equal(await js("by('list').querySelectorAll('input:checked').length"),2)
+  await click('加标签')
+  await wait("!libraryPending&&by('list').textContent.includes('#进展')")
+  await click('全选结果')
+  await click('加入分组')
+  await wait("!libraryPending&&info.library.chats.filter(c=>c.chatGroup).length>=2")
+  await click('全选结果')
+  await new Promise(r=>setTimeout(r,350))
+    if(process.env.PI_REVIEW_DIR)fs.writeFileSync(path.join(process.env.PI_REVIEW_DIR,'organizer.png'),(await win.webContents.capturePage()).resize({width:1100}).toPNG())
+  await click('归档')
+  await wait("!libraryPending&&info.library.chats.filter(c=>c.archivedAt).length>=2")
+  await js("manageLibrary('archive')")
+  await click('多选')
+  await click('全选结果')
+  await click('取消归档')
+  await wait("!libraryPending&&!info.library.chats.some(c=>c.archivedAt)")
+  await js("manageLibrary('chat')")
+  await click('多选')
+  await js("by('list').querySelector('input[type=checkbox]').click()")
+  await click('导出')
+  await wait("document.querySelector('.backup-count')?.textContent.includes('1 个会话')")
+  console.log('PASS organize groups, tags, multi-select, batch archive, restore and export selection')
+  app.exit(0)
+ }catch(e){console.error(e);app.exit(1)}
+}
+require('../desktop/main.cjs')

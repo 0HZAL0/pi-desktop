@@ -46,7 +46,9 @@ async function unpack(bytes,kind,password=''){
   return result
 }
 function readable(data,format){
-  if(format==='json')return JSON.stringify(data,null,2)
+  const versions=require('./message-versions.cjs')
+  const chats=data.chats.map(versions.readingChat)
+  if(format==='json')return JSON.stringify({...data,chats},null,2)
   const html=format==='html',md=format==='md'
   const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   let render
@@ -63,21 +65,19 @@ function readable(data,format){
     render=s=>sanitize(parser.parse(s),{allowedAttributes:{span:['class'],a:['href']},allowedSchemes:['https','http'],allowProtocolRelative:false})
   }
   const chunks=html?['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\';img-src data:"><title>Pi Desktop</title><style>body{max-width:800px;margin:auto;padding:32px;font:16px/1.75 system-ui;background:#faf9f5;color:#302f2b;overflow-wrap:anywhere}h1{border-top:1px solid #ddd;padding-top:24px}h3,.hljs-keyword{color:#b44b29}pre{white-space:pre-wrap;background:#eeede9;padding:16px;border-radius:12px}td,th{border:1px solid #ccc;padding:6px}.hljs-string{color:#147148}.hljs-number,.hljs-title{color:#435ab0}img{max-width:100%}</style><body>']:[]
-  for(const chat of data.chats){
+  for(const chat of chats){
     const title=chat.title.replace(/[\r\n]+/g,' ')
     chunks.push(html?'<h1>'+esc(title)+'</h1>':(md?'# ':'')+title)
     const byId=new Map(chat.entries.map(e=>[e.id,e]))
-    const versions=require('./message-versions.cjs')
-    const path=chat.entries.some(versions.marker)?versions.pathOf(chat.entries):chat.entries
-    const edits=new Map(path.filter(versions.edited).map(e=>[e.targetId,e.replacement?.content]))
-    for(const entry of path){
+    for(const entry of chat.entries){
       const m=entry.message
       if(!m)continue
       const role=m.role==='assistant'?(assistantName({name:m.modelName,id:m.model})||'助手'):
         ({user:'用户',toolResult:'工具结果'})[m.role]||m.role
-      const label=String(role).replace(/[\r\n]+/g,' ')
+      const time=data.reading&&m.timestamp&&Number.isFinite(new Date(m.timestamp).getTime())?' · '+new Date(m.timestamp).toISOString():''
+      const label=String(role+time).replace(/[\r\n]+/g,' ')
       chunks.push(html?'<h3>'+esc(label)+'</h3>':md?'### '+esc(label).replace(/[\\*_`\[\]]/g,'\\$&'):label)
-      const content=edits.get(entry.id)??m.content
+      const content=m.content
       for(const p of Array.isArray(content)?content:[{text:content}]){
         if(p.type==='image'){
           const src=/^image\/(png|jpeg|webp|gif)$/.test(p.mimeType)?'data:'+p.mimeType+';base64,'+p.data:''
@@ -101,4 +101,4 @@ function readable(data,format){
   if(html)chunks.push('</body></html>')
   return chunks.join('\n\n')
 }
-module.exports={pack,unpack,readable,limit}
+module.exports={pack,unpack,readable,limit,reading:(...args)=>require('./reading-export.cjs').produce(...args)}

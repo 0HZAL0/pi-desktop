@@ -10,7 +10,8 @@ function decide(snapshot,{input,fixed,reclaimable=0,hasCut}){
   const {capacity,margin,safe}=bounds(snapshot)
   const native=policy==='native'
   const configured=native?limit-Math.min(16384,Math.floor(limit/4)):Math.ceil(limit*(threshold??80)/100)
-  const trigger=Math.min(configured,safe)
+  const projected=snapshot.strategy==='smart'?Math.max(0,Math.min(snapshot.nextToolTokens||0,Math.floor(capacity*.25))):0
+  const trigger=Math.min(configured,safe-projected)
   const status=known(fixed)&&fixed>capacity?'fixed':
     !known(input)||!known(fixed)||input<fixed?'unknown':input>capacity?'history':'send'
   const remaining=known(input)?capacity-input:null

@@ -14,7 +14,7 @@ const windowControls=(()=>{
     const active=()=>draft?options.model():model
     const owner=el('div','window-editor'),hint=el('small','window-hint')
     const states=new Map()
-    let tab=draft||quick?'model':'global',track,signature='',kind
+    let tab=draft||quick?'model':(['chat','review','code'][options.initialMode]||'global'),track,signature='',kind
     let draftKey
     const scope=()=>['global','model'].includes(tab)?tab:'mode'
     const modeIndex=()=>({chat:0,review:1,code:2})[tab]??chat?.mode??0
@@ -49,7 +49,7 @@ const windowControls=(()=>{
       if(tab===v||track?.classList.contains('dragging'))return scopeSelect.setValue(tab)
       tab=v;sync()
     }
-    const scopeSelect=segments({global:'全局',chat:'聊天',review:'查阅',code:'编程',model:'此模型'},'global',switchTab)
+    const scopeSelect=segments({global:'全局',chat:'聊天',review:'查阅',code:'编程',model:'此模型'},tab,switchTab)
     const policies=el('div','window-policies')
     const choice=segments({inherit:'继承',full:'跟随模型',custom:'自定义'},'inherit',select)
     const globalChoice=segments({full:'跟随模型',custom:'自定义'},'full',select)
@@ -247,9 +247,9 @@ const windowControls=(()=>{
     sync()
     return owner
   }
-  function drawer(list){
+  function drawer(list,initialMode){
     const {panel,value}=settingsDrawer(list,'window','sliders-horizontal','上下文窗口大小','模型设置优先于模式和全局设置')
-    editor(panel,'settings',{value})
+    editor(panel,'settings',{value,initialMode})
     panel.append(el('small','','窗口包含输入和输出。用量按本地估算，更改从下次发送起生效。'))
   }
   function advanced(parent,item,m,id,context){

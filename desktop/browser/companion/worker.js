@@ -2,6 +2,8 @@ let config,reply,version=0
 const grants=new Map()
 function read(cmd){
   if(location.href!==cmd.url||document.querySelector('input[type=password],input[autocomplete=one-time-code],[autocomplete^="cc-"],iframe'))throw Error()
+  if(cmd.op==='body')return {text:document.body.innerText.slice(0,12000)}
+  if(cmd.op==='selection')return {text:String(window.getSelection()||'').slice(0,12000)}
   if(cmd.op==='read'){
     const elements=[]
     globalThis.piRefs=new Map()
@@ -25,27 +27,45 @@ function read(cmd){
 async function poll(v){
   if(!config||version!==v)return
   try{
-    const tabs=(await chrome.tabs.query({})).filter(t=>!t.incognito&&/^https?:/.test(t.url)).map(({id,title,url})=>({id,title,url,granted:grants.get(id)===url}))
+    const tabs=(await Promise.all([...grants].map(async([id,grant])=>{
+      const t=await chrome.tabs.get(id).catch(()=>null)
+      if(grants.get(id)!==grant)return
+      if(!t||t.incognito||t.url!==grant.url){grants.delete(id);return}
+      return {id,title:t.title,url:t.url,granted:true,grantId:grant.grantId}
+    }))).filter(Boolean)
+    if(version!==v)return
     const r=await fetch('http://127.0.0.1:'+config.port+'/pi',{method:'POST',headers:{'X-Pi-Pair':config.token},body:JSON.stringify({tabs,reply})})
-    if(!r.ok||version!==v)return
+    if(version!==v)return
+    if(!r.ok)throw Error()
     const cmd=await r.json()
+    if(version!==v)return
     reply=null
     if(cmd.id){
       const id=Number(cmd.tab)
       try{
-        if(!grants.has(id)||grants.get(id)!==cmd.url||v!==version)throw Error()
+        if(!grants.has(id)||grants.get(id).url!==cmd.url||grants.get(id).grantId!==cmd.grantId||v!==version)throw Error()
         const [result]=await chrome.scripting.executeScript({target:{tabId:id},func:read,args:[cmd]})
+        if(version!==v)return
+        if(grants.get(id)?.grantId!==cmd.grantId)throw Error()
         reply={id:cmd.id,data:result.result,error:!result.result}
-      }catch{reply={id:cmd.id,error:true}}
+      }catch{if(version!==v)return;reply={id:cmd.id,error:true}}
     }
     setTimeout(()=>poll(v),800)
-  }catch{config=null;grants.clear()}
+  }catch{if(version===v){config=null;reply=null;grants.clear()}}
 }
 chrome.tabs.onUpdated.addListener((id,changes)=>{if(changes.url||changes.status==='loading')grants.delete(id)})
 chrome.tabs.onRemoved.addListener(id=>grants.delete(id))
 chrome.runtime.onMessage.addListener((m,_,send)=>{
-  if(m.op==='stop'){version++;config=null;grants.clear();reply=null;send('已断开')}
-  if(m.op==='allow'){if(!config)return send('请重新配对');grants.set(m.id,m.url);send('请在 Pi 中确认此标签')}
+  if(m.op==='stop'){
+    const old=config
+    version++;config=null;grants.clear();reply=null
+    if(!old)return send('已断开')
+    fetch('http://127.0.0.1:'+old.port+'/pi',{method:'POST',headers:{'X-Pi-Pair':old.token},
+      body:JSON.stringify({disconnect:true}),signal:AbortSignal.timeout(3000)})
+      .then(r=>send(r.ok?'已断开':'已停止分享，请在 Pi 中确认断开'),()=>send('已停止分享，请在 Pi 中确认断开'))
+    return true
+  }
+  if(m.op==='allow'){if(!config)return send('请重新配对');if(!Number.isInteger(m.id)||!/^https?:/.test(m.url))return send('请在普通网页中打开扩展');grants.set(m.id,{url:m.url,grantId:crypto.randomUUID()});send('请在 Pi 中确认此标签')}
   if(m.op==='pair'){
     const [port,token]=m.key.trim().split(/\s+/)
     if(!/^\d{1,5}$/.test(port)||!/^[a-f0-9-]{36}$/.test(token))return send('配对码不正确')

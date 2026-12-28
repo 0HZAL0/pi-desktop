@@ -23,7 +23,8 @@ async function build(version='1.0.0',name=id,invalid=false){
 }
 function setup(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'pi-market-test-'))
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:100}))
+  // Windows may still be releasing a crashed worker's directory handle.
+  t.after(()=>fs.promises.rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100}))
   const local=path.join(root,'feed')
   fs.mkdirSync(local)
   const events=[]
@@ -306,4 +307,64 @@ test('R01 迁移便携 Data 后相对路径仍可启动，应用超出兼容范�
   await assert.rejects(newer.open(id))
   await newer.act(id,'uninstall')
   assert.equal(row(newer).installed,false)
+})
+
+test('插件握手退出后的临时目录占用仅重试重命名一次，不重复启动插件',async t=>{
+  const {put,start}=setup(t)
+  put(await build())
+  const rename=fs.renameSync
+  let attempts=0,probes=0
+  t.mock.method(fs,'renameSync',(from,to)=>{
+    if(path.basename(from).startsWith('.staging-')&&++attempts===1)
+      throw Object.assign(Error('busy'),{code:'EBUSY'})
+    return rename(from,to)
+  })
+  const m=start({probe:async()=>{probes++}})
+  await install(m)
+  assert.equal(probes,1)
+  assert.equal(attempts,2)
+  await m.open(id)
+})
+
+test('locked plugin remains pinned and local catalogs cannot opt into unattended updates',async t=>{
+  const {start,put}=setup(t)
+  const store=start()
+  put(await build());await store.refresh();await store.act(id,'install')
+  await assert.rejects(store.act(id,'auto'),/签名来源/)
+  await store.act(id,'lock')
+  put(await build('1.0.1'));await store.refresh()
+  await assert.rejects(store.act(id,'install'),/锁定/)
+  assert.equal(start().snapshot().items[0].locked,true)
+  await store.act(id,'unlock');await store.act(id,'install')
+  assert.equal(store.snapshot().items[0].version,'1.0.1')
+})
+test('approved signed source updates without extra privileges and stops at a permission or source change',async t=>{
+  const {local,start,put}=setup(t)
+  const source={url:'https://plugins.example.org/feed/',keys:[publicKey]}
+  const request=async url=>new Response(fs.readFileSync(path.join(local,path.basename(url))))
+  const store=start({source,request})
+  put(await build());await store.refresh();await store.act(id,'install')
+  await store.act(id,'auto',async()=>false)
+  assert.equal(store.snapshot().items[0].auto,false)
+  await store.act(id,'auto')
+  const next=await build('1.0.1')
+  next.item.permissions=['观察']
+  put(next)
+  await store.refresh()
+  assert.equal(store.snapshot().items[0].version,'1.0.0')
+  await store.act(id,'enable')
+  const [a,b]=await Promise.all([store.refresh(),store.refresh()])
+  assert.deepEqual(a,b)
+  assert.equal(a.checking,false)
+  assert.equal(store.snapshot().items[0].version,'1.0.1')
+  assert.equal(store.snapshot().items[0].previous,'1.0.0')
+  assert.equal(store.snapshot().items[0].auto,true)
+  assert.equal(start({source:{...source,url:'https://other.example.org/'},request}).snapshot().items[0].auto,false)
+  put(await build('1.0.2'));await store.refresh()
+  assert.equal(store.snapshot().items[0].version,'1.0.1')
+  assert.equal(store.snapshot().items[0].needsReview,true)
+  await store.act(id,'install')
+  assert.equal(store.snapshot().items[0].auto,false)
+  await store.act(id,'rollback')
+  assert.equal(store.snapshot().items[0].version,'1.0.1')
 })

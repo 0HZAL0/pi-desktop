@@ -66,7 +66,7 @@ test('daily opt in, no duplicate on same day, budget stops after known or unknow
     const t=new Date(2026,2,2,8,45)
     await wf.tick(t)
     assert.equal(library.executions,undefined)
-    await wf.action({op:'enable',key})
+    await wf.action({op:'enable',key,enabled:true})
     await wf.tick(t);await wf.tick(t)
     assert.equal(library.executions.length,1)
     assert.equal(library.executions[0].steps.length,1)
@@ -77,10 +77,17 @@ test('directory sync excludes credentials, tasks and permissions, validates befo
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'pi-prefs-'))
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true}))
   const source={attachmentMB:85,concurrency:4,permissions:'secret',apiKey:'secret',workflows:['secret']}
+  const model={provider:'secret',id:'private'}
+  source.modeSettings={0:{send:'ctrl',fallback:true,fallbacks:[model],defaultModel:model,predict:true,prediction:model}}
   const {file}=exchange(folder,{op:'push',ui:{theme:'dark',apiKey:'secret'}},source,()=>{})
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/secret/)
-  const target={permissions:'old'}
+  const target={permissions:'old',modeSettings:{0:{fallback:false,predict:false}}}
+  const shared=JSON.parse(fs.readFileSync(file,'utf8'))
+  assert.deepEqual(shared.settings.modeSettings[0],{send:'ctrl'})
+  shared.settings.modeSettings[0]=source.modeSettings[0]
+  fs.writeFileSync(file,JSON.stringify(shared))
   assert.equal(exchange(folder,{op:'pull'},target,()=>{}).ui.theme,'dark')
+  assert.deepEqual(target.modeSettings[0],{send:'ctrl',fallback:false,predict:false})
   assert.equal(target.permissions,'old');assert.equal(target.attachmentMB,85)
   fs.writeFileSync(file,'{}')
   assert.throws(()=>exchange(folder,{op:'pull'},target,()=>{}))
@@ -191,4 +198,53 @@ test('two isolated profiles recover a failed pull without sharing private values
   assert.equal(read(()=>{}).ui.theme,'dark')
   assert.equal(b.attachmentMB,22)
   assert.equal(b.apiKey,'private-b')
+})
+
+test('模式记忆仅在同模式可见，撤销需匹配来源会话与保存正文',async()=>{
+  let c={id:'a',mode:1,folder:'project'}
+  const api=studio({library:{},save(){},owner:()=>c,test:true,root:'default'})
+  const run=(op,args={})=>api.memory({id:c.id,op,...args})
+  const key=await run('add',{scope:'mode:1',source:'u1',title:'偏好',body:'保留单位'})
+  assert.equal((await run('receipts'))[0].source,'u1')
+  c={...c,mode:2}
+  assert.equal((await run('get')).items.length,0)
+  await assert.rejects(run('add',{scope:'mode:1',title:'越界',body:'不能保存'}))
+  c={...c,mode:1,id:'b'}
+  assert.equal((await run('get')).items.length,1)
+  assert.deepEqual(await run('receipts'),[])
+  await assert.rejects(run('undo',{key,body:'保留单位'}))
+  c.id='a'
+  await assert.rejects(run('undo',{key,body:'过时内容'}))
+  await run('undo',{key,body:'保留单位'})
+  assert.deepEqual(await run('receipts'),[])
+})
+
+test('记忆匹配排除其他模式、禁用项、旧版手动项和文档',()=>{
+  const {recall}=require('./memory.cjs')
+  const t={scope:'mode:1',body:'翻译时保留专业术语',title:'翻译',on:true,recall:'smart'}
+  const notes=[t,{...t,recall:'always',scope:'global',body:'回复简短'},
+    {...t,scope:'mode:2',body:'翻译代码'},{...t,doc:true,body:'翻译文档'},
+    {...t,on:false,body:'翻译其他'},{...t,recall:undefined,body:'翻译旧版'}]
+  const read=q=>recall({notes},{mode:1,folder:'a'},'root',q)
+  assert.match(read('翻译'),/翻译时保留专业术语/)
+  assert.doesNotMatch(read('翻译'),/翻译代码|翻译文档|翻译其他|翻译旧版/)
+  assert.doesNotMatch(read('天气'),/翻译/)
+  assert.match(read('天气'),/回复简短/)
+})
+
+test('记忆修改、移入回收站、恢复和永久删除保留边界',async()=>{
+  const library={},c={id:'foo',mode:2,folder:'example'}
+  const api=studio({library,save(){},owner:()=>c,test:true,root:'default'})
+  const run=(op,args={})=>api.memory({id:c.id,op,...args})
+  const key=await run('add',{scope:'mode:2',title:'格式',body:'回答分条'})
+  await run('edit',{key,title:'格式',body:'回答简明'})
+  assert.equal((await run('history',{key}))[0].body,'回答分条')
+  await run('remove',{key})
+  assert.equal((await run('get')).trash.length,1)
+  assert.equal(require('./memory.cjs').recall(library,c,'default','回答'),'')
+  await run('restore',{key})
+  assert.equal((await run('history',{key}))[0].body,'回答分条')
+  await run('remove',{key})
+  await run('purge',{key})
+  assert.deepEqual(library.notes,[])
 })

@@ -1,17 +1,29 @@
 // node scripts/gate-profiles.cjs launches independent Electron processes. All
 // userData, test models and folder selections live in one fresh working tree.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
-const source=process.env.PI_GATE_SOURCE==='1'
+// PI_GATE_RELEASE_ROOT contains v210/resources/app from the verified 2.1.0
+// installer and the new x64/win-unpacked/resources/app from this build.
+const releaseRoot=process.env.PI_GATE_RELEASE_ROOT
+const releasePair=!!releaseRoot
+const source=releasePair||process.env.PI_GATE_SOURCE==='1'
+const previousVersion=releasePair?'2.1.0':'1.6.0'
 const base=path.resolve(__dirname,source?'../dist/audit-qa/profiles':'../dist/release-gate')
 if(!process.versions.electron){
   fs.mkdirSync(base,{recursive:true})
   const work=fs.mkdtempSync(path.join(base,'profiles-'))
   fs.mkdirSync(path.join(work,'share'))
   for(const phase of ['legacy','upgrade','peer','restart','verify']){
+    if(source&&phase==='upgrade'){
+      const file=path.join(work,'A','library.json')
+      const legacy=JSON.parse(fs.readFileSync(file,'utf8'))
+      legacy.predictionModel={provider:'fixture',id:'alternate',pin:'a'.repeat(64)}
+      legacy.generation={...legacy.generation,'["fixture","fixture"]':{fallback:{provider:'fixture',id:'coding'}}}
+      fs.writeFileSync(file,JSON.stringify(legacy))
+    }
     const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--smoke','--disable-background-timer-throttling','--disable-renderer-backgrounding',work,phase],{windowsHide:true,stdio:'inherit',timeout:60000})
     if(result.status!==0)throw Error(phase+' failed '+(result.error||result.status))
   }
-  console.log('PASS five independent launches, v1.6 to v2.0, local two-profile round trip')
+  console.log('PASS five independent launches, v'+previousVersion+' to v'+(source?require('../package.json').version:'2.0.0')+', local two-profile round trip')
   return
 }
 const {app,safeStorage}=require('electron')
@@ -19,9 +31,12 @@ const [work,phase]=process.argv.slice(-2)
 assert.ok(process.argv.includes('--smoke')&&path.dirname(work)===base&&/^profiles-\w+$/.test(path.basename(work)))
 const legacy=phase==='legacy',peer=['peer','verify'].includes(phase)
 const target=path.join(work,peer?'B':'A'),share=path.join(work,'share')
-const desktop=source&&!legacy?path.resolve(__dirname,'../desktop'):path.resolve('dist',legacy?'v1.6.0':'preflight-build/x64','win-unpacked/resources/app/desktop')
+const desktop=releasePair
+  ?path.resolve(releaseRoot,legacy?'v210':'x64/win-unpacked','resources/app/desktop')
+  :source&&!legacy?path.resolve(__dirname,'../desktop')
+  :path.resolve('dist',legacy?'v1.6.0':'preflight-build/x64','win-unpacked/resources/app/desktop')
 const release=JSON.parse(fs.readFileSync(path.join(desktop,'../package.json'))).version
-assert.equal(release,legacy?'1.6.0':'2.0.0')
+assert.equal(release,legacy?previousVersion:source?require('../package.json').version:'2.0.0')
 fs.mkdirSync(target,{recursive:true})
 const set=app.setPath.bind(app)
 app.setPath=(key,v)=>set(key,key==='userData'?target:v)
@@ -61,6 +76,7 @@ smoke.check=async win=>{
         await wait('ready&&!busy&&!opening&&!providersChanged')
       }
       assert.equal((await info()).attachmentLimit.mb,27)
+      if(source)await js("localStorage.setItem('pi.desktop.features.v1',JSON.stringify({codeWrap:true,enter:false,syntax:false}));void 0")
       await sleep(450)
       fs.writeFileSync(path.join(base,'legacy.png'),(await win.webContents.capturePage()).toPNG())
       console.log('PASS legacy UI created session, account, attachment setting, three encrypted provider entries')
@@ -68,6 +84,49 @@ smoke.check=async win=>{
       const id=fs.readFileSync(idFile,'utf8')
       assert.equal((await info()).user,'sample-A')
       assert.equal((await info()).attachmentLimit.mb,27)
+      if(source){
+        const profiles=await js("call('preferences').then(p=>p.data)")
+        for(const i of [0,1,2]){
+          assert.equal(profiles[i].codeWrap,'on')
+          assert.equal(profiles[i].syntax,false)
+          assert.equal(profiles[i].send,i===0&&phase==='restart'?'enter':'ctrl')
+        }
+        assert.equal(profiles[0].fallback,false)
+        assert.deepEqual(profiles[0].fallbacks,[{provider:'fixture',id:'coding'}])
+        const issues=await js("call('preferences').then(p=>p.predictionIssues)")
+        assert.equal(issues[1],'changed')
+        if(phase==='upgrade'){
+          assert.equal(issues[0],'changed')
+          await js("settings();by('pref-tabs').selectOption('code');[...by('feature-footer').querySelectorAll('button')].find(b=>b.textContent.includes('恢复默认')).click()")
+          await wait("!!document.querySelector('.pref-transfer[open] input[data-key=prediction]')")
+          await js("(()=>{const d=document.querySelector('.pref-transfer[open]');for(const b of d.querySelectorAll('input[data-key]'))b.checked=b.dataset.key==='prediction';d.querySelector('.primary').click()})()")
+          await wait("!document.querySelector('.pref-transfer[open]')")
+          assert.equal(await js("call('preferences').then(s=>s.data[2].prediction)"),null)
+          assert.equal(await js("by('feature-footer').textContent.includes('撤销')"),false)
+          await js("modal.close();preferencesUI.save(0,{predict:true})")
+          await js("settings();by('pref-tabs').selectOption('chat');by('prefrail').querySelectorAll('button')[1].click()")
+          await wait("by('list').textContent.includes('预测已暂停')")
+          await js("[...by('list').querySelectorAll('button')].find(b=>b.textContent.includes('确认使用新配置')).click()")
+          await wait("!by('list').textContent.includes('预测已暂停')")
+          await js("modal.close();preferencesUI.save(0,{predict:false})")
+          assert.equal(await js("preferencesUI.save(0,{send:'enter'})"),true)
+          await js("localStorage.setItem('pi.desktop.features.v1',JSON.stringify({codeWrap:false,enter:false,syntax:true}));void 0")
+        }
+        const stored=JSON.parse(fs.readFileSync(path.join(target,'library.json'),'utf8')).modeSettings[0].prediction
+        const record=path.join(work,'approved-endpoint.json')
+        const endpoint=JSON.parse(fs.readFileSync(path.join(target,'models.json'),'utf8')).providers.fixture.baseUrl
+        if(phase==='upgrade'){
+          assert.equal(await js("call('preferences').then(p=>p.predictionIssues[0]??null)"),null)
+          assert.notEqual(stored.pin,'a'.repeat(64))
+          fs.writeFileSync(record,JSON.stringify({endpoint,pin:stored.pin}))
+        }else{
+          // Each isolated launch allocates a loopback port. A different port must pause predictions again.
+          const approved=JSON.parse(fs.readFileSync(record,'utf8'))
+          assert.equal(stored.pin,approved.pin)
+          assert.equal(issues[0],endpoint===approved.endpoint?undefined:'changed')
+        }
+        console.log('PASS legacy mode preferences',phase)
+      }
       const providers=require(from('providers')).createProviders(target,safeStorage,()=>{throw Error('external call')})
       const rows=providers.list()
       assert.deepEqual(rows.map(t=>t.protocol),['gpt','claude','gemini'])

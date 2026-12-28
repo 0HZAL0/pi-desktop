@@ -10,3 +10,10 @@ node_modules/
 dist/
 out/
 /desktop/cu/bin/
+
+# Local review captures and generated reports only
+/output/implementation/**/*.png
+/output/implementation/**/*.csv
+/output/implementation/**/*.sqlite
+/output/playwright/**/*.png
+/docs/settings-review/**/*.zip

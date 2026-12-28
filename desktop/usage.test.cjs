@@ -218,3 +218,40 @@ test('metering distinguishes a reported zero, missing fields and Pi initial zero
   assert.equal(render({input:0,output:null}),'≥ 0（缺 1 条）')
   assert.equal(render({input:30,output:12,cacheRead:0,cacheWrite:0}),'42')
 })
+
+test('六种提供商计费及模型覆盖保留历史，包月与仅用量不记为零',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-billing-'))
+  const model={id:'deepseek-ai/DeepSeek-V4.1-Flash'},service={id:'test',models:[model]}
+  const db=openUsage(dir,{chats:[],trash:[],projectsByMode:{}},dir,{list:()=>[service]})
+  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true})})
+  let timestamp=Date.parse('2026-12-21T01:10:00Z')
+  function record(billing){
+    service.billing=billing
+    db.record({id:'qa',folder:dir,mode:1},{timestamp:timestamp++,model:model.id,provider:'desktop-test',
+      usage:{input:1000,output:100,cacheRead:300,cacheWrite:0}})
+  }
+  record()
+  record({mode:'multiply',multiplier:2})
+  record({mode:'custom',price:{currency:'USD',input:1,output:3,cacheRead:0.1}})
+  record({mode:'monthly',amount:90,currency:'CNY'})
+  record({mode:'usage'})
+  record({mode:'free'})
+  model.price={input:2,output:4,cacheRead:0}
+  record({mode:'free'})
+  delete model.price
+  model.id='unknown-model-qa'
+  record({mode:'multiply',multiplier:5})
+  service.ratesFrom=timestamp+10000
+  record({mode:'free'})
+  const rows=db.read()
+  assert.equal(rows.at(-1).costReason,'historical')
+  assert.equal(rows.at(-1).cost,null)
+  const totals=require('./totals.js')
+  assert.deepEqual(totals.aggregate(rows.slice(2,5),'cost'),{value:0.00133,missing:0})
+  assert.equal(totals.format(totals.aggregate([rows[3]],'cost')),'包月订阅')
+  assert.match(csv(rows),/90 CNY/)
+  assert.match(csv(rows),/仅统计用量/)
+  assert.deepEqual(rows.slice(0,-1).map(r=>r.cost),[0.0004218,0.0008436,0.00133,null,null,0,0.0024,null])
+  assert.equal(rows[3].subscription.amount,90)
+  assert.deepEqual([rows[3].costReason,rows[4].costReason,rows[7].costReason],['monthly','usage','unpriced'])
+})

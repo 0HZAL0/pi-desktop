@@ -79,7 +79,6 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id,d,pro
   area('并行对比',row(a,b),input,row(backup,run),hint('仅对比时生效。请求失败且没有输出时，备用模型最多重试一次，可能额外计费。'),results,extrasRow,recent)
   await history()
   const target=select('选择要管理的模型',choices,current)
-  const fallback=select('普通聊天备用模型',[['','普通聊天 · 关闭故障转移'],...choices])
   const fields=[['temperature','温度 · 0–2'],['topP','Top P · 0–1'],['output','最大输出 · Token']].map(([key,label])=>[key,field(label,'','number')])
   const numberRow=([,input])=>{
     const label=hint(input.ariaLabel)
@@ -94,7 +93,7 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id,d,pro
   const status=hint('留空沿用模型默认值。部分模型不支持自定义参数。')
   async function load(values){
     const key=target.value
-    const prefs=await call('generation',{...models[key],values:values&&Object.keys(values).length?{...values,fallback:models[fallback.value]}:values})
+    const prefs=await call('generation',{...models[key],values})
     if(key!==target.value)return
     const cap=prefs.cap
     for(const [k,n] of advanced){
@@ -106,16 +105,15 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id,d,pro
     usage.hidden=!cap.usage;usage.ariaChecked=String(!!prefs.usage)
     headers.value=params.value='';clear.hidden=!prefs.hasCustom;clear.ariaChecked='false'
     secret.textContent=(prefs.hasCustom?'已加密保存，留空保留。':'自定义字段加密保存。')+'请确认模型支持所填参数。'
-    const idx=models.findIndex(m=>m.id===prefs.fallback?.id&&m.provider===prefs.fallback?.provider)
-    fallback.value=idx<0?'':String(idx)
+
     if(key===target.value)for(const [name,f] of fields)f.value=prefs[name]??''
-    const snapshot=()=>JSON.stringify([...fields,...advanced].map(([,el])=>el.value).concat([stop.value,headers.value,params.value,usage.ariaChecked,clear.ariaChecked,fallback.value]))
+    const snapshot=()=>JSON.stringify([...fields,...advanced].map(([,el])=>el.value).concat([stop.value,headers.value,params.value,usage.ariaChecked,clear.ariaChecked]))
     const initial=snapshot()
     protect(()=>snapshot()!==initial)
     if(values)status.textContent='已保存，下次发送生效'
   }
   target.onchange=()=>load().catch(report)
-  area('生成参数',target,fallback,hint('仅普通聊天。选择备用模型即允许在无输出、无工具调用的失败后向其发送会话上下文，最多重试一次。'),...fields.map(numberRow),extras,status,
+  area('生成参数',target,...fields.map(numberRow),extras,status,
     row(btn('rotate-ccw','恢复默认',()=>load({})),btn('check','保存参数',()=>load({save:true,usage:usage.ariaChecked==='true',stop:stop.value,headers:headers.value,params:params.value,clearCustom:clear.ariaChecked==='true',...Object.fromEntries([...fields,...advanced].filter(([,f])=>!f.parentElement.hidden&&f.value!=='').map(([key,f])=>[key,f.valueAsNumber]))}))))
   await load()
 })

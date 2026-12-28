@@ -67,9 +67,14 @@ export async function openWordPad(signal,io,pointer){
       abort.throwIfAborted()
       if(io)await io.send(identity,{action:'type_text',text},abort)
       else await driver.typeText(c.TypeTextInput.new({session,target:c.ActionTarget.Window.new(identity),text}),{signal:abort})
-      for(let i=0;i<8;i++){
+      // UIA may lag a completed background input. Retry only observation,
+      // and stop immediately for any change other than the expected prefix.
+      const expected=text.trimEnd()
+      for(let i=0;i<20;i++){
         await delay(150,null,{signal:abort})
-        if(await read()===text.trimEnd())return
+        const actual=await read()
+        if(actual===expected)return
+        if(!expected.startsWith(actual))break
       }
       throw Error('正文回读不一致')
     }}

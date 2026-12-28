@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path')
 if(isMainThread){
   let worker,serial=0,idle
   const pending=new Map()
-  module.exports=function search(data,chats,query){
+  module.exports=function search(data,chats,query,options){
     if(typeof query!=='string'||!query.trim())return []
     clearTimeout(idle)
     if(!worker){
@@ -25,10 +25,10 @@ if(isMainThread){
       thread.on('error',stopped)
       thread.on('exit',stopped)
     }
-    const sessions=chats.filter(c=>!c.archivedAt).map(({id,folder})=>({id,folder}))
+    const sessions=chats.filter(c=>options?.archive||!c.archivedAt).map(({id,folder})=>({id,folder}))
     return new Promise((resolve,reject)=>{
       const id=++serial
-      worker.postMessage({id,sessions,query})
+      worker.postMessage({id,sessions,query,options})
       pending.set(id,{resolve,reject})
     })
   }
@@ -74,7 +74,7 @@ if(isMainThread){
       const body=layout?.plain!=null?join(layout.plain,split(text,layout).items):
         m.role==='assistant'?plainText(marked.lexer(text),' '):text
       const value=body.replace(/\s+/g,' ').trim()
-      texts.push({text:value,key:messageKey({...m,entryId:e.id})})
+      texts.push({text:value,role:m.role,at:new Date(m.timestamp??e.timestamp).getTime(),key:messageKey({...m,entryId:e.id})})
       chars+=value.length
     }
     cachedChars+=chars-(previous?.chars||0)
@@ -86,19 +86,36 @@ if(isMainThread){
     }
     return texts
   }
-  parentPort.on('message',({id,sessions,query})=>{
+  parentPort.on('message',({id,sessions,query,options})=>{
     const pattern=new RegExp(RegExp.escape(query),'iu')
     const hits=[]
     for(const session of sessions){
       try{
-        for(const {text,key} of messages(session)){
+        const rows=messages(session)
+        if(options?.context){
+          const index=options.key?rows.findIndex(t=>t.key===options.key):0
+          if(index>=0)for(let i=Math.min(rows.length-1,index+1);i>=Math.max(index-1,0);i--){
+            const t=rows[i],matched=i===index
+            const pos=matched?Math.max(0,t.text.search(pattern)):0
+            const start=Math.max(0,pos-1600),end=Math.min(t.text.length,start+5000)
+            hits.push({...t,matched,text:(start?'…':'')+t.text.slice(start,end)+(end<t.text.length?'…':'')})
+          }
+          continue
+        }
+        const found=[]
+        let first
+        for(const {text,key,role,at} of rows){
+          if(options?.role&&options.role!==role)continue
+          if(options?.start!=null&&!(at>=options.start)||options?.end!=null&&!(at<options.end))continue
+          first??=key
           const match=pattern.exec(text)
           if(!match)continue
           const start=Math.max(0,match.index-28),end=match.index+match[0].length+54
           const snippet=(start?'…':'')+text.slice(start,end)+(end<text.length?'…':'')
-          hits.push([session.id,{snippet,key}])
-          break
+          if(options?.all)found.push({snippet,key,role,at})
+          else{hits.push([session.id,{snippet,key}]);break}
         }
+        if(options?.all&&first)hits.push([session.id,found,first])
       }catch{ /* A missing or damaged transcript must not block the other sessions. */ }
     }
     parentPort.postMessage({id,hits})

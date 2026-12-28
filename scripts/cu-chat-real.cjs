@@ -7,16 +7,19 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {CUSTOM_LLM_ENDPOINT:url,CUSTOM_LLM_API_KEY:key}=process.env
 if(!url||!key||!['--smoke','--live','--scratch'].every(f=>process.argv.includes(f)))throw Error('Requires --smoke --live --scratch and configured provider')
 delete process.env.CUSTOM_LLM_API_KEY
-const models=['gpt-6.2-sol','deepseek-v4.1-flash-1214','gemini-4-helium']
+const defaults=['gpt-6.2-sol','deepseek-v4.1-flash-1214','gemini-4-helium']
 const only=process.argv.find(arg=>arg.startsWith('--model='))?.slice(8)
+const models=only==='deepseek-v4.1-flash'?[only]:defaults
 const mode=process.argv.includes('--coding')?2:0
 let project
+const solitaire=process.argv.includes('--solitaire-menu')
+if(solitaire&&only!=='deepseek-v4.1-flash')throw Error('Explicit text model required')
 const third=process.argv.includes('--third-party')
-const visual=third||process.argv.includes('--visual')
+const visual=third&&!process.argv.includes('--text-only')||process.argv.includes('--visual')
 const cross=process.argv.includes('--cross')
-const office=visual||cross||process.argv.includes('--editors')
+const office=third||solitaire||visual||cross||process.argv.includes('--editors')
 if(office&&!process.argv.includes('--full'))throw Error('Editor benchmark requires --full')
-let editors,visualFailed=false
+let editors,failed=false
 if(only&&!models.includes(only))throw Error('Unknown test model')
 const smoke=require('../desktop/smoke.cjs'),setup=smoke.setup
 const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519')
@@ -50,8 +53,8 @@ smoke.onRequest=async(body,res)=>{
   const current=row
   try{
     if(body.tools)body.tools=body.tools.filter(t=>t.function.name==='computer_use')
-    if(!current||current.model!==body.model||++current.requests>(cross||third?16:9)||body.tools?.some(t=>t.function.name!=='computer_use'))throw Error('unexpected request')
-    if(cross)console.log('REQUEST',current.model,current.requests)
+    if(!current||current.model!==body.model||++current.requests>(solitaire?18:cross||third?16:9)||body.tools?.some(t=>t.function.name!=='computer_use'))throw Error('unexpected request')
+    if(cross||third&&!visual)console.log('REQUEST',current.model,current.requests)
     current.exposed=body.tools?.some(t=>t.function.name==='computer_use')||false
     if(!current.exposed)throw Error('tool missing')
     if(visual){
@@ -81,7 +84,7 @@ smoke.onRequest=async(body,res)=>{
       current.samePayload=current.beforeRetry===crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')
     const controller=new AbortController()
     res.on('close',()=>{if(!res.writableEnded)controller.abort()})
-    const response=await fetch(url+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+    const response=await fetch(url+'/chat/completions',{method:'POST',headers:require('../desktop/provider-headers.cjs').applySessionHeaders({'Content-Type':'application/json',Authorization:'Bearer '+key},{baseUrl:url},current.session),
       body:JSON.stringify(body),redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(150000)])})
     current.status.push(response.status)
     current.ids.push(response.headers.get('x-oneapi-request-id')||response.headers.get('x-request-id')||null)
@@ -165,7 +168,8 @@ smoke.check=async win=>{
         for(let n=0;n<30&&(await a.computerSettings()).level!=='full';n++)await wait(100)
         if((await a.computerSettings()).level!=='full')throw Error('Full access was not applied')
       }
-      if(third)editors=await require('./cu-third-real.cjs').thirdParty()
+      if(solitaire)editors=await require('./cu-solitaire-menu.cjs').menu()
+      else if(third)editors=await require('./cu-third-real.cjs').thirdParty()
       else if(cross)editors=await require('./cu-cross-real.cjs').crossTest()
       else if(visual)editors=await require('./cu-visual-real.cjs').visualTest()
       else if(office)editors=await require('./cu-office-real.cjs').editors()
@@ -175,7 +179,7 @@ smoke.check=async win=>{
         await editors?.setTurn(i+1)
         const start=Date.now()
         frames=new Set()
-        row={mode,model,turn:i+1,prompt,started:new Date().toISOString(),level:(await a.computerSettings()).level,requests:0,status:[],ids:[],approvals:[],picks:0}
+        row={mode,model,session:await js('chat.id'),turn:i+1,prompt,started:new Date().toISOString(),level:(await a.computerSettings()).level,requests:0,status:[],ids:[],approvals:[],picks:0}
         console.log('RUN',model,row.turn)
         await js('input.value='+JSON.stringify(prompt)+';void submit()')
         const seen=new Set()
@@ -207,7 +211,8 @@ smoke.check=async win=>{
         row.verified=i===0?row.calls[0]==='select'&&row.picks===1&&!row.errors.length&&!row.failure:
           row.events.length===1&&row.events[0]==='Applied 蓝天 426'&&row.reply.includes('Applied 蓝天 426')
         editors?.check(row)
-        if((visual||cross)&&!row.verified)visualFailed=true
+        if(!editors&&i===1&&process.argv.includes('--interrupt'))row.verified=!!(row.verified&&row.injected&&row.samePayload)
+        if(!row.verified)failed=true
         row.seconds=(Date.now()-start)/1000
         const output=JSON.stringify(row).replaceAll(key,'[redacted]').replaceAll(process.env.USERPROFILE?.replaceAll('\\','/')||'___','%USERPROFILE%')
         console.log(output)
@@ -218,7 +223,7 @@ smoke.check=async win=>{
       else child.kill()
       await wait(400)
     }
-    finish(visualFailed?1:0)
+    finish(failed?1:0)
   }catch(e){console.error(e.message.replaceAll(key,'[redacted]'));finish(1)}
 }
 function finish(code){

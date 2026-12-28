@@ -43,4 +43,12 @@ async function connect(root,event,signal,minutes){
     }}
   }catch(e){close();throw e}
 }
-module.exports={connect,available,needsHelper,tokenAccessDenied}
+// Packaged apps commonly run at Low behind a Medium ApplicationFrameHost.
+// Both PIDs and creation times are independently checked in the worker.
+function checkHosted({integrity,childIntegrity},previous){
+  if(!Number.isInteger(integrity)||integrity<0x1000||integrity>=0x3000||
+     !(childIntegrity===integrity||integrity===0x2000&&childIntegrity===0x1000)||
+     previous!==undefined&&previous!==childIntegrity)
+    throw Error('托管应用权限无法核实或已经变化')
+}
+module.exports={connect,available,needsHelper,tokenAccessDenied,checkHosted}

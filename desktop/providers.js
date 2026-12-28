@@ -70,6 +70,7 @@ function sortable(items,make,reorder){
   return list
 }
 function providerPanel(title,back){
+  window.preferencesUI?.close()
   modal.classList.remove('chat-search','library','managing')
   by('back').hidden=false
   by('back').onclick=back
@@ -148,19 +149,17 @@ async function connectProvider(add=false){
   await manageProviders()
   if(add&&modal.open)by('provider-new')?.click()
 }
-function auxiliaryModelSettings(initial,prediction=false){
+function titleModelSettings(initial){
   let preference=initial
-  const prefix=prediction?'prediction-model':'title-model'
-  const name=prediction?'输入预测模型':'会话标题'
-  const fallback=prediction?'跟随当前对话模型':'使用首条消息'
-  const entry=button(prediction?'sparkles':'heading',name,open)
+  const prefix='title-model',name='会话标题',fallback='使用首条消息'
+  const entry=button('heading',name,open)
   const detail=el('em','')
   entry.lastChild.append(detail)
   entry.id=prefix+'-settings'
   function summary(){
     const item=models.find(m=>m.provider===preference?.provider&&m.id===preference.id)
     return !preference?fallback:item&&preference.available?
-      (item.name||item.id)+' · '+item.group:preference.id+(prediction?' 不可用，已暂停预测':' 不可用，暂用首条消息')
+      (item.name||item.id)+' · '+item.group:preference.id+' 不可用，暂用首条消息'
   }
   entry.sync=next=>{preference=next;detail.textContent=summary()}
   entry.sync(initial)
@@ -168,8 +167,7 @@ function auxiliaryModelSettings(initial,prediction=false){
     const resize=motion.measure(modal)
     const panel=providerPanel(name,manageProviders)
     panel.id=entry.id
-    const hint=el('small','title-model-hint',prediction?
-      '在「功能与偏好」开启智能输入预测后，每轮回复可能额外计费。所选提供商会收到近期对话文字和压缩摘要。请留意跨提供商传输。':
+    const hint=el('small','title-model-hint',
       '选择模型后，聊天、查阅和编程的新会话会在首轮成功后额外请求一次，可能产生费用。仅发送首条提问的前 2,000 个字符，不附带附件、回答或工具记录。')
     const search=el('input','')
     search.type='search'
@@ -179,7 +177,7 @@ function auxiliaryModelSettings(initial,prediction=false){
     status.setAttribute('role','status')
     const local=button('text',fallback,()=>choose(null,local))
     local.id=prefix+'-off'
-    local.lastChild.append(el('em','',prediction?'使用本轮对话模型生成建议':'不额外调用模型'))
+    local.lastChild.append(el('em','','不额外调用模型'))
     function mark(b,selected){
       b.ariaPressed=String(selected)
       b.querySelector('svg:last-child')?.remove()
@@ -189,7 +187,7 @@ function auxiliaryModelSettings(initial,prediction=false){
       if(b.ariaPressed==='true'||panel.inert)return
       panel.inert=true
       try{
-        const next=await call(prediction?'setPredictionModel':'setTitleModel',item&&{id:item.id,provider:item.provider})
+        const next=await call('setTitleModel',item&&{id:item.id,provider:item.provider})
         if(panel.isConnected)panel.sync(next)
       }catch(e){status.textContent=providerError(e)}
       finally{panel.inert=false;if(panel.isConnected)b.focus({preventScroll:true})}
@@ -232,7 +230,7 @@ async function manageProviders(){
   try{data=await call('providers')}catch(e){fail(e);return}
   if(!modal.open||previous!==by('list').firstChild)return
   const resized=motion.measure(modal)
-  const returning=!!by('provider-name')||!!by('title-model-search')||!!by('prediction-model-search')
+  const returning=!!by('provider-name')||!!by('title-model-search')
   const refreshing=!!by('provider-new')
   const panel=providerPanel('模型服务',settings)
   const status=el('small','provider-status')
@@ -262,8 +260,8 @@ async function manageProviders(){
       return [open,toggle]
     },next=>save({order:next.map(p=>p.id)})),add,
     info.portable?el('small','','便携版仅使用自定义提供商，不读取本机 Pi 登录。'):providerSwitch('显示 Pi 登录的模型',showPi,on=>save({showPi:on})),button('database','模型数据库',catalogPanel),
-    auxiliaryModelSettings(data.titleModel),auxiliaryModelSettings(data.predictionModel,true),
-    button('sliders-horizontal','生成参数、备用模型与对比',()=>{modal.close();studio.open('models')}),
+    titleModelSettings(data.titleModel),
+    button('sliders-horizontal','生成参数与并行对比',()=>{modal.close();studio.open('models')}),
     button('refresh-cw','刷新模型配置',()=>{modal.close();openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true)}),status)
   }catch(e){status.textContent=providerError(e)}
   if(returnToComposer())return
@@ -366,7 +364,7 @@ function chooseRemote(ids,existing,protocol,add,provider=''){
   d.showModal()
   query.focus()
 }
-function modelEditor(item,index,done){
+function modelEditor(item,index,done,billingRule=()=>item.billing,rules=item.capabilities||{}){
   const d=providerDialog(index<0?'添加模型':'编辑模型')
   const m={name:'',id:'',images:true,contextWindow:128000,maxTokens:8192,level:'off',api:'',...item.models[index]}
   const fields=el('div','provider-fields')
@@ -398,11 +396,13 @@ function modelEditor(item,index,done){
   const id=fields.querySelector('#provider-id'),name=fields.querySelector('#model-name')
   const context=fields.querySelector('#context-window'),max=fields.querySelector('#max-tokens')
   id.value=m.id
-  const priceEditor=insights.priceEditor(advanced.firstElementChild,id,m)
+  const priceEditor=insights.priceEditor(advanced.firstElementChild,id,m,billingRule())
   name.value=m.name===m.id?'':m.name
   context.value=m.contextWindow
   max.value=m.maxTokens
-  const syncWindow=windowControls.advanced(advanced.firstElementChild,item,m,id,context)
+  const manual=new Set(m.manual??(index<0?[]:['name','contextWindow','maxTokens','images','supportedLevels',...(m.api?['api']:[])]))
+  const effective=(key,raw)=>manual.has(key)?raw:rules[key]??raw
+  const syncWindow=windowControls.advanced(advanced.firstElementChild,item,m,id,{get valueAsNumber(){return effective('contextWindow',context.valueAsNumber)}})
   const images=providerSwitch('图片支持',m.images,on=>{m.images=on;images.ariaChecked=String(on)})
   fields.querySelector('.model-images').append(images)
   const group=fields.querySelector('.model-level')
@@ -419,7 +419,8 @@ function modelEditor(item,index,done){
   api.append(segments({'':'继承',chat:'Chat',responses:'Responses'},m.api,v=>m.api=v))
   const controls={name,contextWindow:context,maxTokens:max,images,supportedLevels:group,api}
   // Older provider files have no provenance. Protect existing values until the user resets them.
-  const manual=new Set(m.manual??(index<0?[]:Object.keys(controls).filter(k=>k!=='api'||m.api)))
+  const inherited=el('small','provider-inherited')
+  advanced.firstElementChild.prepend(inherited)
   const row=el('div','provider-line catalog-match'),summary=el('small','')
   summary.setAttribute('role','status')
   const rule=fields.querySelector('#model-rule')
@@ -456,10 +457,21 @@ function modelEditor(item,index,done){
   const reset=button(null,'恢复自动',()=>{manual.clear();apply(!timer&&confirmed())})
   reset.dataset.tip='清除手动覆盖，重新填入模型库参数'
   row.append(summary,accept,reset)
+  const restoreField=formSelect('恢复单项能力',[['','恢复单项…']], '')
+  restoreField.onchange=()=>{
+    if(!manual.delete(restoreField.value))return
+    apply(!timer&&confirmed())
+  }
+  row.append(restoreField)
   id.parentElement.after(row)
   let timer,applying=false
   function describe(){
     syncWindow()
+    const labelsByField={contextWindow:'上下文',maxTokens:'最大输出',images:'图片',supportedLevels:'思考强度'}
+    const active=Object.entries(rules).filter(([k])=>!manual.has(k)).map(([k,v])=>
+      labelsByField[k]+' '+(k==='images'?(v?'支持':'不支持'):Array.isArray(v)?v.join(' / '):v))
+    inherited.hidden=!active.length
+    inherited.textContent='提供商覆盖生效 · '+active.join('，')+'。修改下方单项可覆盖提供商设置。'
     const key=id.value.trim()
     row.hidden=!key
     const candidate=key&&matchModel(key,item.protocol,confirmed())
@@ -467,7 +479,8 @@ function modelEditor(item,index,done){
     const off=group.querySelector('[value=off]')
     off.hidden=!!key&&(!uxRules.canTurnOff(candidate)||m.thinkingControl==='fixed')
     accept.hidden=!candidate?.suggestion||confirmed()
-    reset.hidden=!manual.size
+    reset.hidden=restoreField.hidden=!manual.size
+    restoreField.setItems([['','恢复单项…'],...[...manual].map(k=>[k,({name:'显示名称',contextWindow:'上下文长度',maxTokens:'最大输出',images:'图片支持',supportedLevels:'思考强度',api:'接口类型'})[k]])],'')
     rematch.disabled=!key
     const kind=m.rule||(confirmed()?'confirmed':m.match===candidate?.match?candidate?.rule:null)
     const target=m.matchedId||candidate?.matchedId
@@ -526,6 +539,7 @@ function modelEditor(item,index,done){
   const save=button(null,index<0?'添加':'保存',()=>{
     if(timer)apply(false)
     m.manual=[...manual]
+    if(m.id!==id.value.trim())delete m.tools
     m.id=id.value.trim()
     m.name=name.value.trim()||m.id
     m.maxTokens=max.valueAsNumber
@@ -535,7 +549,7 @@ function modelEditor(item,index,done){
     if(!m.supportedLevels.includes(m.level))m.level=m.supportedLevels[0]
     if(!m.id||/[\s?#\\$]/.test(m.id)||m.id.length>256)return status.textContent='请输入有效的模型 ID'
     if(item.models.some((other,i)=>i!==index&&other.id===m.id))return status.textContent='该模型已添加'
-    if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||m.maxTokens>m.contextWindow)
+    if(!max.validity.valid||!context.validity.valid||!m.maxTokens||!m.contextWindow||effective('maxTokens',m.maxTokens)>effective('contextWindow',m.contextWindow))
       return status.textContent='请检查高级参数，最大输出不能超过上下文长度'
     if(!priceEditor.valid())return status.textContent='请检查价格，单价应为非负数'
     if(!advanced.querySelector('.window-editor').valid())return status.textContent='请先确认上下文窗口大小'
@@ -559,6 +573,83 @@ function modelEditor(item,index,done){
   id.focus()
 }
 
+function providerBilling(item){
+  const saved=item.billing||{},modes={reference:'官方参考价格',multiply:'官方价格 × 倍率',custom:'自定义价格',monthly:'包月订阅',free:'免费或本地',usage:'仅统计用量'}
+  const mode=formSelect('计费方式',Object.entries(modes),saved.mode||'reference')
+  mode.id='provider-billing'
+  const body=el('div','provider-fields'),hint=el('small','')
+  const unit=formSelect('计费币种',[['USD','美元'],['CNY','人民币'],['INR','印度卢比']],saved.currency||saved.price?.currency||'USD')
+  const fields=el('div','price-grid')
+  function amount(title,value,parent){
+    const wrap=el('label','',title),input=el('input','')
+    input.type='number';input.min=0;input.max=1e9;input.step='any';input.placeholder='未知'
+    input.value=value??'';input.ariaLabel=title
+    wrap.append(input);parent.append(wrap)
+    return input
+  }
+  const rates=tokenPricing.keys.map((key,i)=>amount(['输入','输出','缓存读取','缓存写入'][i],saved.price?.[key],fields))
+  const factor=amount('倍率',saved.multiplier??1,body),monthly=amount('每月订阅金额',saved.amount,body)
+  const read=()=>{
+    const type=mode.value
+    if(type==='reference')return null
+    if(type==='multiply')return {mode:type,multiplier:factor.valueAsNumber}
+    if(type==='monthly')return {mode:type,amount:monthly.valueAsNumber,currency:unit.value}
+    if(type==='custom')return {mode:type,price:{currency:unit.value,...Object.fromEntries(tokenPricing.keys.map((key,i)=>
+      [key,rates[i].value===''&&!rates[i].validity.badInput?null:rates[i].valueAsNumber]))}}
+    return {mode:type}
+  }
+  function refresh(){
+    const type=mode.value
+    body.replaceChildren()
+    if(type==='multiply')body.append(factor.parentElement)
+    if(type==='monthly')body.append(unit,monthly.parentElement)
+    if(type==='custom')body.append(unit,el('small','','每百万 Token 单价，留空为未知。'),fields)
+    hint.textContent=({monthly:'订阅费单独显示，不按请求分摊。',free:'请求费用按零计算。',usage:'不估算费用。'}[type]||'未匹配的价格显示为未知。')+' 三种模式共用，单模型手动价格优先。仅影响后续请求。'
+  }
+  mode.onchange=refresh;refresh()
+  const node=settingsDetails('提供商计费',mode,body,hint)
+  node.classList.add('price-box')
+  return {node,read}
+}
+function capabilitySettings(item){
+  const values=item.capabilities||{},fields=el('div','price-grid')
+  function limit(label,key){
+    const row=el('label','',label),n=el('input','')
+    n.type='number';n.min=1;n.max=100000000;n.placeholder='跟随模型';n.value=values[key]??''
+    n.ariaLabel=label;row.append(n);fields.append(row)
+    return n
+  }
+  const context=limit('默认上下文长度','contextWindow'),max=limit('默认最大输出','maxTokens')
+  const image=formSelect('默认图片能力',[['','跟随模型'],['yes','支持图片'],['no','仅文字']],values.images==null?'':values.images?'yes':'no')
+  const levels=el('div','provider-line')
+  const options=['off','low','medium','high','xhigh','max'].map((v,i)=>{
+    const b=button(null,['关闭','低','中','高','超高','最高'][i],()=>{b.ariaPressed=String(b.ariaPressed!=='true')})
+    b.value=v;b.ariaPressed=String(values.supportedLevels?.includes(v)??false)
+    levels.append(b)
+    return b
+  })
+  const reset=button('rotate-ccw','恢复提供商自动匹配',()=>{
+    context.value=max.value=image.value=''
+    for(const b of options)b.ariaPressed='false'
+  })
+  const node=settingsDetails('提供商能力覆盖',el('small','','单模型手动设置优先。留空或不选思考档位时沿用模型能力。'),fields,image,el('small','','支持的思考强度'),levels,reset)
+  node.classList.add('provider-capabilities')
+  function protocol(){
+    const highest=options.at(-1)
+    highest.hidden=item.protocol==='gemini'
+  }
+  protocol()
+  function read(){
+    const result={}
+    if(context.value||context.validity.badInput)result.contextWindow=context.valueAsNumber
+    if(max.value||max.validity.badInput)result.maxTokens=max.valueAsNumber
+    if(image.value)result.images=image.value==='yes'
+    const list=options.filter(b=>!b.hidden&&b.ariaPressed==='true').map(b=>b.value)
+    if(list.length)result.supportedLevels=list
+    return result
+  }
+  return {node,read,protocol}
+}
 function editProvider(item){
   const resized=motion.measure(modal)
   const panel=providerPanel(item.id?'编辑提供商':'添加提供商',manageProviders)
@@ -583,7 +674,9 @@ function editProvider(item){
   const automatic=providerSwitch('自动排序',!item.manualOrder,on=>{item.manualOrder=!on;render()})
   automatic.dataset.tip='按模型名称自然排序，拖动模型后改为手动排序'
   automatic.id='provider-auto-order'
-  count.parentElement.before(automatic)
+  const billing=providerBilling(item)
+  const capabilities=capabilitySettings(item)
+  count.parentElement.before(billing.node,capabilities.node,settingsDetails('高级设置',automatic))
   const remove=by('provider-remove'),save=by('provider-save'),api=by('provider-api')
   const enabled=providerSwitch('启用提供商',item.enabled,on=>{enabled.ariaChecked=String(on);item.enabled=on})
   panel.prepend(enabled)
@@ -623,13 +716,46 @@ function editProvider(item){
   }
   api.inert=item.protocol!=='gpt'
   api.querySelector('label').append(segments(providerApis,item.api,v=>item.api=v))
-  by('provider-protocol').append(segments(providerTypes,item.protocol,v=>{
+  function clearTypedKey(){
+    if(!key.value)return
+    key.value=''
+    status.textContent='服务地址或协议已变化，请重新填写密钥'
+  }
+  url.addEventListener('input',clearTypedKey)
+  const preset=formSelect('服务预设',[['','自定义服务'],...Object.entries(providerTypes).map(([id,title])=>[id,title+' 官方'])],'')
+  preset.id='provider-preset'
+  const protocol=segments(providerTypes,item.protocol,v=>{
     if(v===item.protocol)return
+    clearTypedKey()
     item.protocol=v
+    preset.value=''
+    capabilities.protocol()
     updateSuffix()
     api.inert=v!=='gpt'
-  }))
-  const args=()=>({...item,name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
+  })
+  by('provider-protocol').append(protocol)
+  if(!item.id){
+    const field=el('label','','服务预设')
+    field.append(preset)
+    name.parentElement.before(field)
+    preset.onchange=()=>{
+      const id=preset.value
+      if(!id){clearTypedKey();return}
+      if(item.models.length){
+        preset.value=''
+        status.textContent='请先移除已配置的模型，再切换官方服务'
+        return
+      }
+      if(key.value){key.value='';status.textContent='已清空密钥，请填写对应服务的密钥'}
+      item.protocol=id;protocol.setValue(id)
+      name.value=providerTypes[id];url.value=providerUrls[id]
+      item.autoSuffix=true;suffixSwitch.ariaChecked='true'
+      item.api='chat';api.querySelector('.segments').setValue(item.api)
+      api.inert=id!=='gpt';capabilities.protocol();updateSuffix()
+    }
+    for(const n of [name,url])n.addEventListener('input',()=>{preset.value=''})
+  }
+  const args=()=>({...item,capabilities:capabilities.read(),billing:billing.read(),name:name.value.trim(),key:key.value.trim(),url:url.value.trim()})
   async function run(action){
     panel.inert=true
     status.textContent='正在处理…'
@@ -647,7 +773,7 @@ function editProvider(item){
     rows.replaceChildren(sortable(ordered,m=>{
       const edit=button(null,m.name,()=>{
         const i=item.models.indexOf(m)
-        modelEditor(item,i,model=>{item.models[i]=model;render()})
+        modelEditor(item,i,model=>{item.models[i]=model;render()},billing.read,capabilities.read())
       })
       if(m.name!==m.id||m.match)edit.lastChild.append(el('em','',[m.name!==m.id?m.id:null,m.match].filter(Boolean).join(' · ')))
       const test=button('activity','测试',()=>run(async()=>{
@@ -678,16 +804,20 @@ function editProvider(item){
     status.textContent=''
     finish()
   }
-  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()}))
+  const add=button('plus','',()=>modelEditor(item,-1,m=>{item.models.push(m);render()},billing.read,capabilities.read()))
   add.id='provider-add'
   add.ariaLabel='添加自定义模型'
   fetchButton.after(add)
   fetchButton.onclick=()=>run(async()=>{
-    const ids=await call('discoverModels',args())
+    const {ids,noTools,hasTools}=await call('discoverModels',{...args(),details:true})
     if(!current())return
     status.textContent=''
+    for(const m of item.models){
+      if(noTools.includes(m.id))m.tools=false
+      else if(hasTools.includes(m.id))delete m.tools
+    }
     chooseRemote(ids,new Set(item.models.map(m=>m.id)),item.protocol,selected=>{
-      for(const id of selected)item.models.push(matchModel(id,item.protocol))
+      for(const id of selected)item.models.push({...matchModel(id,item.protocol),...(noTools.includes(id)&&{tools:false})})
       render()
     },name.value)
   })
@@ -701,9 +831,9 @@ function editProvider(item){
   // Compare persisted fields in stable order, including model order but not UI state.
   const snapshot=()=>JSON.stringify([
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
-    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,
+    item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,billing.read(),capabilities.read(),
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
-      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
+      m.images!==false,m.tools,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
   ])
   const initial=snapshot()
   const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),

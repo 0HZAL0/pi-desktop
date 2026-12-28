@@ -44,16 +44,25 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   }
   async function reference(t,kind){
     const owner=chat?.id
-    if(!owner||![0,2].includes(chat.mode))throw Error('请先打开普通聊天或编程对话')
+    if(!owner||![0,1,2].includes(chat.mode))throw Error('请先打开对话')
     const entry=await call('mention',{id:t.id,title:t.title,url:t.url,kind})
     if(entry)ask.addReference(entry,owner)
+  }
+  window.piWebDocument=async kind=>{
+    const t=current(),owner=chat?.id
+    if(!owner||!t?.url||!['body','selection'].includes(kind))throw Error('请先打开需要导入的网页')
+    const {id,title,url,epoch}=t
+    const entry=await window.pi.call('browser',{op:'mention',id,title,url,kind})
+    if(owner!==chat?.id||current()?.id!==id||epoch!==entry?.identity?.epoch||!window.piWebIdentity(id,entry.identity))
+      throw Error('会话或网页已变化，请重新选择')
+    return {title,body:entry.data.text,source:new URL(url).origin}
   }
   window.piWebIdentity=(id,identity)=>state().tabs?.some(t=>t.id===id&&t.epoch===identity.epoch&&t.title===identity.title&&t.url===identity.url)
   const input=document.getElementById('input')
   const picker=make(document.body,'dialog')
   picker.className='wb-mentions'
   input.addEventListener('input',e=>{
-    if(e.isComposing||!/(^|\s)@$/.test(input.value.slice(0,input.selectionStart))||!state().tabs?.some(t=>t.url)||![0,2].includes(chat?.mode))return
+    if(e.isComposing||!/(^|\s)@$/.test(input.value.slice(0,input.selectionStart))||!state().tabs?.some(t=>t.url)||![0,1,2].includes(chat?.mode))return
     const pos=input.selectionStart
     picker.replaceChildren()
     make(picker,'strong','引用网页标签')
@@ -99,7 +108,8 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   }
   window.pi.listen(e=>{if(e.type==='web-shortcut')shortcut(e.op)})
   panel.addEventListener('keydown',e=>{
-    if(!e.ctrlKey||ask.active)return
+    if(!e.ctrlKey||ask.active||e.defaultPrevented||e.isComposing||e.target.closest?.('.single-editor'))return
+    if(e.altKey||e.shiftKey&&e.code!=='KeyT')return
     const op=({KeyL:'address',KeyF:'find',KeyW:'close',KeyT:e.shiftKey?'restore':'new',KeyP:'print',Equal:'in',Minus:'out'})[e.code]
     if(op){e.preventDefault();e.stopPropagation();shortcut(op)}
   })
@@ -118,19 +128,22 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     const basic=section('页面与标签',true)
     if(origin){
       make(basic,'p',origin+(origin.startsWith('https:')?' · HTTPS 加密连接':' · 连接未加密'))
-      for(const [kind,label] of Object.entries({tab:'@ 标签',selection:'选中文字',view:'视口截图',full:'整页截图'}))
-        button(basic,label,()=>reference(t,kind))
+      const share=section('引用网页内容与标注')
+      for(const [kind,label] of Object.entries({tab:'@ 标签',body:'引用正文',selection:'选中文字',view:'视口截图',full:'整页截图'}))
+        button(share,label,()=>reference(t,kind))
       for(const target of ['edge','chrome'])button(basic,'在 '+target+' 打开',()=>call('external',{target,id:t.id}))
-      button(basic,'选择元素',()=>{hideSettings();ask.toggle()})
+      button(share,'选择元素',()=>{hideSettings();ask.toggle()})
       for(const [op,label] of Object.entries({bookmark:'切换收藏',pin:t.pinned?'取消固定':'固定',duplicate:'复制标签',external:'在默认浏览器打开',print:'打印',pdf:'保存 PDF',find:'查找',out:'缩小',in:'放大'}))
         button(basic,label,()=>shortcut(op))
     }
     button(basic,'恢复关闭的标签',()=>shortcut('restore'))
     if(r.restore)button(basic,'恢复上次会话',()=>shortcut('session'))
-    const folder=make(basic,'input');folder.placeholder='收藏文件夹'
-    button(basic,'添加到文件夹',async()=>{await call('bookmark',{folder:folder.value,add:true});await show()})
-    button(basic,'站点证书',async()=>make(basic,'pre',JSON.stringify(await call('tls'),null,2)))
-    button(basic,'清除此站数据',()=>call('site-clear',{id:t.id}))
+    if(origin){
+      const folder=make(basic,'input');folder.placeholder='收藏文件夹'
+      button(basic,'添加到文件夹',async()=>{await call('bookmark',{folder:folder.value,add:true});await show()})
+      button(basic,'站点证书',async()=>make(basic,'pre',JSON.stringify(await call('tls'),null,2)))
+      button(basic,'清除此站数据',()=>call('site-clear',{id:t.id}))
+    }
     const history=section('收藏与历史')
     for(const [key,label] of Object.entries({history:'历史',bookmarks:'收藏',downloads:'下载记录',timeline:'录像和轨迹'}))
       button(history,'清除'+label,async()=>{await call('clear-category',{key});await show()})

@@ -31,14 +31,34 @@ if(!process.versions.electron){
       for(let i=0;i<240;i++){if(await js(condition))return;await delay(75)}
       throw Error(condition)
     }
-    async function exportBackup(attachments){
-      const task=js("call('backup',{kind:'chat',op:'export',modes:[0],scope:'all',format:'pichat',attachments:"+attachments+"})")
+    async function exportBackup(attachments,format){
+      const args={kind:'chat',modes:[0],scope:'all',format,attachments,images:false}
+      if(format){
+        const {rows,stamp}=await js("call('backup',"+str({...args,op:'readPreview'})+")")
+        assert.ok(rows.length>=2)
+        assert.ok(!rows.some(t=>t.preview.includes(fileBody)))
+        args.stamp=stamp
+        args.selected=[rows[0].key]
+      }
+      const task=format?js("call('backup',"+str({...args,op:'export'})+")"):js("call('backup',{kind:'chat',op:'export',modes:[0],scope:'all',format:'pichat',attachments:"+attachments+"})")
       for(let i=0;i<200;i++){
         const v=win.contentView.children.find(c=>c.webContents?.getURL().endsWith('/picker.html'))
         if(v&&!v.webContents.isLoading()&&await v.webContents.executeJavaScript("config?.kind==='destination'&&box.open&&!loading")){
           await v.webContents.executeJavaScript("void window.pick('accept',"+str(dir)+")")
           const {file}=await task
           assert.equal(path.dirname(file),dir)
+          if(format){
+            const bytes=fs.readFileSync(file)
+            if(format==='pdf')assert.equal(bytes.subarray(0,5).toString(),'%PDF-')
+            else{
+              const files=require('fflate').unzipSync(bytes)
+              const index=JSON.parse(Buffer.from(files['index.json']).toString())
+              assert.equal(index.length,1)
+              const page=Buffer.from(files[index[0].file]).toString()
+              assert.match(page,/原问题/);assert.doesNotMatch(page,/真实正文|Hello Pi/)
+            }
+            return
+          }
           fs.copyFileSync(file,path.join(dir,attachments?'import.pichat':'redacted.pichat'),fs.constants.COPYFILE_EXCL)
           return
         }
@@ -60,6 +80,14 @@ if(!process.versions.electron){
         await wait("ready&&!busy&&$('.version-count')?.textContent==='1 / 2'")
         await exportBackup(true)
         await exportBackup(false)
+        await exportBackup(false,'pdf')
+        await exportBackup(false,'zip')
+        await js("chatBackup({id:chat.id,mode:0});void 0")
+        await wait("[...document.querySelectorAll('.backup-content button')].some(b=>b.textContent==='PDF')")
+        await js("[...document.querySelectorAll('.backup-content button')].find(b=>b.textContent==='PDF').click()")
+        await js("[...document.querySelectorAll('.backup-content button')].find(b=>b.textContent==='导出聊天记录').click()")
+        await wait("!!document.querySelector('dialog[open][aria-label=核对阅读导出] input[type=checkbox]')")
+        await js("document.querySelector('dialog[open][aria-label=核对阅读导出]').close()")
       }else{
         const bytes=fs.readFileSync(path.join(dir,mode+'.pichat')).toString('base64')
         const token=await js("call('backup',{kind:'chat',op:'preview',bytes:Uint8Array.fromBase64("+str(bytes)+")}).then(v=>v.token)")

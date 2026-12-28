@@ -4,10 +4,14 @@ const {setTimeout:delay}=require('node:timers/promises')
 if(!process.argv.includes('--smoke'))throw Error('仅允许隔离配置和本地模拟模型')
 const smoke=require('../desktop/smoke.cjs')
 const requests=[]
-let rejectNext=false,failNext=false
+let rejectNext=false,failNext=false,invalidEdit=false
 const handle=ipcMain.handle.bind(ipcMain)
 ipcMain.handle=(channel,fn)=>handle(channel,(e,action,...args)=>{
   if(channel==='pi'&&action==='prompt'&&rejectNext){rejectNext=false;throw Error('模拟派发前失败')}
+  if(channel==='pi'&&action==='messageVersion'&&invalidEdit){
+    invalidEdit=false
+    args[0].attachmentLayout={v:0}
+  }
   return fn(e,action,...args)
 })
 smoke.onRequest=(r,res)=>{
@@ -84,7 +88,16 @@ smoke.check=async win=>{
       assert.deepEqual(await questions(),['问题甲'])
       await send('再问')
       assert.match(JSON.stringify(requests.at(-1)),/手动回答/)
-      await click('上一版回答')
+      await js("article.querySelector('button[aria-label=比较回答版本]').click()")
+      await wait("!!$('.compare-answers')")
+      assert.equal(await js("$('.compare-answers select').options.length"),2)
+      assert.deepEqual(await js("Array.from($('.compare-answers select').options,o=>o.text)"),['版本 2 · 当前','版本 1'])
+      assert.equal(await js("$('.compare-answers .version-viewport').textContent.trim()"),'手动回答')
+      assert.deepEqual(await js("Array.from(document.querySelectorAll('.version-actions button:last-child'),b=>b.disabled)"),[true,false])
+      await js("document.querySelectorAll('.version-actions button:last-child')[1].click()")
+      await done()
+      assert.equal(await js('chat.id'),owner)
+      assert.equal(requests.length,count+1)
       assert.deepEqual(await questions(),['问题甲','问题乙'])
       assert.ok(await js("call('search','手动回答').then(rows=>!rows.some(([id])=>id===chat.id))"))
       await js("input.value='保留草稿';input.dispatchEvent(new Event('input'));chooseModel(models.find(m=>m.id==='alternate'))")
@@ -124,6 +137,34 @@ smoke.check=async win=>{
       await click('创建分支')
       assert.equal(await js('chat.parentChat'),owner)
       assert.equal(await js("!!$('.version-count')"),false)
+      await edit('编辑回答','分支只带这版')
+      const fork=await js('chat.id')
+      await js('openChat('+JSON.stringify(owner)+')')
+      await js("article.querySelector('button[aria-label=比较回答版本]').click()")
+      await wait("!!$('.compare-answers')")
+      await js(`{const s=document.querySelectorAll('.compare-answers select')[1]
+        s.selectedIndex=Array.from(s.options).findIndex(o=>o.text.startsWith('分支 · '))
+        s.onchange()
+        document.querySelectorAll('.version-actions button:last-child')[1].click()}`)
+      await done()
+      assert.equal(await js('chat.id'),fork)
+      await js("call('branch',chat.id).then(id=>openChat(id))")
+      assert.equal(await js("$('.final-answer p').textContent"),'分支只带这版')
+      assert.equal(await js("!!$('.version-count')"),false)
+      await js("addFiles([new File(['甲'],'甲.txt'),new File(['乙'],'乙.txt')]).then(()=>true)")
+      await send('有附件')
+      invalidEdit=true
+      await js(`[...article.querySelectorAll('.user-actions .edit-message')].at(-1).click()
+        window.savedForm=$('.message-editor')
+        $('.edit-file button:last-child').click()
+        {const draftField=savedForm.querySelector('textarea')
+        draftField.value='保留编辑';draftField.oninput();savedForm.requestSubmit()}`)
+      await wait("ready&&!opening&&by('notice').textContent.length>0")
+      assert.equal(invalidEdit,false)
+      assert.ok(await js("savedForm.isConnected&&savedForm.querySelector('textarea').value==='保留编辑'&&savedForm.querySelectorAll('.edit-file').length===1"))
+      await js('savedForm.requestSubmit()')
+      await done()
+      assert.ok(await js("article.innerText.includes('保留编辑')&&article.querySelectorAll('.sent-file').length===1"))
       console.log('PASS mode',mode,'versions, model, context, drafts, rejection recovery, explicit branch')
     }
     app.exit(0)

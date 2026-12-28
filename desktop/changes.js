@@ -1,6 +1,6 @@
 const changeUI=(()=>{
-  const names={read:'只读',ask:'逐项确认',edit:'自动编辑',full:'完全访问'}
-  const icons={read:'eye',ask:'shield-check',edit:'file-pen',full:'shield-alert'}
+  const names={read:'只读',ask:'请求审批',review:'替我审批',edit:'自动编辑',full:'完全访问',custom:'自定义'}
+  const icons={read:'eye',ask:'shield-check',review:'shield-check',edit:'file-pen',full:'shield-alert',custom:'sliders-horizontal'}
   const menu=document.getElementById('permission-menu')
   const records=document.getElementById('changes-menu')
   let saving=false,confirming=false
@@ -18,7 +18,33 @@ const changeUI=(()=>{
     const owner=chat
     if(!fromSlash&&!menu.matches(':popover-open'))return
     menu.hidePopover()
-    if(key===info.permission)return
+    if(key==='custom'){
+      try{
+        const rules=await call('permissionRules',{id:owner.id})
+        if(chat!==owner||busy||!ready)return
+        const d=insights.dialog('自定义权限','pref-transfer')
+        const dir=el('input','pref-font')
+        dir.placeholder='项目内子目录，留空表示整个项目'
+        dir.ariaLabel='可修改目录';dir.value=rules?.directory||''
+        const files=formSelect('文件修改',[['deny','禁止修改'],['ask','每次询问'],['allow','允许直接修改']],rules?.files||'ask')
+        const commands=formSelect('运行命令',[['deny','禁止运行'],['ask','每次询问']],rules?.commands||'deny')
+        const footer=el('footer',''),error=el('small','att-error')
+        const apply=button('check','应用',async()=>{
+          if(owner!==chat||!ready||busy)return d.close()
+          apply.disabled=true
+          try{
+            await call('permissions',{id:owner.id,value:'custom',rules:{directory:dir.value.trim(),files:files.value,commands:commands.value}})
+            d.close()
+          }catch(e){error.textContent=providerError(e);apply.disabled=false}
+        })
+        footer.append(button(null,'取消',()=>d.close()),apply)
+        d.append(el('p','',owner.folder),el('strong','','文件修改'),dir,files,el('strong','','运行命令'),commands,
+          el('small','','目录规则只限制文件修改工具。允许的命令可影响其他目录，读取权限保持不变。同项目新会话沿用此次设置。'),error,footer)
+        d.showModal()
+      }catch(e){fail(e)}
+      return
+    }
+    if(key===info.permission&&(key!=='full'||info.fullScope))return
     if(key==='full'){
       const granted=await ask('fullAccess',owner.folder)
       if(chat!==owner||busy||!ready)return
@@ -26,7 +52,7 @@ const changeUI=(()=>{
     }
     saving=true
     try{
-      await call('permissions',{id:owner.id,value:key})
+      await call('permissions',{id:owner.id,value:key,confirmScope:key==='full'})
     }catch(e){if(chat===owner)note(providerError(e))}
     finally{saving=false}
   }
@@ -39,7 +65,7 @@ const changeUI=(()=>{
     if(e.newState!=='open')return
     if(!ready||saving||chat.mode!==2)return e.preventDefault()
     menu.replaceChildren(el('strong','','编程权限'),el('p','',chat.folder))
-    const hints={read:'允许读取和搜索，禁止写入和运行命令。',ask:'修改文件或运行命令前逐项询问。',edit:'可直接编辑项目文件，运行命令前询问。',full:'可直接修改文件和运行命令，电脑操作也将获得完全访问。'}
+    const hints={read:'允许读取和搜索，禁止写入和运行命令。',ask:'修改文件或运行命令前逐项询问。',review:'已有普通文本文档的小幅编辑自动通过，其他修改和命令逐次询问。',custom:'指定可修改的子目录和命令审批方式。',edit:'可直接编辑项目文件，运行命令前询问。',full:info.permission==='full'&&!info.fullScope?'旧版权限。再次选择并确认后允许跨目录修改。':'允许跨目录读写和执行联网命令。内置浏览器与电脑操作独立授权。'}
     for(const [key,name] of Object.entries(names)){
       const b=button(icons[key],name,()=>choose(key))
       b.value=key
@@ -62,11 +88,17 @@ const changeUI=(()=>{
     const next=rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)
     rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(next+rows.length)%rows.length].focus()
   }
-  function event(e){
+  function event(e,inline){
     if(e.type==='permission-changed'){
       menu.hidePopover()
-      info.permission=e.value
+      info.permission=e.value;info.fullScope=e.fullScope
       sync()
+      return
+    }
+    if(e.type==='checkpoint-unavailable'){
+      const line=el('div','status','本次操作无法建立检查点，不能通过 Pi 撤销。')
+      if(status?.isConnected)status.before(line)
+      note(line.textContent)
       return
     }
     if(e.type==='checkpoint-error')note('部分修改未能生成检查点，请检查工作目录。')
@@ -81,17 +113,33 @@ const changeUI=(()=>{
     const footer=el('div','tool-actions')
     panel.append(head,details)
     if(e.path)panel.append(el('bdi','',e.path))
-    panel.append(action,el('small','',e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权允许后续所有命令，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    if(e.untracked)panel.append(el('small','','此目标无法建立项目检查点，写入后不能在这里撤销。'))
+    panel.append(action,el('small','',e.workflow?'工作流仅获准执行本次操作。请核对目标和参数。':e.recheck?'本次确认仅适用于以上操作。请先核对当前文件或命令结果。':e.onceOnly?'仅批准本次操作，请核对目标和完整参数。':resource?'请核对目标和完整参数。外部数据将返回当前模型。':e.tool==='bash'?'命令可能影响项目外的资源。会话授权仅适用于当前项目中的相同命令和参数，部分操作无法撤销。':'会话授权适用于此会话后续同类文件操作。'),footer)
+    const reason=el('textarea','approval-reason')
+    reason.hidden=true
+    reason.maxLength=1000
+    reason.placeholder='告诉模型接下来怎么做'
+    reason.setAttribute('aria-label','拒绝后补充要求')
+    footer.before(reason)
+    const explain=button(null,'拒绝并补充要求',()=>{
+      reason.hidden=!reason.hidden
+      explain.textContent=reason.hidden?'拒绝并补充要求':'取消补充'
+      if(!reason.hidden)reason.focus()
+      else reason.value=''
+    })
     for(const [value,text] of [['deny','拒绝'],['session','本会话允许'],['once','本次允许']]){
-      if((resource||e.recheck)&&value==='session')continue
+      if((resource||e.recheck||e.workflow||e.onceOnly)&&value==='session')continue
       const b=button(null,text,async()=>{
         for(const n of footer.children)n.disabled=true
-        try{await call('approve',{id:e.id,choice:value});panel.remove()}
+        const feedback=value==='deny'?reason.value.trim():''
+        try{await (inline?inline.approve(e.id,value,feedback):call('approve',{id:e.id,choice:value,feedback}));panel.remove()}
         catch(error){for(const n of footer.children)n.disabled=false;fail(error)}
       })
       if(value==='once')b.className='primary'
       footer.append(b)
+      if(value==='deny')footer.append(explain)
     }
+    if(inline){inline.node.append(panel);panel.scrollIntoView({block:'nearest'});return}
     if(status?.isConnected)status.before(panel)
     else article.append(panel)
     bottom()

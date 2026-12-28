@@ -32,7 +32,7 @@ async function execute(dir,stage,phase){
     for(const m of turns)db.record(library.chats[0],m)
     const entry={name:'task',budget:0,time:'08:00',steps:['first','second'].map(message=>({message,model:{provider:'local',id:'fixture',name:'sample'}}))}
     const key=(await jobs.action({op:'add',entry})).tasks[0].id
-    await jobs.action({op:'enable',key})
+    await jobs.action({op:'enable',key,enabled:true})
     if(stage==='queue'){
       await q.replace('local',old,next,async type=>{
         if(type==='clear_queue')return old

@@ -3,7 +3,7 @@ const slashActions=(()=>{
   const prompts={goal:'描述本会话的目标和完成条件…',plan:'说说你想先规划的任务…',btw:'想基于当前对话单独问什么？',
     review:'输入审查重点，或直接审查 Git 变更…',init:'补充开发说明的要求，或直接生成…'}
   const immediate={
-    compact:()=>insights.confirmCompact(),changes:()=>changeUI.show(),queue:()=>navigation.queue(),
+    compact:()=>insights.runCompact(),changes:()=>changeUI.show(),queue:()=>navigation.queue(),
     usage:()=>insights.dashboard(),memory:()=>studio.open('memory'),skills:()=>studio.open('skills'),
     export:()=>chatBackup({id:chat.id,mode:chat.mode}),search:searchChats,settings
   }
@@ -56,7 +56,7 @@ const slashActions=(()=>{
       case 'permission':return Object.entries(changeUI.names).map(([key,name])=>option(name,
         {read:'只允许读取和搜索',ask:'写入或执行前确认',edit:'运行命令前确认',full:'允许写入和执行命令'}[key],
         ()=>changeUI.choose(key,true),key===info.permission,changeUI.icons[key]))
-      case 'workspace':return [...info.library.folders.filter(f=>f!==info.root&&!info.library.projectMeta[f]?.unlinked)
+      case 'workspace':return [...info.library.folders.filter(f=>f!==info.root&&projectShown(f)&&!info.library.projectMeta[f]?.unlinked)
         .map(f=>option(projectName(f),f,()=>f!==chat.folder&&openChat(null,chat.mode,f),f===chat.folder,'folder')),
         option('不使用工作区','',()=>by('workspace-leave').click(),chat.folder===info.root,'folder'),
         option('打开文件夹','',()=>by('workspace-browse').click(),false,'folder-open')]

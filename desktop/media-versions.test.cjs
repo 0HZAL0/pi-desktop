@@ -1,0 +1,17 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const {update}=require('./media-versions.cjs')
+test('作品恢复保留未保存的当前稿，独立副本、窗口冲突和保存失败',()=>{
+  const chat={}
+  const call=(op,args={},save=Object.assign)=>update(chat,{op,message:'m1',kind:'html',source:'A',revision:'',...args},save)
+  const b=call('save',{text:'B'})
+  assert.throws(()=>call('save',{text:'C'}),/其他窗口/)
+  const copy=call('copy',{text:'C',revision:b.revision})
+  assert.deepEqual(call('get',{copy:copy.copy}).versions,['C'])
+  const restored=call('save',{text:'A',prior:'D',revision:b.revision})
+  assert.deepEqual(restored.versions,['A','B','D','A'])
+  assert.throws(()=>call('save',{text:'E',revision:restored.revision},()=>{throw Error('磁盘已满')}))
+  assert.deepEqual(call('get').versions,restored.versions)
+  assert.deepEqual(call('get').copies,[copy.copy])
+  assert.deepEqual(call('get',{message:'m2'}).versions,['A'])
+  assert.deepEqual(call('get',{message:'m2'}).copies,[])
+})

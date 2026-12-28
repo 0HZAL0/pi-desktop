@@ -48,6 +48,8 @@ try {
   $book = $app.Workbooks.Add()
   $sheet = $book.Worksheets.Item(1)
   $addresses = @('A1','B1','A2','B2')
+  # Single-cell transfers are literal text too. Preserve trailing zeros in prices.
+  if (!$Table) { $sheet.Range('A1').NumberFormat = '@' }
   if ($Table) {
     $sheet.Range('A1:B2').NumberFormat = '@'
     $sheet.Range('A1:B2').ColumnWidth = 30

@@ -1,0 +1,21 @@
+const {test}=require('node:test'),assert=require('node:assert/strict')
+const {prepare}=require('./table-export.cjs')
+const {unzipSync}=require('fflate')
+const rows=[['城市','距离','备注'],['杭州','12.5','=SUM(A1:A2)'],['<a&b>','001','  @x']]
+test('Excel 表格保留数字、前导零和文字，公式作为普通文本',()=>{
+  const files=unzipSync(prepare({rows,format:'xlsx'}))
+  const doc=Buffer.from(files['xl/worksheets/sheet1.xml']).toString()
+  assert.match(doc,/&lt;a&amp;b&gt;/)
+  assert.match(doc,/B2"><v>12.5</)
+  assert.match(doc,/B3" t="inlineStr"/)
+  assert.doesNotMatch(doc,/<f>/)
+  assert.match(doc,/=SUM/)
+  assert.equal(Object.keys(files).length,5)
+})
+test('CSV 转义及限制，JSON 保留原文',()=>{
+  const csv=prepare({rows,format:'csv'}).toString()
+  assert.ok(csv.includes("'=SUM")&&csv.includes("'  @x"))
+  assert.deepEqual(JSON.parse(prepare({rows,format:'json'})),rows)
+  assert.throws(()=>prepare({rows:[['1'],[]],format:'xlsx'}))
+  assert.throws(()=>prepare({rows:[['1']],format:'exe'}))
+})

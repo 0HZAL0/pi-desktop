@@ -15,14 +15,14 @@ const prefs=v=>({
   currency:v?.currency==='CNY'?'CNY':'USD',rate:number(v?.rate)>0&&v.rate<=10000?v.rate:null,
   inrRate:number(v?.inrRate)>0&&v.inrRate<=10000?v.inrRate:null
 })
-function sanitize(text){
-  return String(text??'')
+function sanitize(text,full=false){
+  const clean=String(text??'')
     .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,'[私钥已隐藏]')
     .replace(/\b(Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza)[\w.-]+/gi,'[已隐藏]')
     .replace(/((?:[\w-]*(?:passw(?:or)?d|token|secret|api[_-]?key|authorization|cookie))["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)/gi,'$1[已隐藏]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi,'$1[已隐藏]@')
     .replace(/(https?:\/\/[^\s?]+)\?[^\s]+/gi,'$1?…')
-    .replace(/^(.{6000})[\s\S]+$/s,'$1\n… 已截断')
+  return full===true?clean:clean.replace(/^(.{6000})[\s\S]+$/s,'$1\n… 已截断')
 }
 // Never use the edited provider view as the transcript. Match each persisted
 // tool occurrence, retaining any live, not-yet-flushed messages from the RPC.
@@ -101,8 +101,7 @@ function history(messages){
     return {...m,content}
   })
 }
-function entriesFor(data,c){
-  const entries=transcript(data,c)
+function entriesFor(data,c,entries=transcript(data,c)){
   const versions=require('./message-versions.cjs'),edits=new Map()
   const map=new Map(entries.filter(e=>e.id).map(e=>[e.id,e]))
   const branch=[]
@@ -112,14 +111,19 @@ function entriesFor(data,c){
     if(e.type==='message'){
       const m={...e.message,entryId:e.id}
       if(m.role==='assistant'&&edits.has(e.id))m.content=edits.get(e.id)
+      delete m.attachmentLayout // Only the verified local parent entry may supply the layout.
       const layout=require('./attachment-record.cjs').read(e,map.get(e.parentId))
       if(layout)m.attachmentLayout=layout
       branch.push(m)
     }
     if(e.type==='custom_message'&&e.customType===continuation.type)
       branch.push({role:'custom',customType:e.customType,details:e.details,entryId:e.id,timestamp:Date.parse(e.timestamp)})
-    if(e.type==='compaction')branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore,
-      ...(e.details?.desktop?.version===1?{entryId:e.id,restorable:true}:{})})
+    if(e.type==='compaction'){
+      const meta=e.details?.desktop||e.details?.summaryRoute
+      branch.push({role:'compaction',content:e.summary,timestamp:e.timestamp,tokensBefore:e.tokensBefore,
+      ...(meta?{summaryModel:meta.model,after:meta.after,trigger:meta.trigger,...(meta.routeReason?{routeReason:meta.routeReason}:{})}:{}),
+      entryId:e.id,...(e.details?.desktop?.version===1?{restorable:true}:{})})
+    }
     e=map.get(e.parentId)
   }
   branch.reverse()
@@ -154,6 +158,7 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
     record(c,{provider,model,usage,timestamp},{operationId,provisional:true},'compaction')
   }
   function record(c,m,timing={},kind='assistant',items){
+    if(m.desktopSideCopy===true&&m.usage?.totalTokens===0)return // Billed on the original side request.
     const t=number(m.timestamp)??Date.parse(m.timestamp)
     if(!Number.isFinite(t)||t<=since)return
     const counts=usageCounts(m)
@@ -174,17 +179,23 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       })
       if(previous){bind.run(event,previous.key);return}
     }
-    const manual=manualPrice(items??providers.list(),provider,model)
-    const price=manual??pricing.automatic(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL,timestamp:t})
-    const cost=price?pricing.estimate(counts,price):null
+    const service=(items??providers.list()).find(p=>'desktop-'+p.id===provider)
+    const manual=service?.models.find(p=>p.id===model)?.price
+    const {price,mode:billingMode,subscription}=service?.ratesFrom>t?{mode:'historical'}:pricing.quote(model,counts,{tier:m.serviceTier,cacheTTL:m.cacheTTL,timestamp:t},service?.billing,manual)
+    const cost=billingMode==='free'?0:pricing.estimate(counts,price)
     const duration=number(m.durationMs)??number(timing.duration)
     const first=number(timing.first)??number(m.timeToFirstTokenMs)
     const metrics={legacy,liveId:timing.liveId,...counts,model,provider,first,duration,cost,currency:price?.currency||'USD',
       summaryMs:number(timing.summaryMs),speed:first!=null&&duration>first&&counts.output!=null?counts.output*1000/(duration-first):null,
-      mode:c.mode??0,assistant:c.assistantId||'',kind,
+      mode:c.mode??0,assistant:c.assistantHistory?.find(a=>t<=a.until)?.id||c.assistantId||'',kind,
       project:c.folder===root?'':createHash('sha256').update(identity(c.folder)).digest('hex'),
       outcome:m.stopReason==='aborted'?'中止':m.stopReason==='error'||m.errorMessage||m.isError?'失败':'成功'}
-    if(cost==null)metrics.costReason=!manual&&!pricing.lookup(model)?'unpriced':'incomplete'
+    if(typeof timing.effort==='string')metrics.effort=timing.effort
+    if(Number.isSafeInteger(timing.retries))metrics.retries=timing.retries
+    metrics.billingMode=billingMode
+    if(subscription)metrics.subscription=subscription
+    if(cost==null)metrics.costReason=billingMode==='historical'?'historical':['monthly','usage'].includes(billingMode)?billingMode:
+      !price&&!pricing.lookup(model)?'unpriced':'incomplete'
     if(operation){
       metrics.operationId=timing.operationId
       metrics.attempt=1
@@ -210,8 +221,8 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
       if(e.message?.role==='assistant'||e.message?.role==='toolResult'&&e.message.usage)
         record(c,e.message,{eventId:e.id},e.message.role,items)
       else if(e.usage||e.type==='compaction'&&e.details?.desktop?.operationId){
-        const info=e.type==='compaction'&&e.details?.desktop
-        const source=info?.version===1&&typeof info.model==='string'&&typeof info.provider==='string'
+        const info=e.type==='compaction'&&(e.details?.desktop||e.details?.summaryRoute)
+        const source=(info?.version===1||!!e.details?.summaryRoute)&&typeof info?.model==='string'&&typeof info.provider==='string'
           ?{model:info.model,provider:info.provider}:{}
         record(c,{...e,...source,timestamp:Date.parse(e.timestamp)}, {eventId:e.id,operationId:info?.version===1?info.operationId:undefined},e.type,items)
       }
@@ -298,9 +309,13 @@ function openUsage(data,library,root,providers,identity=folder=>folder){
 function csv(rows){
   const fields={stamp:'时间',provider:'提供商',model:'模型',mode:'模式',assistant:'助手',project:'项目',chatId:'会话 ID',kind:'类型',outcome:'状态',
     assistantId:'助手 ID',projectId:'项目 ID',providerId:'提供商 ID',modelId:'模型 ID',modeId:'模式 ID',
-    input:'输入',output:'输出',cacheRead:'缓存读取',cacheWrite:'缓存写入',first:'首字 ms',duration:'耗时 ms',speed:'Token/s',cost:'预估费用',currency:'币种'}
+    input:'输入',output:'输出',cacheRead:'缓存读取',cacheWrite:'缓存写入',first:'首字 ms',duration:'耗时 ms',speed:'Token/s',cost:'预估费用',currency:'币种',billingMode:'计费方式',costReason:'费用说明',subscription:'月费（不按请求分摊）'}
   const quote=v=>'"'+String(v??'未知').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'
-  return '\ufeff'+[Object.values(fields),...rows.map(m=>Object.keys(fields).map(k=>k==='stamp'?new Date(m.stamp).toISOString():m[k]))].map(r=>r.map(quote).join(',')).join('\r\n')
+  const names={monthly:'包月订阅',usage:'仅统计用量',free:'免费或本地',reference:'官方参考价格',multiply:'倍率',custom:'自定义',override:'模型覆盖',historical:'历史规则未知',unpriced:'无参考价',incomplete:'用量或单价不完整'}
+  const data=rows.map(m=>({...m,stamp:new Date(m.stamp).toISOString(),billingMode:names[m.billingMode]||'',
+    costReason:names[m.costReason]||'',subscription:m.subscription?m.subscription.amount+' '+m.subscription.currency:'',
+    ...(['usage','monthly'].includes(m.costReason)?{cost:'',currency:''}:{})}))
+  return '\ufeff'+[Object.values(fields),...data.map(m=>Object.keys(fields).map(k=>m[k]))].map(r=>r.map(quote).join(',')).join('\r\n')
 }
 module.exports={aggregate,tokens,prefs,sanitize,tool,toolArgs,publicSummary,history,restoreToolOutput,openUsage,csv,entriesFor}
 

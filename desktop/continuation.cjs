@@ -31,7 +31,11 @@ const failed=m=>m.role==='assistant'&&(m.errorMessage||['error','aborted'].inclu
 const hasImage=m=>m.role==='user'&&Array.isArray(m.content)&&m.content.some(p=>p.type==='image')
 function fallbackHistory(messages,anchor,acceptsImages=true){
   const history=project(messages).filter(m=>!failed(m))
-  const trigger=history.pop()
+  // A model switch can append system records after the original trigger.
+  // Keep them in the estimate. Never skip tool output or a completed reply.
+  const at=history.findLastIndex(m=>m.role!=='system')
+  if(at<0)return null
+  const [trigger]=history.splice(at,1)
   if(anchor){
     if(trigger?.customType!==type||trigger.details?.anchor!==anchor)return null
     if(!acceptsImages&&history.some(hasImage))return null
@@ -93,24 +97,41 @@ function point(chat,m,latest){
 }
 
 function prepare(chat,rows,id,started){
+  if(rows.findLast(m=>m.role==='user')?.attachmentLayout?.selectedOnly)throw Error('请重新选择资料后发送新提问')
   const last=tail(rows)
   const target=last&&point(chat,last,true)
   if(!target||target.id!==id||!rows.some(m=>m.role==='user'))throw Error('续接位置已变化，请重新打开会话')
   return {customType:type,display:false,content:instruction,details:{anchor:id,end:target.end,resumed:started}}
 }
 
+// Only the interrupted turn matters. Older tool calls do not constrain a new question.
+function needsTools(rows){
+  for(let i=rows.length-1;i>=0;i--){
+    const m=rows[i]
+    if(m.role==='user'){
+      if(m.attachmentLayout?.files?.some(f=>f.path&&!f.pathOnly))return true
+      // Further user messages before a completed reply are steering, not a new task.
+      continue
+    }
+    if(m.role==='toolResult'||m.stopReason==='toolUse'||Array.isArray(m.content)&&m.content.some(p=>p.type==='toolCall'))return true
+    if(m.role==='assistant'&&m.stopReason==='stop'&&!failed(m))break
+  }
+  return false
+}
+
 function decorate(chat,rows){
   const last=tail(rows),out=[]
   let hasUser=false
   for(const m of rows){
-    if(m.role==='user')hasUser=true
+    if(m.role==='user')hasUser=!m.attachmentLayout?.selectedOnly
     const resumePoint=hasUser&&relevant(m)&&point(chat,m,m===last)
     if(m.customType===type){
       const {end,resumed}=m.details||{}
       if(Number.isSafeInteger(end)&&Number.isSafeInteger(resumed)&&end>0&&resumed>=end)
         out.push({role:'continuation',end,resumed})
     }else out.push(m)
-    if(!resumePoint)continue
+    if(!resumePoint){delete m.resumePoint;continue}
+    if(resumePoint.latest&&needsTools(rows))resumePoint.needsTools=true
     if(failed(m))m.resumePoint=resumePoint
     else{
       // Stopping in a tool or before the first token may leave no aborted assistant entry.
@@ -121,4 +142,15 @@ function decorate(chat,rows){
   }
   return out
 }
-module.exports={type,record,prepare,decorate,project,visiblePartial,fallbackHistory,hasImage,restore}
+// Only a definitive, temporary server failure can start one bounded continuation.
+// An ambiguous disconnect, an incomplete tool call or a paid model switch needs a person.
+function recoverable(state,reply){
+  if(!state?.accepted||state.resume||state.automated||state.selectedOnly||state.webReport||state.freefall||
+    state.annotationIds?.length||state.pdfCost||state.switched||state.revisit||state.uncertain||
+    state.pendingCalls?.size||state.readTab||state.computer||state.queued&&!state.queueHeld||reply?.stopReason!=='error')return false
+  if(reply.content?.some(p=>p.type==='toolCall'))return false
+  const error=String(reply.errorMessage||'')
+  return /\b(?:502|503|504)\b|temporarily unavailable|service unavailable|服务暂时不可用/i.test(error)&&
+    !/auth|quota|billing|payment|token limit|abort|cancel|余额|鉴权|权限|取消|中止|超限/i.test(error)
+}
+module.exports={needsTools,recoverable,type,record,prepare,decorate,project,visiblePartial,fallbackHistory,hasImage,restore}

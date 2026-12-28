@@ -1,11 +1,19 @@
 const {randomUUID}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
 const {clean}=require('./page.cjs')
-const {checkSiteOrigin}=require('./tool.cjs')
+const {maxWaitMs,checkSiteOrigin}=require('./tool.cjs')
 const {address,safe}=require('./actions.cjs')
 const {seal,unseal,locator,redact}=require('./state.cjs')
-const {mutations,budget,classify,digest,decide}=require('./scheduler.cjs')
+const {mutations,budget,classify,digest,decide,completionIssue,allowed}=require('./scheduler.cjs')
 const terminal=j=>['已完成','已取消'].includes(j.status)
+function reviewedClick(pending){
+  if(!pending?.dispatched)return
+  if(pending.action==='click')return 'click'
+  if(pending.action!=='double_click')return
+  // Old checkpoints have no count and cannot establish a double click.
+  if(pending.clicks===2)return 'double_click'
+  if(pending.clicks===1)return 'click'
+}
 // This state lives only until the same action is dispatched or abandoned.
 function sameTarget(d,t){
   return d&&d.tab===t.id&&d.version===t.version&&d.epoch===t.epoch&&d.url===t.view.webContents.getURL()
@@ -13,7 +21,7 @@ function sameTarget(d,t){
 // These handlers revalidate their own document-bound references before dispatch.
 const preflightActions=new Set(['invoke','body','responsive','thumbnail','export_asset','export_assets','manifest'])
 function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
-  const all=new Map(),d=policy.data,pending=new Set()
+  const all=new Map(),d=policy.data,pending=new Set(),waiters=new Set()
   const checkpoints=d.jobs??=[]
   let closing=false
   const send=e=>{if(!closing&&!win.isDestroyed())win.webContents.send('pi-event',e)}
@@ -28,7 +36,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     if(index>=0)checkpoints.splice(index,1)
     if(j.status!=='已取消'){
       const payload={...describe(j),task:j.task,criteria:j.criteria,model:j.model,vision:j.vision,fallback:j.fallback,mode:j.mode,timeout:j.timeout,siteOrigin:j.siteOrigin,
-        changed:!!j.changed,location:locator(j.url),identity:j.t.persistent?j.t.profile:'private',observation:j.observation,last:j.last,pending:j.pending,permission:null}
+        changed:!!j.changed,didClick:!!j.didClick,didDoubleClick:!!j.didDoubleClick,location:locator(j.url),identity:j.t.persistent?j.t.profile:'private',observation:j.observation,last:j.last,pending:j.pending,permission:null}
       const sealed=seal(payload)
       checkpoints.unshift({id:j.id,owner:j.owner,origin:safe(j.url),status:j.status,steps:j.steps,time:Date.now(),review:!!j.pending,sealed})
     }
@@ -36,6 +44,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
   }
   function notify(j,alert=false){
     if(!j.t.manual)j.t.status=j.status
+    if(!j.running&&j.status!=='排队中')for(const wake of waiters)wake(j)
     emit()
     send({type:'web-task',owner:j.owner,id:j.id,status:j.status,alert})
   }
@@ -56,13 +65,22 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
   }
   async function start(ctx,a,old){
     const owner=ctx.owner,source=tabs.get(a.tab),task=old?.task||a.text
-    if(!enabled()||!owner||!task?.trim()||task.length>4096||old&&old.mode!==ctx.mode)throw Error('请检查任务和所属会话')
+    if(!enabled()||!owner||old&&old.mode!==ctx.mode)throw Error('请检查任务和所属会话')
+    if(!task?.trim()||task.length>4096)throw Error('未启动任务。agent 需要 text（任务目标，1–4096 字符），criteria 只填验收条件')
+    if(!old&&!a.url&&!source)throw Error('未启动任务。请在 url 参数中单独填写完整网址或提供已授权的 tab')
     if(a.tab&&(!source||source.owner!==owner||source.manual||source.paused||source.picking||source.busy))throw Error('来源页未交还当前对话')
+    const version=source?.version
+    const checkSource=()=>{
+      if(source&&(tabs.get(a.tab)!==source||source.owner!==owner||source.manual||source.version!==version||
+          source.taskOwner&&(!source.taskRun||source.taskRun!==ctx.run)))throw Error('标签授权已变化')
+    }
+    checkSource()
     const url=address(old?.location||a.url||source?.view.webContents.getURL())
     const siteOrigin=old?.siteOrigin??ctx.siteOrigin
     checkSiteOrigin(siteOrigin,url)
     const model=ctx.snapshot(old||d)
     const profile=await people.resolve(owner,a,url)
+    checkSource()
     if(!enabled()||closing||ctx.valid&&!ctx.valid()||old&&all.has(old.id))throw Error('会话已经结束')
     const t=create(owner,profile.persistent,profile.profile)
     if(source&&a.identity==='current'&&!a.url)t.restore=url
@@ -112,7 +130,9 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
       if(effect){
         j.changed=true
         const key=digest([j.url,a.action,a.ref,a.text,a.refs,a.x,a.y])
-        if(j.pending||key===j.last?.key)throw Error('请核实上次操作')
+        // Clicks are checked against the resolved control just before dispatch.
+        const tracked=['click','double_click'].includes(a.action)&&j.last?.control
+        if(j.pending||!tracked&&key===j.last?.key)throw Error('请核实上次操作')
         j.pending={action:a.action,key,at:Date.now()};persist(j)
       }
       let r
@@ -142,8 +162,20 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
       }
       guard()
       j.url=j.t.view.webContents.getURL()||j.url
-      if(r.dialog&&effect)throw Error('请先处理网页对话框并核实结果')
-      if(!r.dispatched&&!r.waiting&&r.verification?.matched!==false){
+      if(r.dialog&&effect){
+        // A dialog already open before the action is not evidence of a click.
+        if(r.dispatched){
+          j.pending.dispatched=true
+          if(a.action==='double_click')j.pending.clicks=r.clicks
+        }
+        throw Error('请先处理网页对话框并核实结果')
+      }
+      const click=['click','double_click'].includes(a.action)
+      const verified=!r.dispatched&&!r.waiting&&!r.uncertain&&r.verification?.matched!==false&&
+        (!click||r.verification?.received===true||r.verification?.documentChanged===true)
+      if(verified){
+        if(click)j.didClick=true
+        if(a.action==='double_click')j.didDoubleClick=true
         if(effect)j.last={...j.pending,action:a.action,time:Date.now()}
         j.pending=null
       }
@@ -151,7 +183,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
         if(r.dispatched)j.remaining='核实文件是否已上传，禁止重复选择文件。'+j.remaining
       }
       if(r.text!=null)j.observation={text:clean(r.text).slice(0,1200),title:r.title,scrollY:r.scrollY,origin:safe(j.url)}
-      j.evidence.push({time:Date.now(),action:a.action,site:safe(j.url),title:clean(r.title).slice(0,100),excerpt:clean(r.text).slice(0,220)})
+      j.evidence.push({time:Date.now(),action:a.action,...(click?{verified}:{}),site:safe(j.url),path:r.path,title:clean(r.title).slice(0,100),excerpt:clean(r.text).slice(0,220)})
       j.evidence=j.evidence.slice(-36)
       if(r.selected&&r.checkServerResult)j.remaining='已选定文件，核实上传结果，不要重复上传。'
       persist(j)
@@ -159,6 +191,8 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     }
     const observe=()=>step({action:'observe'})
     let failures=0,repeat=0,previous='',next=j.fresh?{action:'open',url:j.url}:j.t.crashed?{action:'recover'}:{action:'observe'}
+    const visits=new Map()
+    j.noProgress=false
     try{
       if(j.deferred){
         const {input}=j.deferred
@@ -173,7 +207,7 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
         try{
           const y=j.observation?.scrollY
           state=await step(next)
-          if(j.fresh&&y>0&&state.origin===safe(next.url))state=await step({action:'scroll',y:Math.min(y,10000)})
+          if(j.fresh&&y>0&&state.origin===safe(next.url)&&allowed(j,policy).includes('scroll'))state=await step({action:'scroll',y:Math.min(y,10000)})
           j.fresh=false;failures=0
         }catch(e){
           guard()
@@ -185,19 +219,37 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
           state={...await observe(),error:clean(e.message)}
         }
         if(j.pending)throw Error('派发后需要复核')
-        const choice=await decide(j,state,policy,observe,()=>notify(j),guard)
+        // Count identical observations even when the planner alternates read tools.
+        const reading=!!state.error||['observe','extract','accessibility','wait','frames','webmcp','inspect'].includes(next.action)
+        if(!reading)visits.clear()
+        const fingerprint=reading&&digest([j.t.id,j.url,next.action,state.error?null:next.ref,state.offset,state.text,state.scrollY,state.elements,state.tree,state.frames,state.tools,state.error])
+        const seen=reading?(visits.get(fingerprint)||0)+1:0
+        if(reading)visits.set(fingerprint,seen)
+        j.noProgress=seen>=2
+        const review=seen>=3
+        // Recheck the actual document before reviewing a repeated auxiliary
+        // read. The latest frames or diagnostics response can omit page text.
+        if(review&&state.text==null&&!state.dialog)state={...state,...await observe()}
+        const choice=await decide(j,state,policy,observe,()=>notify(j),guard,review)
+        if(review&&!choice.summary&&choice.action!=='handoff')throw Error('重复观察未能确认结果，请复核证据')
         guard()
         if(choice.phase)j.phase=clean(choice.phase).slice(0,100)
         if(choice.remaining)j.remaining=clean(choice.remaining).slice(0,800)
         if(choice.data)j.data=[...j.data,JSON.stringify(redact(choice.data)).slice(0,3500)].slice(-10)
         if(choice.summary){
+          const issue=completionIssue(j,choice)
+          if(issue){
+            j.summary=''
+            if(choice.completed===false)j.errors.push({time:Date.now(),reason:'模型报告未完成 · '+clean(choice.summary).slice(0,140)})
+            throw Error(issue)
+          }
           j.summary=clean(choice.summary).slice(0,3000);j.status='已完成';j.remaining=''
           if(j.delivery==='continue'&&!j.claimed)pending.add(j.id)
           break
         }
         const key=digest([choice.action,choice.text,choice.ref,j.url,state.text,state.scrollY])
         repeat=key===previous?repeat+1:0;previous=key
-        if(repeat>=2)throw Error('重复操作没有进展')
+        if(repeat>=2&&!reading)throw Error('重复操作没有进展')
         next=choice
       }
     }catch(e){
@@ -225,7 +277,17 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     if(!j||terminal(j))return
     j.status='已取消';j.controller?.abort('已取消');pending.delete(j.id)
     j.plan=j.deferred=j.permission=null
-    for(const x of j.pages){x.version++;if(x.busy&&!x.view.webContents.isDestroyed())x.view.webContents.stop();x.job=null}
+    for(const x of j.pages){
+      if(x.job!==j)continue
+      x.version++
+      if(x.busy&&!x.view.webContents.isDestroyed())x.view.webContents.stop()
+      if(x.run===j.id)x.run=null
+      x.paused=false
+      x.attention=false
+      x.handoffKind=null
+      x.status='已取消'
+      x.job=null
+    }
     persist(j);notify(j,true)
   }
   function control(owner,a){
@@ -254,7 +316,19 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
       if(j.fresh)j.t.uncertain=false
       if(j.pending){persist(j);notify(j);return}
     }
-    if(a.cmd==='review'){j.last=j.pending||j.last;j.pending=null;j.t.uncertain=false;if(j.t.manual||j.permission){persist(j);notify(j);return}}
+    if(a.cmd==='review'){
+      if(j.t.dialog)throw Error('请先处理网页对话框并核实结果')
+      const reviewed=reviewedClick(j.pending)
+      if(reviewed){
+        j.didClick=true
+        if(reviewed==='double_click')j.didDoubleClick=true
+        j.evidence.push({time:j.pending.at,action:reviewed,site:safe(j.url),reviewed:true})
+        j.evidence=j.evidence.slice(-36)
+      }
+      j.last=j.pending||j.last
+      j.pending=null;j.t.uncertain=false
+      if(j.t.manual||j.permission){persist(j);notify(j);return}
+    }
     if(j.pending)throw Error('请先人工核实操作结果')
     if(j.permission)throw Error('请先处理授权请求')
     if(j.t.manual)throw Error('请完成接管并交还')
@@ -264,11 +338,26 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
   async function wait(ctx,a){
     const ids=a.refs||[a.ref].filter(Boolean)
     const selected=[...all.values()].filter(j=>j.owner===ctx.owner&&(!ids.length||ids.includes(j.id)))
-    const end=Date.now()+Math.min(120000,a.timeout||30000)
-    while(Date.now()<end&&ctx.valid()&&selected.some(j=>j.running||j.status==='排队中'))await delay(250)
+    if(ids.some(id=>!selected.some(j=>j.id===id)))throw Error('找不到本聊天的任务，请用 tasks 核对任务 ID')
+    const end=Date.now()+Math.min(maxWaitMs,a.timeout||30000)
+    // Wake on completion or pause. Keep a bounded fallback for context
+    // invalidation, which does not necessarily emit a job notification.
+    while(Date.now()<end&&ctx.valid()&&selected.some(j=>j.running||j.status==='排队中')){
+      await new Promise(resolve=>{
+        const timer=setTimeout(wake,Math.min(250,end-Date.now()))
+        function wake(job){
+          if(job&&!selected.includes(job))return
+          clearTimeout(timer)
+          waiters.delete(wake)
+          resolve()
+        }
+        waiters.add(wake)
+      })
+    }
     if(!ctx.valid())throw Error('等待已停止')
     for(const j of selected)if(terminal(j)){j.claimed=true;pending.delete(j.id)}
-    return {tasks:selected.map(describe)}
+    const completed=selected.length>0&&selected.every(j=>j.status==='已完成')
+    return {completed,tasks:selected.map(describe),...(!completed&&{notice:'任务尚未全部成功。运行中请继续等待，暂停、取消或待复核时不得报告完成或重新启动。'})}
   }
   function restore(ctx,id){
     const entry=checkpoints.find(x=>x.id===id&&x.owner===ctx.owner),old=unseal(entry?.sealed)

@@ -9,12 +9,13 @@ async function main(){
   assert.ok(process.argv.includes('--scratch')&&process.argv.includes('--live'),'Requires --scratch --live')
   const exe=[process.env.ProgramFiles,process.env.LOCALAPPDATA].map(dir=>path.join(dir,'Google/Chrome/Application/chrome.exe')).find(p=>fs.existsSync(p))
   assert.ok(exe,'Chrome not installed')
+  const bindingOnly=process.argv.includes('--binding-only')
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-cu-chrome-'))
   const chrome=spawn(exe,['--user-data-dir='+dir,'--no-first-run','--no-default-browser-check','--disable-sync',
     '--disable-extensions','--force-renderer-accessibility','about:blank'],{stdio:'ignore',windowsHide:false})
   const job=new AbortController()
   let worker,rows
-  const session=createSession({level:'full',instruction:'打开chrome，使用隐身模式，打开哔哩哔哩，搜索AnthropicAI，点开他的最新动态，直接控制我的电脑',
+  const session=createSession({level:'full',instruction:bindingOnly?'使用 Chrome 隐身模式打开新窗口':'打开chrome，使用隐身模式，打开哔哩哔哩，搜索AnthropicAI，点开他的最新动态，直接控制我的电脑',
     open:async()=>path.resolve('plugins/computer-use'),execPath:process.execPath,valid:()=>chrome.exitCode===null,
     model:{id:'local-test',input:['image']},begin:()=>job,end(){}},{
     start:async options=>{
@@ -54,6 +55,7 @@ async function main(){
     assert.equal(incognito.incognito,true)
     await run('screenshot')
     assert.equal((await run('switch',{query:'chrome'})).incognito,true)
+    if(bindingOnly)return console.log('PASS isolated Chrome private window binding')
     async function fill(pattern,text){
       for(let n=0;n<8;n++){
         const view=await run('observe')

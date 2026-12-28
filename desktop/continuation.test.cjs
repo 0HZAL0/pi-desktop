@@ -71,3 +71,45 @@ test('发送时只保留最近的内部指令和可见片段，不回放推理�
   assert.equal(out.filter(m=>m.customType).length,1)
   assert.ok(!api.project([user,partial,marker,success,user]).some(m=>m.customType))
 })
+
+test('连续切换备用模型应计入系统记录，且不越过工具输出重放',()=>{
+  const sys={role:'system',content:'model changed'}
+  const failed={...abort,stopReason:'error'}
+  assert.deepEqual(api.fallbackHistory([user,failed,sys,failed]),[sys])
+  assert.equal(api.fallbackHistory([user,{role:'toolResult'},sys,failed]),null)
+  assert.equal(api.fallbackHistory([user,success,sys,failed]),null)
+  assert.equal(api.fallbackHistory([sys,failed]),null)
+})
+
+test('限定资料提问不能以普通权限续接，后续普通提问正常恢复',()=>{
+  const scoped={...user,attachmentLayout:{selectedOnly:true}}
+  const rows=[scoped,{...abort}]
+  assert.ok(!api.decorate({},rows).some(m=>m.resumePoint))
+  assert.throws(()=>api.prepare({},rows,'a1',4000),/重新选择资料/)
+  assert.ok(api.decorate({},[...rows,user,{...abort,entryId:'a2'}]).at(-1).resumePoint)
+})
+
+test('仅对明确临时故障续接一次，有队列、未确认结果或敏感错误时暂停',()=>{
+  const reply={stopReason:'error',errorMessage:'503 service unavailable'}
+  const state={accepted:true}
+  assert.equal(api.recoverable(state,reply),true)
+  for(const key of ['resume','uncertain','queued','switched','automated','readTab','selectedOnly','computer','pdfCost'])
+    assert.equal(api.recoverable({...state,[key]:true},reply),false,key)
+  assert.equal(api.recoverable({...state,pendingCalls:new Set(['id'])},reply),false)
+  for(const errorMessage of ['503 auth','503 quota','503 取消','network error','服务暂时不可用，余额不足'])
+    assert.equal(api.recoverable(state,{...reply,errorMessage}),false)
+})
+
+test('仅当前待续接轮中的工具请求影响切换',()=>{
+  const tool={role:'assistant',entryId:'a',stopReason:'toolUse',content:[{type:'toolCall'}]}
+  assert.equal(api.needsTools([user,tool]),true)
+  assert.equal(api.needsTools([{...user,attachmentLayout:{files:[{path:'pi-attachment:/a'}]}}]),true)
+  assert.equal(api.needsTools([{...user,attachmentLayout:{files:[{path:'a',pathOnly:true}]}}]),false)
+  const done={role:'assistant',stopReason:'stop',content:'完成'}
+  const attached={...user,attachmentLayout:{files:[{path:'pi-attachment:/a'}]}}
+  assert.equal(api.needsTools([attached,user]),true)
+  assert.equal(api.needsTools([attached,done,user]),false)
+  assert.equal(api.needsTools([user,tool,{role:'toolResult'},user]),true)
+  assert.equal(api.needsTools([user,tool,{role:'toolResult'},done,user]),false)
+  assert.equal(api.decorate({paused:true},[user,tool]).at(-1).resumePoint.needsTools,true)
+})

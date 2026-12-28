@@ -44,6 +44,10 @@ const studio=(()=>{
       d.querySelector('#popconfirm:popover-open')?.hidePopover()
       const version=++serial
       const current=()=>version===serial&&d.open
+      d.querySelector('header .studio-pin')?.remove()
+      const pin=el('span','studio-pin')
+      pin.append(toolPins.configure('composer',key))
+      d.querySelector('header').append(pin)
       const panel=el('div','studio-stack')
       panel.dataset.page=key
       const direction=tab?Math.sign(order.indexOf(key)-order.indexOf(tab)):0
@@ -97,7 +101,7 @@ const studio=(()=>{
               box.append(el('strong','',item.title),hint(item.source||url),el('pre','',item.body))
               if(item.tool){
                 const service=config.mcp.find(t=>t.id===arg.server||t.url===url)
-                box.append(toggle('允许调用此工具',service?.allowed?.includes(item.tool)||false,value=>update('permission',{server:service.id,tool:item.tool,value})))
+                box.append(toggle('允许调用此工具',service?.allowed?.includes(item.tool)||false,value=>update('permission',{server:service.id,url:service.url,tool:item.tool,value})))
                 const params=field('JSON 参数','{}','area')
                 box.append(params,row(btn('play','调用工具',()=>remote('tools',url,{server:service.id,tool:item.tool,args:params.value}))))
               }else box.append(row(btn('plus','引用到输入框',()=>insert('[资料 · '+item.title+'] '+(item.source||url)+'\n'+item.body))))
@@ -113,8 +117,11 @@ const studio=(()=>{
         if(!current())return
         const access=el('div','studio-stack studio-access')
         panel.append(access)
-        access.append(hint('当前授权范围 · '+(chat.mode?modes[chat.mode][0]+'模式':assistantTitle(chat.assistantId))+'　自动调用需逐次批准，默认只允许手动操作。'),toggle('允许模型请求已启用的工作工具',!!config.auto,value=>update('auto',{value})))
+        const policy=({manual:'仅手动指定',ask:'逐次申请',smart:'智能调用'})[config.policy]
+        if(policy)access.append(hint(modes[chat.mode][0]+' · '+policy+'，可在模式设置的「工具与权限」中更改。'))
+        else access.append(hint('沿用原设置 · '+(chat.mode?modes[chat.mode][0]+'模式':assistantTitle(chat.assistantId))),toggle('允许模型逐次申请工作工具',!!config.auto,value=>update('auto',{value})))
         if(key==='web'){
+          access.append(hint('对话搜索由各模式的「联网与浏览器」单独控制，不依赖扩展调用策略。发送搜索词前仍需逐次批准。'))
           const search=field('SearXNG 搜索接口 · https://…/search',config.search)
           const q=field('输入关键词'),url=field('https://…')
           const searchBox=area('联网搜索',row(search,btn('check','保存',()=>update('search',{value:search.value.trim()}))))
@@ -134,15 +141,28 @@ const studio=(()=>{
               if(await ask('remote',url.value))await update('github',{url:url.value})
             })))
           }
+          for(const t of config.inherited[key]){
+            const a=area(t.title||t.url,hint('继承自扩展使用范围，原登记位置管理配置及授权。'))
+            if(key==='skills')a.append(row(btn('plus','引用技能',async()=>{
+              const [entry]=await action('slashSkills',{value:[t.id]})
+              if(!entry)throw Error('技能已停用')
+              insert(entry.body)
+            })))
+            else for(const tool of t.allowed){
+              const params=field('JSON 参数','{}')
+              a.append(row(hint(tool),params,btn('play','调用',()=>remote('tools',t.url,{server:t.id,tool,args:params.value}))))
+            }
+          }
           const filter=field(key==='skills'?'搜索技能':'搜索服务')
           const cards=[]
           filter.oninput=()=>{for(const [node,text] of cards)node.hidden=!text.toLowerCase().includes(filter.value.trim().toLowerCase())}
           if(config[key].length>1)panel.append(filter)
           for(const t of config[key]){
             const a=area(t.title||t.url,toggle('允许使用',t.on,()=>update('toggle',{value:t.id})))
+            if(t.activeHere!==t.on)a.append(hint('扩展范围已覆盖此开关，当前会话'+(t.activeHere?'可用':'停用')))
             if(key==='skills'){
               a.append(el('pre','',t.body))
-              if(t.source)a.append(row(hint(t.source),btn('refresh-cw','更新',async()=>{
+              if(t.source&&!t.locked)a.append(row(hint(t.source),btn('refresh-cw','更新',async()=>{
                 if(!await ask('remote',t.source))return
                 const next=await action('previewUpdate',{value:t.id})
                 if(next.body===t.body)return report(Error('已是最新内容'))
@@ -156,18 +176,18 @@ const studio=(()=>{
                 content.append(cols)
                 preview.append(content,btn('check','更新并停用',async()=>{
                   preview.close()
-                  await update('edit',{value:t.id,title:next.title,body:next.body})
+                  await update('edit',{value:t.id,title:next.title,body:next.body,expectedBody:t.body})
                 },'primary'))
                 preview.showModal()
               })))
             }else{
               if(!t.command){
                 const token=field(t.authenticated?'已保存令牌 · 留空保存可清除':'Bearer 令牌（可选）','','password')
-                a.append(row(token,btn('key-round','保存认证',()=>update('auth',{server:t.id,token:token.value}))))
+                a.append(row(token,btn('key-round','保存认证',()=>update('auth',{server:t.id,url:t.url,token:token.value}))))
               }
               for(const tool of t.tools||[]){
-                a.append(row(toggle(tool.title,t.allowed?.includes(tool.title)||false,value=>update('permission',{server:t.id,tool:tool.title,value}))))
-                if(t.on&&t.allowed?.includes(tool.title)){
+                a.append(row(toggle(tool.title,t.allowed?.includes(tool.title)||false,value=>update('permission',{server:t.id,url:t.url,tool:tool.title,value}))))
+                if(t.activeHere&&t.allowed?.includes(tool.title)){
                   const params=field('JSON 参数','{}')
                   a.append(row(params,btn('play','调用',()=>remote('tools',t.url,{server:t.id,tool:tool.title,args:params.value}))))
                 }
@@ -180,19 +200,45 @@ const studio=(()=>{
             const edit=btn('pencil','编辑',()=>{
               const name=field('名称',t.title),content=field(t.body?'技能正文':t.command?'可执行文件':'服务地址',t.body||t.command||t.url,t.body?'area':'text')
               const args=field('参数 · JSON 数组',JSON.stringify(t.args||[]))
-              const controls=row(btn('x','取消',refresh),btn('check','保存',()=>update('edit',{server:t.id,value:t.id,title:name.value,body:content.value,url:content.value,command:content.value,args:args.value})))
+              const controls=row(btn('x','取消',refresh),btn('check','保存',()=>update('edit',{server:t.id,value:key==='skills'?t.id:t.url,expectedBody:t.body,title:name.value,body:content.value,url:content.value,command:content.value,args:args.value})))
               a.replaceChildren(name,content,...(t.command?[args]:[]),hint(t.body?'修改后停用，保留上一个版本。':'保存后需重新启用并授权，地址改变将清除原认证。'),controls)
               protect(()=>name.isConnected&&(name.value!==(t.title||'')||content.value!==(t.body||t.command||t.url)||args.value!==JSON.stringify(t.args||[])))
               name.focus()
             })
-            actions.append(edit)
-            if(t.previous)actions.append(btn('undo-2','还原上一版',()=>update('rollback',{value:t.id})))
+            if(key==='skills'){
+              actions.append(btn(t.locked?'unlock':'lock',t.locked?'解除版本锁定':'锁定当前版本',()=>update('lockSkill',{value:t.id,locked:!t.locked})))
+            }else if(t.command){
+              const status=hint('')
+              const install=btn('download','安装依赖',async()=>{
+                const result=await action('installDependency',{server:t.id,url:t.url})
+                status.textContent=result.message
+                if(result.available)install.hidden=true
+              })
+              install.hidden=true
+              actions.append(btn('check','检查依赖',async()=>{
+                const result=await action('dependencies',{server:t.id})
+                install.hidden=!result.dependency
+                status.textContent=result.available?'本地程序可用，未启动':result.dependency?'未找到 '+result.dependency:'未找到本地程序，请编辑路径或安装后重试'
+              }),install,status)
+            }else if(t.previousConfig){
+              const restore=btn('undo-2','还原上次配置',async()=>{
+                if(!await ask('restoreService',t.previousConfig.url))return
+                await update('restoreConfig',{server:t.id,value:t.url,expectedPreviousUrl:t.previousConfig.url})
+              })
+              actions.append(restore)
+            }
+            if(!t.locked)actions.append(edit)
+            if(t.previous&&!t.locked)actions.append(btn('undo-2','还原上一版',()=>update('rollback',{value:t.id,expectedBody:t.body})))
             if(t.body)actions.append(btn('download','导出',()=>{
               const link=el('a','')
               link.href=URL.createObjectURL(new Blob([t.body],{type:'text/markdown'}))
               link.download='SKILL.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
             }))
-            if(t.on)actions.append(key==='skills'?btn('plus','引用技能',()=>insert(t.body)):btn('list','连接并查看工具',()=>remote('tools',t.url,{server:t.id})))
+            if(t.activeHere)actions.append(key==='skills'?btn('plus','引用技能',async()=>{
+              const [entry]=await action('slashSkills',{value:[t.id]})
+              if(!entry||entry.body!==t.body)throw Error('技能已停用或内容已更改，请刷新')
+              insert(entry.body)
+            }):btn('list','连接并查看工具',()=>remote('tools',t.url,{server:t.id})))
             const remove=button('trash-2','移除',()=>confirmAction(remove,'delete','移除',async()=>{
               if(!current()||remove.disabled)return
               remove.disabled=true
@@ -205,12 +251,48 @@ const studio=(()=>{
           }
         }
         panel.append(results)
-        if(key==='mcp'&&config.log?.length)area('运行日志',...config.log.slice(0,8).map(t=>hint(new Date(t.time).toLocaleString()+' · '+t.title+' · '+(t.ok?'成功':'失败'))))
+        if(key!=='web'&&config.log?.length)area('运行日志',...config.log.slice(0,8).map(t=>hint(new Date(t.time).toLocaleString()+' · '+t.title+' · '+(t.ok?'成功':'失败'))))
       }
     }
   }
   const handlers={}
   const register=(key,title,fn)=>{pages[key]=title;handlers[key]=fn}
   by('studio').onclick=()=>open()
-  return {open,register,field,select:formSelect,row}
+  register('extensions','扩展范围',async({api,area,hint,toggle,draw,report,panel,btn,id})=>{
+    const {entries,context}=await api('extensionScopes')
+    if(chat.id!==id)return
+    panel.append(hint('当前会话 · '+modes[chat.mode][0]+'。会话优先于助手或项目，其次是模式。启用不会自动授予操作权限，插件还需在市场启用。'))
+    for(const t of entries){
+      const save=async(layer,value,tool)=>{
+        if(id!==chat.id)return
+        await api('extensionScopes',{kind:t.kind,home:t.home,key:t.id,layer,value,tool})
+        await draw()
+      }
+      const a=area(t.title,hint(({skills:'Skills',mcp:'MCP',plugin:'插件'})[t.kind]+' · '+(t.enabled?'当前范围已启用':'当前范围已停用')))
+      const fold=settingsDetails('使用范围与调用限制')
+      a.append(fold)
+      const body=el('section','studio-stack')
+      fold.lastElementChild.append(body)
+      body.append(toggle('全局停用',t.disabled,v=>save('disabled',v)))
+      const choices=[['inherit','跟随上级'],['on','启用'],['off','停用']]
+      for(const [layer,label] of [['mode',modes[chat.mode][0]+'模式'],['context',chat.mode?'本项目':'当前助手'],['session','当前会话']]){
+        if(layer==='context'&&!context)continue
+        const pick=formSelect(label,choices,t[layer]==null?'inherit':t[layer]?'on':'off')
+        pick.disabled=t.disabled
+        pick.onchange=()=>save(layer,pick.value==='inherit'?null:pick.value==='on').catch(report)
+        body.append(row(hint(label),pick))
+      }
+      if(t.session!=null)body.append(btn('undo-2','会话恢复跟随',()=>save('session',null)))
+      if(t.kind==='plugin')continue
+      body.append(toggle('仅允许手动使用',t.manual,v=>save('manualOnly',v)))
+      if(t.manual)continue
+      body.append(toggle('每次调用均需批准',t.ask,v=>save('askAlways',v)))
+      if(t.kind==='skills'&&!t.ask)body.append(toggle('已核对为纯说明技能',t.instructions,v=>save('instructionsOnly',v)))
+      for(const tool of t.tools){
+        body.append(toggle(tool.name+' · 仅手动',tool.manual,v=>save('manualTools',v,tool.name)))
+        if(tool.localRead&&!tool.manual&&!t.ask)body.append(toggle(tool.name+' · 已确认本地只读',tool.safe,v=>save('safeTools',v,tool.name)))
+      }
+    }
+  })
+  return {open,register,pages,field,select:formSelect,row}
 })()

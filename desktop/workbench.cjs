@@ -3,9 +3,9 @@ const {execFile}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {resolve,capture}=require('./changes.cjs')
 const {sanitize}=require('./usage.cjs')
-function run(cwd,file,args,env){
+function run(cwd,file,args,env,signal){
   return new Promise(resolve=>{
-    execFile(file,args,{cwd,timeout:30000,maxBuffer:256*1024,windowsHide:true,encoding:'utf8',
+    execFile(file,args,{cwd,signal,timeout:30000,maxBuffer:256*1024,windowsHide:true,encoding:'utf8',
       env:{...env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}},
     (e,out,err)=>resolve({ok:!e,output:sanitize(out+err||(e?.message??'执行完成'))})).stdin?.end()
   })
@@ -45,7 +45,7 @@ function git(cwd,op,env){
     ['diff','--no-ext-diff','--no-textconv','--ignore-submodules=all',...(op==='staged'?['--cached']:[])]
   return run(cwd,file,['-c','core.fsmonitor=false','-c','core.quotePath=false','--no-pager',...args],env)
 }
-async function workbench(c,edits,{op,name,original,content,command,offset=0},env=process.env){
+async function workbench(c,edits,{op,name,original,content,command,offset=0},env=process.env,signal,program){
   const cwd=c.folder
   if(['status','diff','staged','log'].includes(op))return git(cwd,op,env)
   if(op==='search')return searchFiles(cwd,name,!!content)
@@ -55,22 +55,40 @@ async function workbench(c,edits,{op,name,original,content,command,offset=0},env
       .map(f=>({name:f.name,file:path.relative(cwd,path.join(dir,f.name)),dir:f.isDirectory()}))
       .sort((a,b)=>Number(b.dir)-Number(a.dir)||a.name.localeCompare(b.name,'zh-CN')).slice(offset,offset+1000)
   }
-  if(op==='view')return capture(resolve(cwd,name))
+  function checkedPath(){
+    const file=resolve(cwd,name)
+    if(file!==path.resolve(cwd,name)||name.trim()!==name)throw Error('路径中的特殊字符会改变文件名，请使用准确的项目路径')
+    return file
+  }
+  if(op==='view')return capture(checkedPath())
   if(!['write','shell'].includes(op))throw Error('未知操作')
   const shell=op==='shell'
   if(shell&&(!command.trim()||command.length>4096))throw Error('请输入 1–4096 个字符')
-  if(!shell&&(typeof original!=='string'||typeof content!=='string'||Buffer.byteLength(content)>2097152||content.includes('\0')))throw Error('仅支持 2 MB 内的 UTF-8 文件')
+  if(!shell&&(original!==null&&typeof original!=='string'||typeof content!=='string'||Buffer.byteLength(content)>2097152||content.includes('\0')))throw Error('仅支持 2 MB 内的 UTF-8 文件')
   const id=randomUUID()
   edits.begin(c)
   try{
     await edits.authorize(c,{name:shell?'bash':'write',input:{path:name,content,command},id},true)
     if(shell){
+      if(signal?.aborted)throw Error('已停止运行')
+      if(program?.file)return program.session?await require('./project-console.cjs').run(cwd,program.file,program.args,env,signal,program.session):await run(cwd,program.file,program.args,env,signal)
       const file=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
-      return await run(cwd,file,['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command],env)
+      const args=['-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command]
+      if(program?.session)return await require('./project-console.cjs').run(cwd,file,args,env,signal,program.session)
+      return await run(cwd,file,args,env,signal)
     }
-    const file=resolve(cwd,name)
+    const file=checkedPath()
     if(capture(file)!==original)throw Error('文件已在外部修改，请重新读取后再保存')
-    fs.writeFileSync(file,content)
+    const temp=path.join(path.dirname(file),'.pi-'+randomUUID()+'.tmp')
+    const fd=fs.openSync(temp,'wx',original===null?0o666:fs.statSync(file).mode)
+    try{
+      try{fs.writeFileSync(fd,content);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+      if(checkedPath()!==file||capture(file)!==original)throw Error('文件已在外部修改，请重新读取后再保存')
+      if(original===null)fs.linkSync(temp,file)
+      else fs.renameSync(temp,file)
+    }finally{
+      try{fs.unlinkSync(temp)}catch(e){if(e.code!=='ENOENT')throw e}
+    }
     return content
   }finally{
     try{edits.finish(id)}finally{edits.end()}

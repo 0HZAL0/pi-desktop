@@ -2,8 +2,28 @@ const configBackup=()=>backupPage('config')
 const chatBackup=selection=>backupPage('chat',selection)
 const featureKey='pi.desktop.features.v1'
 const backupUIKey=k=>k==='theme'||k===featureKey||k.startsWith('sidebar.fold.')
+function restoreBackupLocal(result,withTemplates,raw){
+  const warnings=new Set()
+  if(withTemplates&&result?.templates){
+    try{
+      if(raw!==localStorage.getItem('slash.custom'))warnings.add('模板（另一窗口已修改）')
+      else{
+        localStorage.setItem('slash.custom',JSON.stringify(result.templates))
+        slashMenu.refreshPins()
+      }
+    }catch{warnings.add('模板（请检查本机存储空间）')}
+  }
+  for(const [key,value] of Object.entries(result?.reading||{})){
+    if(!/^(marks|position)\./.test(key))continue
+    try{localStorage.setItem(key,value)}
+    catch{warnings.add(key.startsWith('marks.')?'部分书签':'部分阅读位置')}
+  }
+  return [...warnings].join('、')
+}
 function backupUI(){
-  return Object.fromEntries(Object.entries(localStorage).filter(([key])=>backupUIKey(key)))
+  const ui=Object.fromEntries(Object.entries(localStorage).filter(([key])=>backupUIKey(key)))
+  if(ui[featureKey])ui[featureKey]=JSON.stringify(features.stored())
+  return ui
 }
 function applyBackupUI(ui){
   for(const key of Object.keys(localStorage))if(backupUIKey(key)&&!(key in ui))localStorage.removeItem(key)
@@ -37,7 +57,7 @@ function backupPage(kind,selection={}){
   progress.append(step,meter,button(null,'取消',()=>request('cancel')))
   progress.hidden=true
   let running=false,tab='export',inventory
-  const tabs=segments({export:'导出',import:'导入',points:'恢复点'},tab,t=>{
+  const tabs=segments({export:'导出',import:'导入',points:'恢复点',...(isConfig?{check:'换机检查'}:{})},tab,t=>{
     if(t===tab)return
     tab=t
     request('discard')
@@ -46,9 +66,9 @@ function backupPage(kind,selection={}){
   tabs.id='backup-tabs'
   panel.append(tabs,content,progress,status)
   const summary=el('small','backup-count')
-  const opts={format:ext,scope:selection.id?'chats':selection.folder?'projects':'all',
-    assistants:[],includeAssistants:false,includeWork:false,modes:selection.mode==null?[0,1,2]:[selection.mode],projects:[],chats:selection.id?[selection.id]:[],
-    archived:true,trash:false,attachments:true,includeProviders:false,includeKeys:false,encrypted:false}
+  const opts={format:ext,scope:selection.id||selection.ids?.length?'chats':selection.folder?'projects':'all',
+    assistants:[],includeAssistants:false,includeWork:false,modes:selection.mode==null?[0,1,2]:[selection.mode],projects:[],chats:selection.id?[selection.id]:selection.ids?.slice()||[],
+    archived:true,trash:false,attachments:true,images:true,models:true,sources:true,time:false,work:false,includeProviders:false,includeKeys:false,encrypted:false}
   const hint=text=>el('small','',text)
   const date=time=>new Date(time).toLocaleString('zh-CN',{hour12:false})
   function leave(){
@@ -83,6 +103,19 @@ function backupPage(kind,selection={}){
     control.dataset.option=key
     return control
   }
+  function workSelection(args){
+    const labels={memory:'记忆',knowledge:'知识库与文档',flows:'工作流',templates:'提示词模板',services:'扩展、模型参数和请求头',prompts:'系统提示词'}
+    args.workParts=Object.fromEntries(Object.keys(labels).map(k=>[k,true]))
+    return settingsDetails('选择工作资料分类',...Object.entries(labels).map(([k,title])=>toggle(args.workParts,k,title)))
+  }
+  function projectSelection(args,projects){
+    const keys=new Set(projects.map(p=>p.key))
+    return settingsDetails('选择会话与项目范围',hint('取消勾选会排除该项目会话、项目记忆和依赖该项目的工作流。共享知识库另按资料分类选择。'),
+      ...projects.map(p=>toggle({selected:true},'selected',modes[p.mode][0]+' · '+p.name,on=>{
+        if(on)keys.add(p.key);else keys.delete(p.key)
+        args.projects=keys.size===projects.length?undefined:[...keys]
+      })))
+  }
   function lock(value){
     running=value
     tabs.inert=content.inert=by('back').disabled=value
@@ -97,8 +130,17 @@ function backupPage(kind,selection={}){
     message()
     lock(true)
     try{
-      const result=await request(op,{...args,ui:backupUI()})
-      if(result&&panel.isConnected&&modal.open)await done?.(result)
+      const raw=localStorage.getItem('slash.custom')
+      const withTemplates=isConfig&&(op==='apply'||op==='restore'||op==='bundle'||op==='export'&&args.includeWork)
+      const result=await request(op,{...args,ui:backupUI(),...(withTemplates?{templates:JSON.parse(raw||'[]')}:{})})
+      const warning=restoreBackupLocal(result,withTemplates,raw)
+      if(result&&panel.isConnected&&modal.open){
+        await done?.(result)
+        if(warning){
+          if(op==='restore'){inventory=await request('list');draw()}
+          message((status.textContent||'恢复点已处理')+'。未恢复'+warning+'。',true)
+        }
+      }
     }catch(e){message(providerError(e),true)}
     finally{lock(false)}
   }
@@ -131,7 +173,7 @@ function backupPage(kind,selection={}){
         keys.hidden=!on
         if(!on){opts.includeKeys=false;keys.ariaChecked='false'}
         refreshPassword()
-      }),keys,toggle(opts,'includeWork','加密工作资料 · 提示词、记忆、文档、工作流、模型参数、MCP 和 Skills',refreshPassword),
+      }),keys,toggle(opts,'includeWork','加密工作资料 · 提示词与模板、记忆、文档、工作流、模型参数、MCP 和 Skills',refreshPassword),
         hint('工作资料可能包含工具令牌和请求头。迁移建议先导出加密聊天，再导入工作资料。工作流与工具需重新启用。用量库、检查点、队列、执行历史和项目文件另行保留。'))
     }else{
       const selectionArea=el('div','backup-selection')
@@ -179,7 +221,24 @@ function backupPage(kind,selection={}){
       }
       const encryption=toggle(opts,'encrypted','使用密码加密',refreshPassword)
       const detail=hint('')
+      const reading=el('div','studio-stack')
+      reading.append(toggle(opts,'images','包含图片（需启用已保存的附件）'),toggle(opts,'models','显示模型'),toggle(opts,'time','显示消息时间'),toggle(opts,'sources','列出已保存的资料引用来源'),
+        toggle(opts,'work','包含工具调用和工作记录'),hint('阅读导出使用各会话当前选中版本。ZIP 每个会话一份 HTML，另存消息中的图片与文本快照，分支及附件索引见 index.json。关闭附件后，关联的资料引用也可能被移除。'))
+      if(selection.id)reading.append(button('git-branch','选中完整会话分支树',()=>{
+        const ids=new Set([selection.id])
+        let count
+        do{
+          count=ids.size
+          for(const c of inventory.chats){
+            if(ids.has(c.id)&&c.parentChat)ids.add(c.parentChat)
+            if(ids.has(c.parentChat))ids.add(c.id)
+          }
+        }while(ids.size!==count)
+        opts.chats=inventory.chats.filter(c=>ids.has(c.id)&&eligible(c)).map(c=>c.id)
+        opts.scope='chats';drawScopes();choose()
+      }))
       function formatHint(){
+        reading.hidden=opts.format===ext
         encryption.hidden=opts.format!==ext
         detail.textContent=opts.format===ext?'加密备份还会包含收藏和阅读位置。文件与工具结果可能含有隐私内容。':'阅读格式不能重新导入，且不加密。分享前请检查聊天和工具输出。'
         refreshPassword()
@@ -193,21 +252,31 @@ function backupPage(kind,selection={}){
       drawScopes()
       content.append(scopes,
         modesBar,selectionArea,summary,toggle(opts,'archived','包含归档会话',choose),toggle(opts,'trash','包含回收站',choose),
-        toggle(opts,'attachments','包含已保存的附件'),hint('关闭后会移除图片和有附件记录的文字。旧消息中无法区分的附件文字会保留，分享前请核对正文。'),hint('导出格式'),
-        segments({pichat:'备份',md:'MD',html:'HTML',json:'JSON',txt:'TXT'},opts.format,v=>{opts.format=v;formatHint()}),detail,encryption)
+        toggle(opts,'attachments','包含已保存的附件'),hint('关闭后会移除图片和有附件记录的文字。编辑过回答的会话只导出当前选中的对话路径。旧消息中无法区分的附件文字会保留，分享前请核对正文。'),hint('导出格式'),
+        segments({pichat:'备份',md:'MD',html:'HTML',json:'JSON',txt:'TXT',pdf:'PDF',zip:'ZIP'},opts.format,v=>{opts.format=v;formatHint()}),detail,encryption,reading)
       choose()
       formatHint()
     }
     if(isConfig){
       const bundle=password(true)
-      const args={}
-      const box=settingsDetails('一键迁移备份',hint('生成两个加密文件。包含软件配置、助手、提供商、工作资料（含工具令牌及请求参数）、全部聊天、附件、回收站、收藏和阅读位置。请分别导入聊天与配置。'),
+      const args={includeAssistants:true,includeProviders:true,includeWork:true,attachments:true,archived:true,trash:false,chat:true,study:true,code:true}
+      const box=settingsDetails('一键迁移备份',hint('导出一份加密的 .piconfig。模式选项控制会话、模式偏好及关联工作资料。共用设置始终包含。共用模型参数可能含请求头，扩展可能含令牌。'),
+        ...['chat','study','code'].map((k,i)=>toggle(args,k,modes[i][0]+'模式')),
+        projectSelection(args,inventory.projects||[]),
+        toggle(args,'includeAssistants','聊天模式的助手与提示词'),toggle(args,'includeProviders','提供商配置'),
+        toggle(args,'includeWork','工作资料、工作流与提示词模板'),workSelection(args),toggle(args,'attachments','会话附件'),
+        toggle(args,'archived','已归档会话'),toggle(args,'trash','会话回收站'),
         toggle(args,'includeKeys','同时备份提供商 API 密钥'),bundle.area,
         action('导出迁移备份',()=>{
           const password=bundle.read()
           if(!password)return
           const reading=Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(marks|position)\./.test(k)))
-          run('bundle',{...args,password,reading},r=>{
+          const modes=['chat','study','code'].flatMap((k,i)=>args[k]?[i]:[])
+          if(!modes.length)return message('请至少选择一个模式',true)
+          if(args.includeKeys&&!args.includeProviders)return message('备份密钥时请同时选择提供商配置',true)
+          const projects=args.projects?.filter(key=>modes.includes(JSON.parse(key)[0]))
+          if(projects&&!projects.length)return message('请在启用的模式下至少选择一个项目',true)
+          run('export',{...args,projects,modes,password,reading,migration:true,format:'piconfig'},r=>{
             for(const field of bundle.area.querySelectorAll('input'))field.value=''
             message('迁移备份已保存 · '+r.file)
           })
@@ -220,11 +289,74 @@ function backupPage(kind,selection={}){
       if(password===undefined)return
       if(!isConfig&&opts.scope!=='all'&&!opts[opts.scope].length)return message('请先选择要导出的内容',true)
       const reading=!isConfig&&password?Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(marks|position)\./.test(k))):undefined
+      if(!isConfig&&opts.format!==ext){
+        const args=structuredClone(opts)
+        return run('readPreview',args,result=>reviewMessages(result,args))
+      }
       run('export',{...opts,password,reading},result=>{
         message('导出成功 · '+result.file)
         for(const field of passwordBox.area.querySelectorAll('input'))field.value=''
       })
     }))
+  }
+  function reviewMessages({rows,stamp},args){
+    if(!rows.length)return message('没有可导出的消息',true)
+    const d=insights.dialog('核对阅读导出','pref-transfer')
+    let originalFiles={}
+    const selected=new Set(rows.map(r=>r.key)),count=hint(''),list=el('section','studio-stack')
+    const save=button('download','导出 '+args.format.toUpperCase(),()=>{
+      d.close()
+      run('export',{...args,stamp,originalFiles,selected:[...selected]},result=>message('导出成功 · '+result.file))
+    })
+    const update=()=>{
+      save.disabled=!selected.size||!!list.querySelector('input[type=file]:disabled')
+      count.textContent='已选 '+selected.size+' / '+rows.length+' 条消息'
+    }
+    let cursor=0
+    function more(){
+      for(const row of rows.slice(cursor,cursor+40)){
+        const label=el('label',''),check=el('input','')
+        check.type='checkbox';check.checked=selected.has(row.key)
+        check.onchange=()=>{if(check.checked)selected.add(row.key);else selected.delete(row.key);update()}
+        const role=({user:'用户',assistant:'助手',toolResult:'工具结果'})[row.role]
+        label.append(check,el('span','',[row.title,row.parent?'分支':'',role,row.length+' 字',row.images?row.images+' 张图片':'',row.sensitive?'可能包含敏感信息':''].filter(Boolean).join(' · ')))
+        const details=settingsDetails('查看内容',el('p','',row.preview),hint(row.files.join('、')))
+        list.append(label,details)
+        if(args.format==='zip'&&args.attachments)for(const [index,name] of row.originalNames.entries()){
+          if(!/\.(pdf|csv|tsv|txt|md|json|docx|xlsx|pptx|odt|rtf)$/i.test(name))continue
+          const picker=el('input','')
+          picker.type='file'
+          picker.onchange=async()=>{
+            const f=picker.files[0],items=originalFiles[row.key]??={}
+            delete items[index]
+            if(!f)return
+            try{
+              if(f.name!==name||f.size+Object.values(originalFiles).flatMap(Object.values).reduce((n,x)=>n+x.bytes.length,0)>64*1024*1024)
+                throw Error('请选择同名原文件，合计最多 64 MB')
+              save.disabled=true;picker.disabled=true
+              items[index]={name,bytes:new Uint8Array(await f.arrayBuffer())}
+            }catch(error){picker.value='';note(error.message)}
+            finally{picker.disabled=false;update()}
+          }
+          details.append(hint('补充原文件 · '+name+'。请核对版本，文件将完整导出，可能包含未选中的内容。'),picker)
+        }
+      }
+      cursor+=40
+      if(cursor<rows.length){
+        const next=button('chevron-down','显示更多',()=>{next.remove();more()})
+        list.append(next)
+      }
+    }
+    const all=button('list-checks','全选 / 取消全选',()=>{
+      if(selected.size===rows.length)selected.clear()
+      else for(const row of rows)selected.add(row.key)
+      originalFiles={}
+      cursor=0;list.replaceChildren();more();update()
+    })
+    d.append(hint('文件未加密。敏感提示仅供参考，旧附件文字可能仍在正文中。ZIP 默认使用快照，可展开消息手动补充原文件。部分选取时将隐藏原会话标题。'),all,list,
+      el('footer',''))
+    d.lastChild.append(studio.row(count,button(null,'取消',()=>d.close()),save))
+    more();update();d.showModal()
   }
   function preview(result){
     const finish=motion.measure(modal)
@@ -252,8 +384,27 @@ function backupPage(kind,selection={}){
         for(const p of result.providers)list.append(hint(p.name+' · '+p.protocol+' · '+p.url))
         card.append(list)
       }
+      if(result.migration){
+        const {count,projects,duplicates,unlinked}=result.migration
+        options.includeChats=true;options.chatPolicy='skip'
+        card.append(hint('加密迁移包 · '+count+' 个会话 · '+projects+' 个项目 · '+duplicates+' 个重复 · '+unlinked+' 个目录待关联'))
+        content.append(toggle(options,'includeChats','恢复会话与附件'),segments({skip:'跳过重复',copy:'保留两份',overwrite:'覆盖已有'},'skip',v=>options.chatPolicy=v))
+        if(result.migration.groups?.length)content.append(projectSelection(options,result.migration.groups))
+        if(result.work)content.append(workSelection(options))
+        if(result.migration.conflicts?.length){
+          const choices=options.chatChoices={}
+          const rows=result.migration.conflicts.map(c=>{
+            const row=el('div','sync-change')
+            const field=formSelect(c.title,[['','跟随上方选择'],['skip','跳过'],['copy','保留两份'],['overwrite','覆盖已有']],'')
+            field.onchange=()=>{if(field.value)choices[c.id]=field.value;else delete choices[c.id]}
+            row.append(hint('本机 · '+c.local+'　备份 · '+c.title),field)
+            return row
+          })
+          content.append(settingsDetails('逐项处理重复会话',...rows))
+        }
+      }
       content.append(toggle(options,'includeSettings','软件设置'))
-      if(result.work)content.append(toggle(options,'includeWork','工作资料与敏感参数 · '+result.work.notes+' 条资料、'+result.work.tasks+' 个工作流'),hint('导入后工具授权和定时将关闭。请核对备用模型、服务地址及关联项目。'))
+      if(result.work)content.append(toggle(options,'includeWork','工作资料与敏感参数 · '+result.work.notes+' 条资料、'+result.work.tasks+' 个工作流、'+(result.work.templates||0)+' 个模板'),hint('导入后工具授权和定时将关闭。请核对备用模型、服务地址及关联项目。'))
       if(result.assistantCount)content.append(toggle(options,'includeAssistants','聊天助手及提示词 · '+result.assistantCount))
       if(result.hasProviders)content.append(toggle(options,'includeProviders','提供商配置'))
       if(result.keys)content.append(toggle(options,'includeKeys','API 密钥'))
@@ -265,11 +416,10 @@ function backupPage(kind,selection={}){
         hint('未关联项目可查阅历史记录。右键项目关联本机文件夹后才能继续对话。'))
     }
     content.append(hint('覆盖前自动创建本地恢复点。'),action('确认导入',()=>run('apply',options,async r=>{
-      const resultText=isConfig?(options.includeSettings?'软件设置 · ':'')+(options.includeAssistants?'聊天助手 · ':'')+r.imported+' 个提供商 · '+r.secrets+' 个密钥':r.imported+' 个会话'
-      if(r.reading)for(const [k,v] of Object.entries(r.reading))localStorage.setItem(k,v)
+      const resultText=isConfig?(r.chats!=null?r.chats+' 个会话 · ':'')+(options.includeSettings?'软件设置 · ':'')+(options.includeAssistants?'聊天助手 · ':'')+r.imported+' 个提供商 · '+r.secrets+' 个密钥':r.imported+' 个会话'
       inventory=await request('list')
       draw()
-      message('导入完成 · '+resultText+' · 跳过 '+r.skipped+' · 失败 0')
+      message('导入完成 · '+resultText+' · 跳过 '+(r.skipped+(r.skippedTemplates?.length||0))+(r.skippedTemplates?.length?' · 名称或快捷键冲突，保留本地模板 '+r.skippedTemplates.map(id=>'/'+id).join('、'):''))
     })))
     content.append(button('arrow-left','重新选择文件',()=>{request('discard');draw()}))
     finish()
@@ -290,6 +440,50 @@ function backupPage(kind,selection={}){
       catch(error){message(providerError(error),true)}
     }
     content.append(drop,hint('导入前会先校验文件并显示预览，确认后才会写入。'))
+  }
+  async function migrationCheck(){
+    const state=await call('migrationCheck')
+    if(!panel.isConnected||tab!=='check')return
+    const groups=state.groups.map(p=>{
+      const check=el('input','')
+      check.type='checkbox';check.checked=true
+      const label=el('label','backup-point')
+      label.append(check,hint(modes[p.owner][0]+' · '+p.original))
+      content.append(label)
+      return {check,p}
+    })
+    if(groups.length)content.append(action('逐个关联所选目录',async()=>{
+      lock(true)
+      try{
+        for(const {check,p} of groups){
+          if(!panel.isConnected||!modal.open||!check.checked)continue
+          message('请为 '+p.original+' 选择本机目录')
+          if(!await call('associate',{folder:p.folder,owner:p.owner}))break
+        }
+        await load()
+      }catch(e){message(providerError(e),true)}
+      finally{lock(false)}
+    }))
+    else content.append(hint('项目目录均已关联。'))
+    for(const group of state.missing){
+      const {owner,model,ids,options}=group
+      const select=formSelect('替换缺失模型',[['','选择可用模型'],...options.map((m,i)=>[String(i),m.name+' · '+m.provider])],'')
+      const row=el('div','backup-card')
+      row.append(hint(modes[owner][0]+' · '+model.provider+' / '+model.id+' · '+ids.length+' 个会话'),select,
+        action('替换以上会话的模型',async()=>{
+          if(select.value==='')return message('请先选择替换模型',true)
+          lock(true)
+          try{await call('migrationModel',{owner,model,target:options[select.value],ids});await load()}
+          catch(e){message(providerError(e),true)}
+          finally{lock(false)}
+        }))
+      content.append(row)
+    }
+    if(!state.missing.length)content.append(hint('未发现缺失的会话模型。'))
+    content.append(settingsDetails('本地 MCP 程序 · '+state.dependencies.length,
+      hint('仅检查程序路径。请在扩展中心核对参数、安装缺失依赖并重新授权。'),
+      ...state.dependencies.map(t=>hint((t.exists?'可用':'未找到')+' · '+t.title+' · '+t.command))))
+    content.append(hint('可稍后返回继续检查。替换模型不会发送消息，也不会改变新会话默认值。'),action('重新检查',load))
   }
   function recovery(){
     content.append(hint('覆盖前在本机自动保存最近 5 份恢复点。恢复会替换当前'+(isConfig?'软件设置与全部提供商':'项目、会话与回收站记录')+'，并先备份当前数据。'))
@@ -317,6 +511,7 @@ function backupPage(kind,selection={}){
     message()
     if(tab==='export')exportOptions()
     else if(tab==='import')importOptions()
+    else if(tab==='check')migrationCheck().catch(e=>message(providerError(e),true))
     else recovery()
     finish()
     motion.reveal(content,5,160)
