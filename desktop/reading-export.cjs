@@ -4,28 +4,36 @@ const attachments=require('./attachment-record.cjs')
 
 function project(data,opts){
   const rows=[],chats=[],chosen=opts.selected?new Set(opts.selected):null
-  let selectedCount=0
+  let selectedCount=0,originalBytes=0
   for(const raw of data.chats){
     const chat=versions.readingChat(raw)
+    const title=chat.title&&!/@(?:"?)(?:[a-z]:[\\/]|\/|\\\\)/i.test(chat.title)?chat.title:'会话'
     const byId=new Map(chat.entries.map(e=>[e.id,e])),entries=[]
     let all=true
     for(const [index,e] of chat.entries.entries()){
       const m=e.message
       if(!m||!['assistant','user','toolResult'].includes(m.role)||m.role==='toolResult'&&!opts.work)continue
       const parts=Array.isArray(m.content)?m.content:[{type:'text',text:String(m.content??'')}]
-      const content=[],files=[],assets=[]
+      const content=[],files=[],assets=[],originalNames=[]
       const map=attachments.read(e,byId.get(e.parentId))
       const question=map?.files.length&&!opts.attachments?(map.plain??attachments.text(m).slice(0,map.question)):null
+      const local=opts.attachments&&map?.plain!=null?require('./ux-rules.js').split(attachments.text(m),map):null
+      if(local)content.push({type:'text',text:local.question})
       if(question!==null)content.push({type:'text',text:question})
       for(const p of parts){
-        if(p.type==='text'&&question===null)content.push({type:'text',text:p.text})
+        if(p.type==='text'&&question===null&&!local)content.push({type:'text',text:p.text})
         else if(p.type==='image'&&opts.attachments&&opts.images&&/^image\/(png|jpeg|webp|gif)$/.test(p.mimeType))
           content.push({type:'image',mimeType:p.mimeType,data:p.data})
         else if(p.type==='toolCall'&&opts.work)content.push({type:'text',text:JSON.stringify({name:p.name,arguments:p.arguments})})
       }
       if(opts.attachments)for(const f of map?.files||[]){
-        files.push(f.name+(f.pathOnly?'（仅路径，无快照）':f.pdfOriginal?'（仅正文快照，无 PDF 原始字节）':''))
-        if(f.path&&!f.pathOnly)content.push({type:'text',text:'附件 '+f.name+'\n'+f.body})
+        originalNames.push(f.name.split(/[\\/]/).pop())
+        files.push(originalNames.at(-1)+(f.pathOnly?'（仅路径，无快照）':f.pdfOriginal?'（仅正文快照，无 PDF 原始字节）':''))
+        if(local&&!f.path){
+          const item=local.items[map.files.indexOf(f)]
+          if(item)content.push({type:'text',text:'附件 '+item.name+'\n'+item.body})
+        }
+        if(f.path&&!f.pathOnly)content.push({type:'text',text:'附件 '+originalNames.at(-1)+'\n'+f.body})
       }
       if(opts.sources&&map){
         const citations=[...(Array.isArray(map.citations)?map.citations:[]),...map.files.flatMap(f=>Array.isArray(f.citations)?f.citations:[])]
@@ -39,12 +47,20 @@ function project(data,opts){
       if(opts.time&&m.timestamp)message.timestamp=m.timestamp
       const text=content.filter(p=>p.type==='text').map(p=>p.text).join('\n')
       const images=content.filter(p=>p.type==='image').length
-      rows.push({key,chat:chat.id,parent:chat.parentChat,title:chat.title,role:m.role,files,images,
-        preview:text.slice(0,500),length:text.length,sensitive:/密码|密钥|身份证|令牌|password|api.?key|secret|bearer\s|sk-[\w-]+|[\w.]+@[\w.-]+\.\w+/i.test(text)})
+      rows.push({key,chat:chat.id,parent:chat.parentChat,title,role:m.role,files,images,originalNames,
+        preview:text,length:text.length,sensitive:/密码|密钥|身份证|令牌|password|api.?key|secret|bearer\s|sk-[\w-]+|[\w.]+@[\w.-]+\.\w+/i.test(text)})
       if(chosen&&!chosen.has(key)){all=false;continue}
       if(opts.format==='zip'&&opts.attachments){
-        if(map)for(const item of require('./ux-rules.js').split(attachments.text(m),map).items){
-          if(!item.pathOnly)assets.push({name:item.name,extension:'txt',bytes:Buffer.from(item.body)})
+        if(map)for(const [i,item] of require('./ux-rules.js').split(attachments.text(m),map).items.entries()){
+          const name=originalNames[i]
+          const supplied=opts.originalFiles?.[key]?.[i]
+          if(supplied){
+            const extension=name.split('.').pop().toLowerCase()
+            if(supplied.name!==name||!['pdf','csv','tsv','txt','md','json','docx','xlsx','pptx','odt','rtf'].includes(extension)||
+              !(supplied.bytes instanceof Uint8Array)||(originalBytes+=supplied.bytes.length)>64*1024*1024)
+              throw Error('原文件不匹配、格式不支持或总量超过 64 MB')
+            assets.push({name,extension,bytes:Buffer.from(supplied.bytes)})
+          }else if(!item.pathOnly)assets.push({name,extension:'txt',bytes:Buffer.from(item.body)})
         }
         let image=0
         for(const p of content)if(p.type==='image'){
@@ -55,7 +71,7 @@ function project(data,opts){
       selectedCount++
       entries.push({id:String(index),message,...(assets.length?{assets}:{})})
     }
-    if(entries.length)chats.push({id:chat.id,parentChat:chat.parentChat,title:all?chat.title:'选中消息',entries})
+    if(entries.length)chats.push({id:chat.id,parentChat:chat.parentChat,title:all?title:'选中消息',entries})
   }
   if(chosen&&(!selectedCount||selectedCount!==chosen.size))throw Error('请重新选择消息')
   return {rows,chats}

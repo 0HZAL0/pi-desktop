@@ -275,6 +275,18 @@ function retentionDialog(){
     select.onchange=()=>obj[key]=select.value===''?null:Number(select.value)
     return studio.row(el('span','',label),select)
   }
+  if(settings.protectedCount){
+    const note=el('p','',settings.protectedCount+' 条导入的回收记录已暂停自动删除。手动删除和恢复仍可用。')
+    const release=button(null,'按当前规则清理导入记录并在保存时核对',()=>{delete settings.protectedCount;note.remove();release.remove()})
+    d.append(note,release)
+  }
+  if(settings.guards){
+    const rows=Object.entries(settings.guards).flatMap(([i,g])=>Object.entries(g).map(([k,v])=>
+      ['聊天','查阅','编程'][i]+' · '+({chat:'会话',project:'项目',assistant:'助手',memory:'长期记忆'})[k]+' · '+duration(v)))
+    const notice=el('p','','迁移保护优先于以下设置，避免提前清理。'+rows.join('，'))
+    const release=button(null,'移除迁移保护并在保存时核对',()=>{delete settings.guards;notice.remove();release.remove()})
+    d.append(notice,release)
+  }
   d.append(control('通用默认',settings,'general'))
   for(const [i,name] of ['聊天','查阅','编程'].entries())d.append(control(name,settings.modes,i,'跟随通用'))
   const details=settingsDetails('按内容类型单独设置')

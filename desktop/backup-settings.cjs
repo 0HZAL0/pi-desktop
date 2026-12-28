@@ -28,6 +28,8 @@ function settings(ctx,ui){
   if(insights)delete insights.continuity
   const state={ui:uiValues(ui),modeSettings:l.modeSettings,concurrency:l.concurrency??3,insights,attachmentMB:l.attachmentMB??5,reminders:alerts.preferences(l.reminders),
     updates:{autoCheck,autoUpdate,intervalDays},catalog:{auto,aliases},showPi:!!l.showPi,predictionModel:l.modePreferenceVersion?null:l.predictionModel??null,
+    retentionRules:{guards:structuredClone(l.retentionGuards||{}),general:l.retention??0,modes:[0,1,2].map(i=>l.retentionByMode?.[i]??null),
+      types:structuredClone(l.retentionTypes||{assistant:0,memory:0})},
     retention:[0,1,2].map(i=>l.retentionByMode?.[i]??l.retention??0),mode:l.lastWorkspace?.mode??0,
     lastModelByMode:l.lastModelByMode??{},efforts:l.efforts??{},quickWindows:cleanQuick(l.quickWindows),
     folders:l.projectsByMode.flatMap((g,mode)=>g.folders.filter(f=>f!==root).map(folder=>({mode,key:folderKey(folder),folded:!!g.projectMeta[folder]?.folded})))}
@@ -43,6 +45,8 @@ function scopedSettings(source,modes){
   s.lastModelByMode=keep(s.lastModelByMode)
   s.efforts=keep(s.efforts,k=>JSON.parse(k)[0])
   s.folders=s.folders.filter(p=>modes.includes(p.mode))
+  if(s.retentionRules)s.retentionRules.guards=keep(s.retentionRules.guards)
+  if(s.retentionRules)s.retentionRules.modes=s.retentionRules.modes.map((v,i)=>modes.includes(i)?v:null)
   s.retention=s.retention.map((v,i)=>modes.includes(i)?v:0)
   if(!modes.includes(s.mode))s.mode=modes[0]
   if(s.insights?.windows?.modes)s.insights.windows.modes=keep(s.insights.windows.modes)
@@ -56,7 +60,7 @@ async function snapshot(ctx,opts){
     const all=require('./backup-templates.cjs').clean(opts.templates)
     out.work.templates=opts.migration?require('./backup-templates.cjs').selected(all,opts.modes??[0,1,2]):all
   }
-  if(opts.includeAssistants)out.assistants=(ctx.library.assistants||[]).filter(a=>opts.restore||!a.deleted)
+  if(opts.includeAssistants&&(!opts.migration||opts.modes?.includes(0)))out.assistants=(ctx.library.assistants||[]).filter(a=>opts.restore||!a.deleted)
   if(opts.includeProviders)Object.assign(out,await ctx.providers.backup(opts.includeKeys))
   return out
 }
@@ -85,7 +89,7 @@ async function prepare(ctx,payload,opts){
   const ui=includeSettings?overwrite?uiValues(s.ui):mergeUI(old.ui,uiValues(s.ui)):null
   if(ui)for(const [k,v] of Object.entries(old.ui))if(k.startsWith('sidebar.fold.')&&!modes.includes(Number(k.split('.')[2])))ui[k]=v
   const next={...l}
-  if(opts.includeAssistants){
+  if(opts.includeAssistants&&modes.includes(0)){
     next.assistants=restore?payload.assistants:require('./assistants.cjs').merge(l.assistants||[],payload.assistants,overwrite)
     if(plan)next.assistants=next.assistants.map(a=>{
       const provider=a.model?.provider
@@ -93,7 +97,7 @@ async function prepare(ctx,payload,opts){
       return mapped?{...a,model:{...a.model,provider:'desktop-'+mapped}}:a
     })
   }
-  if((opts.includeWork||restore)&&payload.work)require('./backup-work.cjs').prepare(ctx,next,payload.work,opts,plan)
+  if((opts.includeWork||restore)&&payload.work)require('./backup-work.cjs').prepare(ctx,next,payload.work,{...opts,modes},plan)
   let templates,skippedTemplates=[]
   if((opts.includeWork||restore)&&payload.work?.templates!==undefined){
     const tools=require('./backup-templates.cjs')
@@ -115,7 +119,39 @@ async function prepare(ctx,payload,opts){
     if(overwrite||l.attachmentMB==null)next.attachmentMB=s.attachmentMB
     if(overwrite||l.showPi==null)next.showPi=!!s.showPi
     if((overwrite&&modes.length===3)||!l.lastWorkspace)next.lastWorkspace={mode:s.mode,folder:l.projectsByMode[s.mode].lastFolder||root}
-    next.retentionByMode=Object.fromEntries(s.retention.map((d,i)=>[i,!modes.includes(i)?old.retention[i]:overwrite?d:l.retentionByMode?.[i]??d]))
+    const rule=s.retentionRules,valid=v=>[0,1,7,30].includes(v)
+    next.retentionByMode={...l.retentionByMode}
+    if(rule){
+      if(!valid(rule.general)||!Array.isArray(rule.modes)||rule.modes.length!==3||
+        rule.modes.some(v=>v!==null&&!valid(v))||!rule.types||typeof rule.types!=='object'||Array.isArray(rule.types)||
+        Object.entries(rule.types).some(([k,v])=>!['chat','project','assistant','memory'].includes(k)||v!==null&&!valid(v)))
+        throw Error('回收站保留规则无效')
+      // A partial import must not change global cleanup for unrelated modes.
+      if(modes.length===3&&(overwrite||!l.retentionTypes&&!l.retention&&!Object.keys(next.retentionByMode).length)){
+        next.retention=rule.general
+        next.retentionTypes={...rule.types}
+      }
+    }
+    for(const i of modes){
+      if(!overwrite&&next.retentionByMode[i]!=null)continue
+      const days=rule?rule.modes[i]:s.retention[i]
+      if(days===null)delete next.retentionByMode[i]
+      else next.retentionByMode[i]=days
+    }
+    next.retentionGuards={...l.retentionGuards}
+    for(const i of modes){
+      const guards={}
+      for(const kind of ['chat','project','assistant','memory']){
+        const from=rule?.guards?.[i]?.[kind]??rule?.types[kind]??s.retention[i]
+        if(!valid(from))throw Error('迁移保护期限无效')
+        const to=(next.retentionTypes||{assistant:0,memory:0})[kind]??next.retentionByMode[i]??next.retention??0
+        const oldGuard=l.retentionGuards?.[i]?.[kind]
+        if(!overwrite&&oldGuard!=null)guards[kind]=oldGuard
+        if(to&&(!from||from>to)&&guards[kind]!==0)guards[kind]=from===0?0:Math.max(from,guards[kind]||0)
+      }
+      if(Object.keys(guards).length)next.retentionGuards[i]=guards
+      else delete next.retentionGuards[i]
+    }
     const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
     next.modeSettings=restore?{}:{...l.modeSettings}
     if(overwrite)for(const i of [-1,...modes])delete next.modeSettings[i]

@@ -599,7 +599,7 @@ function syncHistory(){
   if(busy||opening)return
   if(providersChanged){
     providersChanged=false
-    return openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true,false)
+    return openChat(chat?.title?chat.id:null,chat?.mode,chat?.folder,true,false,{refreshDraft:chat?.id})
   }
   if(!pendingReload)return
   const id=pendingReload
@@ -631,7 +631,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   ready=false;opening=true;note();sessionStatus.start();update()
   try{
     await window.piAsk?.exit()
-    const result=await call('open',{id,mode,folder,remember,navigate:!!slot?.navigate,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
+    const result=await call('open',{id,mode,folder,remember,refreshDraft:slot?.refreshDraft,navigate:!!slot?.navigate,resume:slot?.id,slotFolder:slot?.folder,assistantId:slot?.assistantId})
     sessionStatus.clear()
     if(assistantUI.superseded())return
     const changedAssistant=chat?.mode===0&&result.chat.mode===0&&(chat.assistantId||'')!==(result.chat.assistantId||'')
@@ -1484,13 +1484,9 @@ async function chooseModel(m,direction=0,canCompact=true){
   modelMenu.hidePopover()
   opening=true;ready=false;update()
   try{
-    if(files.some(f=>f.originalTarget&&f.originalTarget!==attachmentUI.pdfTarget(m))){
+    if(attachmentUI.convertForModel(m,()=>chooseModel(m,direction,canCompact))){
       closeWheelPick()
-      return note('原件仅授权给当前模型，请先转换或移除 PDF 原件再切换。')
-    }
-    if(files.some(f=>f.image)&&!m.input?.includes('image')){
-      closeWheelPick()
-      return note('目标模型不支持原图，已保留当前模型。请先处理图片附件。')
+      return
     }
     if(chat.title||files.length||input.value||chat.contextNotes?.length){
       const draft=input.value,owner=chat

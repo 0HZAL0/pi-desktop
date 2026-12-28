@@ -247,6 +247,7 @@ function host(win){
   }
   async function execute(t,a,ctx){
     validateWait(a)
+    if(t.taskOwner&&(!t.taskRun||ctx.run!==t.taskRun||ctx.owner!==t.taskOwner))throw Error('此标签未授权给当前任务')
     if(t.picking||t.manual||t.busy||t.paused)throw Error('标签正在使用或已暂停，请等待用户交还')
     releaseFinishedJob(t)
     if(t.job&&ctx.run!==t.job.id)throw Error('标签由独立任务占用，请先停止或接管')
@@ -341,6 +342,9 @@ function host(win){
     const valid=ctx.valid
     ctx={...ctx,valid:()=>valid()&&!stopped.has(ctx.run)}
     if(!enabled||!ctx.valid()||stopped.has(ctx.run)||!actions.includes(a?.action))throw Error('浏览器任务不可用')
+    const requested=tabs.get(a.tab)
+    if(requested?.taskOwner&&(requested.taskOwner!==ctx.owner||!requested.taskRun||requested.taskRun!==ctx.run))
+      throw Error('此标签未授权给当前任务')
     if(!ctx.call)throw Error('缺少工具调用标识')
     const key=ctx.run+':'+ctx.call
     if(calls.has(key))throw Error('请求已处理，请重新观察，禁止重复派发')
@@ -353,7 +357,7 @@ function host(win){
       if(ctx.valid())win.webContents.send('pi-event',{type:'ask-result',owner:ctx.owner,result:{...result,image}})
       return {...result,image:image?.split(',')[1]}
     }
-    const mine=[...tabs.values()].filter(t=>t.owner===ctx.owner)
+    const mine=[...tabs.values()].filter(t=>t.owner===ctx.owner&&(!t.taskOwner||t.taskRun===ctx.run))
     if(a.action.startsWith('external_')){
       const result=await external.run(a,ctx)
       if(a.action!=='external_import')return result
@@ -522,7 +526,7 @@ function host(win){
       return
     }
     if(a.op==='bridge'){
-      if(!owner||mode===1&&a.cmd==='grant')throw Error('查阅模式仅支持按次引用')
+      if(!owner||mode===1&&a.cmd==='grant'&&a.readOnly!==true)throw Error('查阅模式仅支持只读授权')
       if(a.cmd==='quote')return external.quote(owner,a,()=>!win.isDestroyed()&&(!spaces.current||spaces.current===owner))
       return external.ui(owner,a)
     }
@@ -685,8 +689,15 @@ function host(win){
         if(t?.job&&!t.manual){jobs.control(t.owner,{ref:t.job.id,cmd:t.paused?'resume':'pause'});break}
         if(t&&!t.manual){t.version++;if(t.busy)t.view.webContents.stop();t.paused=!t.paused;t.status=t.paused?'已暂停':'后台就绪';if(!t.paused)jobs.resume(t)}
         break
-      case 'give':
-        if(mode===1){
+      case 'give':{
+        let choice
+        if(mode!==1&&t?.manual&&!t.owner&&!t.readGrant){
+          choice=dialog.showMessageBoxSync(win,{message:'本次任务可以如何使用此标签？',
+            detail:'网页内容可能发送给模型。操作授权还允许截图和页面交互，任务结束自动收回。',
+            buttons:['取消','仅读取正文','允许操作'],defaultId:0,cancelId:0})
+          if(!choice)break
+        }
+        if(mode===1||choice===1||t?.readGrant){
           if(!t||!enabled||!ctx.owner||ctx.owner!==t.space||!t.manual||t.owner||t.busy||t.job)
             throw Error('请在本会话选择手动浏览的标签')
           if(t.readGrant){t.readGrant=null;t.status='手动浏览';break}
@@ -694,7 +705,7 @@ function host(win){
           if(!/^https?:/.test(url)||wc.isLoadingMainFrame())throw Error('请等待网页加载完成')
           if(t.persistent&&!people.lookup(t.profile)?.allowed)throw Error('请先在身份中心允许模型使用此身份')
           policy.check(t,'read',url)
-          if(dialog.showMessageBoxSync(win,{message:'允许下一次提问读取此标签的正文？',detail:new URL(url).origin+' · 仅本页，不允许操作。导航、撤销或任务结束后失效。',buttons:['取消','允许只读'],defaultId:0,cancelId:0})!==1)break
+          if(!choice&&dialog.showMessageBoxSync(win,{message:'允许下一次提问读取此标签的正文？',detail:new URL(url).origin+' · 仅本页，不允许操作。导航、撤销或任务结束后失效。',buttons:['取消','允许只读'],defaultId:0,cancelId:0})!==1)break
           if(wc.isDestroyed()||wc.getURL()!==url||t.epoch!==epoch||!spaces.belongs(t))throw Error('页面已变化，请重新选择')
           for(const other of tabs.values())if(other.readGrant?.owner===ctx.owner){other.readGrant=null;other.status='手动浏览'}
           t.readGrant={owner:ctx.owner,url,epoch}
@@ -704,14 +715,15 @@ function host(win){
         if(t&&owner&&(!t.space||owner===t.space)&&enabled&&!t.busy&&(!t.owner||owner===t.owner)){
           if([...tabs.values()].some(x=>x.session===t.session&&x.owner&&x.owner!==owner))
             throw Error('同一会话已交给其他对话，请新建临时标签')
-          if(dialog.showMessageBoxSync(win,{message:'允许当前对话读取和操作此标签？',detail:'网页内容和截图可能发送给模型。请先完成登录并离开敏感页面。',buttons:['取消','交给模型'],defaultId:0,cancelId:0})!==1)break
-          if(!t.owner){t.records=[];t.errors=[];t.checkpoint=t.restore=t.popup=t.lastPopup=null;t.resetAnalysis()}
+          if(!choice&&dialog.showMessageBoxSync(win,{message:'允许当前对话读取和操作此标签？',detail:'网页内容和截图可能发送给模型。请先完成登录并离开敏感页面。',buttons:['取消','交给模型'],defaultId:0,cancelId:0})!==1)break
+          if(!t.owner){t.taskOwner=owner;t.taskRun=ctx.activeRun||null;t.records=[];t.errors=[];t.checkpoint=t.restore=t.popup=t.lastPopup=null;t.resetAnalysis()}
           if(t.persistent&&!people.lookup(t.profile)?.allowed)throw Error('请先在身份中心允许模型使用此身份')
           if(t.job?.pending)throw Error('请在任务中心核实未确认操作')
           if(t.resumeRecord&&t.owner===owner)t.recording=t.resumeRecord
           t.resumeRecord=null;t.child=null;t.uncertain=false;t.owner=owner;t.handoffKind=null;t.manual=t.paused=t.attention=false;t.version++;t.status='后台就绪';jobs.resume(t)
         }else throw Error('请在原对话内交还标签，并检查浏览器设置')
         break
+      }
       case 'go':case 'back':case 'forward':case 'refresh':
         if(t?.manual&&!t.busy){
           const wc=t.view.webContents
@@ -728,8 +740,11 @@ function host(win){
     sync()
   }
   function beginRead(owner,run){
+    if(enabled&&run)for(const tab of tabs.values())
+      if(tab.taskOwner===owner&&owner&&!tab.taskRun)tab.taskRun=run
     const t=[...tabs.values()].find(t=>t.readGrant?.owner===owner&&!t.readGrant.run&&spaces.belongs(t))
-    if(!enabled||!t||!run)return
+    if(!enabled||!run)return
+    if(!t)return undefined
     t.readGrant.run=run
     return t.id
   }
@@ -749,7 +764,7 @@ function host(win){
     check()
     return {tab:t.id,origin:safe(g.url),text}
   }
-  const api={ui,beginRead,consumeBatch:batches.consume,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
+  const api={ui,externalRead:owner=>enabled&&external.canRead(owner),beginRead,consumeBatch:batches.consume,strategy:()=>policy.data.strategy,ack:(owner,ids)=>jobs.ack(owner,ids),attach:files.attach,forget(owner){
     batches.forget(owner)
     spaces.forget(owner)
     if(!win.isDestroyed())win.webContents.send('pi-event',{type:'workspace-forgotten',owner})
@@ -758,12 +773,22 @@ function host(win){
     library.checkpoint()
     for(const grants of [people.grants,policy.grants])for(const key of grants.keys())if(key.startsWith(owner+' '))grants.delete(key)
   },async request(a,ctx){
-    const {image,...result}=ctx.mode===1?await readPage(a,ctx):await run(a,ctx)
+    if(ctx.readTab==='external-read'&&['external_tabs','external_read'].includes(a.action))
+      return {text:JSON.stringify(await run(a,ctx))}
+    const {image,...result}=ctx.mode===1||ctx.readTab?await readPage(a,ctx):await run(a,ctx)
     return {text:JSON.stringify(result),image}
   },end(id){
     for(const [key,run] of calls)if(run===id)calls.delete(key)
     stopped.delete(id)
+    api.releaseTaskTabs(id)
+  },releaseTaskTabs(id){
     let changed=false
+    for(const t of tabs.values())if(id&&t.taskRun===id){
+      take(t)
+      t.owner=t.taskOwner=t.taskRun=t.run=null
+      t.paused=false
+      changed=true
+    }
     for(const t of tabs.values())if(t.readGrant?.run===id){t.readGrant=null;t.status='手动浏览';changed=true}
     for(const t of tabs.values())if(t.run===id){t.version++;t.run=null;t.directSiteOrigin=undefined;changed=true}
     if(changed)emit()

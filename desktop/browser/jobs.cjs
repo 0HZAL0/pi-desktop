@@ -69,11 +69,18 @@ function jobs({execute,create,emit,policy,tabs,enabled,people,win,take,files}){
     if(!task?.trim()||task.length>4096)throw Error('未启动任务。agent 需要 text（任务目标，1–4096 字符），criteria 只填验收条件')
     if(!old&&!a.url&&!source)throw Error('未启动任务。请在 url 参数中单独填写完整网址或提供已授权的 tab')
     if(a.tab&&(!source||source.owner!==owner||source.manual||source.paused||source.picking||source.busy))throw Error('来源页未交还当前对话')
+    const version=source?.version
+    const checkSource=()=>{
+      if(source&&(tabs.get(a.tab)!==source||source.owner!==owner||source.manual||source.version!==version||
+          source.taskOwner&&(!source.taskRun||source.taskRun!==ctx.run)))throw Error('标签授权已变化')
+    }
+    checkSource()
     const url=address(old?.location||a.url||source?.view.webContents.getURL())
     const siteOrigin=old?.siteOrigin??ctx.siteOrigin
     checkSiteOrigin(siteOrigin,url)
     const model=ctx.snapshot(old||d)
     const profile=await people.resolve(owner,a,url)
+    checkSource()
     if(!enabled()||closing||ctx.valid&&!ctx.valid()||old&&all.has(old.id))throw Error('会话已经结束')
     const t=create(owner,profile.persistent,profile.profile)
     if(source&&a.identity==='current'&&!a.url)t.restore=url

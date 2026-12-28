@@ -49,13 +49,24 @@ function hydrate(db){
 }
 function create(db,index,write){
   let last=db.documentStore&&{...db.documentStore}
-  function save(){
+  const docs=()=> (db.notes||[]).filter(t=>t.doc)
+  let cached
+  function remember(rows){
+    cached={docs:structuredClone(docs()),rows:rows.filter(t=>t.doc)}
+  }
+  function save(ordinary=false){
     const store=db.documentStore
     if(!store)return write(JSON.stringify(db))
     const dir=store.dir
+    if(ordinary&&dir&&cached&&last?.dir===dir&&store.hash===last.hash&&
+        require('node:util').isDeepStrictEqual(cached.docs,docs())){
+      let i=0
+      return write(JSON.stringify({...db,notes:db.notes.map(t=>t.doc?cached.rows[i++]:t)}))
+    }
     const packed=pack(db.notes||[])
     const {rows,pool}=packed
     const descriptor={type:marker,dir}
+    let created
     if(dir){
       check(dir)
       const raw=Buffer.from(JSON.stringify(pool)),hash=digest(raw)
@@ -70,12 +81,21 @@ function create(db,index,write){
             if(!['ENOTSUP','ENOSYS','EPERM'].includes(e.code))throw e
             fs.copyFileSync(tmp,file,fs.constants.COPYFILE_EXCL)
           }
+          created=file
         }finally{fs.rmSync(tmp,{force:true})}
       }
-      if(!read(dir,name,hash).equals(raw))throw Error('知识库迁移校验失败')
+      try{
+        if(!read(dir,name,hash).equals(raw))throw Error('知识库迁移校验失败')
+      }catch(e){if(created)fs.rmSync(created,{force:true});throw e}
       Object.assign(descriptor,{hash,name})
     }else descriptor.pool=pool
-    write(JSON.stringify({...db,notes:rows,documentStore:descriptor}))
+    try{write(JSON.stringify({...db,notes:rows,documentStore:descriptor}))}
+    catch(e){
+      if(created)fs.rmSync(created,{force:true})
+      throw e
+    }
+    if(dir)remember(rows)
+    else cached=null
     if(dir)Object.assign(store,{hash:descriptor.hash,name:descriptor.name})
     const old=last
     last=descriptor
@@ -104,6 +124,7 @@ function create(db,index,write){
     try{save()}catch(e){
       if(old)db.documentStore=old
       else delete db.documentStore
+      if(dir)try{fs.rmdirSync(dir)}catch{}
       throw e
     }
     return dir
@@ -113,6 +134,7 @@ function create(db,index,write){
     const data=dir&&last?.dir===dir?read(dir,last.name,last.hash).length:0
     return {dir:dir||'',enabled:!!db.documentStore,fileBytes:data,indexBytes:fs.existsSync(index)?fs.statSync(index).size:0}
   }
+  if(last?.dir&&docs().every(t=>typeof t.body==='string'))remember(pack(docs()).rows)
   return {save,migrate,report,restoreInline}
 }
 module.exports={create,hydrate,size,pack}

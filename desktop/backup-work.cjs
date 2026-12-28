@@ -8,7 +8,12 @@ function snapshot({library:l,storage},restore){
   const data=structuredClone({knowledgeBases:l.knowledgeBases||[],notes:l.notes||[],workflows:l.workflows||[],resources:l.resources||{},
     generation:l.generation||{},systemPrompts:l.systemPrompts||require('./system-prompts.cjs').defaults})
   if(l.modePreferenceVersion)for(const p of Object.values(data.generation))delete p.fallback
-  if(restore){data.portable=l.portable;return data}
+  if(restore){
+    data.portable=l.portable
+    data.documentSources=structuredClone(l.documentSources||[])
+    data.documentPolicies=structuredClone(l.documentPolicies||{})
+    return data
+  }
   const unpack=encoded=>storage.decryptString(Buffer.from(encoded,'base64'))
   for(const group of Object.values(data.resources)){
     for(const t of group.mcp)if(t.secret)t.secret=unpack(t.secret)
@@ -17,7 +22,7 @@ function snapshot({library:l,storage},restore){
   for(const p of Object.values(data.generation))for(const field of ['params','headers'])if(p[field])p[field]=unpack(p[field])
   return data
 }
-function select(work,choices,projects){
+function select(work,choices,projects,modes=[0,1,2]){
   if(!work)return work
   const out={...work}
   if(choices){
@@ -31,16 +36,24 @@ function select(work,choices,projects){
     if(choices.services===false){out.resources={};out.generation={}}
     if(choices.prompts===false)delete out.systemPrompts
   }
-  if(projects){
-    const scope=new Set(projects.map(k=>{const [mode,folder]=JSON.parse(k);return 'project:'+mode+':'+folder}))
-    const include=s=>!s?.startsWith('project:')||scope.has(s)
-    out.notes=out.notes.filter(n=>include(n.scope))
-    out.knowledgeBases=(out.knowledgeBases||[]).map(b=>({...b,links:b.links.filter(include)}))
-    out.workflows=out.workflows.filter(t=>t.steps.every(s=>!s.mode||scope.has('project:'+s.mode+':'+s.folder)))
+  if(out.systemPrompts&&modes.length!==3)out.systemPrompts=out.systemPrompts.map((s,i)=>modes.includes(i)?s:require('./system-prompts.cjs').defaults[i])
+  if(modes.length!==3||projects){
+    const allowed=s=>s?.startsWith('assistant:')?modes.includes(0):
+      /^(project|mode):/.test(s)?modes.includes(Number(s.split(':')[1])):true
+    const selected=projects&&new Set(projects.map(k=>{const [m,f]=JSON.parse(k);return 'project:'+m+':'+f}))
+    const keep=s=>allowed(s)&&(!selected||!s?.startsWith('project:')||selected.has(s))
+    out.knowledgeBases=(out.knowledgeBases||[]).flatMap(b=>{
+      const links=b.links.filter(keep)
+      return b.links.length&&!links.length?[]:[{...b,links}]
+    })
+    const bases=new Set(out.knowledgeBases.map(b=>'kb:'+b.id))
+    out.notes=out.notes.filter(n=>n.scope?.startsWith('kb:')?bases.has(n.scope):keep(n.scope))
+    out.resources=Object.fromEntries(Object.entries(out.resources||{}).filter(([k])=>keep(k)))
+    out.workflows=out.workflows.filter(t=>t.steps.every(s=>modes.includes(s.mode)&&(!s.mode||keep('project:'+s.mode+':'+s.folder))))
   }
   return out
 }
-function prepare(ctx,next,raw,{overwrite,restore},plan){
+function prepare(ctx,next,raw,{overwrite,restore,modes=[0,1,2],projects},plan){
   const data=structuredClone(raw)
   if(restore){
     if(ctx.library.executions?.some(pending))throw Error('请先处理待恢复的工作流，再恢复配置')
@@ -48,8 +61,8 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
       t.enabled=false
       for(const s of t.steps)if(s.tools==='full')s.tools='command'
     }
-    next.documentSources=[]
-    next.documentPolicies={}
+    if(data.documentSources)next.documentSources=data.documentSources
+    if(data.documentPolicies)next.documentPolicies=data.documentPolicies
     for(const k of ['knowledgeBases','notes','generation','resources','systemPrompts','workflows'])next[k]=data[k]
     if(ctx.portable&&data.portable?.id!==ctx.library.portable?.id){
       for(const task of next.workflows)task.enabled=false
@@ -70,7 +83,8 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
   }
   if(data.systemPrompts!==undefined){
     const prompts=require('./system-prompts.cjs').validate(data.systemPrompts)
-    if(overwrite||!next.systemPrompts)next.systemPrompts=prompts
+    if(overwrite||!next.systemPrompts)next.systemPrompts=prompts.map((s,i)=>modes.includes(i)?s:
+      (next.systemPrompts||require('./system-prompts.cjs').defaults)[i])
   }
   for(const b of data.knowledgeBases||[]){
     check(uuid(b.id)&&typeof b.name==='string'&&b.name.length<=80&&Array.isArray(b.links)&&b.links.every(l=>typeof l==='string'&&/^(mode:[012]$|assistant:|project:[12]:)/.test(l)))
@@ -82,8 +96,10 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
       return folder?'project:'+m[1]+':'+folder:l
     })
   }
-  if(overwrite&&data.notes.some(n=>n.doc))next.documentPolicies={}
-  if(overwrite&&next.documentSources)next.documentSources=next.documentSources.map(s=>({...s,auto:false,includeNew:false}))
+  if(overwrite&&(modes.length<3||projects))for(const b of data.knowledgeBases||[]){
+    const existing=next.knowledgeBases?.find(x=>x.id===b.id)
+    if(existing)b.links=[...new Set([...existing.links,...b.links])]
+  }
   next.knowledgeBases=rows(next.knowledgeBases,data.knowledgeBases||[])
   for(const n of data.notes){
     if(n.scope==='assistant:undefined')n.scope='assistant:'
@@ -92,7 +108,10 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
     if(n.revisions!=null)check(Array.isArray(n.revisions)&&n.revisions.every(r=>typeof r?.title==='string'&&typeof r.body==='string'&&r.body.length<=200000&&Number.isFinite(r.at)))
     if(n.tags!=null)n.tags=require('./memory-admin.cjs').tags(n.tags)
     for(const r of n.revisions||[])if(r.sections!=null)check(Array.isArray(r.sections)&&r.sections.every(s=>Array.isArray(s)&&s.length===2&&s.every(t=>typeof t==='string'))&&r.sections.map(s=>s[1]).join('\n')===r.body)
-    if(n.deletedAt!=null)check(Number.isFinite(n.deletedAt))
+    if(n.deletedAt!=null){
+      check(Number.isFinite(n.deletedAt))
+      n.importedHold=n.deletedAt
+    }
     if(n.sections)check(n.sections.every(s=>Array.isArray(s)&&s.length===2&&s.every(t=>typeof t==='string')))
     const match=/^project:([12]):(.+)$/s.exec(n.scope)
     if(match){

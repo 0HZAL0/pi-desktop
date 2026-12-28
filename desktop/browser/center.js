@@ -200,7 +200,8 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
             })
           }
         }
-        if(x.granted&&chat.mode!==1)button(row,x.allowed?'撤销':'允许当前聊天',async()=>{await bridge(x.allowed?'revoke':'grant',{tab:x.id,url:x.url});await open(key)})
+        if(x.granted)button(row,x.allowed?(x.readOnly?'撤销只读':'撤销授权'):'允许只读',async()=>{await bridge(x.allowed?'revoke':'grant',{tab:x.id,url:x.url,readOnly:true});await open(key)})
+        if(x.granted&&!x.allowed&&chat.mode!==1)button(row,'允许当前聊天操作',async()=>{await bridge('grant',{tab:x.id,url:x.url});await open(key)})
         if(x.allowed&&chat.mode!==1)button(row,'引用到聊天',()=>attach('@'+x.title,{externalTab:x.id,origin:new URL(x.url).origin},t.id))
       }
     }

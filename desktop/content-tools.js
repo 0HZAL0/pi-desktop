@@ -95,17 +95,24 @@ const contentTools=(()=>{
     target.onchange()
     const python=['py','python','python3'].includes(language)
     let interpreter
-    const check=async install=>{
+    const check=async (install,operation)=>{
       run.disabled=true;installButton.hidden=true
       try{
-        const result=await call('projectPython',{id:owner,install})
+        const result=await call('projectPython',{id:owner,install,operation,packages:packages.value})
         if(!dialog.open)return
         interpreter=result.file
         hint.textContent=interpreter?'本机运行 · '+interpreter+'。请确认解释器可信，项目代码可能修改文件或联网。':'未找到 Python，请检查项目 .venv 或本机安装路径。'
+        environment.hidden=!result.canInstall||!interpreter
+        if(result.output)hint.textContent=result.output
         run.disabled=!interpreter
         installButton.hidden=!!interpreter||!result.canInstall
       }catch(e){hint.textContent=providerError(e)}
     }
+    const environment=el('details',''),packages=el('input','pref-filter')
+    packages.placeholder='包名，用空格分隔，例如 requests==2.32.5'
+    environment.hidden=true
+    environment.append(el('summary','','项目 Python 环境'),button(null,'创建项目环境',()=>check(false,'create')),packages,
+      button(null,'安装依赖（不缓存）',()=>check(false,'install')),button(null,'查看缓存',()=>check(false,'cache')),button(null,'清理共享缓存…',()=>check(false,'purge')))
     const installButton=button('download','安装 Python',()=>check(true))
     installButton.hidden=true
     const run=button('play','运行',async()=>{
@@ -179,7 +186,7 @@ const contentTools=(()=>{
     bar.append(installButton,button(null,'取消',()=>dialog.close()),run)
     const help=el('details','')
     help.append(el('summary','','如何预览运行结果'),el('p','','输出单个 JSON 数组，数字显示为折线图，对象显示为表格。输出 PNG、JPEG 或 WebP 的 data URL 可查看图片。输出 {"file":"结果.csv","text":"姓名,分数"} 可预览并保存文本。'))
-    dialog.append(target,hint,preview,stdin,interactive,help,bar)
+    dialog.append(target,hint,environment,preview,stdin,interactive,help,bar)
     dialog.showModal()
     if(python)check(false)
   }

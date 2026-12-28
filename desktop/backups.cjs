@@ -115,7 +115,7 @@ function createBackups(ctx){
           payload.migrationModes=modes
           payload.settings=config.scopedSettings(payload.settings,modes)
           if(opts.projects&&(!Array.isArray(opts.projects)||!opts.projects.length||opts.projects.some(k=>!modes.includes(JSON.parse(k)[0]))))throw Error('请至少选择一个会话范围')
-          if(payload.work)payload.work=require('./backup-work.cjs').select(payload.work,opts.workParts,opts.projects)
+          if(payload.work)payload.work=require('./backup-work.cjs').select(payload.work,opts.workParts,opts.projects,modes)
           await step('整理选定会话与附件')
           payload.migration=await chat.snapshot(ctx,{...all,modes,scope:opts.projects?.length?'projects':'all',projects:opts.projects,
             archived:opts.archived!==false,trash:!!opts.trash,attachments:opts.attachments!==false,format:'pichat',password:opts.password,reading:opts.reading},tick)
@@ -189,7 +189,7 @@ function createBackups(ctx){
       await step('检查冲突')
       if(!restore&&kind==='config'&&payload.migration){
         const migration=chat.selection(payload.migration,opts.projects)
-        payload={...payload,migration,work:require('./backup-work.cjs').select(payload.work,opts.workParts,opts.projects)}
+        payload={...payload,migration,work:require('./backup-work.cjs').select(payload.work,opts.workParts,opts.projects,payload.migrationModes)}
       }
       const overwrite=restore||opts.policy==='overwrite'
       if(!restore&&!(kind==='config'?['merge','overwrite']:['skip','copy','overwrite']).includes(opts.policy))throw Error('请选择导入方式')
@@ -201,13 +201,17 @@ function createBackups(ctx){
         if(hasConfig)await checkpoint(job,'config',opts.ui,tick,opts.templates)
         await step('迁移会话与配置')
         let result={imported:0,skipped:0,secrets:0}
-        const finish=hasConfig?async (mapping,mapScope)=>{
+        const finish=hasConfig?async (mapping,mapScope,removed)=>{
           const source={...payload}
           if(opts.includeWork&&payload.work){
             source.work=structuredClone(payload.work)
             for(const n of source.work.notes)n.scope=mapScope(n.scope)
             for(const b of source.work.knowledgeBases||[])b.links=b.links.map(mapScope)
-            for(const n of source.work.notes)if(n.origin&&mapping.has(n.origin.chat))n.origin.chat=mapping.get(n.origin.chat)
+            for(const n of source.work.notes){
+              for(const row of [n,...(n.revisions||[])])
+                if(row.origin&&mapping.has(row.origin.chat))row.origin.chat=mapping.get(row.origin.chat)
+              if(n.removedWith)n.removedWith=removed.get(JSON.stringify([n.removedWith,n.origin?.chat]))
+            }
           }
           const commit=await config.prepare(ctx,source,{...opts,restore:false,overwrite})
           if(job.cancel||win.isDestroyed())throw Error('操作已取消')

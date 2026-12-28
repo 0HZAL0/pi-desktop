@@ -44,10 +44,27 @@ test('failed migration leaves index and in-memory settings intact, damage fails 
   assert.throws(()=>store.migrate(dir),/disk/)
   assert.deepEqual(load(),old)
   assert.equal(db.documentStore,undefined)
+  assert.deepEqual(fs.readdirSync(dir),['index.json'])
   fail(false)
   const folder=store.migrate(dir),saved=load()
   fs.writeFileSync(path.join(folder,saved.documentStore.name),'damaged')
   assert.throws(()=>hydrate(load()),/完整性检查失败/)
   assert.throws(()=>store.save(),/完整性检查失败/)
   assert.deepEqual(load(),saved)
+})
+
+test('知识库临时离线不阻止非文档保存，不把正文写回主索引',t=>{
+  const {dir,db,store,load}=fixture(t)
+  const folder=store.migrate(dir),other=path.join(dir,'offline')
+  fs.renameSync(folder,other)
+  db.retention=7
+  store.save(true)
+  const saved=load()
+  assert.equal(saved.retention,7)
+  assert.equal(saved.notes[0].body,undefined)
+  db.notes[0].body='新版本'
+  assert.throws(()=>store.save(true))
+  fs.renameSync(other,folder)
+  hydrate(saved)
+  assert.equal(saved.notes[0].body,'重复内容'.repeat(2000))
 })

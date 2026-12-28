@@ -5,7 +5,7 @@ function detect(folder,portable,env=process.env){
   if(portable){
     if(env.PYTHONHOME)candidates.push(path.join(env.PYTHONHOME,'python.exe'))
   }else{
-    for(const dir of ['.venv','venv'])candidates.push(path.join(folder,dir,'Scripts','python.exe'))
+    for(const dir of ['.venv','.venv-pi','venv'])candidates.push(path.join(folder,dir,'Scripts','python.exe'))
     if(env.LOCALAPPDATA)for(const v of ['314','313','312','311','310'])
       candidates.push(path.join(env.LOCALAPPDATA,'Programs','Python','Python'+v,'python.exe'))
     for(const dir of (env.PATH||'').split(path.delimiter)){

@@ -358,16 +358,23 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
     }
     const trash=restore?[]:library.trash.map(t=>({...t,chats:t.chats.filter(c=>!files.has(c.id))}))
       .filter((t,i)=>t.chats.length||!library.trash[i].chats.length)
+    const removed=new Map()
+    function restoredItem(item,previous,tookHold){
+      if(restore&&uuid(previous)&&!trash.some(row=>row.id===previous))item.id=previous
+      if(!restore||tookHold)item.importedHold=item.deletedAt
+      trash.push(item)
+      if(previous)for(const chat of item.chats)removed.set(JSON.stringify([previous,chat.id]),item.id)
+    }
     for(const t of payload.trash){
       const chats=t.chats.map(id=>records.get(id)).filter(Boolean)
       if(!chats.length&&t.chats.length)continue
       const {folder,meta}=folders.get(projectKey(t.mode,t.folder))
       if(t.mode===0){
-        for(const c of chats)trash.push({kind:'chat',folder:root,mode:0,id:randomUUID(),chats:[c],deletedAt:Number(t.deletedAt)||Date.now()})
+        for(const c of chats)restoredItem({kind:'chat',folder:root,mode:0,id:randomUUID(),chats:[c],deletedAt:Number(t.deletedAt)||Date.now()},t.id,t.importedHold===t.deletedAt)
         continue
       }
-      trash.push({kind:t.kind,folder,mode:t.mode,id:randomUUID(),chats,deletedAt:Number(t.deletedAt)||Date.now(),
-        projectMeta:{...meta,...metadata(t.projectMeta),title:t.projectMeta?.title||meta.title}})
+      restoredItem({kind:t.kind,folder,mode:t.mode,id:randomUUID(),chats,deletedAt:Number(t.deletedAt)||Date.now(),
+        projectMeta:{...meta,...metadata(t.projectMeta),title:t.projectMeta?.title||meta.title}},t.id,t.importedHold===t.deletedAt)
     }
     await progress(i,records.size)
     const before={...library}
@@ -408,7 +415,7 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
       library.chatGroups=catalog.groups
       library.projectsByMode=groups
       library.trash=trash
-      if(finishMigration)await finishMigration(mapping,mapScope)
+      if(finishMigration)await finishMigration(mapping,mapScope,removed)
       else save()
     }catch(error){
       for(const k of Object.keys(library))if(!Object.hasOwn(before,k))delete library[k]

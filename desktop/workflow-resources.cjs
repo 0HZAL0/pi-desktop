@@ -7,7 +7,8 @@ function options(s,readonly){
   if(s.search)add('search','网页搜索',s.search)
   if(s.read)add('read','读取网页正文',true)
   for(const t of s.skills||[])if(t.on)add('skill/'+t.id,'Skill · '+t.title,[t.title,t.body])
-  if(!readonly)for(const t of s.mcp||[])if(t.on)for(const tool of t.tools||[]){
+  for(const t of s.mcp||[])if(t.on)for(const tool of t.tools||[]){
+    if(readonly&&!scopes.readonly(t,tool.title))continue
     if(!t.allowed?.includes(tool.title)||!tool.title||/[\s/]/.test(tool.title))continue
     add('mcp/'+t.id+'/'+tool.title,'MCP · '+(t.title||t.id)+' · '+tool.title,[t.url,t.command,t.args,t.secret,tool])
   }
@@ -21,7 +22,9 @@ function effective(library,step){
   const items=kind=>scopes.catalog(library,c,kind).filter(({item})=>scopes.allowed(item)).map(({item})=>({
     ...item,on:true,tools:item.tools?.filter(t=>scopes.allowed(item,t.title))
   }))
-  return options({...base,auto:true,skills:items('skills'),mcp:items('mcp')},c.mode===1)
+  const prefs=library.modeSettings?.[c.mode]||{}
+  const search=prefs.webPolicy==='off'?null:[prefs.webPrimary||'bing',!!prefs.webFallback,base.search||'']
+  return options({...base,search,auto:true,skills:items('skills'),mcp:items('mcp')},c.mode===1)
 }
 function catalog(library){
   const keys=new Set(['assistant:default','mode:1','mode:2',...Object.keys(library.resources||{}),
@@ -36,7 +39,7 @@ function catalog(library){
 function clean(step){
   const ids=step.operations??[]
   if(!Array.isArray(ids)||ids.length>64||new Set(ids).size!==ids.length||
-    ids.some(id=>typeof id!=='string'||!id||id.length>512||/\s/.test(id)||step.mode===1&&id.startsWith('mcp/')))
+    ids.some(id=>typeof id!=='string'||!id||id.length>512||/\s/.test(id)))
     throw Error('请检查步骤所选的外部工具')
   return ids.length?{operations:[...ids]}:{}
 }

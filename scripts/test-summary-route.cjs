@@ -85,10 +85,10 @@ smoke.check=async win=>{
     releaseQueue()
     await wait("!busy&&!submitting")
     assert.match(JSON.stringify(requests.at(-1).messages.at(-1)),/新的排队消息/)
-    assert.doesNotMatch(JSON.stringify(requests.at(-1).messages.at(-1)),/按第二版尺寸验收/)
+    assert.match(JSON.stringify(requests.at(-1).messages.at(-1)),/按第二版尺寸验收/)
     assert.ok(requests.at(-1).tools?.some(t=>t.function.name==='desktop_resource'))
     assert.match(JSON.stringify(requests.at(-1).messages.at(-1)),/本次请使用/)
-    console.log('PASS queued user message restores explicit search without earlier retrieval')
+    console.log('PASS queued user message restores explicit search and preserves corrections')
     releaseQueue=undefined
     await js("input.value='等待排队测试，请联网搜索';submit();void 0")
     for(let i=0;i<200&&!releaseQueue;i++)await new Promise(resolve=>setTimeout(resolve,30))

@@ -22,13 +22,19 @@ window.inlineQueue=(()=>{
   })
   function hold(id,values){
     if(values){
-      held.set(id,values)
       try{localStorage.setItem(storeKey(id),JSON.stringify(values))}
-      catch{
-        localStorage.removeItem(storeKey(id))
-        note('本地存储空间不足，暂停的消息仅保留在当前窗口')
-      }
+      catch{throw Error('本地存储空间不足，未更新暂存消息，请检查待恢复队列')}
+      held.set(id,values)
     }else{held.delete(id);localStorage.removeItem(storeKey(id))}
+  }
+  function updatePaused(id,before,values){
+    return navigator.locks.request(storeKey(id),()=>{
+      if(localStorage.getItem(storeKey(id))!==(before?JSON.stringify(before):null)){
+        held.delete(id)
+        throw Error('其他窗口已更新队列，请重新操作')
+      }
+      hold(id,values)
+    })
   }
   async function run(fn){
     if(locked)return
@@ -42,7 +48,7 @@ window.inlineQueue=(()=>{
     if(!text.trim()||!uxRules.queueChoice(message).text.trim()||message.length>50000)return note('排队与追加支持 1–50000 个字符')
     return run(async()=>{
       const list=paused(owner.id)
-      if(list&&kind==='followUp')hold(owner.id,[...list,message])
+      if(list&&kind==='followUp')await updatePaused(owner.id,list,[...list,message])
       else await call('queue',{id:owner.id,kind,action:'add',text:message})
       attachmentUI.consumeSearch(owner.id,choice)
       if(chat===owner&&input.value===text){input.value='';personal.keep();update()}
@@ -54,24 +60,41 @@ window.inlineQueue=(()=>{
   async function resume(id,single){
     const list=paused(id)
     if(!list||chat.id!==id)return
-    const rest=list.slice()
-    if(!busy&&rest.length){
-      const i=single??0
-      if(!ready||submitting||!model)throw Error('请先等待会话就绪并选择模型')
-      const choice=uxRules.queueChoice(rest[i])
-      if(!await submit({message:rest[i],images:[],attachmentBytes:0,searchChoice:choice.key?choice:undefined}))return
-      rest.splice(i,1);hold(id,rest)
-      if(single!=null||chat.id!==id)return
-    }
-    if(single!=null){
-      await call('queue',{id,action:'add',kind:'steering',text:rest[single]})
-      rest.splice(single,1);hold(id,rest);return
-    }
-    if(rest.length){
-      // Claim before dispatch. On failure the durable queue journal keeps the uncertain items.
-      await call('queue',{id,action:'resume',kind:'followUp',items:rest})
-    }
-    hold(id,null)
+    await navigator.locks.request(storeKey(id),async()=>{
+      let rest=list.slice()
+      const check=()=>{
+        if(chat.id!==id||localStorage.getItem(storeKey(id))!==JSON.stringify(rest)){
+          held.delete(id)
+          throw Error('队列已更新，请重新操作')
+        }
+      }
+      async function claim(items,next){
+        check()
+        const token=await call('queue',{id,action:'claimPause',items})
+        check()
+        hold(id,next)
+        rest=next
+        return token
+      }
+      check()
+      if(!busy&&rest.length){
+        const i=single??0,message=rest[i]
+        if(!ready||submitting||!model)throw Error('请先等待会话就绪并选择模型')
+        const choice=uxRules.queueChoice(message)
+        const token=await claim([message],rest.filter((_,j)=>j!==i))
+        if(busy||chat.id!==id||!await submit({message,images:[],attachmentBytes:0,searchChoice:choice.key?choice:undefined}))
+          throw Error('未确认发送，请核对待恢复队列')
+        await call('queue',{id,action:'ackPause',token})
+        if(single!=null||chat.id!==id)return
+      }
+      if(single!=null){
+        const message=rest[single],token=await claim([message],rest.filter((_,j)=>j!==single))
+        await call('queue',{id,action:'add',kind:'steering',text:message,token})
+      }else if(rest.length){
+        const items=rest,token=await claim(items,null)
+        await call('queue',{id,action:'resume',kind:'followUp',items,token})
+      }else{check();hold(id,null)}
+    })
   }
   function edit(text,fn){
     const d=insights.dialog('编辑排队消息','large-draft'),field=el('textarea','')
@@ -106,7 +129,7 @@ window.inlineQueue=(()=>{
           if(action==='move')next.splice(to,0,next.splice(index,1)[0])
           else if(action==='delete')next.splice(index,1)
           else next[index]=value
-          hold(id,next)
+          await updatePaused(id,list,next)
         })
         label.title=text;handle.append(icon('grip-vertical'));handle.draggable=true
         handle.ondragstart=e=>{drag={kind,index,text,id};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-pi-queue','move')}
@@ -115,7 +138,7 @@ window.inlineQueue=(()=>{
         row.ondrop=e=>{
           if(drag?.kind!==kind||drag.id!==id||rows[drag.index]!==drag.text||stored&&paused(id)!==list)return
           e.preventDefault()
-          if(stored){const next=rows.slice();next.splice(index,0,next.splice(drag.index,1)[0]);hold(id,next);render()}
+          if(stored){const next=rows.slice();next.splice(index,0,next.splice(drag.index,1)[0]);run(()=>updatePaused(id,list,next))}
           else run(()=>call('queue',{id,action:'move',kind,index:drag.index,to:index,expected:drag.text}))
         }
         const more=opButton('ellipsis','更多',()=>menu(more,[
@@ -128,7 +151,8 @@ window.inlineQueue=(()=>{
           ...(index<rows.length-1?[['arrow-down','下移',()=>change('move',index+1)]]:[]),
           ...(kind==='followUp'&&!stored?[['list-end','关闭排队',()=>run(async()=>{
             const stopped=await call('queue',{id,action:'pause',kind})
-            hold(id,stopped)
+            await updatePaused(id,null,stopped.held)
+            await call('queue',{id,action:'ackPause',token:stopped.token})
           })]]:[])
         ]))
         row.append(handle,icon(kind==='steering'?'corner-down-right':'list-end'),label)

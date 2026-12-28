@@ -15,14 +15,14 @@ const prefs=v=>({
   currency:v?.currency==='CNY'?'CNY':'USD',rate:number(v?.rate)>0&&v.rate<=10000?v.rate:null,
   inrRate:number(v?.inrRate)>0&&v.inrRate<=10000?v.inrRate:null
 })
-function sanitize(text){
-  return String(text??'')
+function sanitize(text,full=false){
+  const clean=String(text??'')
     .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,'[私钥已隐藏]')
     .replace(/\b(Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza)[\w.-]+/gi,'[已隐藏]')
     .replace(/((?:[\w-]*(?:passw(?:or)?d|token|secret|api[_-]?key|authorization|cookie))["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)/gi,'$1[已隐藏]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi,'$1[已隐藏]@')
     .replace(/(https?:\/\/[^\s?]+)\?[^\s]+/gi,'$1?…')
-    .replace(/^(.{6000})[\s\S]+$/s,'$1\n… 已截断')
+  return full===true?clean:clean.replace(/^(.{6000})[\s\S]+$/s,'$1\n… 已截断')
 }
 // Never use the edited provider view as the transcript. Match each persisted
 // tool occurrence, retaining any live, not-yet-flushed messages from the RPC.

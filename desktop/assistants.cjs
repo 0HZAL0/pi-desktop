@@ -160,6 +160,18 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo,g
           draft[key]={...library[key]}
           for(const chatId of ids)delete draft[key][chatId]
         }
+        const clearSession=rules=>{
+          if(rules)for(const chatId of ids)delete rules['chat:'+chatId]
+        }
+        if(library.resources){
+          draft.resources=structuredClone(library.resources)
+          for(const group of Object.values(draft.resources))
+            for(const item of [...(group.skills||[]),...(group.mcp||[])])clearSession(item.scopeRules)
+        }
+        if(library.pluginScopes){
+          draft.pluginScopes=structuredClone(library.pluginScopes)
+          for(const rules of Object.values(draft.pluginScopes))clearSession(rules)
+        }
         draft.chats=library.chats.map(c=>chats.includes(c)?{...c,assistantId:target,assistantPrompt:undefined,
           sessionPermission:undefined,knowledgeOverride:undefined,
           assistantHistory:[...(c.assistantHistory||[]),{id,name:source.name,until:deleted.deletedAt}]}:c)

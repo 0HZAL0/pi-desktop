@@ -17,7 +17,7 @@ const levels=['read','ask','turn','full']
 function policy(level){
   return levels.includes(level)?level:'ask'
 }
-function createSession({win,valid,model,open,execPath,begin,end,level='ask',admin='off',preferences={},animations=true,previous,logGrant=()=>{},vision,describeImage,panel,status=()=>{},memory={},instruction=''},
+function createSession({win,valid,model,reviewImage,helperLabel,open,execPath,begin,end,level='ask',admin='off',preferences={},animations=true,previous,logGrant=()=>{},vision,describeImage,panel,status=()=>{},memory={},instruction=''},
   {pick=choose,start=require('./host.cjs').startWorker,show=showIndicator,locate=launch.locate,registry=apps,recognize,
     confirm=options=>require('electron').dialog.showMessageBox(win,options)}={}){
   const baseLevel=level,prefs=access.preferences(preferences)
@@ -98,6 +98,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     pauseReason=paused?reason:''
     pauseToken=paused?require('node:crypto').randomUUID():undefined
     if(paused){
+      revokeVision()
       addressNavigation.clear()
       followed=reviewWindow=undefined
       assistance=false
@@ -155,12 +156,29 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       throw Error('本轮电脑操作已停止，请勿重试')
     }
   }
+  let visualGrant,visionEpoch=0
+  function revokeVision(){visualGrant=null;visionEpoch++;frame=null;reading?.abort()}
   async function present(result,via,question,web=false){
-    const {image,...shot}=result
+    let {image,...shot}=result
     const context=web?{browser:'managed'}:{app:selected.app,window:activeTitle??selected.title}
     if(!image&&!shot.delta?.unchanged)throw Error('未获得目标截图')
     captures++
     if(!web)framesSinceFull=shot.delta?framesSinceFull+1:0
+    if(image&&via!=='ocr'&&reviewImage){
+      const label=via==='helper'?helperLabel:recipient
+      if(!label)throw Error('无法确认截图接收模型')
+      const key=JSON.stringify([via,label,context,shot.region,shot.width,shot.height,shot.origin])
+      if(web||visualGrant?.target!==selected||visualGrant.key!==key){
+        visualGrant=null
+        const epoch=visionEpoch
+        const decision=await promptUser(()=>reviewImage(job.signal,{image,repeat:!web&&!shot.delta,
+          label:'发送至 '+label+' · '+clean(web?shot.origin:context.window)}))
+        check()
+        if(waiting||epoch!==visionEpoch||!decision){frame=null;throw Error('截图未发送，请先征得用户同意')}
+        image=decision.image
+        if(!web&&!shot.delta&&decision.repeat)visualGrant={target:selected,key}
+      }
+    }
     const metadata={...context,...shot,via}
     if(via==='image'){
       if(!web)frame=metadata
@@ -323,6 +341,7 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
     exe=undefined
     await initialize()
     webView=undefined
+    visualGrant=null
     selected=view=frame=activeTitle=privilege=undefined
     const privateChrome=level==='full'&&privateIntent&&access.ruleFor(prefs.apps,'chrome.exe')==='inherit'&&!fileExt.test(instruction)&&
       names('chrome').some(name=>contains(normalize(instruction),name))&&(!query||names('chrome').includes(normalize(query)))
@@ -972,9 +991,10 @@ function createSession({win,valid,model,open,execPath,begin,end,level='ask',admi
       throw e
     }
   }
-  return {run,stop,checkpoint:track.checkpoint,resumePause,pause(){if(!stopped&&hide&&!waiting)task.pause()},recover(){
+  return {run,stop,revokeVision,checkpoint:track.checkpoint,resumePause,pause(){if(!stopped&&hide&&!waiting)task.pause()},recover(){
     addressNavigation.clear()
     followed=reviewWindow=undefined
+    revokeVision()
     interrupted=true
     afterPause=true
     granted=false

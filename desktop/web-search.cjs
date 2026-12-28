@@ -75,4 +75,28 @@ function queued(p,text){
   const choice=require('./ux-rules.js').queueChoice(text)
   return plan(p,choice.key,choice.text,false)
 }
-module.exports={queued,plan,guidance,parse,merge,search}
+// Read only excerpts already received on this branch. Never fetch links when a panel opens.
+function excerpts(branch){
+  const calls=new Set(),result=new Map()
+  for(const m of branch){
+    if(m.role==='assistant'&&Array.isArray(m.content))for(const part of m.content){
+      if(part.type==='toolCall'&&part.name==='desktop_resource'&&part.arguments?.operation==='search'&&part.id)calls.add(part.id)
+    }
+    if(m.role!=='toolResult'||m.isError||!calls.delete(m.toolCallId))continue
+    const text=typeof m.content==='string'?m.content:(m.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
+    for(const block of text.slice(0,24000).split('\n\n')){
+      const [,source,...lines]=block.split('\n')
+      const snippet=lines.filter(l=>/^(Bing|SearXNG) · .+/.test(l)).join('\n')
+      if(!snippet||!source?.startsWith('https://'))continue
+      try{
+        const url=new URL(source)
+        if(url.username||url.password)continue
+        url.hash=''
+        result.set(url.href,require('./usage.cjs').sanitize(snippet))
+        if(result.size>500)result.delete(result.keys().next().value)
+      }catch{}
+    }
+  }
+  return [...result]
+}
+module.exports={queued,plan,guidance,parse,merge,search,excerpts}

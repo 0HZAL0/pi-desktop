@@ -24,7 +24,7 @@ function showSource(a){
  setOverview('sources')
  sourceAnchor=null
 }
-const sources=()=>[...new Map([...article.querySelectorAll('.answer a[href]')].filter(a=>/^https?:/i.test(a.href)).map(a=>[a.href,a])).values()]
+const sources=()=>[...article.querySelectorAll('.answer a[href]')].filter(a=>/^https?:/i.test(a.href))
 const activity=()=>navigation.state.tasks.length||web.tabs?.some(t=>t.running||t.attention)
 const summaryPolicy=()=>localStorage.getItem('pi.summary.fixed')==='1'
 const overview=el('section',''),ovHead=box('ov-heading'),ovContent=box('ov-scroll'),ovBack=action('arrow-left','返回会话摘要',()=>setOverview(summaryMode()))
@@ -165,7 +165,7 @@ function summaryRows(){
      row(changes,'file-code-2',file.name,file.status,()=>{diffTarget=target;setOverview('diff')})
    }
  }
- const refs=sources()
+ const refs=[...new Map(sources().map(a=>[a.href,a])).values()]
  if(refs.length){
    const links=section('sources','来源',refs.length+' 项','sources')
    for(const a of refs.slice(0,3))row(links,'globe',a.textContent||a.hostname,a.hostname,()=>setOverview('sources'))
@@ -270,7 +270,9 @@ async function renderDetail(mode,node){
  }else if(mode==='sources'){
    const search=el('input','pref-filter'),list=box('work-list'),chosen=new Set(),anchor=sourceAnchor
    const refs=sources()
-   const excerpt=a=>a.closest('p,li,td,blockquote')?.textContent.trim().slice(0,500)||a.textContent
+   const excerpts=new Map(await call('sourceExcerpts',{id}).catch(()=>[]))
+   if(chat.id!==id||!node.contains(content))return
+   const excerpt=a=>excerpts.get(a.href.split('#')[0])||'回答摘录 · '+(a.closest('p,li,td,blockquote')?.textContent.trim()||a.textContent)
    const filter=formSelect('筛选来源',[['','全部站点'],...[...new Set(refs.map(a=>a.hostname))].map(host=>[host,host])],'')
    const follow=button('messages-square','引用到草稿',()=>{
      if(!chosen.size||chat.id!==id||!ready||submitting)return
@@ -290,7 +292,7 @@ async function renderDetail(mode,node){
        check.type='checkbox';check.ariaLabel='选择来源 '+a.textContent;check.checked=chosen.has(a)
        check.onchange=()=>{if(check.checked)chosen.add(a);else chosen.delete(a);follow.disabled=!chosen.size}
        const locate=()=>{
-         const target=anchor?.href===a.href?anchor:a
+         const target=a
          if(!target.isConnected)return note('原引用已变化')
          setOverview('');target.scrollIntoView({block:'center'});target.focus()
          target.classList.add('source-hit')
@@ -301,7 +303,7 @@ async function renderDetail(mode,node){
          action('quote','复制引用内容',()=>call('copy',excerpt(a)))),
          el('small','work-muted',a.hostname+' · '+excerpt(a)))
        list.append(item)
-       if(a.href===anchor?.href){
+       if(a===anchor){
          item.classList.add('source-hit')
          requestAnimationFrame(()=>item.scrollIntoView({block:'center'}))
        }

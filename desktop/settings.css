@@ -194,3 +194,8 @@ body[data-reading=relaxed] .answer li+li{margin-top:8px}
 
 .temporary-model>button{display:flex;gap:8px;width:100%;padding:10px;overflow-wrap:anywhere;text-align:left}
 .temporary-model>small{display:block;margin:8px 0 12px}
+
+body[data-code-theme=dark] :is(.work-log,.diff-code){color-scheme:dark;background:#202124;color:#eee}
+body[data-code-theme=light] :is(.work-log,.diff-code){color-scheme:light;background:#faf9f6;color:#2c2c2b}
+.attachment-options button[hidden]{display:none}
+.attachment-options :is(#attachment-system,#attachment-browse){padding-inline-start:30px}

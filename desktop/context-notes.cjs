@@ -16,10 +16,8 @@ function inspect(chat,branch){
   const latest=new Map()
   for(const m of branch)if(m.role==='user'&&m.entryId){
     for(const line of prose(m).split(/\r?\n/)){
-      const match=line.match(/^\s*(决策|待办|阻塞|撤销|已完成|已解决|重开)[\[【]([\p{L}\d_-]{1,48})[\]】]/u)
-      if(!match)continue
-      const [,status,key]=match
-      latest.set(key,{status,key,entry:m.entryId,text:line.trim().slice(0,2000),time:m.timestamp})
+      for(const item of require('./context-decisions.cjs').markers(line))
+        latest.set(item.key,{...item,entry:m.entryId,text:line.trim().slice(0,2000),time:m.timestamp})
     }
   }
   const markers=[...latest.values()].filter(t=>!['撤销','已完成','已解决'].includes(t.status))

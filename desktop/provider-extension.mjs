@@ -190,15 +190,32 @@ export default async function(pi){
   }
   pi.on('agent_settled',()=>{pdfDelivery=undefined})
   pi.on('agent_end',()=>{updates.stop();restoreTools()})
-  pi.on('message_end',({message})=>{
+  pi.on('message_end',async({message})=>{
     updates.record(message)
     if(message.role!=='user')return
     if(visible(message)){
-      if(seenQuestion&&(generation.queueSearch||services.includes('search'))&&!generation.budget?.automated){
+      if(seenQuestion&&(generation.queueMemory||generation.queueSearch||services.includes('search'))&&!generation.budget?.automated){
         const plan=generation.queueSearch&&webSearch.queued(generation.queueSearch,attachments.text(message))
         services=services.filter(s=>s!=='search')
         if(plan)services.push('search')
-        generation.memory=plan?webSearch.guidance(plan)+'\n':undefined
+        const active=generation
+        active.memory=plan?webSearch.guidance(plan)+'\n':undefined
+        if(active.queueMemory){
+          const id='memory-'+crypto.randomUUID()
+          const result=await new Promise(resolve=>{
+            const timer=setTimeout(()=>{requests.delete(id);resolve({error:'读取记忆超时'})},10000)
+            const finish=value=>{clearTimeout(timer);requests.delete(id);resolve(value)}
+            const fail=()=>finish({error:'会话连接已断开'})
+            requests.set(id,{resolve:finish,reject:fail})
+            try{
+              process.send({type:'queue-memory',runId:active.budget.runId,id,question:attachments.text(message).slice(0,600)},
+                error=>{if(error)fail()})
+            }catch{fail()}
+          })
+          if(active!==generation)return
+          active.queueMemoryError=result.error
+          active.memory=(active.memory||'')+(result.text||'')||undefined
+        }
         memoryAnchor=undefined
       }
       seenQuestion=true
@@ -214,6 +231,14 @@ export default async function(pi){
     ({role,content,summary,toolCallId,toolName}))
   function workEstimator(ctx,preview){
     const active=new Set(pi.getActiveTools())
+    // Cold RPC sessions initially register all tools. Estimate the actual
+    // generation's tool set before deciding whether reversible excerpts fit.
+    if(preview?.runId){
+      if(!browser.enabled(preview))active.delete('browser_use')
+      else active.add('browser_use')
+      if(!preview.computer)active.delete('computer_use')
+      if(!preview.freefall)active.delete('freefall')
+    }
     if(preview&&[1,2].includes(preview.mode)){
       if(preview.reader===false)active.delete(contextTools.name)
       else active.add(contextTools.name)
@@ -223,9 +248,20 @@ export default async function(pi){
     return messages=>limits.estimatePayload({system,tools,params:preview?undefined:generation.params,
       messages:projected(messages.filter(m=>m.role!=='system'))})
   }
-  function contextStats({selectedOnly,modelKey,fallback,resumeAnchor,acceptsImages,continuity,preview}){
+  function contextStats({selectedOnly,modelKey,fallback,resumeAnchor,acceptsImages,continuity,preview,breakdown}){
     const manager=session.sessionManager
     const sessionId=manager.getSessionId(),leafId=manager.getLeafId()
+    if(breakdown){
+      const messages=manager.buildSessionProjection().messages.filter(visible)
+      const parts={system:limits.estimate(prompt??session.getSystemPrompt()??''),history:0,tools:0,summary:0,schemas:0}
+      const active=new Set(pi.getActiveTools())
+      parts.schemas=limits.estimatePayload(pi.getAllTools().filter(t=>active.has(t.name)).map(({name,description,parameters})=>({name,description,parameters})))
+      for(const m of messages){
+        const key=m.role==='toolResult'?'tools':m.role==='compactionSummary'?'summary':'history'
+        parts[key]+=limits.estimatePayload(projected([m]))
+      }
+      return parts
+    }
     if(selectedOnly)return {sessionId,leafId,tokens:0,overhead:0,projected:0}
     const branch=manager.getBranch()
     const pendingUser=!fallback&&!resumeAnchor
@@ -296,7 +332,7 @@ export default async function(pi){
       if(cut<0)throw Error('无法确定上下文保留区，请重新打开会话')
       const kept=entries.slice(cut).flatMap(item=>item.messages).filter(visible)
       const estimateWork=workEstimator(ctx)
-      const workSize=summary=>estimateWork(convertToLlm([{role:'compactionSummary',summary},...kept]))
+      const workSize=summary=>(b.preflight?b.pendingCost||0:0)+estimateWork(convertToLlm([{role:'compactionSummary',summary},...kept]))
       const retained=workSize('')
       const {isSplitTurn,messagesToSummarize,turnPrefixMessages}=e.preparation
       const split=isSplitTurn&&turnPrefixMessages.length&&messagesToSummarize.length
@@ -329,9 +365,29 @@ export default async function(pi){
       const preparation=extract?{...e.preparation,
         messagesToSummarize:contextTools.summaryMessages(messagesToSummarize),
         turnPrefixMessages:contextTools.summaryMessages(turnPrefixMessages)}:e.preparation
-      const compaction=await compact(preparation,target,undefined,undefined,e.customInstructions,e.signal,b.summaryModel?undefined:ctx.thinkingLevel,stream)
+      let compaction=await compact(preparation,target,undefined,undefined,e.customInstructions,e.signal,b.summaryModel?undefined:ctx.thinkingLevel,stream)
       if(!compaction.summary?.trim())throw Error('未生成有效的历史摘要')
-      const after=workSize(compaction.summary)
+      let after=workSize(compaction.summary)
+      const safe=policy.bounds(b).safe
+      if(after>safe&&b.preflight&&b.enabled&&!b.automated&&b.policy!=='ask'&&
+          ['needed','smart','threshold'].includes(b.strategy)&&retained<safe&&
+          limits.estimate(compaction.summary)<=4096&&safe-retained>=256){
+        // Re-summarize the same immutable preparation once. Neither draft is committed yet.
+        const leaf=ctx.sessionManager.getLeafId()
+        const focus=[e.customInstructions,'精简普通历史，保留已确认要求、更正、未完成工作及必要来源。摘要控制在 '+Math.floor((safe-retained)*.6)+' token 内。'].filter(Boolean).join('\n')
+        e.signal?.throwIfAborted()
+        const smaller=await compact(preparation,actual,undefined,undefined,focus,e.signal,b.summaryModel?undefined:ctx.thinkingLevel,stream)
+        if(!smaller.summary?.trim()||leaf!==ctx.sessionManager.getLeafId())throw Error('摘要无效或会话已变化，请重新检查')
+        if(compaction.usage&&smaller.usage){
+          for(const [key,value] of Object.entries(compaction.usage)){
+            if(typeof value==='number')smaller.usage[key]=(smaller.usage[key]||0)+value
+            if(key==='cost'&&value&&smaller.usage.cost)for(const [k,n] of Object.entries(value))
+              if(typeof n==='number')smaller.usage.cost[k]=(smaller.usage.cost[k]||0)+n
+          }
+        }
+        compaction=smaller
+        after=workSize(smaller.summary)
+      }
       observe(b,'after-summary',after,retained)
       if(after>policy.bounds(b).safe)throw Error('摘要和保留区超过可用窗口，已保留原历史')
       compaction.details={...compaction.details,summaryRoute:{model:actual.id,provider:actual.provider,routeReason,after,trigger:b.preflight?'发送前':e.reason==='manual'?'手动':'自动'}}
@@ -418,9 +474,10 @@ export default async function(pi){
       target[field]=Math.min(generation.output,ctx.model?.maxTokens||generation.output)
     }
     try{
+      if(generation.queueMemoryError)throw Error('排队消息的记忆未能更新，请重新核对后发送')
       if(projectionError)throw Error('无法从当前分支还原用户原文，请检查会话或恢复备份')
       const b=requestBudget(ctx)
-      browser.scopeTools(payload,b?.mode,b?.selectedOnly||generation.budget?.webReport||generation.budget?.freefallUsed)
+      browser.scopeTools(payload,b?.mode,b?.selectedOnly||generation.budget?.webReport||generation.budget?.freefallUsed,b?.readTab)
       limits.fitRequest(payload,api,b,input=>{
         runtime.measured(input)
         observe(b,'provider',input,b.fixed??0)

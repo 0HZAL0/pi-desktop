@@ -7,7 +7,14 @@ test('步骤按助手和模式限制工具列表，目录不携带密钥与技�
   assert.deepEqual(list['mode:1'].map(t=>t.id),['search','read','skill/s'])
   assert.deepEqual(list['assistant:default'].map(t=>t.id),['search','read','skill/s','mcp/m/list'])
   assert.ok(!JSON.stringify(list).includes('private'))
-  assert.throws(()=>clean({mode:1,operations:['mcp/m/list']}))
+  assert.throws(()=>verify(library,{mode:1,operations:['mcp/m/list']},true),/不可用/)
+  const local=library.resources['mode:1'].mcp[0]
+  local.command='sample';delete local.url
+  local.safeTools=['list'];local.tools[0].readOnly=true
+  const readStep={mode:1,operations:['mcp/m/list']}
+  assert.deepEqual(verify(library,readStep,true),readStep.operations)
+  local.safeTools=[]
+  assert.throws(()=>verify(library,readStep),/不可用/)
   assert.throws(()=>verify(library,{assistantId:'other',operations:['read']},true))
   assert.deepEqual(verify(library,{}),[])
   assert.ok(!allowed([], 'list'))

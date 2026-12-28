@@ -1,7 +1,7 @@
 // Only portable preferences belong here. Secrets, permissions and conversation data stay outside profiles.
 const modeSettings=(()=>{
   const rules={
-    continuation:['smart','read','manual'],resourcePolicy:['inherit','manual','ask','smart'],
+    observation:['image','ocr','off'],continuation:['smart','read','manual'],resourcePolicy:['inherit','manual','ask','smart'],
     send:['enter','ctrl'],during:['followUp','steering'],predict:false,restore:true,
     webPolicy:['manual','off','explicit','smart'],webPrimary:['bing','custom'],webFallback:false,
     retrieval:['manual','specified','smart'],memoryWrite:['manual','ask','explicit','auto'],defaultModel:null,effort:['auto','off','low','medium','high','xhigh','max'],

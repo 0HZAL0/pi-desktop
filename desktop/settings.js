@@ -13,7 +13,7 @@ window.preferencesUI=(()=>{
     ['code','code','代码与作品','syntax lineNumbers codeWrap codeFold codeTheme'],
     ['context','chart-pie','上下文与压缩','summaryModel compression threshold continuation'],
     ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link fileLink externalEditor webPolicy webPrimary webFallback'],
-    ['tools','blocks','工具与权限','quickTools resourcePolicy']
+    ['tools','blocks','工具与权限','quickTools resourcePolicy observation']
   ]
   const common=()=>modeSettings.read(snapshot?.data,-1)
   const profile=i=>modeSettings.read(snapshot?.data,i)
@@ -154,7 +154,7 @@ window.preferencesUI=(()=>{
     if(fn===manageUpdates)b.querySelector('em').id='update-summary'
     b.append(icon('chevron-right'));view.append(b)
   }
-  const labels={continuation:'中断后续接',resourcePolicy:'扩展调用',webPolicy:'联网搜索',webPrimary:'主搜索来源',webFallback:'允许使用备用来源',retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
+  const labels={observation:'单次窗口观察',continuation:'中断后续接',resourcePolicy:'扩展调用',webPolicy:'联网搜索',webPrimary:'主搜索来源',webFallback:'允许使用备用来源',retrieval:'知识库检索',memoryWrite:'记忆写入方式',send:'发送快捷键',during:'生成期间的 Enter',predict:'智能输入预测',prediction:'预测模型',restore:'重启后恢复草稿',
     defaultModel:'新会话模型',effort:'默认思考强度',order:'模型顺序',hidden:'隐藏的模型',fallback:'自动使用备用模型',fallbacks:'备用模型顺序',
     advanced:'高级生成参数',temperature:'温度',topP:'Top P',output:'单次回复上限',width:'内容宽度',density:'阅读密度',follow:'自动跟随',
     statsView:'回答统计',statsWhen:'显示时机',statModel:'模型',statProvider:'提供商',statEffort:'思考强度',statDuration:'用时',statFirst:'首字响应',statIO:'输入与输出 Token',statCache:'缓存读写',statTime:'完成时间',statRetries:'重试次数',
@@ -385,6 +385,7 @@ window.preferencesUI=(()=>{
         jump('globe','内置浏览器','身份与网页任务的独立授权',()=>manageBrowserSettings(false,scope))
         launch('web','search','搜索接口与网页读取');break
       case 'tools':
+        if(scope===1)choice('observation',[['image','预览后加入图片'],['ocr','仅本机识别文字'],['off','关闭']],'仅用于查阅模式的「仅观察一次窗口」。每次手动选窗，不授予键鼠操作权限。','app-window')
         choice('resourcePolicy',[['inherit','沿用原设置'],['manual','仅手动指定'],['ask','逐次申请'],['smart','智能调用']],'仅自动使用已确认的纯说明技能及无参数本地只读工具。外部服务仍需申请。','blocks')
         if(scope===chat.mode)launch('extensions','sliders-horizontal','扩展使用范围','当前会话 · '+modes[chat.mode][0])
         if(scope===chat.mode){launch('mcp','blocks','MCP');launch('skills','sparkles','Skills')}

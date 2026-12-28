@@ -71,10 +71,8 @@ function notes(rows){
     if(entry.message?.role!=='user'||!visible(entry.message))continue
     const lines=question(entry,rows[index-1]).split(/\r?\n/)
     for(const [line,text] of lines.entries()){
-      const match=text.match(/^\s*(决策|待办|阻塞|已解决|已完成|撤销|重开)[\[【]([\p{L}\d_-]{1,48})[\]】]/u)
-      if(!match)continue
-      const [,status,key]=match
-      byKey.set(key,{key,status,source:'user',entryId:entry.id,line})
+      for(const item of require('./context-decisions.cjs').markers(text))
+        byKey.set(item.key,{...item,source:'user',entryId:entry.id,line})
     }
   }
   return byKey

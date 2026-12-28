@@ -38,7 +38,7 @@ function run(cwd,file,args,env,signal,session){
       }
     }
     const abort=()=>stop('已停止运行')
-    const timer=setTimeout(()=>stop('程序运行超时'),session.interactive?120000:30000)
+    const timer=setTimeout(()=>stop('程序运行超时'),session.setup?180000:session.interactive?120000:30000)
     signal.addEventListener('abort',abort,{once:true})
     child.stdin.on('error',()=>{session.write=null})
     if(session.interactive)session.write=(line,end)=>{
@@ -73,7 +73,7 @@ function run(cwd,file,args,env,signal,session){
       clearTimeout(timer)
       session.write=null
       const ok=!reason&&code===0
-      resolve({ok,output:[reason,session.preview()].filter(Boolean).join('\n')||(ok?'执行完成':'退出代码 '+code)})
+      resolve({ok,output:[reason,sanitize(output,true)].filter(Boolean).join('\n')||(ok?'执行完成':'退出代码 '+code)})
     })
   })
 }

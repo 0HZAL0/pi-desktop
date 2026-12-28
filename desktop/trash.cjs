@@ -160,24 +160,26 @@ module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
   }
   const types=['chat','project','assistant','memory']
   function rules(){
+    const protectedCount=[...library.trash,...(library.notes||[])].filter(t=>t.deletedAt&&t.importedHold===t.deletedAt).length
     const defaults=library.retentionTypes||{assistant:0,memory:0}
-    return {general:library.retention,modes:[0,1,2].map(i=>library.retentionByMode?.[i]??null),
+    return {...(protectedCount?{protectedCount}:{}),...(Object.keys(library.retentionGuards||{}).length?{guards:structuredClone(library.retentionGuards)}:{}),general:library.retention,modes:[0,1,2].map(i=>library.retentionByMode?.[i]??null),
       types:Object.fromEntries(types.map(k=>[k,defaults[k]??null]))}
   }
   function period(mode,kind,settings=rules()){
-    const days=settings.types[kind]??settings.modes[mode]??settings.general
+    const days=settings.guards?.[mode]?.[kind]??settings.types[kind]??settings.modes[mode]??settings.general
     return periods.includes(days)?days:0
   }
   function due(settings,now,modes){
     const rows=[]
     function add(kind,mode,t){
       if(mode!=null&&!modes.includes(mode)||mode==null&&modes.length!==3)return
+      if(settings.protectedCount&&t.importedHold===t.deletedAt)return
       const days=period(mode,kind,settings)
       if(days&&Number.isFinite(t.deletedAt)&&t.deletedAt>0&&t.deletedAt<=now-days*day)
         rows.push({kind,mode,id:t.id,at:t.deletedAt,chats:t.chats?.map(c=>c.id)})
     }
     for(const mode of modes)for(const item of partition(null,mode).selected)add(item.kind,mode,item)
-    for(const t of library.assistants||[])if(t.deleted&&t.id)add('assistant',0,t)
+    for(const t of library.assistants||[])if(t.deleted&&t.id&&!library.chats?.some(c=>c.assistantId===t.id)&&!library.trash?.some(r=>r.chats?.some(c=>c.assistantId===t.id)))add('assistant',0,t)
     for(const t of library.notes||[]){
       if(!t.deletedAt||t.doc||!t.id)continue
       const match=/^(?:mode:([012])$|project:([12]):)/.exec(t.scope)
@@ -207,11 +209,19 @@ module.exports=function createTrash({library,root,data,save,removed=()=>{}}){
     const {general,modes,types:values}=settings
     if(!periods.includes(general)||!Array.isArray(modes)||modes.length!==3||!values||
       [...modes,...types.map(k=>values[k])].some(v=>v!==null&&!periods.includes(v)))throw Error('无效的保留时间')
+    if(settings.guards&&JSON.stringify(settings.guards)!==JSON.stringify(library.retentionGuards))throw Error('请重新核对迁移保护规则')
     const now=Date.now(),rows=due(settings,now,[0,1,2])
     const stamp=require('./memory-admin.cjs').version([rules(),settings,rows])
     if(!confirm)return {stamp,counts:types.map(kind=>rows.filter(t=>t.kind===kind).length)}
     if(confirm!==stamp)throw Error('保留期限或到期内容已变化，请重新确认')
-    commit({retention:general,retentionByMode:Object.fromEntries(modes.flatMap((v,i)=>v===null?[]:[[i,v]])),
+    const release=t=>{
+      if(!t.importedHold)return t
+      const {importedHold,...kept}=t
+      return kept
+    }
+    const released=!settings.protectedCount&&rules().protectedCount?
+      {trash:library.trash.map(release),notes:(library.notes||[]).map(release)}:{}
+    commit({...released,retentionGuards:settings.guards||{},retention:general,retentionByMode:Object.fromEntries(modes.flatMap((v,i)=>v===null?[]:[[i,v]])),
       retentionTypes:Object.fromEntries(types.map(k=>[k,values[k]]))})
     expire(now)
   }

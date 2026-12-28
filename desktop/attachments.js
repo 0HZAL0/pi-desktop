@@ -577,6 +577,17 @@ function createAttachments(){
     const hint=el('small','att-hint',[ext(f.name).toUpperCase(),size(f.size),issue||(f.unit?'共 '+f.rows.length+' '+f.unit:meta(f)),f.image?(vision()?'发送图片':'仅供预览'):f.media?'不发送原文件':f.rows?(f.path?.startsWith('pi-attachment:/')?'本地副本':'原文件 · '+f.path):''].filter(Boolean).join(' · '))
     if(f.originalTarget)hint.textContent=meta(f)+' · 包含全部页面，应用选区将替换原文件'
     body.before(hint)
+    const saved=modelOriginals.get(f)
+    if(saved){
+      const restore=button('rotate-ccw','恢复转换前的附件',()=>{
+        if(chat.id!==owner||!files.includes(f)||submitting||edited())return note('请先保存当前编辑')
+        if(saved.originalTarget&&saved.originalTarget!==pdfTarget()||saved.image&&!vision())return note('请先切回兼容的原模型')
+        if(attachmentSize(files)-f.size+saved.size>info.attachmentLimit.bytes)return note('恢复后附件超过大小上限')
+        files.splice(files.indexOf(f),1,saved)
+        d.close();cards([saved])
+      })
+      body.before(restore)
+    }
     if(f.file&&!f.error&&!f.pending&&(f.image||f.rows?.length)&&(!f.private||f.allowReuse)&&!f.pathOnly&&!f.media&&!f.originalTarget){
       const check=el('input',''),policy=el('label','att-row')
       check.type='checkbox';check.checked=!!f.sessionOnly
@@ -1358,15 +1369,55 @@ function createAttachments(){
     if(!project())return
     api('list','').then(result=>{if(d.open){loaded=true;catalog=result.rows;partial=result.partial;draw()}}).catch(e=>error.textContent=providerError(e))
   }
+  // Keep originals in this draft only. Never serialize their bytes or attach them automatically.
+  const modelOriginals=new WeakMap()
+  function convertForModel(target,again){
+    const original=files.slice(),owner=chat
+    const affected=original.filter(f=>f.image&&!target.input?.includes('image')||f.originalTarget&&f.originalTarget!==pdfTarget(target))
+    if(!affected.length)return false
+    const {d,body,footer,error}=panel('切换前处理附件')
+    body.append(el('p','','目标模型无法直接接收以下原件。可以在本机识别图片文字、提取 PDF 正文。转换后请核对草稿，不会自动发送。发送前可切回原模型，在附件预览中恢复原件。'))
+    for(const f of affected)body.append(el('small','',f.name))
+    const valid=()=>d.open&&ready&&!submitting&&chat===owner&&files.length===original.length&&original.every((f,i)=>files[i]===f)
+    const convert=label('转为文字',async()=>{
+      convert.disabled=true
+      try{
+        const next=[]
+        for(const f of original){
+          if(!valid())throw Error('草稿已变化')
+          if(!affected.includes(f)){next.push(f);continue}
+          let text
+          if(f.image){
+            const img=new Image()
+            img.src=f.image
+            await img.decode()
+            text=await ocr(img)
+          }else text=f.rows.map(r=>r[1]).join('\n\n')
+          if(!text?.trim())throw Error('无法提取文字，请先处理 '+f.name)
+          const converted=await preparePart(f,source(f.name.split(/[\\/]/).pop()+'.txt',text))
+          modelOriginals.set(converted,f)
+          next.push(converted)
+        }
+        if(!valid()||attachmentSize(next)>info.attachmentLimit.bytes)throw Error('草稿已变化或附件超限')
+        files.splice(0,files.length,...next)
+        cards(next);d.close();again()
+      }catch(e){error.textContent=providerError(e);convert.disabled=false}
+    })
+    footer.append(button(null,'保留当前模型',()=>d.close()),convert)
+    d.showModal()
+    return true
+  }
   async function screenshot(observe=false){
     const id=chat.id
     const request=(action,token)=>call('attachmentCapture',{id,action,token})
+    const method=observe?preferencesUI.active().observation:'image'
+    if(method==='off')return
     const choices=await request(observe?'observe':'list')
     if(!choices||chat.id!==id)return
     const {d,body,footer}=panel(observe?'仅观察一次窗口':'选择截图目标')
     const list=el('section','reference-list')
     let taking=false,received=false
-    body.append(el('small','',observe?'仅将本次选定的画面加入草稿。发送后模型才能看到，不能操作窗口。':'可在下一步选择区域。截取屏幕时会短暂最小化当前窗口。'),list)
+    body.append(el('small','',method==='ocr'?'截图仅用于本机识别，只有提取的文字会加入草稿。':observe?'仅将本次选定的画面加入草稿。发送后模型才能看到，不能操作窗口。':'可在下一步选择区域。截取屏幕时会短暂最小化当前窗口。'),list)
     for(const item of choices)list.append(button(item.screen?'monitor':'app-window',item.name,async()=>{
       if(taking||id!==chat.id)return
       taking=true
@@ -1375,7 +1426,17 @@ function createAttachments(){
         if(!src||!d.open||id!==chat.id){d.close();return}
         received=true
         d.close()
-        await cropAttachment({panel,label,id,src,again:()=>screenshot(observe).catch(fail),accept:file=>{
+        await cropAttachment({panel,label,id,src,again:()=>screenshot(observe).catch(fail),accept:async file=>{
+          if(observe&&method!==preferencesUI.active().observation)throw Error('观察设置已变化，请重新选择')
+          if(method==='ocr'){
+            const bitmap=await createImageBitmap(file)
+            try{
+              const text=await ocr(bitmap)
+              if(!text.trim())throw Error('未识别到文字，请重新选择范围')
+              file=source('窗口文字.txt',text)
+            }finally{bitmap.close()}
+            if(chat.id!==id||method!==preferencesUI.active().observation)throw Error('会话或观察设置已变化')
+          }
           if(files.length>=32||file.size+attachmentSize(files)>info.attachmentLimit.bytes)throw Error('截图超过附件限制，请缩小区域')
           add([file],{private:true})
         }})
@@ -1397,10 +1458,21 @@ function createAttachments(){
       if(key)b.id='attachment-'+key
       options.append(b);return b
     }
-    item('paperclip','添加文件或图片',()=>native(false),'file').autofocus=true
+    const addFiles=button('paperclip','添加文件或图片',()=>{
+      const open=!system.hidden
+      system.hidden=browse.hidden=open
+      addFiles.setAttribute('aria-expanded',String(!open))
+      if(!open)system.focus()
+    })
+    addFiles.id='attachment-file';addFiles.autofocus=true
+    addFiles.setAttribute('aria-expanded','false')
+    addFiles.append(icon('chevron-down'))
+    options.append(addFiles)
+    const system=item('file','系统文件选择器',()=>native(false),'system')
+    system.hidden=true
     item('folder-plus','添加文件夹',()=>native(true),'folder')
     item('camera','截图',screenshot,'capture')
-    if(chat.mode===1)item('app-window','仅观察一次窗口',()=>screenshot(true),'observe')
+    if(chat.mode===1&&preferencesUI.active().observation!=='off')item('app-window','仅观察一次窗口',()=>screenshot(true),'observe')
     item('clipboard','从剪贴板添加',()=>call('attachmentPaste',chat.id),'clipboard')
     item('history','最近使用',reuse,'recent')
     item('bookmark','我的收藏',personal.favorites,'favorites')
@@ -1410,8 +1482,7 @@ function createAttachments(){
     if(preferencesUI.active().webPolicy!=='off'&&!retrieval.get(chat.id)?.only)
       item('globe','联网搜索',chooseSearch,'search')
     if(project())item('folder-code','引用项目内容',references,'project').append(el('kbd','','#'))
-    if(files.length)item('files','管理附件',manage,'manage').append(el('kbd','',files.length+''))
-    item('folder-open','内置文件选择器',async()=>{
+    const browse=item('folder-open','内置文件选择器',async()=>{
       const id=chat.id
       const picked=await call('attachments',attachmentSize(files))
       if(id===chat.id&&picked?.length)add(picked.map(f=>{
@@ -1420,6 +1491,7 @@ function createAttachments(){
         return file
       }))
     },'browse')
+    browse.hidden=true;system.after(browse)
     menu.append(el('small','','总计 '+size(attachmentSize(files))+' / '+info.attachmentLimit.mb+' MB · '+(vision()?'文字和图片':'仅文字')))
   }
   menu.onbeforetoggle=e=>{
@@ -1429,7 +1501,7 @@ function createAttachments(){
   }
   menu.onkeydown=e=>{
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
-    const options=[...menu.querySelectorAll('button')]
+    const options=[...menu.querySelectorAll('button:not([hidden])')]
     e.preventDefault()
     const index=options.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)
     options[e.key==='Home'?0:e.key==='End'?options.length-1:(index+options.length)%options.length].focus()
@@ -1506,5 +1578,5 @@ function createAttachments(){
       add([file],{private:true})
     }})
   }
-  return {annotate,searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
+  return {convertForModel,annotate,searchOnce,searchChoice,consumeSearch,retrieval,displayScope,native,pdfTarget,originals,replacement,hasFailed,cards,add,meter,estimate,validate,warn,remember,recover,resume,output,preview,manage,fileLabel,size}
 }

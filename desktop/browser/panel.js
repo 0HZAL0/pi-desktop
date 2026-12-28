@@ -236,7 +236,7 @@
     button('pause').textContent=tab.paused?'继续':'暂停'
     button('ask').disabled=!tab.url||!!tab.busy||!settings.hidden||![0,1,2].includes(chat?.mode)
     button('give').hidden=!tab.manual||!s.enabled||!tab.url
-    glyph('give','sparkles',chat?.mode===1?(tab.readGranted?'撤销只读':'仅本次只读'):tab.owner?'交还 Pi':'交给 Pi')
+    glyph('give','sparkles',chat?.mode===1||tab.readGranted?(tab.readGranted?'撤销只读':'仅本次只读'):tab.owner?'交还 Pi':'交给 Pi')
     button('stop').hidden=!tab.owner
     const target=$('.wb-target')
     target.hidden=!tab.target||tab.manual

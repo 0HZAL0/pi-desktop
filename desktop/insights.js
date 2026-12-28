@@ -29,7 +29,9 @@ const insights=(()=>{
   }
   const currentWindow=()=>contextWindows.resolve(contextWindows.forChat(info?.insights?.windows,chat),chat?.mode,model)
   function draw(){
-    const b=by('context-ring'),u=stats?.contextUsage,n=u?.tokens,max=u?.contextWindow??currentWindow().limit
+    const b=by('context-ring'),u=stats?.contextUsage,used=u?.tokens,max=u?.contextWindow??currentWindow().limit
+    const draft=attachmentUI.estimate(input.value.trim())
+    const n=Number.isFinite(used)?used+(input.value.trim()||draft.attachments?draft.total:0):used
     const p=Number.isFinite(n)&&max>0?n/max*100:null
     b.hidden=!on('contextRing')
     b.classList.toggle('unknown',p===null)
@@ -61,7 +63,14 @@ const insights=(()=>{
     }
     if(Number.isFinite(stats?.reserve))
       rows.splice(5,0,line('输出预留',fmt(stats.reserve)),line('预计还可输入',p==null?waiting:fmt(Math.max(0,max-n-stats.reserve))))
-    attachmentUI.meter(rows,line,b,n,max)
+    attachmentUI.meter(rows,line,b,used,max-(stats?.reserve||0))
+    if(stats?.breakdown){
+      const detail=el('details','meter-note')
+      detail.append(el('summary','','当前上下文构成（估算）'))
+      for(const [key,title] of Object.entries({system:'系统提示',schemas:'工具和技能说明',history:'历史消息',tools:'工具结果',summary:'历史摘要'}))
+        detail.append(line(title,fmt(stats.breakdown[key])))
+      rows.push(detail)
+    }
     const compress=button('minimize-2','立即压缩',()=>runCompact())
     const more=button('chevron-down','',()=>confirmCompact())
     more.ariaLabel=more.dataset.tip='指定本次压缩保留重点'

@@ -260,10 +260,10 @@ function backupPage(kind,selection={}){
     if(isConfig){
       const bundle=password(true)
       const args={includeAssistants:true,includeProviders:true,includeWork:true,attachments:true,archived:true,trash:false,chat:true,study:true,code:true}
-      const box=settingsDetails('一键迁移备份',hint('导出一份加密的 .piconfig。模式选项控制会话和模式偏好。共用设置始终包含，工作资料可能含工具令牌及请求参数。'),
+      const box=settingsDetails('一键迁移备份',hint('导出一份加密的 .piconfig。模式选项控制会话、模式偏好及关联工作资料。共用设置始终包含。共用模型参数可能含请求头，扩展可能含令牌。'),
         ...['chat','study','code'].map((k,i)=>toggle(args,k,modes[i][0]+'模式')),
         projectSelection(args,inventory.projects||[]),
-        toggle(args,'includeAssistants','助手与提示词'),toggle(args,'includeProviders','提供商配置'),
+        toggle(args,'includeAssistants','聊天模式的助手与提示词'),toggle(args,'includeProviders','提供商配置'),
         toggle(args,'includeWork','工作资料、工作流与提示词模板'),workSelection(args),toggle(args,'attachments','会话附件'),
         toggle(args,'archived','已归档会话'),toggle(args,'trash','会话回收站'),
         toggle(args,'includeKeys','同时备份提供商 API 密钥'),bundle.area,
@@ -302,13 +302,14 @@ function backupPage(kind,selection={}){
   function reviewMessages({rows,stamp},args){
     if(!rows.length)return message('没有可导出的消息',true)
     const d=insights.dialog('核对阅读导出','pref-transfer')
+    let originalFiles={}
     const selected=new Set(rows.map(r=>r.key)),count=hint(''),list=el('section','studio-stack')
     const save=button('download','导出 '+args.format.toUpperCase(),()=>{
       d.close()
-      run('export',{...args,stamp,selected:[...selected]},result=>message('导出成功 · '+result.file))
+      run('export',{...args,stamp,originalFiles,selected:[...selected]},result=>message('导出成功 · '+result.file))
     })
     const update=()=>{
-      save.disabled=!selected.size
+      save.disabled=!selected.size||!!list.querySelector('input[type=file]:disabled')
       count.textContent='已选 '+selected.size+' / '+rows.length+' 条消息'
     }
     let cursor=0
@@ -319,7 +320,26 @@ function backupPage(kind,selection={}){
         check.onchange=()=>{if(check.checked)selected.add(row.key);else selected.delete(row.key);update()}
         const role=({user:'用户',assistant:'助手',toolResult:'工具结果'})[row.role]
         label.append(check,el('span','',[row.title,row.parent?'分支':'',role,row.length+' 字',row.images?row.images+' 张图片':'',row.sensitive?'可能包含敏感信息':''].filter(Boolean).join(' · ')))
-        list.append(label,settingsDetails('查看内容',el('p','',row.preview+(row.length>500?'…':'')),hint(row.files.join('、'))))
+        const details=settingsDetails('查看内容',el('p','',row.preview),hint(row.files.join('、')))
+        list.append(label,details)
+        if(args.format==='zip'&&args.attachments)for(const [index,name] of row.originalNames.entries()){
+          if(!/\.(pdf|csv|tsv|txt|md|json|docx|xlsx|pptx|odt|rtf)$/i.test(name))continue
+          const picker=el('input','')
+          picker.type='file'
+          picker.onchange=async()=>{
+            const f=picker.files[0],items=originalFiles[row.key]??={}
+            delete items[index]
+            if(!f)return
+            try{
+              if(f.name!==name||f.size+Object.values(originalFiles).flatMap(Object.values).reduce((n,x)=>n+x.bytes.length,0)>64*1024*1024)
+                throw Error('请选择同名原文件，合计最多 64 MB')
+              save.disabled=true;picker.disabled=true
+              items[index]={name,bytes:new Uint8Array(await f.arrayBuffer())}
+            }catch(error){picker.value='';note(error.message)}
+            finally{picker.disabled=false;update()}
+          }
+          details.append(hint('补充原文件 · '+name+'。请核对版本，文件将完整导出，可能包含未选中的内容。'),picker)
+        }
       }
       cursor+=40
       if(cursor<rows.length){
@@ -330,9 +350,10 @@ function backupPage(kind,selection={}){
     const all=button('list-checks','全选 / 取消全选',()=>{
       if(selected.size===rows.length)selected.clear()
       else for(const row of rows)selected.add(row.key)
+      originalFiles={}
       cursor=0;list.replaceChildren();more();update()
     })
-    d.append(hint('文件未加密。敏感提示仅供参考，旧附件文字可能仍在正文中。部分选取时将隐藏原会话标题。'),all,list,
+    d.append(hint('文件未加密。敏感提示仅供参考，旧附件文字可能仍在正文中。ZIP 默认使用快照，可展开消息手动补充原文件。部分选取时将隐藏原会话标题。'),all,list,
       el('footer',''))
     d.lastChild.append(studio.row(count,button(null,'取消',()=>d.close()),save))
     more();update();d.showModal()

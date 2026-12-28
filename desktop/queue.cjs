@@ -30,9 +30,9 @@ function journal(library,save,isRunning){
   if(!owners.has(library))owners.set(library,new Map())
   const ops=owners.get(library)
   const get=id=>library.queueJournal?.[id]||{}
-  function write(id,live,progress,held=get(id).held,status=get(id).status){
+  function write(id,live,progress,held=get(id).held,status=get(id).status,pause=get(id).pause){
     const before=library.queueJournal,next={...before}
-    if(any(live)||any(held))next[id]={live:copy(live),progress:states(live,progress),held:copy(held),status:states(held,status)}
+    if(any(live)||any(held))next[id]={live:copy(live),progress:states(live,progress),held:copy(held),status:states(held,status),...(pause?{pause}:{})}
     else delete next[id]
     library.queueJournal=next
     try{save()}catch(e){library.queueJournal=before;throw e}
@@ -110,7 +110,21 @@ function journal(library,save,isRunning){
     })().finally(()=>finish(id,op))
     return op.done
   }
-  async function replace(id,current,next,rpc,addedKind){
+  function claim(id,items,token){
+    if(ops.has(id)||!items.length)throw Error('队列已变化')
+    const {held,status,live,progress}=get(id),pending={steering:[],followUp:items}
+    write(id,live,progress,merge(held,pending),merge(states(held,status),map(pending,()=> 'uncertain')),
+      {token,at:held?.followUp.length||0,count:items.length})
+  }
+  function acknowledge(id,token){
+    const {pause,held,status,live,progress}=get(id)
+    if(!pause||pause.token!==token||ops.has(id))throw Error('队列已更新，请核对暂存消息')
+    const items=copy(held),flags=states(held,status)
+    items.followUp.splice(pause.at,pause.count)
+    flags.followUp.splice(pause.at,pause.count)
+    write(id,live,progress,items,flags,null)
+  }
+  async function replace(id,current,next,rpc,addedKind,pauseToken,claimToken){
     const op=begin(id,'edit')
     const check=()=>{
       if(ops.get(id)!==op||!isRunning(id))throw Error('本轮已结束，未重新发送')
@@ -118,12 +132,23 @@ function journal(library,save,isRunning){
     try{
       const flags=map(next,(_,i,k)=>addedKind&&i<current[k].length?'queued':'unsent')
       check()
-      write(id,next,flags)
+      if(claimToken){
+        const {pause,held,status}=get(id)
+        const items=copy(held),codes=states(held,status)
+        if(!pause||pause.token!==claimToken||!addedKind||JSON.stringify(items.followUp.splice(pause.at,pause.count))!==
+          JSON.stringify(next[addedKind].slice(current[addedKind].length)))throw Error('暂存消息已变化，请核对待恢复队列')
+        codes.followUp.splice(pause.at,pause.count)
+        write(id,next,flags,items,codes,null)
+      }else if(pauseToken){
+        const {held,status}=get(id),pending={steering:[],followUp:current.followUp}
+        write(id,next,flags,merge(held,pending),merge(states(held,status),map(pending,()=> 'uncertain')),
+          {token:pauseToken,at:held?.followUp.length||0,count:pending.followUp.length})
+      }else write(id,next,flags)
       if(!addedKind){
         const actual=copy(await rpc('clear_queue'))
         check()
         if(JSON.stringify(actual)!==JSON.stringify(copy(current))){
-          const {items,flags}=reconcile(next,actual)
+          const {items,flags}=reconcile(next,pauseToken?{...actual,followUp:reconcile(current,actual).items.followUp.slice(current.followUp.length)}:actual)
           write(id,items,flags)
           throw Error('队列已变化，未重新发送')
         }
@@ -144,6 +169,6 @@ function journal(library,save,isRunning){
       throw Error(e.message+'。请核对已送达消息，队列副本已保留。')
     }finally{finish(id,op)}
   }
-  return {saved,details,clear,update,stop,replace,hold,busy:id=>ops.has(id),held:id=>copy(get(id).held),empty,any}
+  return {claim,acknowledge,saved,details,clear,update,stop,replace,hold,busy:id=>ops.has(id),held:id=>copy(get(id).held),empty,any}
 }
 module.exports={journal,any,empty}
