@@ -48,6 +48,11 @@ if(root!==appDir)fs.mkdirSync(root,{recursive:true})
 const modeSettings=require('./mode-settings.js')
 let settingsRevision=0
 const library=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):{chats:[],folders:[root]}
+const documentStore=require('./document-store.cjs')
+try{documentStore.hydrate(library)}catch(error){
+  require('electron').dialog.showErrorBox('知识库未能加载','未覆盖原始数据。请检查目录或从完整备份恢复后重启。\n'+(library.documentStore?.dir||index)+'\n'+error.message)
+  throw error
+}
 if(portable&&fs.existsSync(index)&&(!library.portable?.root||!library.portable.profile||!library.projectsByMode))
   throw Error('便携版会话索引缺少路径信息，已停止载入。请从备份恢复或通过导入功能迁移安装版数据。')
 const migrateProjects=!library.projectsByMode&&fs.existsSync(index)
@@ -59,12 +64,13 @@ initProjects(library,portable&&library.portable?library.portable.root:root)
 let storageEpoch=0
 // Consent and passphrase live only in this process and belong to a reviewed sync record.
 let workAuto,workSyncBusy=false,workConsentEpoch=0
-function save(){
+const documentsOnDisk=documentStore.create(library,index,json=>{
   storageEpoch++
-  if(portable)return portable.replace(index,JSON.stringify(library))
-  fs.writeFileSync(index+'.tmp',JSON.stringify(library))
+  if(portable)return portable.replace(index,json)
+  fs.writeFileSync(index+'.tmp',json)
   fs.renameSync(index+'.tmp',index)
-}
+})
+function save(){documentsOnDisk.save()}
 if(portable)migrationWarning=portable.relocate(library,save)||''
 for(const n of library.notes||[])if(n.scope==='assistant:undefined')n.scope='assistant:'
 const windows=new Map()
@@ -1389,10 +1395,26 @@ function createRuntime(win,initialId,deliver,sideLedger){
   const actions={
     browser:arg=>browser.ui(arg,([0,2].includes(mode())||mode()===1&&['bridge','mention','pick-start','pick-hover','pick-scroll','pick-preview','pick-reset','pick-select','pick-end','pick-save','verify-note','drop-note'].includes(arg.op))?current?.id:null,mode(),mode()===2&&current?.folder!==root&&!unlinked(current?.folder)?current?.folder:null,webContext()),
     ...resourceActions,
-    documentStorage(args){
+    async documentStorage(args){
       const active=()=>!!current&&current.id===args.id&&!win.isDestroyed()
       if(!active())throw Error('会话已切换')
-      return retention.run(args,active)
+      if(args.action==='migrate'){
+        if(portable)throw Error('便携版仅使用原存储位置')
+        const start=storageEpoch
+        const parent=args.local||args.legacy?'':await pick(win,'folder',{start:app.getPath('documents')})
+        if(!args.local&&!args.legacy&&!parent)return
+        const plan=await retention.run({...args,action:'list'},active)
+        if(!active()||start!==storageEpoch||plan.expected!==args.expected)throw Error('资料已变化，请重新检查')
+        if(args.legacy){
+          if(library.documentQuota&&require('./document-retention.cjs').usage({notes:library.notes})>library.documentQuota)throw Error('恢复原格式将超过上限，请先调整')
+          return documentsOnDisk.restoreInline()
+        }
+        if(library.documentQuota&&documentStore.size(library.notes||[])>library.documentQuota)throw Error('迁移后超过容量上限，请先调整')
+        return documentsOnDisk.migrate(parent)
+      }
+      const result=await retention.run(args,active)
+      if(args.action==='list')result.disk={...documentsOnDisk.report(),portable:!!portable}
+      return result
     },
     computerSettings,
     setComputerEnabled({id,on}){

@@ -223,7 +223,7 @@ function backupPage(kind,selection={}){
       const detail=hint('')
       const reading=el('div','studio-stack')
       reading.append(toggle(opts,'images','包含图片（需启用已保存的附件）'),toggle(opts,'models','显示模型'),toggle(opts,'time','显示消息时间'),toggle(opts,'sources','列出已保存的资料引用来源'),
-        toggle(opts,'work','包含工具调用和工作记录'),hint('阅读导出使用各会话当前选中版本。ZIP 每个会话一份 HTML，分支关系保存在 index.json。关闭附件后，关联的资料引用也可能被移除。'))
+        toggle(opts,'work','包含工具调用和工作记录'),hint('阅读导出使用各会话当前选中版本。ZIP 每个会话一份 HTML，另存消息中的图片与文本快照，分支及附件索引见 index.json。关闭附件后，关联的资料引用也可能被移除。'))
       if(selection.id)reading.append(button('git-branch','选中完整会话分支树',()=>{
         const ids=new Set([selection.id])
         let count

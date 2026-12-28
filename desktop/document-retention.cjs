@@ -10,12 +10,12 @@ const bytes=value=>Buffer.byteLength(JSON.stringify(value))
 const docs=(db,scope)=>(db.notes||[]).filter(t=>t.doc&&t.scope===scope)
 function usage(db){
   const items=(db.notes||[]).filter(t=>t.doc)
-  return items.reduce((n,t)=>n+bytes(t),0)
+  return db.documentStore?require('./document-store.cjs').size(items):items.reduce((n,t)=>n+bytes(t),0)
 }
 function withinQuota(db,notes){
   const cap=db.documentQuota
   if(cap){
-    const next=usage({notes})
+    const next=usage({notes,documentStore:db.documentStore})
     if(next>cap&&next>usage(db))throw Error('知识库已达到容量上限，请清理历史版本或调整上限后重试')
   }
   return notes
@@ -96,7 +96,7 @@ function service({db,data,save,locked,writeLocked=locked,epoch=()=>0}){
       Object.assign(db,old);throw e
     }
   }
-  const stamp=scope=>version([policy(db,scope),docs(db,scope),db.documentQuota])
+  const stamp=scope=>version([policy(db,scope),docs(db,scope),db.documentQuota,db.documentStore])
   async function run({scope,action,expected,rule,selected,key,index,limit},active=()=>true){
     const scopes=action==='tick'?(db.knowledgeBases||[]).map(b=>'kb:'+b.id).filter(s=>Object.hasOwn(policies,policy(db,s))&&policy(db,s)!=='all'):[scope]
     if(!scopes.length)return
@@ -118,7 +118,7 @@ function service({db,data,save,locked,writeLocked=locked,epoch=()=>0}){
       return change({notes:db.notes.map(doc=>doc!==t?doc:{...doc,revisions:doc.revisions.map((r,i)=>i===index?{...r,keep:!r.keep}:r)})})
     }
     if(action==='clean'&&(!Array.isArray(selected)||!selected.length))throw Error('请先选择要清理的版本')
-    if(!['list','tick','clean'].includes(action))throw Error('未知清理操作')
+    if(!['list','tick','clean','estimate'].includes(action))throw Error('未知清理操作')
     const start=epoch()
     const notes=db.notes,plans=db.documentPolicies,chats=db.chats,trash=db.trash
     working=true
@@ -129,6 +129,7 @@ function service({db,data,save,locked,writeLocked=locked,epoch=()=>0}){
       if(action==='list')return {expected:stamp(scope),rule:policy(db,scope),policies,total:usage(db),limit:(db.documentQuota||0)/1048576,
         bytes:docs(db,scope).reduce((n,t)=>n+bytes(t),0),rows:entries(db,scope,refs)}
       const next=prune(db,scopes,refs,action==='tick'?undefined:selected)
+      if(action==='estimate')return usage(db)-usage({...db,notes:next})
       if(next.some((t,i)=>notes[i]!==t))change({notes:next})
     }finally{working=false}
   }
@@ -137,7 +138,9 @@ function service({db,data,save,locked,writeLocked=locked,epoch=()=>0}){
   function admit(notes,commit,active=()=>true){
     if(writeLocked()||!active())throw Error('备份或会话状态已变化，请重试')
     const cap=db.documentQuota
-    if(!cap||usage({notes})<=cap||usage({notes})<=usage(db))return commit(notes)
+    if(!cap)return commit(notes)
+    const used=usage({notes,documentStore:db.documentStore})
+    if(used<=cap||used<=usage(db))return commit(notes)
     const scopes=(db.knowledgeBases||[]).map(b=>'kb:'+b.id).filter(s=>Object.hasOwn(policies,policy(db,s))&&policy(db,s)!=='all')
     if(!scopes.length)return withinQuota(db,notes)
     if(working||locked()||new Set(notes.map(t=>t.id)).size!==notes.length)throw Error('无法安全清理，请稍后再试')
@@ -147,7 +150,7 @@ function service({db,data,save,locked,writeLocked=locked,epoch=()=>0}){
       if(locked()||!active()||before!==db.notes||plans!==db.documentPolicies||start!==epoch()||cap!==db.documentQuota||!scopes.every(available))
         throw Error('检查期间资料已变化，请重试')
       const next=prune({...db,notes},scopes,refs)
-      if(usage({notes:next})>cap)throw Error('按已授权策略清理后仍超出容量上限，未写入或删除资料')
+      if(usage({notes:next,documentStore:db.documentStore})>cap)throw Error('按已授权策略清理后仍超出容量上限，未写入或删除资料')
       return commit(next)
     }).finally(()=>{working=false})
   }

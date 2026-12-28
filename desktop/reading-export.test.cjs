@@ -25,6 +25,20 @@ test('selective reading does not include private metadata, hidden reasoning or d
   data.chats[0].entries[2].message.content[1].text='变更'
   assert.throws(()=>produce(data,opts),/已变化/)
 })
+test('ZIP exports only saved message attachment bytes under generated paths',()=>{
+  const ux=require('./ux-rules.js')
+  const parts=[{name:'../readme.txt',body:'snapshot'}]
+  const text=ux.join('hello',parts),map=ux.layout('hello',parts)
+  const entries=[{id:'a',type:'custom',customType:attachments.type,data:attachments.prepare(text,[],map)},
+    {id:'b',parentId:'a',message:{role:'user',content:text}}]
+  const data={chats:[{id:'first',title:'test',entries}]}
+  const options={format:'zip',attachments:true}
+  const {rows,stamp}=produce(data,options,true)
+  const files=require('fflate').unzipSync(produce(data,{...options,stamp,selected:[rows[0].key]}))
+  const [{snapshots}]=JSON.parse(Buffer.from(files['index.json']))
+  assert.equal(snapshots[0].file,'attachments/1/1.txt')
+  assert.equal(Buffer.from(files[snapshots[0].file]).toString(),'snapshot')
+})
 test('ZIP keeps branch relationships without deriving filenames from titles',()=>{
   const data=fixture()
   data.chats.push({...data.chats[0],title:'../branch',id:'two',parentChat:'one'})

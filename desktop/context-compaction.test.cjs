@@ -15,6 +15,26 @@ function fixture(branch){
 }
 const response=(text='UNFIT_SUMMARY')=>({result:async()=>({stopReason:'stop',model:'alias',content:[{type:'text',text}]})})
 const history=()=>[user('u','KEEP'),...Array.from({length:6},(_,i)=>assistant('a'+i,'X'.repeat(4200)))]
+test('07.7.2 超限时仅向后重选一次切点，提醒、取消和队列变化不追加',async()=>{
+  const {checkpoint}=await load()
+  const params=fixture(history())
+  const budget={...params.budget,enabled:true,continuity:true,strategy:'smart',policy:'custom',threshold:80}
+  const attempt=async(mode,second='short')=>{
+    let calls=0
+    try{
+      const point=await checkpoint({...params,budget:{...budget,...(mode==='ask'?{policy:'ask'}:{})},extra:5500,
+        valid:()=>mode!=='stale'||calls===0,
+        stream(m,ctx,o){o.onPayload({messages:[]});calls++;return response(calls===1?'X'.repeat(9000):second)}})
+      assert.ok(point.compaction.details.desktop.additional)
+      assert.equal(point.compaction.summary,'short')
+      assert.equal(mode,'ok')
+    }finally{assert.equal(calls,['ok','long'].includes(mode)?2:1)}
+  }
+  await attempt('ok')
+  await assert.rejects(attempt('ask'),/窗口/)
+  await assert.rejects(attempt('stale'),/变化|失败/)
+  await assert.rejects(attempt('long','X'.repeat(40000)),/窗口/)
+})
 test('T02 中断时未执行的残缺调用不参与配对或摘要，仍拒绝孤立结果',async()=>{
   const {cuts,checkpoint}=await load()
   for(const stopReason of ['aborted','error']){

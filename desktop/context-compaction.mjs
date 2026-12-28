@@ -102,7 +102,7 @@ function interruptible(signal,task){
 }
 
 import summaryRoute from './summary-route.cjs'
-export async function checkpoint({ctx,entries,branch,budget,estimate,pending=[],extra=0,signal,stream,focus,phase,usage,operationId=randomUUID()}){
+export async function checkpoint({ctx,entries,branch,budget,estimate,pending=[],extra=0,signal,stream,focus,phase,usage,valid=()=>true,operationId=randomUUID()}){
   const {generateSummaryWithUsage,convertToLlm}=await import('@earendil-works/pi-coding-agent')
   const {safe}=policy.bounds(budget)
   const manager=ctx.sessionManager,leaf=manager.getLeafId(),original=ctx.model,model=summaryRoute.select(ctx,budget)
@@ -111,12 +111,14 @@ export async function checkpoint({ctx,entries,branch,budget,estimate,pending=[],
   const before=cost(state.protect(visible(entries),branch,true,budget.pendingUser))
   const positions=cuts(entries,retention(budget))
   const byId=new Map(branch.map(e=>[e.id,e]))
-  let tooLarge=Infinity
+  let tooLarge=Infinity,additional
+  const canReplan=budget.enabled&&budget.continuity&&!budget.automated&&budget.policy!=='ask'&&
+    ['needed','threshold','smart'].includes(budget.strategy)&&before>policy.bounds(budget).capacity
   let reason='没有可安全压缩的完整历史，请调大可用窗口'
   const reference=previous&&budget.limit>=32768?priorRequests(branch):''
   for(const index of positions){
     signal.throwIfAborted()
-    if(index>=tooLarge)continue
+    if(index>=tooLarge||additional&&index<=additional.index)continue
     const firstKeptEntryId=entries[index].sourceEntry.id
     const {data,block,restored}=state.build(branch,firstKeptEntryId,budget.pendingUser)
     const tail=visible(entries.slice(index))
@@ -132,6 +134,9 @@ export async function checkpoint({ctx,entries,branch,budget,estimate,pending=[],
       if(restored.length&&!b)reason='当前任务的附件和保留区超过可用窗口，请调大窗口'
       continue
     }
+    // Re-plan only before publishing the first checkpoint. Never append a
+    // dummy session entry to force another SDK compaction on the same leaf.
+    if(additional&&(retained>=additional.retained||size(additional.summary)>safe))continue
     const prefix=entries.slice(0,index).flatMap(({sourceEntry,messages})=>messages.flatMap(raw=>{
       const m=forSummary(raw)
       if(!m||!state.visible(m)||m.role==='system'||m.role==='compactionSummary')return []
@@ -140,13 +145,16 @@ export async function checkpoint({ctx,entries,branch,budget,estimate,pending=[],
     }))
     if(!prefix.length)continue
     let overflow=false,sent=false,response,invalid,actual=model,routeReason=''
-    // Moving a cut is local only. Transport retries require an explicit refusal.
+    // Local cut selection never retries an ambiguous transport failure.
     const checked=(m,context,options)=>({async result(){
       const attempt=await summaryRoute.attempt({target:m,primary:original,signal,async send(candidate,index){
+        if(additional&&(index!==0||!valid()||manager.getLeafId()!==leaf||ctx.model?.id!==original.id||ctx.model?.provider!==original.provider))
+          throw Error('补充压缩已停止')
         const plan=index===2?limits.summaryBudget(budget,retained):b
         let prepared=false
         const source=await stream(candidate,context,{...options,maxTokens:Math.min(plan.reserve,b.reserve),maxRetries:0,onPayload(payload){
           signal.throwIfAborted()
+          if(!valid())throw Error('会话状态已变化')
           if(prepared)throw Error('摘要请求已发送')
           try{
             limits.fitRequest(payload,candidate.api,plan,input=>{overflow=input+plan.reserve>plan.limit})
@@ -184,16 +192,22 @@ export async function checkpoint({ctx,entries,branch,budget,estimate,pending=[],
     }
     if(!result)continue
     signal.throwIfAborted()
-    if(!sent||manager.getLeafId()!==leaf||ctx.model?.id!==original.id||ctx.model?.provider!==original.provider)
+    if(!valid()||!sent||manager.getLeafId()!==leaf||ctx.model?.id!==original.id||ctx.model?.provider!==original.provider)
       throw Error('会话或模型已变化，已丢弃过期摘要')
     const summary=result.text.trim()
     const after=size(summary)
     if(!summary)throw Error('摘要为空，已保留原历史')
-    if(after>=before||after>safe||limits.estimate(summary)>b.reserve)
+    if(after>=before||after>safe||limits.estimate(summary)>b.reserve){
+      if(canReplan&&!additional&&after>safe&&after<before&&limits.estimate(summary)<=4096){
+        additional={index,retained,summary}
+        continue
+      }
       throw new UnfitSummary('摘要超出可用窗口或没有释放空间，未提交摘要')
-    const desktop={version:1,operationId,provider:actual.provider,model:actual.id,...(routeReason?{routeReason}:{}),
+    }
+    const desktop={version:1,operationId,...(additional?{additional:true}:{}),provider:actual.provider,model:actual.id,...(routeReason?{routeReason}:{}),
       responseModel:response?.model,throughEntryId:data.throughEntryId,before,after}
     return {state:data,compaction:{summary,firstKeptEntryId,usage:result.usage,details:{desktop}}}
   }
+  if(additional)throw new UnfitSummary('没有可进一步压缩的安全切点，已保留原历史')
   throw Error(reason)
 }

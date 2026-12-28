@@ -5,6 +5,7 @@ const smoke=require('../desktop/smoke.cjs')
 require('../desktop/picker.cjs')
 let content='第一版'
 require.cache[require.resolve('../desktop/picker.cjs')].exports=async(_,kind)=>{
+  if(kind==='folder')return app.getPath('userData')
   assert.equal(kind,'knowledge')
   return [{name:'路线说明.md',bytes:Buffer.from(content)}]
 }
@@ -69,6 +70,20 @@ smoke.check=async win=>{
     await wait("document.querySelectorAll('.document-storage input').length===1")
     assert.equal(await js("memo('documentVersions',{key:docKey,action:'list'}).then(r=>r.rows.map(v=>v.number).join(','))"),'3,1')
     console.log('PASS historical citation protected, pin, unpin, selected cleanup and stable version numbers')
+    await js("[...document.querySelectorAll('.pref-transfer[open] summary')].find(b=>b.textContent==='存储位置与去重').click()")
+    await click('更改目录')
+    await wait("!!document.querySelector('dialog[open] #confirm-enter')")
+    await js("document.querySelector('dialog[open] #confirm-enter').click()")
+    await wait("document.querySelector('.pref-transfer[open]')?.textContent.includes('Pi-Knowledge-')")
+    const index=path.join(app.getPath('userData'),'library.json')
+    const data=JSON.parse(fs.readFileSync(index))
+    require('../desktop/document-store.cjs').hydrate(data)
+    assert.ok(data.notes.some(t=>t.doc&&t.revisions?.length===1))
+    await click('在应用内去重')
+    await wait("!!document.querySelector('dialog[open] #confirm-enter')")
+    await js("document.querySelector('dialog[open] #confirm-enter').click()")
+    await wait("document.querySelector('.pref-transfer[open]')?.textContent.includes('已去重')")
+    console.log('PASS verified external and inline knowledge storage migration')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
 }

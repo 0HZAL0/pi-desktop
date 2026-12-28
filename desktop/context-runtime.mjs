@@ -48,7 +48,7 @@ export function toolRuntime(pi,Type,workEstimator,observe,stream,events=process)
     const phase=(phase,error,category)=>send({type:'context-phase',phase,error,operationId,category,
       interrupted:cancel.aborted||version!==queueVersion})
     try{
-      const result=await checkpoint({...options,ctx,budget,estimate:workEstimator(ctx),signal,operationId,stream:
+      const result=await checkpoint({...options,ctx,budget,valid:()=>!signal.aborted&&version===queueVersion,estimate:workEstimator(ctx),signal,operationId,stream:
         (m,context,opts)=>stream(ctx,m,context,opts),phase,
         usage:data=>send({type:'context-usage',data})})
       if(version!==queueVersion)throw Error('排队消息已变化，已丢弃过期摘要')

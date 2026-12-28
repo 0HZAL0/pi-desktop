@@ -1,4 +1,4 @@
-const {createHash,randomUUID}=require('node:crypto')
+const {createHash}=require('node:crypto')
 const versions=require('./message-versions.cjs')
 const attachments=require('./attachment-record.cjs')
 
@@ -13,7 +13,7 @@ function project(data,opts){
       const m=e.message
       if(!m||!['assistant','user','toolResult'].includes(m.role)||m.role==='toolResult'&&!opts.work)continue
       const parts=Array.isArray(m.content)?m.content:[{type:'text',text:String(m.content??'')}]
-      const content=[],files=[]
+      const content=[],files=[],assets=[]
       const map=attachments.read(e,byId.get(e.parentId))
       const question=map?.files.length&&!opts.attachments?(map.plain??attachments.text(m).slice(0,map.question)):null
       if(question!==null)content.push({type:'text',text:question})
@@ -24,7 +24,7 @@ function project(data,opts){
         else if(p.type==='toolCall'&&opts.work)content.push({type:'text',text:JSON.stringify({name:p.name,arguments:p.arguments})})
       }
       if(opts.attachments)for(const f of map?.files||[]){
-        files.push(f.name+(f.pathOnly?'（仅路径，无快照）':''))
+        files.push(f.name+(f.pathOnly?'（仅路径，无快照）':f.pdfOriginal?'（仅正文快照，无 PDF 原始字节）':''))
         if(f.path&&!f.pathOnly)content.push({type:'text',text:'附件 '+f.name+'\n'+f.body})
       }
       if(opts.sources&&map){
@@ -42,8 +42,18 @@ function project(data,opts){
       rows.push({key,chat:chat.id,parent:chat.parentChat,title:chat.title,role:m.role,files,images,
         preview:text.slice(0,500),length:text.length,sensitive:/密码|密钥|身份证|令牌|password|api.?key|secret|bearer\s|sk-[\w-]+|[\w.]+@[\w.-]+\.\w+/i.test(text)})
       if(chosen&&!chosen.has(key)){all=false;continue}
+      if(opts.format==='zip'&&opts.attachments){
+        if(map)for(const item of require('./ux-rules.js').split(attachments.text(m),map).items){
+          if(!item.pathOnly)assets.push({name:item.name,extension:'txt',bytes:Buffer.from(item.body)})
+        }
+        let image=0
+        for(const p of content)if(p.type==='image'){
+          const name=map?.images?.[image++]||'图片'
+          assets.push({name,extension:p.mimeType.slice(6),bytes:Buffer.from(p.data,'base64')})
+        }
+      }
       selectedCount++
-      entries.push({id:String(index),message})
+      entries.push({id:String(index),message,...(assets.length?{assets}:{})})
     }
     if(entries.length)chats.push({id:chat.id,parentChat:chat.parentChat,title:all?chat.title:'选中消息',entries})
   }
@@ -62,7 +72,13 @@ function produce(data,opts,preview){
   for(const [i,chat] of chats.entries()){
     const file='chats/'+String(i+1).padStart(4,'0')+'.html'
     files[file]=Buffer.from(readable({reading:true,chats:[chat]},'html'))
-    manifest.push({id:chat.id,parentChat:chat.parentChat,title:chat.title,file})
+    const snapshots=[]
+    for(const entry of chat.entries)for(const asset of entry.assets||[]){
+      const key='attachments/'+(i+1)+'/'+(snapshots.length+1)+'.'+asset.extension
+      files[key]=asset.bytes
+      snapshots.push({message:entry.id,name:asset.name,file:key})
+    }
+    manifest.push({id:chat.id,parentChat:chat.parentChat,title:chat.title,file,snapshots})
   }
   files['index.json']=Buffer.from(JSON.stringify(manifest,null,2))
   return require('fflate').zipSync(files,{level:5})
@@ -71,7 +87,7 @@ async function pdf(html){
   if(Buffer.byteLength(html)>12*1024*1024)throw Error('PDF 内容过大，请分批选择消息')
   const {BrowserWindow}=require('electron')
   const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
-    javascript:false,partition:'export-'+randomUUID()}})
+    javascript:false,partition:'pi-reading-export'}})
   const wc=win.webContents
   wc.setWindowOpenHandler(()=>({action:'deny'}))
   wc.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','file://*/*']},(_,done)=>done({cancel:true}))

@@ -255,7 +255,7 @@ async function documentStorage(base,api,draw){
       body.replaceChildren(button('refresh-cw','重新检查',()=>execute()))
     }finally{waiting=false;body.inert=false}
   }
-  function render({rows,bytes,policies,expected,rule,total,limit}){
+  function render({rows,bytes,policies,expected,rule,total,limit,disk}){
     const selected=new Map()
     const quota=studio.field('全部知识库容量上限（MB）',String(limit),'number')
     quota.min=0;quota.max=4096;quota.step=1
@@ -271,6 +271,7 @@ async function documentStorage(base,api,draw){
       await send('policy',{expected,rule:filter.value})
     }))
     const count=el('small','')
+    let revision=0,estimateTimer
     const remove=button('trash-2','清理选中版本',()=>execute(async()=>{
       if(!await ask('cleanDocuments',base.name+' · '+count.textContent))return false
       await send('clean',{expected,selected:[...selected.keys()]})
@@ -284,7 +285,18 @@ async function documentStorage(base,api,draw){
         saved+=r.saved-(n===1?r.overhead:0)-(n===r.count?1:0)
       }
       count.textContent='已选 '+selected.size+' 版 · '+(saved<0?'编号补全后增加 ':'预计释放 ')+fmt(Math.abs(saved))
+      clearTimeout(estimateTimer);revision++
       remove.disabled=!selected.size
+      if(disk?.enabled&&selected.size){
+        const seq=revision
+        remove.disabled=true
+        count.textContent='核算共享内容…'
+        estimateTimer=setTimeout(()=>send('estimate',{expected,selected:[...selected.keys()]}).then(n=>{
+          if(seq!==revision||!selected.size)return
+          count.textContent='已选 '+selected.size+' 版 · 预计释放 '+fmt(Math.max(0,n))
+          remove.disabled=false
+        }).catch(e=>{if(seq===revision)count.textContent=providerError(e)}),250)
+      }
     }
     update()
     const list=el('div','document-storage')
@@ -299,8 +311,21 @@ async function documentStorage(base,api,draw){
       line.append(pick,text,button('pin',r.reason==='手动保留'?'取消保留':'保留',()=>execute(()=>send('keep',{expected,key:r.key,index:r.index}))))
       list.append(line)
     }
-    body.replaceChildren(el('strong','',base.name+' · 文档记录占用 '+fmt(bytes)),
-      el('small','','按文档记录写入索引的字节数统计。当前版本、手动保留和消息引用不会自动清理。'),
+    const migrate=local=>execute(async()=>{
+      if(!await ask('migrateDocs',local?'应用索引内去重':'选择目录并创建独立的 Pi-Knowledge 子目录'))return false
+      return (await send('migrate',{expected,local}))!==undefined
+    })
+    const location=settingsDetails('存储位置与去重',el('small','',disk.dir||'应用数据目录 · '+(disk.enabled?'已去重':'原有索引')),
+      el('small','','索引文件（含会话配置） '+fmt(disk.indexBytes)+' · 外部正文文件 '+fmt(disk.fileBytes)),
+      el('small','','按内容共享副本，修改互不影响。切换前请备份。外部目录不可用时应用将停止加载，原目录保留迁移前的副本。'),
+      studio.row(button('hard-drive','在应用内去重',()=>migrate(true)),button('folder','更改目录',()=>migrate(false))))
+    if(disk.enabled)location.querySelector('.details-panel').append(button('undo-2','恢复原版索引格式',()=>execute(async()=>{
+      if(!await ask('restoreDocs','恢复兼容旧版的索引，独立副本将分别保存。'))return false
+      await send('migrate',{expected,legacy:true})
+    })))
+    location.hidden=disk.portable
+    body.replaceChildren(el('strong','',base.name+' · 文档原始记录 '+fmt(bytes)),location,
+      el('small','','容量按文档存储字节统计，共享内容只计算一次。当前版本、手动保留和消息引用不会自动清理。'),
       studio.row(filter,set),list,studio.row(count,remove),
       settingsDetails('容量上限 · 所有知识库共用 '+fmt(total),
         el('small','','单位 MB，0 表示不另设容量上限。超限时暂停新增，仍可检索。原有资料总字数限制继续生效。'),
