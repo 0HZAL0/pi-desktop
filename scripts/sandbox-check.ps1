@@ -26,12 +26,19 @@ function Assert-PiInstallation {
 function Test-PiStartup {
     param([string]$Phase)
     $log = "$env:TEMP\pi-$Phase.log"
-    $app = Start-Process -FilePath "$install\Pi Desktop.exe" -ArgumentList '--smoke' -WindowStyle Hidden -RedirectStandardOutput $log -PassThru
+    $errLog = "$env:TEMP\pi-$Phase-error.log"
+    # 2.1.0 resolves the picker drag fixtures relative to the process working directory.
+    $appRoot = Join-Path $install 'resources\app'
+    if (!(Test-Path -LiteralPath "$appRoot\desktop\ui.js" -PathType Leaf)) { throw 'Missing picker fixture.' }
+    $app = Start-Process -FilePath "$install\Pi Desktop.exe" -WorkingDirectory $appRoot -ArgumentList '--smoke' -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errLog -PassThru
     $null = $app.Handle # Keep the process handle for ExitCode on Windows PowerShell 5.1.
     if (!$app.WaitForExit(900000)) { throw "Smoke timeout $Phase" }
     $app.WaitForExit()
-    if ($app.ExitCode -ne 0 -or @(Select-String -Path $log -Pattern '^PASS').Count -lt 27) { throw "Smoke failed $Phase" }
-    Write-Output "PASS isolated application startup $Phase"
+    $passes = @(Select-String -Path $log -Pattern '^PASS').Count
+    if ($app.ExitCode -ne 0 -or $passes -lt 27) {
+        throw "Smoke failed $Phase, exit $($app.ExitCode), $passes checks passed. See $errLog"
+    }
+    Write-Output "PASS isolated application startup $Phase ($passes checks)"
 }
 $install = "$env:LOCALAPPDATA\PiTestInstall\Pi Desktop"
 $appProfile = "$env:APPDATA\Pi Desktop"
