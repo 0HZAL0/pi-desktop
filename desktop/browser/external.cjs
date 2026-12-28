@@ -28,10 +28,10 @@ function bridge(win,policy){
     }
     return false
   }
-  function stop(){
+  function stop(force=true){
     for(const x of pending.values())x.reject(Error('连接已撤销'))
     pending.clear();approved.clear();readOnly.clear();grants.clear();listed=[]
-    server?.close();server?.closeAllConnections();server=token=origin=owner=null;last=0
+    server?.close();if(force)server?.closeAllConnections();server=token=origin=owner=null;last=0
   }
   async function begin(id){
     if(!id)throw Error('请先打开聊天')
@@ -47,9 +47,15 @@ function bridge(win,policy){
       req.on('end',()=>{
         try{
           if(origin!==source||token!==req.headers['x-pi-pair'])throw Error()
-          const {tabs,reply}=JSON.parse(raw)
+          const {tabs,reply,disconnect}=JSON.parse(raw)
+          if(disconnect===true){
+            res.setHeader('Connection','close')
+            res.end('{}')
+            stop(false)
+            return
+          }
           connected()
-          listed=tabs.slice(0,200).filter(x=>/^https?:/.test(x.url)).map(x=>({id:String(x.id),url:address(x.url),title:clean(x.title).slice(0,100),grantId:x.grantId,granted:x.granted===true&&typeof x.grantId==='string'&&elementRef.test(x.grantId)}))
+          listed=tabs.slice(0,200).filter(x=>x.granted===true&&typeof x.grantId==='string'&&elementRef.test(x.grantId)&&/^https?:/.test(x.url)).map(x=>({id:String(x.id),url:address(x.url),title:clean(x.title).slice(0,100),grantId:x.grantId,granted:true}))
           for(const [id,url] of approved)if(!listed.some(x=>x.id===id&&x.url===url&&x.granted&&x.grantId===grants.get(id)?.external)){
             approved.delete(id);grants.delete(id);readOnly.delete(id)
           }

@@ -47,7 +47,6 @@
 #prefs #list .drawer-panel .subline>button svg{width:15px}
 #prefs #list .description em{margin-top:3px}
 #prefs #list .previewText{padding:var(--s3);line-height:1.65;background:var(--side);border-radius:var(--radius-control);margin:var(--s2)}
-#prefs .previewText code{font-family:Consolas,monospace}
 #prefs #feature-footer{flex:none;gap:var(--s2);flex-wrap:wrap}
 #feature-status{margin-right:auto;min-width:0}
 #prefs #feature-footer button{height:32px;padding:0 var(--s2);border:0;min-width:0;font-size:13px;gap:6px}
@@ -123,8 +122,8 @@ body[data-spacing=relaxed] :is(#prefrail button,#recent .recent-row, #tools>butt
 #jump-latest{position:absolute;z-index:3;left:50%;bottom:calc(100% + 9px);transform:translateX(-50%);background:var(--popover-bg);border:1px solid var(--line);box-shadow:var(--composer-shadow);font-size:12px;gap:5px;padding:7px 12px;border-radius:var(--radius-pill)}
 #jump-latest svg{width:14px;height:14px}
 .line-numbers .code-body::before{font-size:var(--code-size,14px);font-family:var(--code-face,Consolas),monospace}
-body[data-code-theme=dark] .code-block,body[data-code-theme=dark] .code-toolbar{--code-bg:#202124;color:#eee}
-body[data-code-theme=light] .code-block,body[data-code-theme=light] .code-toolbar{--code-bg:#faf9f6;color:#2c2c2b}
+body[data-code-theme=dark] :is(.code-block,.diff-code,.work-log){--danger:#ff9687;--code-bg:#202124;--ink:#eee;--soft:#b0b0b0;--line:#444;--hover:#ffffff12;color:var(--ink)}
+body[data-code-theme=light] :is(.code-block,.diff-code,.work-log){--danger:#b74336;--code-bg:#faf9f6;--ink:#2c2c2b;--soft:#69665f;--line:#dedcd4;--hover:#0000000c;color:var(--ink)}
 
 dialog.code-options{width:min(400px,96vw)}
 .code-options>button,.code-range button,.table-view button,.answer caption button{padding:8px;gap:6px;white-space:nowrap}

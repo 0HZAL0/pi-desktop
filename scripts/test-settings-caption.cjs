@@ -8,6 +8,13 @@ require('../desktop/smoke.cjs').check=async win=>{
   try{
     for(let i=0;i<160&&!await js("!!window.preferencesUI&&ready");i++)await wait(60)
     assert.ok(await js('ready'))
+    if(process.env.PI_NATIVE_CAPTION==='1'){
+      win.hide()
+      win.restore()
+      win.showInactive()
+      await wait(400)
+      assert.ok(win.isVisible()&&!win.isMinimized(),'test window hidden')
+    }
     const cross=process.argv.includes('--cross-display')
     const displays=cross?screen.getAllDisplays():[null]
     if(cross)assert.ok(displays.length>=2,'Two displays are required')
@@ -63,6 +70,16 @@ $bitmap.Dispose()`
           const left=pixel(metrics.width-154),right=pixel(metrics.width-122)
           assert.ok(left.length===3&&left.every((c,i)=>Math.abs(c-right[i])<=3),'caption background mismatch')
           assert.ok(dark?right[0]<24:right[0]>140,'unexpected native background')
+          for(const offset of [23,69,115]){
+            const x=Math.round(width-offset*scale)
+            let contrast=0
+            for(let y=Math.round(10*scale);y<Math.round(29*scale);y++){
+              for(let i=x-Math.round(9*scale);i<=x+Math.round(9*scale);i++){
+                if(Math.abs(bitmap[(y*width+i)*4]-right[0])>90)contrast++
+              }
+            }
+            assert.ok(contrast>=6,'missing native caption glyph at '+offset)
+          }
         }
       }
     }

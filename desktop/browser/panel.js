@@ -64,7 +64,8 @@
       if(!panel.dataset.page||panel.dataset.page==='web')localStorage.removeItem('piBrowserWidth')
     }
   }
-  if(Number(localStorage.piBrowserWidth)>0)resize(Number(localStorage.piBrowserWidth))
+  const savedWidth=Number(localStorage.piBrowserWidth)
+  if(Number.isFinite(savedWidth)&&savedWidth>0)panel.style.setProperty('--wb-width',savedWidth+'px')
   let resizePointer=null
   divider.onpointerdown=e=>{
     if(e.button!==0||resizePointer!==null)return

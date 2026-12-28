@@ -264,7 +264,7 @@ window.preferencesUI=(()=>{
           const item=features.catalog.find(x=>x.id===k)
           switched(item.name,k,features.enabled(k),on=>{features.set(k,on);applyFeatures();draw(true)})
         }
-        preview(p);break
+        preview(active());break
       case 'interaction':
         choice('wheel',[['off','关闭'],['alt','Alt + 滚轮'],['direct','直接滚轮']],'模型、思考强度和助手滑块。','mouse')
         for(const {id,name} of features.pickerSettings){
@@ -398,7 +398,10 @@ window.preferencesUI=(()=>{
   }
   function preview(p){
     const n=el('div','previewText','预览 · 这段文字展示当前的字号和行距。')
-    n.append(el('br',''),el('code','','const total = items.length'))
+    const sample=el('code','')
+    sample.append(el('span','hljs-keyword','const'),' total = items.length ',el('span','hljs-comment','// 数量'))
+    n.classList.toggle('syntax',p.syntax)
+    n.append(el('br',''),sample)
     n.dataset.codeTheme=p.codeTheme
     n.style.fontFamily='var(--text-face,inherit)';n.style.fontSize='var(--message-font-size)'
     n.style.lineHeight=({compact:1.35,standard:1.5,relaxed:1.8})[p.density]

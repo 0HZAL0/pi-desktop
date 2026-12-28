@@ -38,14 +38,33 @@ const memorySuggestions=(()=>{
     note('发现一条可保存的记忆')
     by('notice').append(button('bookmark','查看建议',()=>studio.open('memory')))
   }
-  async function scan(){
-    const policy=preferencesUI.active().memoryWrite
+  const considered=new Set()
+  function excluded(text){
+    const compact=text.normalize('NFKC').replace(/[\s\p{Cf}_.\-‐‑–—]/gu,'')
+    return /[？?\r\n]/.test(text)||/密码|密钥|私钥|口令|验证码|令牌|证件|身份证|护照|银行卡|信用卡|社保号|手机号|token|secret|password|passwd|passphrase|privatekey|apikey|credential|bearer|忘记|撤销|删除|清除/i.test(compact)||
+      /(?:不|别|禁止|拒绝|请勿|勿|无需|避免|切勿|莫).{0,16}(?:保存|保留|记|存储|存档|写入|录入|留存|存下|收录|持久化|归档|留下)|(?:don['’]?t|never|donot)(?:save|remember|store|record)/i.test(compact)||
+      /临时|暂时|本次|这次|此次|这一次|这一(?:次|轮|条)|本轮|本条|仅限当前|只在当前|仅当前|本会话|当前对话|仅限本|(?:只|仅)(?:限|在|限于)?(?:这|本|当前)(?:个|一)?(?:会话|对话|回复|问题|任务|轮|回答)|justthistime|this(?:turn|message|session)only/i.test(compact)
+  }
+  async function scan(prior){
+    const owner=chat,policy=preferencesUI.active().memoryWrite
     if(policy==='manual')return
-    const latest=[...article.querySelectorAll('.question')].at(-1)
+    const questions=[...article.querySelectorAll('.question[data-message-key]')]
+    const start=prior?questions.findLastIndex(n=>n.dataset.messageKey===prior):-1
+    if(prior&&start<0)return
+    for(const node of questions.slice(start+1)){
+      if(chat!==owner||preferencesUI.active().memoryWrite!==policy)return
+      await consider(node,policy)
+    }
+  }
+  async function consider(latest,policy){
     const text=latest?.authored?.trim()
-    if(!text||text.length>250||/[？?\n]|密码|密钥|验证码|令牌|证件|银行卡|token|secret|password|api.?key|不要记|别记|不用记|忘记|撤销|删除|清除/i.test(text))return
+    if(!text||text.length>250||excluded(text))return
     if(!/^(?:请)?(记住|我喜欢|我希望|我偏好|始终|以后请|我的名字是|以后都|我习惯).{2,}$/u.test(text))return
     const owner=chat,id=chat.id,source=latest.dataset.messageKey
+    const key=JSON.stringify([id,source])
+    if(!source||considered.has(key))return
+    considered.add(key)
+    if(considered.size>2048)considered.delete(considered.values().next().value)
     const scoped=text.match(/^(?:请)?记住[：:，, ]*(?:在)?(全局|所有模式|当前模式|本模式|当前助手|当前项目)[：:，, ]+(.+)$/)
     try{
       const {choices}=await call('memory',{id,op:'get'})

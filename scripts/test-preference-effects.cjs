@@ -18,6 +18,25 @@ require('../desktop/smoke.cjs').check=async win=>{
     console.log('PASS font and size overrides, reset, reading width, density and code theme')
     for(const [reasoning,memoryWrite] of [['open','auto'],['hidden','ask'],['auto','explicit'],['collapsed','manual']]){
       await save(0,{reasoning,memoryWrite})
+      const state=await js(`(()=>{
+        const anchor=el('div','')
+        const previous={busy,live}
+        article.append(anchor)
+        try{
+          busy=true;live=anchor
+          const liveId=crypto.randomUUID()
+          insights.event({type:'summary',liveId,text:'第一段'})
+          insights.event({type:'summary',liveId,text:'第一段和第二段'})
+          const row=anchor.previousElementSibling
+          const visible=getComputedStyle(row).display!=='none',during=row.open,text=row.lastChild.textContent
+          insights.event({type:'summary-end',liveId,ms:1250})
+          return [visible,during,row.open,text]
+        }finally{
+          anchor.previousElementSibling?.closest('.public-summary')?.remove()
+          anchor.remove();busy=previous.busy;live=previous.live
+        }
+      })()`)
+      assert.deepEqual(state,[reasoning!=='hidden',['open','auto'].includes(reasoning),reasoning==='open','第一段和第二段'])
       assert.deepEqual(await js("call('preferences').then(s=>[s.data[0].reasoning,s.data[0].memoryWrite])"),[reasoning,memoryWrite])
     }
     for(const v of ['all','grouped','current']){

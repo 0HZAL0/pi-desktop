@@ -182,7 +182,7 @@ window.browserCenter=({panel,call,ask,error,current,state,layout})=>{
     if(key==='外部'){
       const g=group('Chrome 与 Edge · 仅授权标签')
       const bridge=(cmd,x)=>call('bridge',{cmd,...x})
-      add(g,'p','请在 Chrome 或 Edge 的扩展管理页加载已导出的 Pi 标签授权助手 1.1 版，旧版需重新加载。输入配对码。授权当前标签后可一次性引用。链接省略查询参数和片段。引用不会授予操作权限。')
+      add(g,'p','请在 Chrome 或 Edge 的扩展管理页加载已导出的 Pi 标签授权助手 1.2 版，旧版需重新加载。输入配对码。授权当前标签后可一次性引用。链接省略查询参数和片段。引用不会授予操作权限。')
       button(g,'导出扩展目录',()=>call('companion'))
       button(g,'生成配对码',async()=>add(g,'pre',await bridge('pair')))
       button(g,'刷新列表',()=>open(key))

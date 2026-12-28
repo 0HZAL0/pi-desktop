@@ -463,21 +463,22 @@ pre code{padding:0}
 .code-toolbar>button:hover,.code-toolbar>button:focus-visible{color:var(--ink);background:var(--hover)}
 .code-toolbar>.code-wrap[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 /* Color only tokens, keeping the code's font metrics and background unchanged. */
-.syntax .code-block{
+.syntax .code-block,.previewText.syntax code{
   --keyword:#a23b20;--string:#216645;--number:#2659a2;--function:#69459c;
   --type:#08656d;--property:#885013;--comment:#69665f
 }
-.dark.syntax .code-block{
+.dark.syntax:not([data-code-theme=light]) .code-block,.syntax[data-code-theme=dark] .code-block,
+.dark .previewText.syntax:not([data-code-theme=light]) code,.previewText.syntax[data-code-theme=dark] code{
   --keyword:#f29a78;--string:#a5d69c;--number:#91bfff;--function:#c9aff6;
   --type:#7fd4cf;--property:#eac183;--comment:#a5a5a5
 }
-.syntax .code-block :is(.hljs-keyword,.hljs-selector-tag,.hljs-name,.hljs-meta,.hljs-doctag,.hljs-deletion){color:var(--keyword)}
-.syntax .code-block :is(.hljs-string,.hljs-regexp,.hljs-addition,.hljs-link,.hljs-bullet){color:var(--string)}
-.syntax .code-block :is(.hljs-number,.hljs-literal,.hljs-symbol,.hljs-variable,.hljs-selector-id){color:var(--number)}
-.syntax .code-block :is(.hljs-title,.hljs-section,.hljs-selector-class){color:var(--function)}
-.syntax .code-block :is(.hljs-type,.hljs-built_in,.hljs-title.class_,.hljs-selector-pseudo){color:var(--type)}
-.syntax .code-block :is(.hljs-attr,.hljs-attribute,.hljs-property,.hljs-template-variable){color:var(--property)}
-.syntax .code-block :is(.hljs-comment,.hljs-quote){color:var(--comment)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-keyword,.hljs-selector-tag,.hljs-name,.hljs-meta,.hljs-doctag,.hljs-deletion){color:var(--keyword)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-string,.hljs-regexp,.hljs-addition,.hljs-link,.hljs-bullet){color:var(--string)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-number,.hljs-literal,.hljs-symbol,.hljs-variable,.hljs-selector-id){color:var(--number)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-title,.hljs-section,.hljs-selector-class){color:var(--function)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-type,.hljs-built_in,.hljs-title.class_,.hljs-selector-pseudo){color:var(--type)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-attr,.hljs-attribute,.hljs-property,.hljs-template-variable){color:var(--property)}
+:is(.syntax .code-block,.previewText.syntax code) :is(.hljs-comment,.hljs-quote){color:var(--comment)}
 .syntax .code-block .hljs-subst{color:var(--ink)}
 table{border-collapse:collapse;display:block;overflow:auto}
 td,th{padding:var(--s2);border:1px solid var(--line)}

@@ -15,6 +15,14 @@ const answerMedia=(()=>{
       return span.outerHTML
     }
   }]})
+  const refreshTheme=new WeakMap()
+  let currentDark=document.body.classList.contains('dark')
+  new MutationObserver(()=>{
+    const next=document.body.classList.contains('dark')
+    if(currentDark===next)return
+    currentDark=next
+    for(const n of document.querySelectorAll('.media-editor,.media-inline img,.media-block img'))refreshTheme.get(n)?.()
+  }).observe(document.body,{attributes:true,attributeFilter:['class']})
   let engine
   const loaded=new Map()
   function frame(src){
@@ -28,7 +36,11 @@ const answerMedia=(()=>{
     if(!['math','mermaid'].includes(kind)||!text.trim()||text.length>16000)throw Error('请检查源码长度')
     if(!engine){
       const f=frame('render-frame.html')
-      f.hidden=true
+      // Mermaid measures SVG text during layout. display:none breaks sequence diagrams.
+      f.inert=true
+      f.tabIndex=-1
+      f.setAttribute('aria-hidden','true')
+      f.style.cssText='position:fixed;top:0;left:0;width:1024px;height:768px;border:0;opacity:0;pointer-events:none'
       engine=Promise.all([new Promise(resolve=>{f.onload=()=>resolve(f);document.body.append(f)}),call('mediaEngine','renderer')]).then(([frame,js])=>{
         frame.contentWindow.postMessage(js,'*')
         return frame
@@ -38,7 +50,8 @@ const answerMedia=(()=>{
       loaded.set(kind,call('mediaEngine',kind).then(code=>request({kind,code})).catch(e=>{loaded.delete(kind);throw e}))
     }
     await loaded.get(kind)
-    return request({kind,text,display,dark:document.body.classList.contains('dark')})
+    const dark=document.body.classList.contains('dark')
+    return {...await request({kind,text,display,dark}),dark}
   }
   function request(data){
     return new Promise((resolve,reject)=>{
@@ -56,6 +69,22 @@ const answerMedia=(()=>{
   function image(result,text){
     const img=el('img','rendered-media')
     img.alt=text;img.src=uri(result.source)
+    return img
+  }
+  function themedImage(result,kind,text,display){
+    const img=image(result,text)
+    let seq=0
+    const update=async()=>{
+      const run=++seq
+      if(result.dark===document.body.classList.contains('dark'))return
+      try{
+        const next=await draw(kind,text,display)
+        if(run!==seq||!img.isConnected||next.dark!==document.body.classList.contains('dark'))return
+        result=next;img.src=uri(next.source)
+      }catch{} // Keep the last valid render.
+    }
+    refreshTheme.set(img,update)
+    void update()
     return img
   }
   async function raster(result){
@@ -183,6 +212,7 @@ const answerMedia=(()=>{
       actions.append(button('copy','独立副本',()=>checkpoint('copy')))
       area.append(input,output)
       node.append(bar,area,status,actions)
+      if(kind!=='html')refreshTheme.set(node,()=>{if(!closed&&!comparing){clearTimeout(timer);void paint()}})
       node.addEventListener('close',()=>{closed=true;clearTimeout(timer);seq++},{once:true})
       paint()
     },false,'media-'+kind)
@@ -200,7 +230,7 @@ const answerMedia=(()=>{
       cache.get(key).then(result=>{
         if(!result||liveMedia.get(node)!==cache||!node.contains(holder))return
         holder.className=display?'media-block':'media-inline'
-        holder.replaceChildren(image(result,source))
+        holder.replaceChildren(themedImage(result,kind,source,display))
       })
     }
     for(const code of node.querySelectorAll('.code-body pre>code[data-complete]')){
@@ -238,7 +268,7 @@ const answerMedia=(()=>{
         const btn=button(null,'',open)
         btn.className=display?'media-block':'media-inline'
         btn.ariaLabel='编辑'+names[kind]
-        btn.append(image(result,text))
+        btn.append(themedImage(result,kind,text,display))
         if(holder.classList.contains('section-hidden'))btn.classList.add('section-hidden')
         holder.replaceWith(btn)
       }).catch(()=>{}) // Preserve the original source on invalid input.

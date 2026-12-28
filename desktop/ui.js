@@ -2385,7 +2385,7 @@ function render(messages,follow=true,completed=null,running=null){
   by('directory').hidden=!messages.length
   if(follow)bottom()
 }
-async function finish(checkThreshold=true,predictionId,resuming=false){
+async function finish(checkThreshold=true,predictionId,resuming=false,scanMemory=false){
   const owner=chat.id,turnChat=chat
   let entryId
   try{
@@ -2396,7 +2396,9 @@ async function finish(checkThreshold=true,predictionId,resuming=false){
     const messages=await history
     if(owner!==chat.id||opening)return
     const follow=following()
+    const prior=scanMemory?[...article.querySelectorAll('.question[data-message-key]')].at(-1)?.dataset.messageKey:null
     render(messages,follow,live)
+    if(scanMemory)void memorySuggestions.scan(prior)
     // A fast reply can finish while the newly saved row is still unfolding.
     const alreadyFirst=info.library.chats[0]?.id===chat.id
     const latest=(await metadata)??await call('info')
@@ -2409,7 +2411,6 @@ async function finish(checkThreshold=true,predictionId,resuming=false){
     if(owner===chat.id&&!opening){
       busy=false
       const recovered=resuming?null:navigation.recover()
-      memorySuggestions.scan()
       update()
       const refreshed=insights.refresh(checkThreshold)
       syncHistory()
@@ -2576,7 +2577,7 @@ window.pi.listen(async e=>{
     attachmentUI.recover(chat.id,!e.aborted&&(e.failed||e.budgetError))
     const owner=chat.id,success=!e.failed&&!e.aborted&&!e.budgetError
     const source=chat
-    await finish(success&&!e.skipThreshold,success&&!e.paused?e.predictionId:null,!!e.autoResume)
+    await finish(success&&!e.skipThreshold,success&&!e.paused?e.predictionId:null,!!e.autoResume,success&&!e.paused&&!e.autoResume)
     if(e.autoResume&&chat===source&&!busy&&!opening&&!submitting&&ready){
       note('服务暂时不可用，正在从中断处继续…')
       await continueTask({...e.autoResume,latest:true})

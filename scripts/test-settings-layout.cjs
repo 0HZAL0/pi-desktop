@@ -37,12 +37,22 @@ require('../desktop/smoke.cjs').check=async win=>{
                 const r=n.getBoundingClientRect()
                 if(r.width&&(r.left<dialog.left||r.right>dialog.right))bad.push(n)
               }
-              pages.push({scope,page:btn.textContent,rows:by('list').childElementCount,overflow:bad.map(n=>[n.id||n.className,n.textContent.slice(0,18),n.scrollWidth-n.clientWidth])})
+              const labels=[...by('list').querySelectorAll(':scope>.item>.description')].map(n=>n.firstChild.textContent)
+              pages.push({labels,concurrency:by('list').querySelectorAll('#pref-concurrency').length,scope,page:btn.textContent,rows:by('list').childElementCount,overflow:bad.map(n=>[n.id||n.className,n.textContent.slice(0,18),n.scrollWidth-n.clientWidth])})
             }
           }
           return pages
         })()`)
         for(const scope of ['general','chat','study','code'])assert.ok(pages.filter(p=>p.scope===scope).length===(scope==='general'?10:9))
+        assert.equal(pages.reduce((sum,p)=>sum+p.concurrency,0),1)
+        for(const scope of ['general','chat','study','code']){
+          const seen=new Map()
+          for(const page of pages.filter(p=>p.scope===scope))for(const title of page.labels){
+            if(seen.has(title))throw Error('Duplicate setting '+[scope,title,seen.get(title),page.page].join(' / '))
+            seen.set(title,page.page)
+          }
+          assert.ok(seen.size>5)
+        }
         const bad=pages.filter(p=>!p.rows||p.overflow.length)
         console.log(w,h,dark,pages.length,JSON.stringify(bad))
         failures.push(...bad)

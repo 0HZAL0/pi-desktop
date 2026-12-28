@@ -27,7 +27,12 @@ function read(cmd){
 async function poll(v){
   if(!config||version!==v)return
   try{
-    const tabs=(await chrome.tabs.query({})).filter(t=>!t.incognito&&/^https?:/.test(t.url)).map(({id,title,url})=>({id,title,url,granted:grants.get(id)?.url===url,grantId:grants.get(id)?.grantId}))
+    const tabs=(await Promise.all([...grants].map(async([id,grant])=>{
+      const t=await chrome.tabs.get(id).catch(()=>null)
+      if(grants.get(id)!==grant)return
+      if(!t||t.incognito||t.url!==grant.url){grants.delete(id);return}
+      return {id,title:t.title,url:t.url,granted:true,grantId:grant.grantId}
+    }))).filter(Boolean)
     if(version!==v)return
     const r=await fetch('http://127.0.0.1:'+config.port+'/pi',{method:'POST',headers:{'X-Pi-Pair':config.token},body:JSON.stringify({tabs,reply})})
     if(version!==v)return
@@ -51,8 +56,16 @@ async function poll(v){
 chrome.tabs.onUpdated.addListener((id,changes)=>{if(changes.url||changes.status==='loading')grants.delete(id)})
 chrome.tabs.onRemoved.addListener(id=>grants.delete(id))
 chrome.runtime.onMessage.addListener((m,_,send)=>{
-  if(m.op==='stop'){version++;config=null;grants.clear();reply=null;send('已断开')}
-  if(m.op==='allow'){if(!config)return send('请重新配对');grants.set(m.id,{url:m.url,grantId:crypto.randomUUID()});send('请在 Pi 中确认此标签')}
+  if(m.op==='stop'){
+    const old=config
+    version++;config=null;grants.clear();reply=null
+    if(!old)return send('已断开')
+    fetch('http://127.0.0.1:'+old.port+'/pi',{method:'POST',headers:{'X-Pi-Pair':old.token},
+      body:JSON.stringify({disconnect:true}),signal:AbortSignal.timeout(3000)})
+      .then(r=>send(r.ok?'已断开':'已停止分享，请在 Pi 中确认断开'),()=>send('已停止分享，请在 Pi 中确认断开'))
+    return true
+  }
+  if(m.op==='allow'){if(!config)return send('请重新配对');if(!Number.isInteger(m.id)||!/^https?:/.test(m.url))return send('请在普通网页中打开扩展');grants.set(m.id,{url:m.url,grantId:crypto.randomUUID()});send('请在 Pi 中确认此标签')}
   if(m.op==='pair'){
     const [port,token]=m.key.trim().split(/\s+/)
     if(!/^\d{1,5}$/.test(port)||!/^[a-f0-9-]{36}$/.test(token))return send('配对码不正确')

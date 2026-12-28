@@ -20,11 +20,39 @@ smoke.check=async win=>{
     await js("input.value='测试作品';submit();void 0")
     await until("!!chat.title&&!busy&&!submitting")
     await assert.rejects(js("answerMedia.draw('mermaid','a'.repeat(16001))"))
+    for(const dark of [true,false])for(const codeTheme of ['auto','light','dark']){
+      await js('theme('+dark+');preferencesUI.save(0,{syntax:true,codeTheme:'+JSON.stringify(codeTheme)+'})')
+      const colors=await js(`(()=>{
+        const n=el('div','answer')
+        article.append(n)
+        try{
+          markdown(n,'~~~js\\nconst get = (n) => n ?? "value" // 示例\\n~~~',answerRenderer,true)
+          return ['keyword','string','comment'].map(k=>getComputedStyle(n.querySelector('.hljs-'+k)).color)
+        }finally{n.remove()}
+      })()`)
+      const diff=await js(`(()=>{
+        const root=el('div','diff-code'),pre=el('pre',''),del=el('span','del','-'),add=el('span','add','+')
+        pre.append(del,add);root.append(pre);article.append(root)
+        const colors=[getComputedStyle(pre).backgroundColor,getComputedStyle(del).color,getComputedStyle(add).color]
+        root.remove();return colors
+      })()`)
+      if(codeTheme==='dark')assert.deepEqual(diff,['rgb(32, 33, 36)','rgb(255, 150, 135)','rgb(142, 213, 154)'])
+      if(codeTheme==='light')assert.deepEqual(diff,['rgb(250, 249, 246)','rgb(183, 67, 54)','rgb(20, 112, 51)'])
+      const dim=codeTheme==='auto'?dark:codeTheme==='dark'
+      assert.deepEqual(colors,dim?['rgb(242, 154, 120)','rgb(165, 214, 156)','rgb(165, 165, 165)']:['rgb(162, 59, 32)','rgb(33, 102, 69)','rgb(105, 102, 95)'])
+    }
+    console.log('PASS syntax foreground follows all six app/code theme combinations')
     const result=await js(`(async()=>{
       const [math]=await Promise.all(Array.from({length:4},()=>answerMedia.draw('math','x^2+1')))
       if(!math.mml?.includes('math')||!math.source.includes('svg'))throw Error('math')
       const graph=await answerMedia.draw('mermaid','graph LR; A-->B')
       if(!graph.source.includes('svg'))throw Error('graph')
+      const matrix=await answerMedia.draw('math',String.raw\`\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}\\frac{1}{\\sqrt{x}}\`)
+      if(!matrix.mml?.includes('mtable')||!matrix.mml.includes('mfrac')||matrix.mml.includes('merror'))throw Error('matrix')
+      for(const graphText of ['sequenceDiagram\\nAlice->>Bob: Hello','classDiagram\\nAnimal <|-- Duck','pie\\n "A": 2\\n "B": 3']){
+        const diagram=await answerMedia.draw('mermaid',graphText).catch(e=>{throw Error(graphText+' '+e.message)})
+        if(!diagram.source.includes('<svg')||diagram.source.includes('Syntax error'))throw Error('diagram')
+      }
       const node=el('div','answer')
       article.append(node)
       const paint=value=>markdown(node,value,answerRenderer,true)
@@ -41,6 +69,11 @@ smoke.check=async win=>{
       paint(partial+'\\n~~~\\n\\n继续')
       for(let i=0;i<80&&node.querySelectorAll('.rendered-media').length<2;i++)await new Promise(r=>setTimeout(r,50))
       if(node.querySelectorAll('.rendered-media').length!==2)throw Error('stream preview')
+      const pics=[...node.querySelectorAll('.rendered-media')]
+      const before=pics.map(img=>img.src)
+      await theme(!document.body.classList.contains('dark'))
+      for(let i=0;i<100&&pics.some((img,i)=>img.src===before[i]);i++)await new Promise(r=>setTimeout(r,60))
+      if(pics.some((img,i)=>!img.isConnected||img.src===before[i]))throw Error('theme refresh')
       markdown(node,partial+'\\n~~~')
       if(node.querySelector('[data-live-preview]'))throw Error('stale preview')
       markdown(node,'价格 $30 和 $50。公式 $x^2$。')
