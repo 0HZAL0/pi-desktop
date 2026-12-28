@@ -1,6 +1,6 @@
 # 设置和工作面板验收清单
 
-以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 f9cc078 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
+以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 44f8d09 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
 
 | 初评 | 组数 | 判定依据 |
 | --- | ---: | --- |
@@ -14,7 +14,7 @@
 
 386735a..f9cc078 在独立分支补充 06.5.5.3.2、06.6.6.3、09.3、09.5 至 09.7、09.10、09.15、11.1。桌面测试 750 项、电脑操作插件测试 45 项、f9cc078 整应用冒烟 27 项均通过。Electron 覆盖网页保存和自动授权、文件重新定位、项目标准输入和结束输入、排队搜索、会话记忆面板、删除与恢复、分层保留期限。网页抓取用模拟响应验证，外部服务和设备仍需单独验收。
 
-07.7.2 仍有缺口。当前已压缩的最后一条记录没有新的压缩切点时，SDK 会拒绝直接再次压缩。实现保留原历史、重新估算和手动处理入口，尚未实现以更小保留区重新规划并仅追加一次压缩。09.12 的实际占用核算、物理去重及迁移仍未完成。
+44f8d09 补充 07.7.2、09.12 与 09.15。754 项桌面测试与 45 项电脑操作插件测试通过。源码与 Windows x64 打包版各通过 27 项整应用冒烟检查。Electron 覆盖知识库迁移和恢复、版本保护、摘要路由、导出导入及脱敏。详见[候选包记录](settings-release-review.md)。
 
 efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 项、电脑操作插件单测 45 项通过。1162422 和 a559d72 各通过整应用冒烟 27 项，150% 缩放下验证设置和历史比较。另用隔离进程分别验证队列、暂停、准备、派发后终止与恢复，四种状态都保留两个不同事件，无重复。a559d72 追加浏览器正文读取、标签变化拒绝和资料导入测试。解包目录抽取的模块通过隔离执行、恢复、回环检索和 MCP 检查，见[候选包记录](settings-release-review.md)。
 
@@ -116,7 +116,7 @@ efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 �
 | 07.5 | 独立压缩模型 | 待验收 | desktop/settings.js 设置 summaryModel，desktop/main.cjs 和 desktop/summary-route.cjs 核对模型、地址与容量。 | scripts/test-summary-route.cjs 覆盖手动压缩，还需同一候选包三模式自动和手动路由全覆盖。 |
 | 07.6 | 摘要管理和纠正 | 部分完成 | desktop/insights.js 有压缩记录和恢复分支，desktop/workspace.js、desktop/context-notes.cjs 支持追加和撤销纠正。 | 支持用户显式决策、待办、阻塞及撤销、完成、解决、重开，排除附件并按分支跳转来源。待复杂分支复验。 |
 | 07.7.1 | 压缩故障安全重试 | 待验收 | desktop/summary-route.cjs 的 attempt 限制重试，unit.log 记录明确拒绝及连接未建立的重试用例通过。 | 核对真实中断时各类队列、工具及草稿保留，验证多段部分完成后不重复发送。 |
-| 07.7.2 | 压缩后仍超限处理 | 部分完成 | desktop/main.cjs 的 preflight 复算 fit 并调用 requireFit，desktop/context-policy.cjs 区分必要内容与历史超限。 | 超限显示估计缺口并可重新检查及清理，尚未自动追加第二次付费压缩。 |
+| 07.7.2 | 压缩后仍超限处理 | 部分完成 | desktop/main.cjs 的 preflight 复算 fit 并调用 requireFit，desktop/context-policy.cjs 区分必要内容与历史超限。 | 44f8d09 增强路径在提交前评估更晚安全切点，符合条件才额外请求一次。已测提醒、过期、追加成功和追加仍失败。原生 SDK 路径不额外调用，真实模型费用与异常中断仍待核验。 |
 | 07.7.3 | 中断续接策略 | 部分完成 | desktop/continuation.cjs 记录中断锚点，desktop/ui.js 通过 continue 操作手动续接。 | 三模式分别设置续接策略。仅明确临时失败且模型、授权、会话及分支未变时可自动续接一次。队列、崩溃和写入结果不明仍需手动处理。 |
 | 07.8.1 | 模型切换容量预检 | 待验收 | desktop/main.cjs 的 previewModel 和 desktop/ui.js 的 explainModelFit 提示缺口并在压缩后复查。 | 验证预览不收费、压缩失败不切换、草稿附件和队列保持不变。 |
 | 07.8.2 | 模型切换能力预检 | 部分完成 | desktop/ui.js 的 chooseModel 检查图片和 PDF 原件授权，desktop/main.cjs 校验目标模型窗口及历史图片。 | 仍需识别待续任务工具要求、确认改用 OCR 或仅讨论，并区分历史图片与当前必要图片。 |
@@ -145,10 +145,10 @@ efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 �
 | 09.9 | 按需检索与限制来源 | 部分完成 | desktop/knowledge-bases.cjs、desktop/provider-extension.mjs、scripts/test-scoped-answer.cjs | 回环请求已测指定文档、排除无关历史、关闭工具和下一轮恢复。不含附件的备份保留限制。限定轮不支持排队追加，仍需复核 @ 引用及定位。 |
 | 09.10 | 文档导入及来源更新 | 部分完成 | desktop/memory.js 支持预览和同名处理，desktop/document-sources.cjs 管理本地更新，document-sources-allow.log 验证选择更新与解除关联。 | 98dea0f 内置浏览器正文和选区可保存，公开 HTTPS 直达地址默认保存副本，经明确关联可手动检查，单独授权后每 15 分钟自动检查。已测模拟响应、拒绝内网和重定向、失败保留、停用及关联同一副本。仅支持公开 IPv4、无查询参数的静态 HTML 和文本，真实网络待验。 |
 | 09.11 | 文档历史版本与恢复 | 已验收 | desktop/document-links.cjs 与 desktop/memory-manager.js 提供旧版定位、任意版本对比及恢复，unit.log 和 document-links-allow.log 验证中间版本、两次替换、引用高亮与非破坏恢复。 | 本地文档回归已覆盖，网页来源能力另见 09.10。 |
-| 09.12 | 知识库存储与清理 | 部分完成 | desktop/document-retention.cjs 和 desktop/memory-manager.js 有限额和保留策略，document-retention-allow.log 验证引用保护与选定清理。 | 当前按索引记录字节计量，需补实际磁盘核算、物理去重、缓存清理与迁移校验。 |
+| 09.12 | 知识库存储与清理 | 部分完成 | desktop/document-retention.cjs 和 desktop/memory-manager.js 有限额和保留策略，document-retention-allow.log 验证引用保护与选定清理。 | 44f8d09 支持选择去重、内外目录迁移、内容校验、跨进程恢复、旧格式还原和共享用量复算。按文件字节显示，保留的旧目录不计入额度。断电、外置盘断连及异常遗留文件清理仍待验证。 |
 | 09.13 | 跨模式会话搜索 | 待验收 | desktop/chat-finder.js 和 desktop/search.cjs 支持聚合、过滤、预览及定位，chat-finder-allow.log 有跨模式、草稿和返回测试。 | 补验归档、日期边界、多级分支、项目路径和后台生成中的搜索返回。 |
 | 09.14 | 会话多选与分组整理 | 待验收 | desktop/chat-organizer.js 和 desktop/chat-organizer.cjs 提供筛选、多选、分组拖动与批量操作，chat-organizer-allow.log 覆盖归档、恢复和导出选择。 | 验收不同项目或助手间移动时模型、记忆、知识库和分支归属保持不变。 |
-| 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | f9cc078 可在阅读导出预览中勾选消息、显示时间、模型、资料引用、工具记录和图片。已测 PDF 中文提取、ZIP 分支索引、敏感提示、过期拒绝及跨进程备份导入。每条预览前 500 字，仅导出已有快照，无法恢复缺失的原始二进制附件。仍需大文档、复杂分支和多格式实机复核。 |
+| 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | f9cc078 可在阅读导出预览中勾选消息、显示时间、模型、资料引用、工具记录和图片。已测 PDF 中文提取、ZIP 分支索引、敏感提示、过期拒绝及跨进程备份导入。44f8d09 的 ZIP 增加关联消息的图片和文本快照。每条预览前 500 字，仅导出已有快照，无法恢复缺失的原始二进制附件。仍需大文档、复杂分支和多格式实机复核。 |
 | 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 系统与内置选择器仍为两项，菜单内仍保留管理附件。分模式固定排序和实机多屏截图待核对。 |
 | 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | 1764058 再测 PDF 原始字节、混合选区、排队、重发及已发送快照。真实提供商接收、费用和兼容性仍待验证。 |
 | 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 81aec05 已接入已发送的文本选区和图片快照、跨范围查找、仅本会话、原件加密另存与单独清理。重启双进程测试通过。旧记录无复用授权不显示，已归档会话、仅路径或 PDF 原件不直接复用。另存上限 10 MB。 |
