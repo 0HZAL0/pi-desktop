@@ -31,10 +31,10 @@ function auth(id,key){
   if(!key)delete headers[Object.keys(headers)[0]]
   return headers
 }
-async function discover({id,baseUrl,key},fetch){
+async function discover({id,baseUrl,key},fetch,details=false){
   const headers=applySessionHeaders(auth(id,key),{baseUrl},randomUUID())
   const url=new URL(baseUrl+'/models')
-  const signal=AbortSignal.timeout(20000),models=new Set(),seen=new Set()
+  const signal=AbortSignal.timeout(20000),models=new Set(),seen=new Set(),noTools=new Set(),hasTools=new Set()
   for(;;){
     let response
     try{response=await fetch(url.href,{headers,signal,redirect:'error'})}
@@ -46,7 +46,15 @@ async function discover({id,baseUrl,key},fetch){
     for(const row of rows){
       if(id==='gemini'&&row?.supportedGenerationMethods&&!row.supportedGenerationMethods.includes('generateContent'))continue
       const raw=id==='gemini'?row?.name?.replace(/^models\//,''):row?.id
-      if(raw)models.add(modelId(raw))
+      if(raw){
+        const name=modelId(raw)
+        models.add(name)
+        if(id==='gpt'&&(row.capabilities?.tool_calling===true||row.supports_tools===true||
+          Array.isArray(row.supported_parameters)&&row.supported_parameters.includes('tools')))hasTools.add(name)
+        if(id==='gpt'&&(row.capabilities?.tool_calling===false||row.supports_tools===false||
+          Array.isArray(row.supported_parameters)&&row.supported_parameters.length&&
+          row.supported_parameters.every(p=>typeof p==='string')&&!row.supported_parameters.includes('tools')))noTools.add(name)
+      }
     }
     const cursor=id==='gemini'?page.nextPageToken:id==='claude'&&page.has_more&&page.last_id
     if(!cursor)break
@@ -54,7 +62,7 @@ async function discover({id,baseUrl,key},fetch){
     seen.add(cursor)
     url.searchParams.set(id==='gemini'?'pageToken':'after_id',cursor)
   }
-  return [...models]
+  return details?{ids:[...models],noTools:[...noTools],hasTools:[...hasTools]}:[...models]
 }
 const {randomUUID}=require('node:crypto')
 const levels=['off','minimal','low','medium','high','xhigh','max']
@@ -75,7 +83,7 @@ function cleanModel(m,rules){
   const effective=resolveCapabilities({...m,contextWindow,maxTokens},rules)
   if(!Number.isSafeInteger(contextWindow)||!Number.isSafeInteger(maxTokens)||contextWindow<1||maxTokens<1||effective.contextWindow<effective.maxTokens)
     throw Error('上下文和最大输出须为正整数，输出不能超过上下文')
-  return {id,name,contextWindow,maxTokens,images:m.images!==false,price:require('./prices.js').clean(m.price),
+  return {id,name,contextWindow,maxTokens,...(m.tools===false&&{tools:false}),images:m.images!==false,price:require('./prices.js').clean(m.price),
     supportedLevels:m.supportedLevels,
     thinkingControl:['fixed','toggle','template'].includes(control)?control:undefined,
     manual:Array.isArray(m.manual)?m.manual.filter(k=>['name','contextWindow','maxTokens','api','images','supportedLevels'].includes(k)):undefined,
@@ -263,7 +271,7 @@ function createProviders(dir,storage,fetch,catalog){
     }),
     list:()=>read().map(({secret,baseUrl,...item})=>({...item,revision:revision({secret,baseUrl,...item}),hasKey:!!secret,
       models:item.models.map(m=>({...m,supportedLevels:supportedLevels(m,item.protocol)}))})),
-    discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch),
+    discover:async arg=>discover(await resolve(arg,find(arg.id)),fetch,arg.details===true),
     async test(arg){
       const m=cleanModel(arg.model,arg.capabilities)
       await probe(await resolve(arg,find(arg.id)),apiFor(arg,m),m.id,fetch)
@@ -331,7 +339,7 @@ function createProviders(dir,storage,fetch,catalog){
             contextWindow:m.contextWindow,maxTokens:m.maxTokens,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}
           }
         })
-        return {provider:'desktop-'+p.id,levels:effective.map(m=>{const list=supportedLevels(m,p.protocol);return list.includes(m.level)?m.level:list[0]}),anonymous:!key,manualOrder:p.manualOrder===true,
+        return {provider:'desktop-'+p.id,noTools:effective.filter(m=>m.tools===false).map(m=>m.id),levels:effective.map(m=>{const list=supportedLevels(m,p.protocol);return list.includes(m.level)?m.level:list[0]}),anonymous:!key,manualOrder:p.manualOrder===true,
           manualAnthropic:anthropic&&sdkBase===baseUrl,
           config:{name:p.name,api:apiFor(p,{}),baseUrl:sdkBase,apiKey:key||'local',models}}
       }))

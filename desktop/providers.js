@@ -539,6 +539,7 @@ function modelEditor(item,index,done,billingRule=()=>item.billing,rules=item.cap
   const save=button(null,index<0?'添加':'保存',()=>{
     if(timer)apply(false)
     m.manual=[...manual]
+    if(m.id!==id.value.trim())delete m.tools
     m.id=id.value.trim()
     m.name=name.value.trim()||m.id
     m.maxTokens=max.valueAsNumber
@@ -808,11 +809,15 @@ function editProvider(item){
   add.ariaLabel='添加自定义模型'
   fetchButton.after(add)
   fetchButton.onclick=()=>run(async()=>{
-    const ids=await call('discoverModels',args())
+    const {ids,noTools,hasTools}=await call('discoverModels',{...args(),details:true})
     if(!current())return
     status.textContent=''
+    for(const m of item.models){
+      if(noTools.includes(m.id))m.tools=false
+      else if(hasTools.includes(m.id))delete m.tools
+    }
     chooseRemote(ids,new Set(item.models.map(m=>m.id)),item.protocol,selected=>{
-      for(const id of selected)item.models.push(matchModel(id,item.protocol))
+      for(const id of selected)item.models.push({...matchModel(id,item.protocol),...(noTools.includes(id)&&{tools:false})})
       render()
     },name.value)
   })
@@ -828,7 +833,7 @@ function editProvider(item){
     name.value.trim(),url.value.trim(),key.value.trim(),!!item.clearKey,
     item.enabled,item.protocol,item.api,item.autoSuffix,!!item.manualOrder,billing.read(),capabilities.read(),
     item.models.map(m=>[m.id,m.name||m.id,m.contextWindow??128000,m.maxTokens??8192,
-      m.images!==false,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
+      m.images!==false,m.tools,m.api||'',m.supportedLevels,m.match,m.rule,m.matchedId,m.manual,m.price,m.windowRule])
   ])
   const initial=snapshot()
   const leave=guardChanges(modal,panel,()=>snapshot()!==initial,exit=>persist(args(),exit),

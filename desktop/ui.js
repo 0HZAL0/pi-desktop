@@ -8,7 +8,7 @@ function onComposer(type,handler){
 const modes=[['聊天','message-circle','对话，可按需读取已引用的附件'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
 let info,chat,models=[],model,ready=false,busy=false,files=[],live,output,status,stream='',opening=false
-let hold,submitting=false,pausedPoint,continuing=false
+let hold,submitting=false,latestPoint,pausedPoint,continuing=false
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
 function icon(name){
   return lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
@@ -1489,6 +1489,15 @@ async function chooseModel(m,direction=0,canCompact=true){
       closeWheelPick()
       return note('附件解析中，请稍后再切换模型')
     }
+    if(m.tools===false&&files.some(f=>f.path&&!f.image&&!f.pathOnly&&!f.originalTarget)){
+      closeWheelPick()
+      return note('目标模型无法读取附件，请保留原模型或将所需文字粘贴到正文')
+    }
+    if(m.tools===false&&latestPoint?.needsTools){
+      const owner=chat,point=latestPoint
+      closeWheelPick()
+      if(!await ask('discussionOnly',owner.title)||owner!==chat||latestPoint!==point)return
+    }
     if(attachmentUI.convertForModel(m,()=>chooseModel(m,direction,canCompact))){
       closeWheelPick()
       return
@@ -2300,7 +2309,8 @@ function render(messages,follow=true,completed=null,running=null){
     back.className='branch-origin'
     article.append(back)
   }
-  pausedPoint=messages.findLast(m=>m.resumePoint?.latest&&m.resumePoint.paused)?.resumePoint
+  latestPoint=messages.findLast(m=>m.resumePoint?.latest)?.resumePoint
+  pausedPoint=latestPoint?.paused?latestPoint:undefined
   navigation.prepare(messages)
   insights.render(messages)
   for(const turn of chatTurns.plan(messages,running,chat.fallbacks||{})){
@@ -2625,6 +2635,7 @@ async function continueTask(point=pausedPoint){
   if(!point||!ready||busy||submitting||continuing||opening||chat.unlinked)return
   if(!model)return note('请先选择已启用的模型')
   if(assistantUI.missing())return assistantUI.show()
+  if(model.tools===false&&point.needsTools)return note('请切回支持工具的模型后继续任务')
   const source=chat
   continuing=true;update()
   let versionToken

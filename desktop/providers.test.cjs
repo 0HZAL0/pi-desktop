@@ -390,3 +390,18 @@ test('明确拒绝、推理片段和失败状态不作为连接成功',async t=>
     await assert.rejects(store.test({protocol,api,url:'https://example.org',model:{id:'demo'}}),/文本回复/)
   }
 })
+
+test('模型列表仅对明确缺少工具支持的条目启用仅讨论',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-tools-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const store=createProviders(dir,{},async()=>({ok:true,json:async()=>({data:[
+    {id:'plain',supported_parameters:['temperature']},{id:'unknown'},{id:'agent',supported_parameters:['tools']}
+  ]})}))
+  const arg={protocol:'gpt',name:'fixture',url:'http://127.0.0.1:12345'}
+  const details=await store.discover({...arg,details:true})
+  assert.deepEqual(details.noTools,['plain'])
+  assert.deepEqual(await store.discover(arg),details.ids)
+  await store.save({...arg,models:[{id:'plain',tools:false},{id:'unknown'}]})
+  assert.equal(store.list()[0].models[0].tools,false)
+  assert.deepEqual((await store.runtime())[0].noTools,['plain'])
+})

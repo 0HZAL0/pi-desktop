@@ -104,6 +104,21 @@ function prepare(chat,rows,id,started){
   return {customType:type,display:false,content:instruction,details:{anchor:id,end:target.end,resumed:started}}
 }
 
+// Only the interrupted turn matters. Older tool calls do not constrain a new question.
+function needsTools(rows){
+  for(let i=rows.length-1;i>=0;i--){
+    const m=rows[i]
+    if(m.role==='user'){
+      if(m.attachmentLayout?.files?.some(f=>f.path&&!f.pathOnly))return true
+      // Further user messages before a completed reply are steering, not a new task.
+      continue
+    }
+    if(m.role==='toolResult'||m.stopReason==='toolUse'||Array.isArray(m.content)&&m.content.some(p=>p.type==='toolCall'))return true
+    if(m.role==='assistant'&&m.stopReason==='stop'&&!failed(m))break
+  }
+  return false
+}
+
 function decorate(chat,rows){
   const last=tail(rows),out=[]
   let hasUser=false
@@ -116,6 +131,7 @@ function decorate(chat,rows){
         out.push({role:'continuation',end,resumed})
     }else out.push(m)
     if(!resumePoint){delete m.resumePoint;continue}
+    if(resumePoint.latest&&needsTools(rows))resumePoint.needsTools=true
     if(failed(m))m.resumePoint=resumePoint
     else{
       // Stopping in a tool or before the first token may leave no aborted assistant entry.
@@ -137,4 +153,4 @@ function recoverable(state,reply){
   return /\b(?:502|503|504)\b|temporarily unavailable|service unavailable|服务暂时不可用/i.test(error)&&
     !/auth|quota|billing|payment|token limit|abort|cancel|余额|鉴权|权限|取消|中止|超限/i.test(error)
 }
-module.exports={recoverable,type,record,prepare,decorate,project,visiblePartial,fallbackHistory,hasImage,restore}
+module.exports={needsTools,recoverable,type,record,prepare,decorate,project,visiblePartial,fallbackHistory,hasImage,restore}

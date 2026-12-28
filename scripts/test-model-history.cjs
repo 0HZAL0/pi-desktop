@@ -54,6 +54,15 @@ smoke.check=async win=>{
     await until('ready&&!opening')
     assert.equal(await js('model.id'),'fixture')
     console.log('PASS pending attachment and stale attachment preflight cancelled')
+    const limited="{...models.find(m=>m.id==='coding'),tools:false}"
+    await js("files[0].path='pi-attachment:/memo.txt';void chooseModel("+limited+")")
+    assert.ok(await js("model.id==='fixture'&&by('notice').textContent.includes('无法读取附件')"))
+    await js("files.splice(0);latestPoint={id:'paused',needsTools:true};void chooseModel("+limited+")")
+    await until("confirmation.open&&confirmation.textContent.includes('仅讨论')")
+    await js("confirmation.querySelector('#confirm-cancel').click()")
+    await until('ready&&!opening')
+    assert.ok(await js("model.id==='fixture'&&latestPoint.id==='paused'"))
+    console.log('PASS tool-dependent draft and cancelled discussion-only switch retain model and pending task')
     app.exit(0)
   }catch(e){console.error(e.message.slice(0,180));app.exit(1)}
 }

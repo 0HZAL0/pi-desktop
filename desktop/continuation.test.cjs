@@ -99,3 +99,17 @@ test('仅对明确临时故障续接一次，有队列、未确认结果或敏�
   for(const errorMessage of ['503 auth','503 quota','503 取消','network error','服务暂时不可用，余额不足'])
     assert.equal(api.recoverable(state,{...reply,errorMessage}),false)
 })
+
+test('仅当前待续接轮中的工具请求影响切换',()=>{
+  const tool={role:'assistant',entryId:'a',stopReason:'toolUse',content:[{type:'toolCall'}]}
+  assert.equal(api.needsTools([user,tool]),true)
+  assert.equal(api.needsTools([{...user,attachmentLayout:{files:[{path:'pi-attachment:/a'}]}}]),true)
+  assert.equal(api.needsTools([{...user,attachmentLayout:{files:[{path:'a',pathOnly:true}]}}]),false)
+  const done={role:'assistant',stopReason:'stop',content:'完成'}
+  const attached={...user,attachmentLayout:{files:[{path:'pi-attachment:/a'}]}}
+  assert.equal(api.needsTools([attached,user]),true)
+  assert.equal(api.needsTools([attached,done,user]),false)
+  assert.equal(api.needsTools([user,tool,{role:'toolResult'},user]),true)
+  assert.equal(api.needsTools([user,tool,{role:'toolResult'},done,user]),false)
+  assert.equal(api.decorate({paused:true},[user,tool]).at(-1).resumePoint.needsTools,true)
+})

@@ -73,11 +73,26 @@ async function main(){
         const view=await bind()
         assert.equal(view.privilege,'administrator')
         assert.equal(view.activeTitle,title)
-        const button=view.items.find(item=>item.name==='Check fixture'&&item.actions.includes('click'))
+        // Let the consent dialog close. A focus change may invalidate the first set of refs.
+        await delay(1500,undefined,{signal})
+        const fresh=await run('observe')
+        assert.equal(fresh.activeTitle,title)
+        assert.equal(fresh.privilege,'administrator')
+        const button=fresh.items.find(item=>item.name==='Check fixture'&&item.actions.includes('click'))
         assert.ok(button?.ref)
-        await run('click',{ref:button.ref})
-        const result=await run('observe')
-        assert.ok(result.items.some(item=>item.name==='Verified'))
+        const receipt=await run('click',{ref:button.ref})
+        console.log('Fixture click',JSON.stringify({transition:receipt.transition,dispatched:receipt.dispatched,
+          uncertain:receipt.uncertain,error:receipt.error}))
+        assert.notEqual(receipt.dispatched,false)
+        // Poll only reads. Never replay a click whose delivery is uncertain.
+        let verified=false
+        for(let n=0;n<8&&!verified;n++){
+          await delay(300,undefined,{signal})
+          const result=await run('observe')
+          assert.equal(result.activeTitle,title)
+          verified=result.items.some(item=>item.name==='Verified')
+        }
+        assert.ok(verified,'Fixture did not acknowledge the click')
         console.log('PASS interactive UAC, window-specific CU consent, real admin click and readback')
       }finally{await worker.close()}
     }
