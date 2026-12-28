@@ -35,6 +35,7 @@ const manifest=[prior,next].map((dir,i)=>{
   const base=path.join(unpacked,desktop)
   const sources=fs.readdirSync(base,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile())
     .map(entry=>path.relative(base,path.join(entry.parentPath,entry.name)).replaceAll('\\','/')).sort()
+  if(audit.unpacked)assert.deepEqual(sources,require('./desktop-2.1.0-x64.json'),'Rollback baseline differs from released x64 installer')
   if(!audit.unpacked)assert.equal(sources.length,audit.files,'Desktop payload count does not match audit')
   const files=['Pi Desktop.exe','resources/app/package.json',...sources.map(name=>desktop+'/'+name)]
   return {version:audit.version,sha256:audit.sha256,files:files.map(name=>({name,sha256:hash(path.join(unpacked,name))}))}
@@ -50,11 +51,11 @@ fs.writeFileSync(path.join(source,'manifest.json'),JSON.stringify(manifest))
 fs.copyFileSync(path.join(__dirname,'sandbox-check.ps1'),path.join(source,'check.ps1'))
 // A fresh host can rebuild the absolute paths after transferring only input/
 // and Prepare.ps1. Do not start Sandbox or install software on this host.
-const config=(host,interrupt)=>`<Configuration>
+const config=(host,flags)=>`<Configuration>
   <Networking>Disable</Networking>
   <ClipboardRedirection>Disable</ClipboardRedirection>
   <MappedFolders><MappedFolder><HostFolder>${host}</HostFolder><SandboxFolder>C:\\PiCheck</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder></MappedFolders>
-  <LogonCommand><Command>powershell.exe -NoProfile -NoExit -ExecutionPolicy RemoteSigned -File C:\\PiCheck\\check.ps1${interrupt?' -InterruptUpgrade':''}</Command></LogonCommand>
+  <LogonCommand><Command>powershell.exe -NoProfile -NoExit -ExecutionPolicy RemoteSigned -File C:\\PiCheck\\check.ps1${flags}</Command></LogonCommand>
 </Configuration>`
 const host=source.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let prepare=`$ErrorActionPreference = 'Stop'
@@ -64,10 +65,11 @@ $folder = [System.Security.SecurityElement]::Escape($inputDir)
 for(const file of ['setup0.exe','setup1.exe','manifest.json','check.ps1']){
   prepare+=`if ((Get-FileHash -LiteralPath (Join-Path $inputDir '${file}')).Hash -ne '${hash(path.join(source,file))}') { throw 'Changed or missing ${file}' }\n`
 }
-for(const interrupt of [false,true]){
-  const file=interrupt?'Pi-Interrupt.wsb':'Pi-Install.wsb'
-  fs.writeFileSync(path.join(root,file),config(host,interrupt))
-  prepare+=`$xml = @"\n${config('$folder',interrupt)}\n"@\n`
+const scenarios=[['Pi-Install.wsb',''],['Pi-Interrupt.wsb',' -InterruptUpgrade']]
+if(process.argv.includes('--from-release-2.1.0'))scenarios.push(['Pi-Interrupt-Copy.wsb',' -InterruptUpgrade -DuringCopy'])
+for(const [file,flags] of scenarios){
+  fs.writeFileSync(path.join(root,file),config(host,flags))
+  prepare+=`$xml = @"\n${config('$folder',flags)}\n"@\n`
   prepare+=`Set-Content -LiteralPath (Join-Path $PSScriptRoot '${file}') -Encoding UTF8 -Value $xml\n`
 }
 fs.writeFileSync(path.join(root,'Prepare.ps1'),prepare)

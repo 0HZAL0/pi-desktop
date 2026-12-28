@@ -34,7 +34,8 @@ function build(dir){
   // Stage the same explicit resources as the x64 build, including new guides.
   const resources=pkg.build.files.filter(file=>!file.startsWith('!')&&!file.includes('*'))
   for(const file of ['desktop',pkg.build.win.icon,...resources,'package-lock.json'])
-    fs.cpSync(path.join(root,file),path.join(dir,file),{recursive:true})
+    fs.cpSync(path.join(root,file),path.join(dir,file),{recursive:true,
+      filter:src=>src!==path.join(root,'desktop/cu/bin/PiWindow.exe')})
   const staged=stagedManifest()
   // Never reuse an x64 developer's node_modules/electron/dist.
   if(process.env.PI_ARM64_ELECTRON_ZIP){

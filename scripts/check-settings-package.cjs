@@ -10,11 +10,11 @@ const seven=path.resolve('node_modules/electron-winstaller/vendor/7z-x64.exe')
 const run=(...args)=>execFileSync(seven,args,{encoding:'utf8',windowsHide:true,maxBuffer:48*1024*1024})
 const audit=[]
 {
-  const arch='x64',folder=path.join(base,'dist')
+  const arch='x64',folder=path.join(base,process.argv.includes('--x64-layout')?'x64':'dist')
   const tree=path.join(folder,arch==='x64'?'win-unpacked':'win-arm64-unpacked')
   const installer=path.join(folder,'Pi-Desktop-Setup-'+arch+'.exe')
   const digest=createHash('sha256').update(fs.readFileSync(installer)).digest('hex')
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(base,'package.json'))).version,version)
+  assert.deepEqual(JSON.parse(fs.readFileSync(process.argv.includes('--x64-layout')?path.join(tree,'resources/app/package.json'):path.join(base,'package.json'))).version,version)
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'pi-package-check-'))
   try{
     const file=run('l','-slt',installer).match(/^Path = (.*\.7z)\r?$/m)[1]

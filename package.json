@@ -31,6 +31,7 @@
     "test:context-ui": "node scripts/test-smoke-pipes.cjs && electron scripts/test-context-tools-ui.cjs --smoke && electron scripts/test-context-continuity-ui.cjs --smoke",
     "test:context-release": "node scripts/test-context-release.cjs",
     "test:portable": "node --test desktop/portable.test.cjs",
+    "dist:win:signed": "node scripts/build-signed.cjs",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:win:arm64": "node scripts/build-arm64.cjs",
     "test": "node --test desktop/reliability.test.cjs desktop/preview.test.cjs desktop/studio.test.cjs desktop/changes.test.cjs desktop/usage.test.cjs desktop/catalog.test.cjs desktop/trash.test.cjs desktop/updater.test.cjs desktop/providers.test.cjs desktop/reminders.test.cjs desktop/backups.test.cjs && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling"

@@ -5,7 +5,7 @@ const {Readable}=require('node:stream'),{compileFunction}=require('node:vm')
 const candidate=process.argv[2]&&path.resolve(process.argv[2])
 const released=process.argv[3]&&path.resolve(process.argv[3])
 const base=candidate?path.join(candidate,'update-check'):path.resolve('dist/release-gate')
-const build=candidate?path.join(candidate,'dist'):path.resolve('dist/preflight-build')
+const build=candidate?path.join(candidate,process.argv.includes('--x64-layout')?'x64':'dist'):path.resolve('dist/preflight-build')
 const manifest=candidate&&JSON.parse(fs.readFileSync(path.join(candidate,'payloads.json'))).find(row=>row.arch==='x64')
 if(candidate){
   assert.ok(manifest&&manifest.version===require('../package.json').version)
