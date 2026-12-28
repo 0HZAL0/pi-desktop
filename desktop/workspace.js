@@ -177,7 +177,8 @@ function summaryRows(){
    const meter=el('i','');meter.style.width=percent+'%'
    c.querySelector('small').before(box('ov-meter',meter))
  }
- row(ctx,'brain','记忆与知识库','',()=>{setOverview('');studio.open('memory')})
+ row(ctx,'brain','会话记忆','',()=>memorySuggestions.panel())
+ row(ctx,'book-open','知识库','',()=>{setOverview('');studio.open('memory')})
 }
 function changedFiles(){
  const files=new Map()
@@ -593,7 +594,7 @@ async function favorites(node){
 function launch(kind,data){
  if(!chat)return
  if(kind==='context')return setOverview('context')
- if(kind==='memory')return studio.open('memory')
+ if(kind==='memory')return memorySuggestions.panel()
  if(!blank(selected))return
  const previous=[...tabPages].find(([id,p])=>p.kind===kind&&p.owner===chat.id&&id!==selected.id&&
    (kind!=='side'||p.sideKey===sideKey(chat.id,data?.anchor)))

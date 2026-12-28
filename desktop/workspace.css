@@ -89,6 +89,10 @@ body.summary-docked main>header{padding-right:12px;border-bottom:1px solid var(-
 #pi-browser:has(.wb-center:not([hidden]),.wb-settings:not([hidden])) .local-tools{display:none}
 #pi-browser .local-tools,.local-page{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto}
 .local-page{padding:18px}
+.local-page.session-notes{gap:10px}
+.session-notes .work-muted{margin-left:0}
+.session-notes .start-search{height:36px;flex:none;padding:0 12px}
+.session-notes .work-log{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 #pi-browser .start-grid button{display:flex;align-items:flex-start;justify-content:space-between;padding:14px}
 #pi-browser .start-search input{background:transparent;border:none;outline:none;padding:0}
 .start-results:empty{display:none}

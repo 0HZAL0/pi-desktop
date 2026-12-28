@@ -39,9 +39,9 @@ function batch(list,{rows,action,values},persist,checked){
       const key=JSON.stringify([t.scope,t.body])
       if(bodies.has(key))throw Error('同一范围内存在相同内容，请分开恢复')
       bodies.add(key)
-      return [{...t,deletedAt:undefined}]
+      return [{...t,deletedAt:undefined,removedWith:undefined}]
     }
-    if(action==='trash')return [{...t,deletedAt:at}]
+    if(action==='trash')return [{...t,deletedAt:at,removedWith:undefined}]
     if(['enable','disable'].includes(action))return [{...t,on:action==='enable'}]
     if(['always','smart','manual'].includes(action))return [{...t,recall:action}]
     if(['tag','untag'].includes(action)){

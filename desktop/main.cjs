@@ -368,7 +368,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(retrieval.skip||!Array.isArray(retrieval.ids)||!retrieval.ids.length)throw Error('请先选择本次回答的资料范围')
       return require('./knowledge-bases.cjs').retrieve(library,current,root,q,retrieval.ids,citations,retrieval.documents)||'所选资料中没有相关摘录，请明确说明资料不足。'
     }
-    const memory=require('./memory.cjs').recall(library,current,root,q)
+    const memory=require('./memory.cjs').recall(library,current,root,q,()=>counters.entriesFor(data,current))
     if(config.retrieval==='manual'||retrieval?.skip||config.retrieval!=='smart'&&!retrieval?.ids?.length)return memory
     return require('./knowledge-bases.cjs').retrieve(library,current,root,q,retrieval?.ids,citations,retrieval?.documents)+memory
   }
@@ -495,7 +495,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     return {preferences:settingsSnapshot(),sourceTrial:!!sourceTrial,continuity:!sourceTrial&&!app.isPackaged&&process.env.PI_CONTEXT_CONTINUE==='1',portable:!!portable,prices:catalog.rates(),projectIdentity:current?.folder&&portable?portable.identity(current.folder):current?.folder,permission:mode()===2?edits.policy(current):'read',fullScope:current?.sessionPermission?.crossDirectory===true,insights:effectivePrefs(library.insights),migrationWarning,assistants:profiles,lastAssistant:library.lastAssistant||'',user:displayName(),avatar:library.avatar||'',systemUser,root,mode:mode(),attachmentLimit:attachmentLimit(),library:{
       folders,projectMeta,visibility:Object.fromEntries(folders.filter(f=>f!==root&&projectModes.linked(projects(),f))
         .map(f=>[f,projectModes.visibility(library.projectsByMode,f)])),chats,chatGroups:library.chatGroups?.[mode()]||[],
-      trash:trash.list(mode()),retention:trash.period(mode())
+      trash:trash.list(mode()).map(t=>({...t,period:trash.period(mode(),t.kind)})),retention:trash.period(mode()),retentionRules:trash.rules()
     }}
   }
   function settled(outcome){
@@ -2989,9 +2989,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
       for(const id of ids)if(!library.chats.some(c=>c.id===id))
         for(const w of windows.keys())require('./browser/host.cjs').forget(w,id)
     },
-    restore:id=>trash.restore(id,mode()),
+    linkedMemories:({key,restore})=>trash.linked(key,mode(),restore),
+    restore:value=>typeof value==='string'?trash.restore(value,mode()):trash.restore(value.id,mode(),value.memories),
     purge:ids=>trash.purge(ids,mode()),
-    retention:days=>trash.retention(days,mode()),
+    retention:days=>typeof days==='object'?trash.configure(days):trash.retention(days,mode()),
     login:()=>{if(portable)throw Error('便携版不支持 Pi 终端登录');spawn('cmd.exe',['/d','/c','start','"Pi Login"','cmd.exe','/k','pi.cmd'],{cwd:appDir,windowsHide:true}).unref()},
     mediaVersions(args){
       if(current?.id!==args.id)throw Error('请返回原会话查看作品')
@@ -3115,7 +3116,7 @@ else {
       let result
       try{result=await runtime.actions[action](arg)}
       finally{if(track)portable.pendingActions--}
-      if(changes.has(action))broadcast({type:'library-changed'},win)
+      if(changes.has(action)&&!(action==='retention'&&result?.stamp))broadcast({type:'library-changed'},win)
       return result
     })
     await createWindow()

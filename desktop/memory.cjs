@@ -20,7 +20,7 @@ function bounded(items){
 function relevant(items,q,budget){
   return rank(items,q,budget).map(t=>t.text).join('\n\n')
 }
-function recall(library,c,root,q){
+function recall(library,c,root,q,branch){
   const order=Object.keys(scopes(c,root)).reverse()
   const active=(library.notes||[]).filter(t=>!t.deletedAt&&t.on&&!t.doc&&order.includes(t.scope)&&['always','smart'].includes(t.recall))
   if(!active.length)return ''
@@ -43,7 +43,20 @@ function recall(library,c,root,q){
     return preferred.get(subject)===t.scope
   })
   for(const t of sorted)if(t.recall==='always'||requiredTopics.has(matching.subject(t.body)))take(t.body,true)
-  const query=String(q||'').trim().slice(0,600)
+  let query=String(q||'').trim().slice(0,600)
+  // Only resolve short follow-ups against an authored question on this branch.
+  // Never use assistant output, tool logs, or attached document text as a query.
+  if(branch&&query.length<=80&&/^(?:请)?(?:继续|接着|上面|刚才|之前|这个|那个|再来|按上次|照刚才|沿用|接下来|continue\b|go on\b)/i.test(query)&&
+    active.some(t=>t.recall==='smart')){
+    const recent=branch().filter(t=>t.role==='user').slice(-3).reverse()
+    for(const m of recent){
+      const raw=typeof m.content==='string'?m.content:(m.content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')
+      const text=require('./ux-rules.js').split(raw,m.attachmentLayout).question.trim()
+      if(!text||Object.hasOwn(c.fallbacks||{},raw)||text===query||/^(?:请)?(?:继续|接着|再来)[。！!]*$/.test(text)||/\n\n附件 /.test(text))continue
+      query+=' '+text.slice(0,300)
+      break
+    }
+  }
   if(query)for(const scope of order){
     const notes=sorted.filter(t=>t.scope===scope&&t.recall==='smart')
     for(const t of rank(notes,query,12000)){
@@ -179,7 +192,7 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
       const entry=trash.find(t=>t.id===key)
       if(!entry)throw Error('此记忆不在回收站中')
       if(op==='restore'&&items.some(t=>t.scope===entry.scope&&t.body===entry.body))throw Error('此范围已有相同内容')
-      persist('notes',list.flatMap(t=>t!==entry?[t]:op==='purge'?[]:[{...t,deletedAt:undefined}]))
+      persist('notes',list.flatMap(t=>t!==entry?[t]:op==='purge'?[]:[{...t,deletedAt:undefined,removedWith:undefined}]))
       return
     }
     if(op==='openCitation')return require('./document-links.cjs').open(items,{key,stamp,left,right,action,length})
@@ -195,6 +208,14 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
       const item=items.find(t=>t.id===key&&!t.doc)
       if(!item)throw Error('记忆不存在')
       persist('notes',list.map(t=>t===item?{...t,recall:body}:t));return
+    }
+    if(op==='applicable')return items.filter(t=>!t.doc&&t.on).map(t=>({
+      key:t.id,title:t.title,body:t.body,tags:t.tags||[],scope:choices[t.scope],recall:t.recall||'manual',stamp:admin.version(t)
+    }))
+    if(op==='quoteNote'){
+      const note=items.find(t=>t.id===key&&t.on&&!t.doc)
+      if(!note||admin.version(note)!==stamp)throw Error('记忆已变化，请刷新后再引用')
+      return note.body
     }
     if(op==='receipts')return matching.receipts(items,id,choices)
     if(op==='inspect'||op==='reconcile'){

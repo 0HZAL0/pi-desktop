@@ -63,7 +63,7 @@ function ask(kind,detail,plan={}){
     detachProject:['folder-minus','移除项目并保留会话？','保留当前模式的全部历史和分支，重新关联后可继续。磁盘上的文件不受影响。','folder','项目及会话','移除项目','normal'],
     removeProject:['folder-minus','删除这个项目？','仅将当前模式下的项目和会话移到回收站，包含已归档的会话。<strong>不会删除磁盘上的项目文件。</strong>','folder','项目及会话','移到回收站','danger'],
     purge:['trash-2','永久删除？','所选记录、会话、收藏、队列及关联检查点将永久删除，<strong>无法撤销</strong>。项目源文件不受影响。','trash-2','删除内容','永久删除','danger'],
-    retention:['clock-3','更改自动删除时间？','按移入回收站的时间计算，已到期的项目和会话将立即永久删除。','clock-3','即将清理','确认更改','danger'],
+    retention:['clock-3','更改自动删除时间？','按移入回收站的时间计算，已到期的内容将立即永久删除，包括符合规则的会话、项目、助手和记忆。','clock-3','即将清理','确认更改','danger'],
     link:['external-link','打开外部链接？','此链接将在默认浏览器中打开。请确认你信任目标网站。','link','目标网址','打开链接']
   }[kind]
   // Only static UI strings enter the template. Treat titles, paths and URLs as text.

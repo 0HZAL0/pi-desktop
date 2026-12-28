@@ -1470,6 +1470,16 @@ exports.check=async win=>{
     const libraryPage=label=>js(`settings('storage');Array.from(by('list').querySelectorAll('button')).find(b=>b.textContent.startsWith('${label}')).click()`)
     await libraryPage('回收站')
     await wait("modal.open && info.library.trash.length===1 && libraryTab==='trash'")
+    await js("[...by('library-tools').querySelectorAll('button')].find(b=>b.textContent==='分层设置').click()")
+    await wait("document.querySelectorAll('.pref-transfer[open] select').length===8")
+    await js(`{
+      const d=document.querySelector('.pref-transfer[open]')
+      d.querySelector('details').open=true
+      const field=d.querySelector('select[aria-label="长期记忆"]')
+      field.value='7';field.dispatchEvent(new Event('change'))
+      ;[...d.querySelectorAll('button')].find(b=>b.textContent==='保存').click()
+    }`)
+    await wait("!document.querySelector('.pref-transfer[open]')&&info.library.retentionRules.types.memory===7")
     await dragSlider('#library-tools .library-options',1)
     for(const days of [1,7,30,0]){
       await js(`document.querySelector('[data-days="${days}"]').click()`)

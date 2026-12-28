@@ -99,6 +99,30 @@ test('低层智能偏好覆盖高层必带偏好后不会双双消失',()=>{
   assert.match(result,/简体中文/)
   assert.doesNotMatch(result,/英文回答/)
 })
+test('会话记忆仅列出当前作用域已启用项，引用前重查版本和开关',async()=>{
+  const {run,library,chat}=setup()
+  const item={title:'偏好',body:'靠窗',on:true,scope:'mode:0'}
+  library.notes=[{...item,id:'a'},{...item,id:'b',on:false},{...item,id:'c',doc:true},{...item,id:'d',scope:'mode:2'}]
+  const rows=await run('applicable')
+  assert.deepEqual(rows.map(t=>t.key),['a'])
+  const args={key:rows[0].key,stamp:rows[0].stamp}
+  assert.equal(await run('quoteNote',args),'靠窗')
+  chat.mode=1;await assert.rejects(run('quoteNote',args))
+  chat.mode=0;library.notes[0].body='过道';await assert.rejects(run('quoteNote',args))
+  library.notes[0].on=false;assert.deepEqual(await run('applicable'),[])
+})
+test('智能调用对简短追问使用最近用户问题，忽略附件、工具和助手回复',()=>{
+  const {library,chat}=setup()
+  const {join,layout}=require('./ux-rules.js')
+  library.notes=['咖啡','蜂蜜'].map(title=>({title,body:title+'偏好',on:true,scope:'global',recall:'smart'}))
+  const parts=[{name:'food.txt',body:'蜂蜜'}]
+  const branch=()=>[{role:'user',content:join('咖啡',parts),attachmentLayout:layout('咖啡',parts)},
+    {role:'assistant',content:'蜂蜜'},{role:'toolResult',content:'蜂蜜'}]
+  const result=recall(library,chat,'root','继续',branch)
+  assert.match(result,/咖啡偏好/)
+  assert.doesNotMatch(result,/蜂蜜/)
+  assert.equal(recall(library,chat,'root','天气',branch),'')
+})
 test('网页快照只允许确认后入库，拒绝路径和空选区，重复正文跳过',async()=>{
   const {run,library}=setup()
   const options={preview:true,title:'示例',source:'https://example.org',body:'正文'.repeat(400)}

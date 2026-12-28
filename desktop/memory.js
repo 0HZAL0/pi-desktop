@@ -3,6 +3,7 @@ const memorySuggestions=(()=>{
   let sequence=0
   async function refresh(){
     const id=chat?.id,token=++sequence
+    if(id&&panels.has(id))void panels.get(id)()
     if(!id||!chat.title)return
     try{
       const records=await call('memory',{id,op:'receipts'})
@@ -28,6 +29,7 @@ const memorySuggestions=(()=>{
       }catch(e){fail(e)}
     })
     d.append(el('p','',body),latest?undo:el('small','','这是当时保存的版本，后续已有修改。'),button('library','管理记忆',()=>{d.close();studio.open('notes')}))
+    d.append(button('panel-right','会话记忆',()=>{d.close();panel()}))
     d.showModal()
   }
   function suggest(node,text,open=false,scope){
@@ -60,7 +62,66 @@ const memorySuggestions=(()=>{
       if(owner===chat){drafts.delete(id);refresh()}
     }catch(e){if(owner===chat)fail(e)}
   }
-  return {scan,refresh,suggest,drafts}
+  const panels=new Map()
+  function panel(){
+    const id=chat.id
+    return piWorkspace.previewTab('notes:'+id,'会话记忆','brain',page=>{
+      const {node}=page
+      node.classList.add('session-notes')
+      const search=studio.field('搜索当前范围的记忆或标签')
+      const field=el('label','start-search')
+      field.append(icon('search'),search)
+      const list=el('section','studio-stack')
+      let rows=[],revision=0
+      function paint(){
+        list.replaceChildren()
+        const query=search.value.trim().toLowerCase()
+        const results=rows.filter(t=>[t.title,t.body,t.scope,...t.tags].some(v=>v?.toLowerCase().includes(query)))
+        if(!results.length)list.append(el('small','work-muted',query?'没有匹配的记忆':'当前范围没有已启用的记忆'))
+        let index=0
+        function more(){
+          for(const t of results.slice(index,index+40)){
+            const quote=button('quote','引用到草稿',async()=>{
+              if(chat.id!==id)return
+              try{
+                const body=await call('memory',{id,op:'quoteNote',key:t.key,stamp:t.stamp})
+                if(chat.id!==id||page.closed)return
+                input.value+=(input.value?'\n\n':'')+'参考记忆\n'+body
+                input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()
+              }catch(e){fail(e);load()}
+            })
+            const method=({always:'始终带入',smart:'智能调用'})[t.recall]||'仅手动引用'
+            const details=settingsDetails(t.title||'记忆',el('small','work-muted',[t.scope,method,...t.tags].join(' · ')),
+              el('pre','work-log',t.body),quote)
+            details.open=!!query||results.length<=5
+            list.append(details)
+          }
+          index+=40
+          if(index<results.length){
+            const next=button('chevron-down','显示更多',()=>{next.remove();more()})
+            list.append(next)
+          }
+        }
+        more()
+      }
+      async function load(){
+        const seq=++revision
+        if(chat?.id!==id||page.closed)return
+        try{
+          const result=await call('memory',{id,op:'applicable'})
+          if(seq!==revision||chat?.id!==id||page.closed)return
+          rows=result;paint()
+        }catch(e){if(seq===revision)list.replaceChildren(el('small','work-muted',providerError(e)))}
+      }
+      panels.set(id,load)
+      node.addEventListener('close',()=>{if(panels.get(id)===load)panels.delete(id)},{once:true})
+      search.oninput=paint
+      node.append(el('h4','','会话记忆'),studio.row(button('library','管理全部记忆',()=>studio.open('notes')),
+        button('book-open','知识库',()=>studio.open('memory')),button('refresh-cw','刷新',load)),
+        el('small','work-muted','显示当前范围内已启用的记忆。智能调用仅在相关时带入。'),field,list)
+    }).then(()=>panels.get(id)?.())
+  }
+  return {scan,refresh,suggest,drafts,panel}
 })()
 studio.register('memory','资料',async({panel,api,area,hint,draw,insert,btn,toggle,protect})=>{
   const {field,select,row}=studio

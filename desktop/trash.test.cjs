@@ -69,6 +69,55 @@ function fixture(t,modes=[0,0,0]){
   }
   return {library,folder,source,files,chats,trash:store(library),restart:()=>store(JSON.parse(fs.readFileSync(index)))}
 }
+test('linked notes require one proven source and an unchanged revision on both actions',t=>{
+  const {library,trash,chats}=fixture(t)
+  const key=chats[0].id,origin={chat:key,source:'u',change:'add'}
+  const note={scope:'global',title:'偏好',body:'靠窗',origin,id:'one'}
+  library.notes=[note,{...note,id:'many',title:'其他',body:'多来源',revisions:[{origin:{...origin,chat:'else'}}]},
+    {...note,id:'unknown',title:'历史',body:'未知',revisions:[{}]}]
+  const memories=trash.linked(key,0)
+  assert.deepEqual(memories.map(t=>t.id),['one'])
+  note.body='过道'
+  assert.throws(()=>trash.remove({kind:'chat',key,memories}),/变化/)
+  assert.equal(library.trash.length,0)
+  trash.remove({kind:'chat',key,memories:trash.linked(key,0)})
+  assert.ok(library.notes[0].deletedAt)
+  const id=library.trash[0].id
+  const rows=trash.linked(id,0,true)
+  assert.equal(rows.length,1)
+  library.notes.push({...note,id:'copy'})
+  assert.equal(trash.linked(id,0,true)[0].conflict,true)
+  assert.throws(()=>trash.restore(id,0,rows),/冲突/)
+  library.notes.pop()
+  trash.restore(id,0,rows)
+  assert.equal(library.notes[0].deletedAt,undefined)
+  trash.remove({kind:'chat',key})
+  assert.equal(library.notes[0].deletedAt,undefined)
+})
+test('retention preview checks concurrent expiry, type precedence, global and legacy exclusions',t=>{
+  const {trash,library,chats}=fixture(t)
+  const old=Date.now()-3*day
+  library.assistants=[{id:'deleted',deleted:true,deletedAt:old},{id:'active'}]
+  library.notes=['global','mode:0','assistant:a','project:2:here','mode:1'].map(scope=>({scope,id:scope,deletedAt:old}))
+  trash.retention(1)
+  assert.equal(library.notes.length,5)
+  assert.equal(library.assistants.length,2)
+  trash.remove({kind:'chat',key:chats[0].id})
+  library.trash[0].deletedAt=old
+  const settings={general:1,modes:[1,null,7],types:{chat:0,project:30,assistant:null,memory:null}}
+  const plan=trash.configure({settings})
+  assert.deepEqual(plan.counts,[0,0,1,4])
+  assert.equal(library.notes.length,5)
+  library.notes[0].deletedAt=Date.now()
+  assert.throws(()=>trash.configure({settings,confirm:plan.stamp}),/变化/)
+  trash.configure({settings,confirm:trash.configure({settings}).stamp})
+  assert.deepEqual(library.notes.map(t=>t.scope),['global','project:2:here'])
+  assert.equal(library.assistants.length,1)
+  assert.equal(library.trash.length,1)
+  assert.equal(trash.period(1,'project'),30)
+  assert.equal(trash.period(1),1)
+  assert.throws(()=>trash.configure({settings:{...settings,general:-1}}))
+})
 for(const days of [1,7,30]){
   test('project expiration after '+days+' days across restart',t=>{
     const {trash,library,folder,source,files,restart}=fixture(t)
