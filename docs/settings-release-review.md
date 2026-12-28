@@ -1,6 +1,27 @@
-# Pi Desktop 2.1.0 设置改造候选包验收
+# Pi Desktop 2.2.0 设置改造候选包验收
 
-当前 Windows x64 候选包使用源码 `dbd867c`（RC5），仅供内测，未签名、未发布。以下旧版本检查保留作历史记录。[验收清单](settings-acceptance-matrix.md)仍保留此前逐组评估。
+当前 Windows x64 候选包使用源码 `3eb8556`（RC6），仅供内测，未签名、未发布。以下旧版本检查保留作历史记录。[验收清单](settings-acceptance-matrix.md)仍保留此前逐组评估。
+
+## 3eb8556 RC6 环境复验与复审
+
+远端已存在正式标签 v2.1.0，候选版本升至 2.2.0，以便旧版更新器识别。没有覆盖任何旧标签、主分支、现有安装或日常浏览器配置。[141 组逐项索引](settings-rc6-evidence.md)标出本轮重点复验的 9 组和沿用 RC5 证据的 132 组。以下路径相对集成工作树，dist 中的输出不进入 Git。
+
+### 本地候选产物
+
+- 使用 `dist/rc6-verified/x64/Pi-Desktop-Setup-x64.exe`，234,095,501 字节，SHA-256 为 `fbe2fc358973a825b5a6ee5b9dae3bb78901c89ec871737170d58fa6af8f9a12`。未签名。较早的 rc6-windows 不含后续修复，不作发布依据。
+- 桌面单测 776 项、电脑操作插件测试 45 项通过，安装器归档核对 285 个桌面文件和 13 项资源。打包目录应用以隔离资料启动，通过 27 项冒烟，退出码 0。打包版临时快捷方式、MCP 进程、TLS 回环及服务撤权通过。双屏原生按钮、设置导航及控件跳转通过。截图页 `dist/rc6-verified/验收截图.html` 中注明 RC6 与既有截图的区别。
+- 三个子代理只读复审。修复附件解析时滚轮切换留下错误高亮、附件内容变化沿用过期预检、质量框禁用后仍阻止 PNG 下载。补测拖放目标、其他模式顺序不变、无效质量、导出写完后的重新解码，补强 Windows 恢复测试。
+
+### Windows 真实包与模拟安装边界
+
+- 从保留的已发布 2.1.0 x64 安装器核对发布清单，SHA-256 为 `8d4e888511d1352fe1f7e475ae93dceec2332a69a4dc6830e9b5d9c9ec89dc24`。归档提取旧版应用，复核版本、入口和更新器摘要。1.6.0、2.1.0 更新器对 2.2.0 候选包的真实字节通过完整性和异常拒绝验证。安装回调用替身接收。下一补丁版本仅用于模拟，未创建相应正式版本。
+- 设置 `PI_GATE_RELEASE_ROOT` 为 `dist/rc6-verified` 的绝对路径，运行 `node scripts/gate-profiles.cjs`。旧版目录为 v210/resources/app，当前版为 x64/win-unpacked/resources/app。使用本地 Electron 加载两版应用模块，五次启动通过旧会话续聊、偏好迁移、重启、凭据复用和两个测试资料隔离。损坏 JSON 的拒绝错误是特意触发的负向用例。没有访问用户真实账户或迁移用户现有档案。
+- 本机用 `dist/sandbox-check-MUJyL1/Pi-Install.wsb` 和 `Pi-Interrupt.wsb`。异机可使用 `dist/rc6-verified/Pi-Sandbox-RC6-x64.zip`，SHA-256 为 `1665f0b12d36ae63c222eab35abcd408dc8d1d1e1c37fdea07ad8ed37cf413f0`。解压后在 Windows PowerShell 运行 Prepare.ps1 生成两份本机路径配置，勿在宿主直接运行安装器。该脚本已测试中文、空格和 & 路径、篡改拒绝和只读映射。两条沙盒入口均已验证宿主拒绝运行。无网络和共享剪贴板。
+- 正常场景先安装正式 2.1.0，再由 /S --updated 升级，验证自选路径、注册版本、206 和 287 个文件、哨兵及卸载。中断场景在另一全新沙盒中停止本次启动的安装进程，等待卸载子进程退出和注册清除，重装旧版，重新核验并进行隔离冒烟，最后重试升级。仅设计为人工重装恢复，不能推断自动回滚成功。两条真实安装路径仍待可用沙盒。
+
+### 发布前置条件
+
+Chrome for Testing 149 和 Edge 159 使用本轮打包扩展 1.2.0 通过回环联测。正式 Chrome 159 等待扩展 service worker 15 分钟后超时，临时窗口关闭，未完成普通站点 activeTab 验证。临时窗口使用的 RC5 扩展已与 RC6 逐文件比对一致。复验时设置 PI_GATE_APP 为 dist/rc6-verified/x64/win-unpacked/resources/app 的绝对路径，运行 `node scripts/test-edge-companion.cjs --scratch --chrome-stable`，在临时窗口加载指定目录并两次主动分享测试标签。签名证书、正式 Windows 安装升级与中断恢复、真实提权与外置盘、待续任务工具能力不足时的仅讨论路径仍需确认。当前未向远程推送或发布。
 
 ## dbd867c RC5 环境复验与复审
 
