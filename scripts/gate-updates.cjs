@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {Readable}=require('node:stream'),{compileFunction}=require('node:vm')
 // Pass a checked x64 candidate directory to exercise its installer and updater.
 const candidate=process.argv[2]&&path.resolve(process.argv[2])
+const released=process.argv[3]&&path.resolve(process.argv[3])
 const base=candidate?path.join(candidate,'update-check'):path.resolve('dist/release-gate')
 const build=candidate?path.join(candidate,'dist'):path.resolve('dist/preflight-build')
 const manifest=candidate&&JSON.parse(fs.readFileSync(path.join(candidate,'payloads.json'))).find(row=>row.arch==='x64')
@@ -22,13 +23,21 @@ const assets=arches.map(arch=>{
 async function run(arch,old){
   const legacy=arch==='x64'?'dist/v1.6.0/win-unpacked':'dist/arm64/win-arm64-unpacked'
   const current=candidate?path.join(build,'win-unpacked'):path.join(build,arch,arch==='x64'?'win-unpacked':'win-arm64-unpacked')
-  const tree=old?legacy:current
+  const tree=old==='2.1.0'?released:old?legacy:current
   const source=fs.readFileSync(path.join(tree,'resources/app/desktop/updater.cjs'),'utf8')
+  if(old==='2.1.0'){
+    assert.equal(arch,'x64')
+    const pkg=JSON.parse(fs.readFileSync(path.join(tree,'resources/app/package.json')))
+    assert.equal(pkg.version,old)
+    assert.equal(pkg.main,'desktop/main.cjs')
+    assert.equal(require('node:crypto').createHash('sha256').update(source).digest('hex'),
+      'f9cb7d11c30b258932947af988e0cc461b127864f2e56454f166c58957f1555c','Unexpected released updater')
+  }
   const module={exports:{}}
   compileFunction(source,['module','require','process'])(module,require,{arch})
   const {releaseInfo,createUpdater}=module.exports
   const currentVersion=manifest?.version||'2.0.0'
-  const version=old?'1.6.0':currentVersion
+  const version=old||currentVersion
   const asset=assets.find(a=>a.name.endsWith('-'+arch+'.exe'))
   const next=old?currentVersion:currentVersion.replace(/\d+$/,n=>String(Number(n)+1))
   const release={tag_name:'v'+next,assets}
@@ -70,4 +79,4 @@ async function run(arch,old){
   fs.unlinkSync(accepted)
   fs.rmdirSync(dir)
 }
-;(async()=>{for(const old of [true,false])for(const arch of arches)await run(arch,old)})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const old of (released?['1.6.0','2.1.0',null]:['1.6.0',null]))for(const arch of arches)await run(arch,old)})().catch(e=>{console.error(e);process.exitCode=1})

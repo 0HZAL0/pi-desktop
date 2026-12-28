@@ -1,3 +1,4 @@
+param([switch]$InterruptUpgrade)
 # Run exclusively in a fresh Windows Sandbox. Never alter the host profile.
 $ErrorActionPreference = 'Stop'
 if ($env:USERNAME -ne 'WDAGUtilityAccount' -or $PSScriptRoot -ne 'C:\PiCheck') {
@@ -7,6 +8,30 @@ function Get-PiTestRegistration {
     if (!(Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall')) { return }
     Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
         Get-ItemProperty | Where-Object { $_.DisplayName -match '^Pi Desktop( |$)' }
+}
+function Assert-PiInstallation {
+    param($Build)
+    $entries = @($Build.files)
+    $desktop = Join-Path $install 'resources\app\desktop'
+    $installed = @(Get-ChildItem -LiteralPath $desktop -File -Force -Recurse -ErrorAction Stop)
+    if ($installed.Count -ne ($entries.Count - 2)) { throw 'Unexpected installed desktop file count.' }
+    foreach ($file in $entries) {
+        $target = Join-Path $install $file.name
+        if ((Get-FileHash -LiteralPath $target).Hash -ne $file.sha256) { throw "Wrong payload $($file.name)" }
+    }
+    $registered = @(Get-PiTestRegistration)
+    if ($registered.Count -ne 1 -or !$registered[0].UninstallString.Contains($install)) { throw 'Registration mismatch.' }
+    if ($registered[0].DisplayVersion -ne $Build.version) { throw 'Unexpected registered version.' }
+}
+function Test-PiStartup {
+    param([string]$Phase)
+    $log = "$env:TEMP\pi-$Phase.log"
+    $app = Start-Process -FilePath "$install\Pi Desktop.exe" -ArgumentList '--smoke' -WindowStyle Hidden -RedirectStandardOutput $log -PassThru
+    $null = $app.Handle # Keep the process handle for ExitCode on Windows PowerShell 5.1.
+    if (!$app.WaitForExit(900000)) { throw "Smoke timeout $Phase" }
+    $app.WaitForExit()
+    if ($app.ExitCode -ne 0 -or @(Select-String -Path $log -Pattern '^PASS').Count -lt 27) { throw "Smoke failed $Phase" }
+    Write-Output "PASS isolated application startup $Phase"
 }
 $install = "$env:LOCALAPPDATA\PiTestInstall\Pi Desktop"
 $appProfile = "$env:APPDATA\Pi Desktop"
@@ -20,17 +45,43 @@ foreach ($i in 0,1) {
     $setup = "$PSScriptRoot\setup$i.exe"
     if ((Get-FileHash -LiteralPath $setup).Hash -ne $manifest[$i].sha256) { throw 'Installer changed.' }
     $setupArgs = if ($i -eq 0) { @('/S',"/D=$install") } else { @('/S','--updated') }
+    if ($i -eq 1 -and $InterruptUpgrade) {
+        # Only in the fresh disposable VM. Interrupt the exact setup process we
+        # started when its predecessor's executable disappears during removal.
+        $oldExe = Join-Path $install 'Pi Desktop.exe'
+        if (!(Test-Path -LiteralPath $oldExe)) { throw 'Missing original executable.' }
+        $pending = Start-Process -FilePath $setup -ArgumentList $setupArgs -WindowStyle Hidden -PassThru
+        $limit = [DateTime]::UtcNow.AddMinutes(3)
+        while ([IO.File]::Exists($oldExe) -and !$pending.HasExited -and [DateTime]::UtcNow -lt $limit) {
+            Start-Sleep -Milliseconds 10
+        }
+        if ($pending.HasExited -or [IO.File]::Exists($oldExe)) { throw 'Interruption point missed.' }
+        $pending.Kill()
+        if (!$pending.WaitForExit(15000)) { throw 'Setup did not exit.' }
+        # NSIS ExecWait may leave the previous version's uninstaller running.
+        # Only inspect children of the setup we launched inside this fresh guest.
+        $limit = [DateTime]::UtcNow.AddMinutes(3)
+        do {
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($pending.Id)" -ErrorAction Stop)
+            $oldRegistration = @(Get-PiTestRegistration)
+            if (!$children.Count -and !$oldRegistration.Count) { break }
+            if ([DateTime]::UtcNow -gt $limit) { throw 'Old uninstall process or registration still present.' }
+            Start-Sleep -Milliseconds 250
+        } while ($true)
+        if ((Get-Content -LiteralPath "$appProfile\qa-marker.txt") -ne $sentinel) { throw 'Data lost during interruption.' }
+        Write-Output 'Interrupted setup. Reinstalling the original version into the chosen directory.'
+        $prior = "$PSScriptRoot\setup0.exe"
+        if ((Get-FileHash -LiteralPath $prior).Hash -ne $manifest[0].sha256) { throw 'Recovery installer changed.' }
+        $repair = Start-Process -FilePath $prior -ArgumentList @('/S',"/D=$install") -WindowStyle Hidden -Wait -PassThru
+        if ($repair.ExitCode -ne 0) { throw 'Rollback installer failed.' }
+        Assert-PiInstallation -Build $manifest[0]
+        Test-PiStartup -Phase 'recovered'
+        if ((Get-Content -LiteralPath "$appProfile\qa-marker.txt") -ne $sentinel) { throw 'Rollback removed data.' }
+        Write-Output 'PASS manual rollback. Retrying the normal update.'
+    }
     $result = Start-Process -FilePath $setup -ArgumentList $setupArgs -WindowStyle Hidden -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Installer failed $($result.ExitCode)" }
-    $desktop = Join-Path $install 'resources\app\desktop'
-    $installed = @(Get-ChildItem -LiteralPath $desktop -File -Force -Recurse -ErrorAction Stop)
-    if ($installed.Count -ne ($entries.Count - 2)) { throw 'Unexpected installed desktop file count.' }
-    foreach ($file in $entries) {
-        $target = Join-Path $install $file.name
-        if ((Get-FileHash -LiteralPath $target).Hash -ne $file.sha256) { throw "Wrong payload $($file.name)" }
-    }
-    $registered = @(Get-PiTestRegistration)
-    if ($registered.Count -ne 1 -or !$registered[0].UninstallString.Contains($install)) { throw 'Registration mismatch.' }
+    Assert-PiInstallation -Build $manifest[$i]
     if ($i -eq 0) {
         New-Item -ItemType Directory -Force -Path $appProfile | Out-Null
         $sentinel = [guid]::NewGuid().ToString()
@@ -40,8 +91,7 @@ foreach ($i in 0,1) {
     Write-Output "PASS setup $i version $($manifest[$i].version), payload and registration"
 }
 $exe = "$install\Pi Desktop.exe"
-$app = Start-Process -FilePath $exe -ArgumentList '--smoke' -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\pi-smoke.log" -PassThru -Wait
-if ($app.ExitCode -ne 0 -or @(Select-String -Path "$env:TEMP\pi-smoke.log" -Pattern '^PASS').Count -lt 27) { throw 'Smoke failed.' }
+Test-PiStartup -Phase 'updated'
 $remove = Start-Process -FilePath "$install\Uninstall Pi Desktop.exe" -WindowStyle Hidden -ArgumentList '/S','/currentuser' -Wait -PassThru
 if ($remove.ExitCode -ne 0 -or (Test-Path -LiteralPath $exe) -or (Get-PiTestRegistration)) { throw 'Uninstall failed.' }
 if ((Get-Content -LiteralPath "$appProfile\qa-marker.txt") -ne $sentinel) { throw 'Uninstall removed user data.' }

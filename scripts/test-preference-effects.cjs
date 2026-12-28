@@ -55,6 +55,37 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js('openChat(null,0,info.root)')
     assert.equal(await js("preferencesUI.visible()[0].id"),chosen.id)
     console.log('PASS mode-local visibility and order, assistant history hidden in reading')
+    await js("settings();void 0")
+    await wait(280)
+    for(const [i,scope] of ['chat','study','code'].entries()){
+      await js("by('pref-tabs').selectOption('"+scope+"');by('prefrail').querySelector('button').click()")
+      const visible=async()=>js("call('preferences').then(s=>modeSettings.visible(models,{...modeSettings.read(s.data,"+i+"),hidden:[]}).map(modeSettings.key))")
+      const others=()=>js("call('preferences').then(s=>[0,1,2].filter(x=>x!=="+i+").map(x=>modeSettings.read(s.data,x).order))")
+      const isolated=await others()
+      const start=await visible()
+      assert.ok(start.length>=2)
+      const expected=start.slice()
+      for(const [from,to] of [[0,start.length-1],[start.length-1,0]]){
+        await js(`(()=>{
+          const rows=by('list').querySelectorAll('.provider-rows .provider-line')
+          const handle=rows[${from}].querySelector('[draggable=true]')
+          const dataTransfer=new DataTransfer()
+          for(const [node,type] of [[handle,'dragstart'],[rows[${to}],'dragover'],[rows[${to}],'drop'],[handle,'dragend']]){
+            const unhandled=node.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer}))
+            if(type==='dragover'&&unhandled)throw Error('Drag target refuses drop')
+          }
+        })()`)
+        expected.splice(to,0,expected.splice(from,1)[0])
+        for(let n=0;n<80;n++){
+          if(JSON.stringify(await visible())===JSON.stringify(expected)&&await js("!by('list').inert"))break
+          await wait(50)
+        }
+        assert.deepEqual(await visible(),expected)
+        assert.deepEqual(await others(),isolated)
+      }
+      assert.deepEqual(await visible(),start)
+    }
+    console.log('PASS model reorder drag first to last and back in all modes')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
 }

@@ -1,4 +1,5 @@
-const {app}=require('electron')
+const {app,dialog,nativeImage}=require('electron')
+const fs=require('node:fs')
 const assert=require('node:assert/strict')
 const path=require('node:path')
 if(!process.argv.includes('--smoke'))throw Error('需要隔离测试环境')
@@ -113,6 +114,42 @@ smoke.check=async win=>{
     await js("Array.from(document.querySelectorAll('.media-editor button')).find(b=>b.textContent==='预览').click()")
     await until("!!document.querySelector('.media-output iframe')")
     console.log('PASS math, Mermaid, currency, workspace and isolated artifact')
+    const dir=app.getPath('userData')
+    let destination,completed
+    for(const api of [require('../desktop/image-export.cjs'),require('../desktop/content-export.cjs')]){
+      const download=api.download
+      api.download=async(...args)=>{
+        const pathAtStart=destination
+        const saved=await download(...args)
+        if(saved)completed=pathAtStart
+        return saved
+      }
+    }
+    dialog.showSaveDialog=async(_,options)=>{
+      assert.equal(path.extname(options.defaultPath),path.extname(destination))
+      return {filePath:destination,canceled:false}
+    }
+    for(const [kind,text,ext] of [['math',String.raw`\frac{3}{4}+x^2`,'tex'],['mermaid','sequenceDiagram\nAlice->>Bob: 示例','mmd']]){
+      await js('answerMedia.editor('+JSON.stringify('export-'+kind)+','+JSON.stringify(kind)+','+JSON.stringify(text)+').then(()=>true)')
+      const root="Array.from(document.querySelectorAll('.media-editor')).find(n=>n.querySelector('textarea')?.value==="+JSON.stringify(text)+")"
+      await until(root+"?.querySelector('.media-output img')?.naturalWidth>0")
+      for(const [button,format] of [['源码',ext],['SVG','svg'],['PNG','png']]){
+        destination=path.join(dir,kind+'.'+format)
+        await js("Array.from("+root+".querySelectorAll('.media-bar:last-child button')).find(b=>b.textContent==="+JSON.stringify(button)+").click()")
+        for(let i=0;i<100&&completed!==destination;i++)await new Promise(r=>setTimeout(r,60))
+        assert.equal(completed,destination)
+        const data=fs.readFileSync(destination)
+        if(format==='png'){
+          const decoded=nativeImage.createFromBuffer(data)
+          assert.ok(!decoded.isEmpty()&&decoded.getSize().width>10&&decoded.getSize().height>10)
+          assert.ok(decoded.toBitmap().some((v,i)=>i%4===3&&v>80),'transparent PNG')
+        }else if(format==='svg'){
+          assert.match(data.toString(),/<svg\b/)
+          assert.ok(await js("(async()=>{const img=new Image();img.src="+JSON.stringify('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(data.toString()))+";await img.decode();return img.naturalWidth>0&&img.naturalHeight>0})()"))
+        }else assert.equal(data.toString(),text)
+      }
+    }
+    console.log('PASS math and diagram source, SVG decode and native PNG decode')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
 }

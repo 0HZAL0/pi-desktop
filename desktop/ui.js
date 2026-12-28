@@ -1485,14 +1485,24 @@ async function chooseModel(m,direction=0,canCompact=true){
   modelMenu.hidePopover()
   opening=true;ready=false;update()
   try{
+    if(files.some(f=>f.pending)){
+      closeWheelPick()
+      return note('附件解析中，请稍后再切换模型')
+    }
     if(attachmentUI.convertForModel(m,()=>chooseModel(m,direction,canCompact))){
       closeWheelPick()
       return
     }
     if(chat.title||files.length||input.value||chat.contextNotes?.length){
-      const draft=input.value,owner=chat
-      const check=await call('previewModel',{chatId:chat.id,provider:m.provider,id:m.id,total:attachmentUI.estimate(draft).total,draft,retrieval:attachmentUI.retrieval.get(chat.id)})
-      if(chat!==owner||input.value!==draft)return note('草稿已变化，请重新选择模型')
+      const draft=input.value,owner=chat,retrieval=attachmentUI.retrieval.get(chat.id)
+      const snapshot=files.map(file=>({file,body:file.body,image:file.image,target:file.originalTarget}))
+      const check=await call('previewModel',{chatId:chat.id,provider:m.provider,id:m.id,total:attachmentUI.estimate(draft).total,draft,retrieval})
+      if(chat!==owner||input.value!==draft||retrieval!==attachmentUI.retrieval.get(owner.id)||
+        snapshot.length!==files.length||snapshot.some(({file,body,image,target},i)=>
+          files[i]!==file||file.pending||file.body!==body||file.image!==image||file.originalTarget!==target)){
+        closeWheelPick()
+        return note('草稿已变化，请重新选择模型')
+      }
       if(check.shortfall){closeWheelPick();return explainModelFit(m,check,direction,canCompact)}
     }
     model=await call('model',m)

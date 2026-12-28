@@ -19,7 +19,7 @@ const imagePreview=(()=>{
     const format=el('select',''),width=el('input',''),quality=el('input','')
     for(const value of ['','png','jpeg','webp'])format.add(new Option(value?value.toUpperCase():'保留原图',value))
     format.ariaLabel='图片格式'
-    width.type=quality.type='number';width.min=quality.min=1;width.max=16384;quality.max=100
+    width.type=quality.type='number';width.min=quality.min=1;width.max=16384;quality.max=100;quality.required=true
     width.placeholder='原始宽度';quality.value=92
     format.onchange=()=>{width.disabled=!format.value;quality.disabled=!['jpeg','webp'].includes(format.value)}
     format.onchange()
@@ -38,7 +38,7 @@ const imagePreview=(()=>{
     async function run(op){
       for(const btn of footer.children)btn.disabled=true
       try{
-        if(!width.reportValidity()||!quality.reportValidity()||!quality.value)throw Error('请检查尺寸及质量')
+        if(!width.reportValidity()||!quality.reportValidity())throw Error('请检查尺寸及质量')
         const chosen=items.filter((_,i)=>checks[i].checked)
         if(!chosen.length||chosen.length>100)throw Error('请选择 1–100 张图片')
         const type=format.value,w=Number(width.value),q=Number(quality.value)

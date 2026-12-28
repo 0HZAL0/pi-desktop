@@ -41,6 +41,18 @@ require('../desktop/smoke.cjs').check=async win=>{
               pages.push({labels,concurrency:by('list').querySelectorAll('#pref-concurrency').length,scope,page:btn.textContent,rows:by('list').childElementCount,overflow:bad.map(n=>[n.id||n.className,n.textContent.slice(0,18),n.scrollWidth-n.clientWidth])})
             }
           }
+          by('pref-tabs').selectOption('general')
+          const tasks=Array.from(by('prefrail').querySelectorAll('button')).find(n=>n.textContent.includes('工作流与任务'))
+          if(by('smallnav').offsetWidth){
+            const small=by('smallnav').querySelector('select')
+            small.selectedIndex=Array.from(by('prefrail').querySelectorAll('button')).indexOf(tasks)
+            small.dispatchEvent(new Event('change',{bubbles:true}))
+          }else tasks.click()
+          if(by('pref-concurrency')||!by('pref-concurrency-link'))throw Error('Expected only a link in tasks')
+          by('pref-concurrency-link').click()
+          await new Promise(resolve=>requestAnimationFrame(resolve))
+          if(!by('pref-concurrency')?.contains(document.activeElement)||by('pref-concurrency-link'))throw Error('Concurrency jump lost focus')
+          if(!by('attachment-limit-range')||!features.pickerSettings.every(({name})=>by('list').textContent.includes(name+'滑块显示数量')))throw Error('Missing manual limits')
           return pages
         })()`)
         for(const scope of ['general','chat','study','code'])assert.ok(pages.filter(p=>p.scope===scope).length===(scope==='general'?10:9))
