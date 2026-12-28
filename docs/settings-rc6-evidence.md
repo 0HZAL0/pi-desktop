@@ -125,7 +125,7 @@
 | 11.3 | 会话浏览空间与身份 | 沿用 RC5 | browser-spaces · 身份、Cookie 隔离、重启及临时空间排除 |
 | 11.4 | 网页引用与分级授权 | 沿用 RC5 | web-policy、gate-services、browser-site-origin · 策略、回环搜索及跨站拒绝 |
 | 11.5 | 后台批量下载 | 沿用 RC5 | download-batches · 两个已授权本地下载和加入草稿 |
-| 11.6 | 外部浏览器扩展 | RC6 复验 | edge-companion · 两个自动化通道验证 1.2.0 的只读、撤销、刷新和断开。正式 Chrome 159 临时配置的普通站点授权结果以发布报告为准 |
+| 11.6 | 外部浏览器扩展 | RC6 复验 | edge-companion · 正式 Chrome 159.0.8154.113 与 RC6 扩展 1.2.0 已通过。localhost 页面两次工具栏授权、只读限制、撤销、刷新失效及断开后拒绝读取与链接引用。Chrome for Testing 149 和 Edge 159 回环联测通过 |
 | 12.1 | 电脑操作授权 | 沿用 RC5 | cu-ui、review-grants · 逐次授权、拒绝与降级。电脑工具使用模拟目标 |
 | 12.2 | 电脑视觉及隐私 | 沿用 RC5 | attachment-crop、cu-vision.test · 选区、扁平化遮挡与视觉策略。模拟图 |
 | 12.3–12.4 | 编程权限与完全访问 | 沿用 RC5 | cu-ui、review-grants · 逐次授权、拒绝与降级。电脑工具使用模拟目标 |

@@ -19,9 +19,17 @@
 - 本机用 `dist/sandbox-check-MUJyL1/Pi-Install.wsb` 和 `Pi-Interrupt.wsb`。异机可使用 `dist/rc6-verified/Pi-Sandbox-RC6-x64.zip`，SHA-256 为 `1665f0b12d36ae63c222eab35abcd408dc8d1d1e1c37fdea07ad8ed37cf413f0`。解压后在 Windows PowerShell 运行 Prepare.ps1 生成两份本机路径配置，勿在宿主直接运行安装器。该脚本已测试中文、空格和 & 路径、篡改拒绝和只读映射。两条沙盒入口均已验证宿主拒绝运行。无网络和共享剪贴板。
 - 正常场景先安装正式 2.1.0，再由 /S --updated 升级，验证自选路径、注册版本、206 和 287 个文件、哨兵及卸载。中断场景在另一全新沙盒中停止本次启动的安装进程，等待卸载子进程退出和注册清除，重装旧版，重新核验并进行隔离冒烟，最后重试升级。仅设计为人工重装恢复，不能推断自动回滚成功。两条真实安装路径仍待可用沙盒。
 
+### 正式 Chrome 复验通过
+
+2026-12-28 21:03:55，正式版 Chrome 159.0.8154.113 在独立临时配置中加载 RC6 x64 打包目录的 Pi 标签授权助手 1.2.0。执行 `node scripts/test-edge-companion.cjs --scratch --chrome-stable`，退出码 0。本机日志见 `dist/rc6-verified/chrome-stable.log`。本次结果取代此前等待加载超时的记录。
+
+- 本机测试页使用 localhost，扩展清单的常驻主机权限只覆盖 127.0.0.1。用户从工具栏两次授权，分别发生在刷新前、刷新后。未授权标签未出现在 Pi 列表中。
+- 配对后，Pi 确认前读取被拒。只读确认后可以读取测试正文，操作请求被拒。撤销、重新授权和刷新均不会继承原有的 Pi 读取许可。
+- 第二次手动授权后重新确认，主动断开后列表清空、读取及链接引用被拒。测试未访问日常浏览器资料或真实业务网站。Chrome for Testing 149 和 Edge 159 的回环测试也已通过。
+
 ### 发布前置条件
 
-Chrome for Testing 149 和 Edge 159 使用本轮打包扩展 1.2.0 通过回环联测。正式 Chrome 159 等待扩展 service worker 15 分钟后超时，临时窗口关闭，未完成普通站点 activeTab 验证。临时窗口使用的 RC5 扩展已与 RC6 逐文件比对一致。复验时设置 PI_GATE_APP 为 dist/rc6-verified/x64/win-unpacked/resources/app 的绝对路径，运行 `node scripts/test-edge-companion.cjs --scratch --chrome-stable`，在临时窗口加载指定目录并两次主动分享测试标签。签名证书、正式 Windows 安装升级与中断恢复、真实提权与外置盘、待续任务工具能力不足时的仅讨论路径仍需确认。当前未向远程推送或发布。
+签名证书、正式 Windows 安装升级与中断恢复、真实提权与外置盘、待续任务工具能力不足时的仅讨论路径仍需确认。当前未向远程推送或发布。
 
 ## dbd867c RC5 环境复验与复审
 
