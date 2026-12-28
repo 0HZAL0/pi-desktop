@@ -99,6 +99,18 @@ test('低层智能偏好覆盖高层必带偏好后不会双双消失',()=>{
   assert.match(result,/简体中文/)
   assert.doesNotMatch(result,/英文回答/)
 })
+test('网页快照只允许确认后入库，拒绝路径和空选区，重复正文跳过',async()=>{
+  const {run,library}=setup()
+  const options={preview:true,title:'示例',source:'https://example.org',body:'正文'.repeat(400)}
+  for(const patch of [{preview:false},{body:' '},{source:'https://example.org/?secret=1'},{body:'a'.repeat(24001)}])
+    await assert.rejects(run('webSnapshot',{...options,...patch}))
+  const draft=await run('webSnapshot',options)
+  assert.equal(library.notes.length,0)
+  assert.equal(draft.items[0].body,options.body)
+  await run('applyImport',{token:draft.token,rows:draft.items})
+  assert.equal(library.notes[0].title,'示例 · https://example.org')
+  assert.equal((await run('webSnapshot',options)).items[0].duplicate,true)
+})
 test('导入前不写入，同名可替换，重复自动跳过，过期预览不能写入',async()=>{
   const {run,library,replace}=setup()
   const draft=await run('file',{preview:true})

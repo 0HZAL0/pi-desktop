@@ -99,13 +99,23 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
         return {added:added.length,replaced:replacements.size}
       },()=>pending?.token===token)
     }
-    if(op==='file'||op==='directory'||op==='replace'){
+    if(op==='file'||op==='directory'||op==='replace'||op==='webSnapshot'){
       if(!Object.hasOwn(available,scope))throw Error('资料范围不存在')
       const initial=op==='replace'&&(library.notes||[]).find(t=>t.id===key&&t.scope===scope&&t.doc)
       if(op==='replace'&&(!initial||stamp&&admin.version(initial)!==stamp))throw Error('文档已更新，请刷新')
-      const selected=await documents(op==='directory'?'folder':'knowledge')
+      const web=op==='webSnapshot'
+      if(web){
+        if(!preview||typeof source!=='string'||!/^https?:\/\//.test(source)||!URL.canParse(source)||new URL(source).origin!==source)
+          throw Error('网页来源无效，请重新预览')
+        if(typeof body!=='string'||!body.trim()||body.length>24000)throw Error('网页内容为空或过长，请重新选择文字')
+      }
+      const selected=web?[]:await documents(op==='directory'?'folder':'knowledge')
       if(!selected)return
       const skipped=[],imported=[]
+      if(web){
+        const name=String(title||'网页').replace(/[\r\n]/g,' ').slice(0,70)+' · '+source
+        imported.push({scope,title:name,sections:[['网页',body]],body,id:randomUUID(),on:true,doc:true,updatedAt:Date.now()})
+      }
       const files=op==='directory'?await directory(selected,preview?skipped:null):selected
       const unique=new Set()
       let total=0
@@ -150,7 +160,7 @@ function memory({library,owner,persist,pick,root,documents,save,admit}){
         expiry.unref()
         pending={id,token:randomUUID(),scope,byId,expires:Date.now()+600000,before:library.notes}
         return {token:pending.token,skipped,items:imported.map(t=>({
-          id:t.id,title:t.title,body:t.body.slice(0,500),size:t.size||t.body.length,duplicate:!byId.has(t.id),
+          id:t.id,title:t.title,body:web?t.body:t.body.slice(0,500),size:t.size||t.body.length,duplicate:!byId.has(t.id),
           same:titles.get(t.title)||[]
         }))}
       }

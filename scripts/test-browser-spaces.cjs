@@ -68,6 +68,11 @@ async function test(){
   try{
     await assert.rejects(ui('give',{id:active().id}),/身份/)
     await ui('people',{cmd:'allow',person:active().profile})
+    const {id,title,url,epoch}=active()
+    const snapshot=await host.ui({op:'mention',kind:'body',id,title,url},owner,mode,null,{owner})
+    assert.equal(snapshot.data.text,'ok')
+    assert.equal(snapshot.identity.epoch,epoch)
+    await assert.rejects(host.ui({op:'mention',kind:'body',id,title,url:url+'?changed'},owner,mode,null,{owner}),/标签已变化/)
     await ui('give',{id:active().id})
     assert.equal(host.beginRead('B','wrong'),undefined)
     const readTab=host.beginRead('C','once')

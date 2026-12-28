@@ -48,6 +48,15 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     const entry=await call('mention',{id:t.id,title:t.title,url:t.url,kind})
     if(entry)ask.addReference(entry,owner)
   }
+  window.piWebDocument=async kind=>{
+    const t=current(),owner=chat?.id
+    if(!owner||!t?.url||!['body','selection'].includes(kind))throw Error('请先打开需要导入的网页')
+    const {id,title,url,epoch}=t
+    const entry=await window.pi.call('browser',{op:'mention',id,title,url,kind})
+    if(owner!==chat?.id||current()?.id!==id||epoch!==entry?.identity?.epoch||!window.piWebIdentity(id,entry.identity))
+      throw Error('会话或网页已变化，请重新选择')
+    return {title,body:entry.data.text,source:new URL(url).origin}
+  }
   window.piWebIdentity=(id,identity)=>state().tabs?.some(t=>t.id===id&&t.epoch===identity.epoch&&t.title===identity.title&&t.url===identity.url)
   const input=document.getElementById('input')
   const picker=make(document.body,'dialog')

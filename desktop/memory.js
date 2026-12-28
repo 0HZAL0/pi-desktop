@@ -72,7 +72,10 @@ studio.register('memory','资料',async({panel,api,area,hint,draw,insert,btn,tog
   const update=async(op,arg)=>{await call(op,{scope:scope.value,...arg});memorySuggestions.refresh();await draw()}
   async function importFiles(op){
     const scope=docScope.value
-    const data=await call(op,{scope,preview:true})
+    const web=op==='body'||op==='selection'
+    const snapshot=web?await window.piWebDocument(op):null
+    if(!panel.isConnected||scope!==docScope.value)return
+    const data=await call(web?'webSnapshot':op,{scope,preview:true,...snapshot})
     if(!data)return
     if(!panel.isConnected)return call('discardImport',{token:data.token}).catch(()=>{})
     const {token,items}=data
@@ -99,7 +102,8 @@ studio.register('memory','资料',async({panel,api,area,hint,draw,insert,btn,tog
     function drawPage(){
       page.replaceChildren()
       for(const t of items.slice(start,start+40)){
-        const details=settingsDetails(t.title+' · '+t.size+' 字',el('p','',t.body+(t.size>500?'…':'')))
+        const details=settingsDetails(t.title+' · '+t.size+' 字',el('p','',t.body+(t.size>t.body.length?'…':'')))
+        if(web)details.open=true
         if(t.duplicate)page.append(details,hint('正文相同，自动跳过'))
         else{
           const method=select('处理 '+t.title,[['skip','跳过'],['new',t.same.length?'保存独立副本':'新增文档'],...t.same.map((v,i)=>[v.id,'替换第 '+(i+1)+' 份 · '+v.body])],selected.has(t.id)?selected.get(t.id)||'new':'skip')
@@ -129,6 +133,8 @@ studio.register('memory','资料',async({panel,api,area,hint,draw,insert,btn,tog
   area('知识库',hint('新建后关联当前模式。关闭关联不删除文档，复制后可独立编辑。'),
     row(name,btn('plus','新建',()=>update('baseCreate',{title:name.value}))),
     row(docScope,btn('file-plus','导入文档',()=>importFiles('file')),btn('folder-open','导入文件夹',()=>importFiles('directory'))),
+    row(btn('globe','导入网页正文',()=>importFiles('body')),btn('quote','导入网页选区',()=>importFiles('selection'))),
+    hint('从内置浏览器当前标签读取一次，正文最多 24000 字。确认后存入所选范围，可能包含私人信息。'),
     btn('rotate-ccw','恢复本会话默认关联',()=>update('baseReset')))
   for(const b of bases){
     const key=b.id
