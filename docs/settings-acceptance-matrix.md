@@ -1,6 +1,6 @@
 # 设置和工作面板验收清单
 
-以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 a559d72 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
+以[需求确认记录](settings-redesign-progress.md)的编号和顺序为准。下表保留三份独立审核的初评，最后两列记录截至 f9cc078 的修复和剩余验收事项。单项测试成功不自动提升整组状态。
 
 | 初评 | 组数 | 判定依据 |
 | --- | ---: | --- |
@@ -11,6 +11,10 @@
 | 外部待验 | 1 | 本地模拟已过，仍需真实服务验证 |
 
 ## 本地集成复验
+
+386735a..f9cc078 在独立分支补充 06.5.5.3.2、06.6.6.3、09.3、09.5 至 09.7、09.10、09.15、11.1。桌面测试 750 项、电脑操作插件测试 45 项、f9cc078 整应用冒烟 27 项均通过。Electron 覆盖网页保存和自动授权、文件重新定位、项目标准输入和结束输入、排队搜索、会话记忆面板、删除与恢复、分层保留期限。网页抓取用模拟响应验证，外部服务和设备仍需单独验收。
+
+07.7.2 仍有缺口。当前已压缩的最后一条记录没有新的压缩切点时，SDK 会拒绝直接再次压缩。实现保留原历史、重新估算和手动处理入口，尚未实现以更小保留区重新规划并仅追加一次压缩。09.12 的实际占用核算、物理去重及迁移仍未完成。
 
 efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 项、电脑操作插件单测 45 项通过。1162422 和 a559d72 各通过整应用冒烟 27 项，150% 缩放下验证设置和历史比较。另用隔离进程分别验证队列、暂停、准备、派发后终止与恢复，四种状态都保留两个不同事件，无重复。a559d72 追加浏览器正文读取、标签变化拒绝和资料导入测试。解包目录抽取的模块通过隔离执行、恢复、回环检索和 MCP 检查，见[候选包记录](settings-release-review.md)。
 
@@ -70,7 +74,7 @@ efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 �
 | 06.5.5.1 | 右侧单文件编辑 | 部分完成 | desktop/single-file.js、scripts/test-single-file.cjs | 右侧单编辑器支持查找替换、撤销重做和 JSON 格式化。已测保留长整数与重名键，其他语言尚无格式化器。 |
 | 06.5.5.2 | 交互作品与版本 | 未实现 | desktop/answer-media.js、desktop/media-versions.cjs、desktop/artifact-frame.html | 已接入 HTML 作品、分屏、实时编辑、保存版本、查看比较、恢复、独立副本和源码下载。仍需验证复杂交互、长时间运行隔离及异常退出恢复。 |
 | 06.5.5.3.1 | 分模式代码执行 | 部分完成 | desktop/workbench.js shell 执行及查阅项目只读限制 | 2242860 聊天支持隔离 JavaScript，编程可选隔离或本机，查阅禁止执行。隔离失败不转本机。已测 code-runner。 |
-| 06.5.5.3.2 | 代码输出与右侧控制台 | 部分完成 | desktop/workspace.js launch 的 log 页面及 desktop/workbench.js 一次性 PowerShell | 支持短结果、长日志、JSON 表格、数列图、图片与文件。输入为运行前填写，尚缺运行中交互和本机子进程树终止验证。 |
+| 06.5.5.3.2 | 代码输出与右侧控制台 | 部分完成 | desktop/workspace.js launch 的 log 页面及 desktop/workbench.js 一次性 PowerShell | 98dea0f 本机执行可单独开启运行时标准输入，逐行发送或结束输入，实时展示输出。已测真实 Node 交互、取消以及模拟主进程退出后的管道释放。隔离 JS 仍使用预填输入，标准输入不支持交互终端专用操作。脱离进程树的程序无法保证终止。 |
 | 06.5.5.3.3 | 执行环境检测和安装 | 部分完成 | desktop/main.cjs portable.pythonError 与 hasBash、desktop/portable 便携运行支持 | 识别便携环境、项目虚拟环境与系统 Python。Windows 可确认后调用 winget，真实安装、通用依赖管理和缓存仍待验。 |
 | 06.5.6.1 | 摘要入口与新标签页 | 待验收 | desktop/workspace.js summaryRows、start、quickTools，output/implementation/mode-settings-workspace-rc.log 摘要与工作面板通过 | 按最新版工作面板审核稿复测各模式固定排序、角标、搜索和标签状态 |
 | 06.5.6.2 | 功能独立宽度与复位 | 待验收 | desktop/workspace.js、desktop/browser/panel.js、scripts/test-overview-sizing.cjs | 已拆分各详情和作品类型的宽度，实测固定摘要和上下文宽度独立、键盘调整及双击复位。需补所有标签重启复验。 |
@@ -87,7 +91,7 @@ efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 �
 | 06.6.5 | Mermaid 图表 | 未实现 | desktop/answer-media.js、desktop/render-frame.js、scripts/test-answer-media.cjs | 已接入 Mermaid 本地渲染、缩放、源码和图片导出及版本编辑，待复核各类图表、主题切换及导出还原。 |
 | 06.6.6.1 | 网页打开方式 | 部分完成 | desktop/settings.js link、desktop/ui.js 链接点击和 desktop/workspace.js auxclick | 1162422 接入右键选择打开方式与悬停提示，仍待核对后台打开和每次询问。 |
 | 06.6.6.2 | 网页来源汇总及双向定位 | 部分完成 | desktop/workspace.js sources、renderDetail 已有去重、检索、复制和反向滚动 | 按回答去重来源、按站点过滤、定位高亮、复制与多选追问。摘录来自回答上下文，网页原文定位待补。 |
-| 06.6.6.3 | 本地文件链接与编辑器 | 部分完成 | desktop/workspace.js filePage 可预览项目文件，desktop/workbench.js 可浏览项目目录 | project-links 验证项目边界、行范围、预览与追问。支持编辑器选择、Ctrl 反转和目录菜单，缺失重定位及真实外部编辑器联调待做。 |
+| 06.6.6.3 | 本地文件链接与编辑器 | 部分完成 | desktop/workspace.js filePage 可预览项目文件，desktop/workbench.js 可浏览项目目录 | 98dea0f 已验证项目边界、行范围、文件缺失时手选同名候选并保留行号。仅本次打开生效，仍需验证真实编辑器启动及外部定位。 |
 | 06.6.6.4 | 消息引用及上下文回跳 | 部分完成 | desktop/attachments.js references、desktop/workspace.js favorites 和 desktop/document-links.cjs | 1162422 跨会话收藏预览相邻消息，按版本跳转并逐级返回，保留草稿。已通过 audit。 |
 | 06.6.7 | 增量渲染 | 部分完成 | desktop/ui.js 流式正文和代码高亮，output/implementation/release-c8395a2f/packaged-app-test.log 流式刷新及收尾通过 | 逐行显示代码，完整公式和闭合 Mermaid 提前渲染，保留未变表格行。待超长回答性能复验。 |
 | 06.6.8 | 回答目录与多级折叠 | 未实现 | desktop/answer-outline.js、scripts/test-answer-outline.cjs | 已测短回答隐藏、动态章节、父级展开和代码换行状态保留。待验表格折叠、长目录滚动和键盘交互。 |
@@ -132,25 +136,25 @@ efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 �
 | 08.8.2 | 模板变量和快捷调用 | 待验收 | desktop/slash-menu.js 支持命名变量、默认值和候选项，desktop/navigation.js 有选区模板入口。 | 验收同名变量去重、代码选区填入、应用内快捷键冲突和模式固定入口。 |
 | 09.1 | 长期记忆作用域 | 已验收 | desktop/memory.cjs 的 scopes 将模式编码到项目键，unit.log 中模式隔离、助手优先和共享知识库不泄露记忆测试通过。 | 继续回归同一目录切换查阅及编程的隔离。 |
 | 09.2 | 四种记忆写入方式 | 待验收 | desktop/settings.js 按模式设置 memoryWrite，desktop/memory.js 的 scan 和 refresh 识别偏好、展示消息回执并支持撤销。 | 自动提取仅覆盖有限句式，需验证敏感内容、否定句和跨模式范围。 |
-| 09.3 | 按需调用长期记忆 | 部分完成 | desktop/memory.cjs 的 recall 过滤作用域、启用状态及调用方式，按当前问题排序。 | 相关性主要依赖当前提问，需补会话上下文匹配和手动引用入口核验。 |
+| 09.3 | 按需调用长期记忆 | 部分完成 | desktop/memory.cjs 的 recall 过滤作用域、启用状态及调用方式，按当前问题排序。 | 短追问可使用当前分支最近的用户问题辅助匹配，排除附件、工具结果和助手回复。已测智能调用与手动引用，语义相关性仍需更多样本。 |
 | 09.4 | 去重、冲突和写入回执 | 部分完成 | desktop/memory-match.cjs 识别常见主题，desktop/memory.js 在消息下展示回执并支持撤销，unit.log 有合并、替换和范围优先回归。 | 冲突识别限少量主题，明确要求替换仍经提示，需核对同义、互补和版本恢复。 |
-| 09.5 | 独立记忆管理 | 部分完成 | desktop/memory-manager.js 和 desktop/memory-admin.cjs 提供全局管理、标签筛选和批量操作，memory-admin-allow.log 记录搜索与批量调用验证。 | 对照 v2/memory.png 和工作面板，补齐当前会话记忆专用视图及回执到管理的闭环。 |
-| 09.6 | 记忆回收和会话联动 | 部分完成 | desktop/memory-admin.cjs 的 batch 支持移入回收站、恢复、彻底删除，desktop/memory.cjs 的 recall 排除已删除项。 | 会话删除和恢复未提供仅限单来源记忆的联动选择，需验证多来源及冲突处理。 |
-| 09.7 | 回收站分层保留期 | 部分完成 | desktop/trash.cjs 的 period 读取模式值和通用值，retention 按模式保存。 | 未按会话、项目、助手及长期记忆提供分类例外和完整继承优先级。 |
+| 09.5 | 独立记忆管理 | 部分完成 | desktop/memory-manager.js 和 desktop/memory-admin.cjs 提供全局管理、标签筛选和批量操作，memory-admin-allow.log 记录搜索与批量调用验证。 | 会话摘要和消息回执可进入右侧会话记忆面板，显示启用的适用范围、搜索及手动引用，保留全部记忆管理和知识库入口。已测引用到草稿、消息撤销及面板刷新。 |
+| 09.6 | 记忆回收和会话联动 | 部分完成 | desktop/memory-admin.cjs 的 batch 支持移入回收站、恢复、彻底删除，desktop/memory.cjs 的 recall 排除已删除项。 | 单会话删除和恢复可逐条选择关联记忆。仅单一可信来源、所有版本均属于该会话时列出，默认不选。冲突项保留在回收站，变更后需重新确认。批量操作、项目删除不联动。 |
+| 09.7 | 回收站分层保留期 | 部分完成 | desktop/trash.cjs 的 period 读取模式值和通用值，retention 按模式保存。 | 通用默认 → 模式 → 内容类型。可关闭或选择 1、7、30 天。按类型预览到期数量并验证确认时的状态。旧版助手与长期记忆默认关闭自动清理，分层规则保存在本机，异机恢复仍需核对。 |
 | 09.8 | 多知识库关联和会话例外 | 待验收 | desktop/knowledge-bases.cjs 的 list、manage 支持多对象关联、独立复制和会话覆盖，unit.log 有共享和隔离用例。 | 已测资料关联、会话例外、恢复默认及指定文档筛选。仍需核对重启和失效库提示。 |
 | 09.9 | 按需检索与限制来源 | 部分完成 | desktop/knowledge-bases.cjs、desktop/provider-extension.mjs、scripts/test-scoped-answer.cjs | 回环请求已测指定文档、排除无关历史、关闭工具和下一轮恢复。不含附件的备份保留限制。限定轮不支持排队追加，仍需复核 @ 引用及定位。 |
-| 09.10 | 文档导入及来源更新 | 部分完成 | desktop/memory.js 支持预览和同名处理，desktop/document-sources.cjs 管理本地更新，document-sources-allow.log 验证选择更新与解除关联。 | a559d72 内置浏览器当前正文及选区可预览、去重、确认入库，已验证正文读取与过期拒绝。公开地址直接导入、更新及独立定期授权仍待补齐。 |
+| 09.10 | 文档导入及来源更新 | 部分完成 | desktop/memory.js 支持预览和同名处理，desktop/document-sources.cjs 管理本地更新，document-sources-allow.log 验证选择更新与解除关联。 | 98dea0f 内置浏览器正文和选区可保存，公开 HTTPS 直达地址默认保存副本，经明确关联可手动检查，单独授权后每 15 分钟自动检查。已测模拟响应、拒绝内网和重定向、失败保留、停用及关联同一副本。仅支持公开 IPv4、无查询参数的静态 HTML 和文本，真实网络待验。 |
 | 09.11 | 文档历史版本与恢复 | 已验收 | desktop/document-links.cjs 与 desktop/memory-manager.js 提供旧版定位、任意版本对比及恢复，unit.log 和 document-links-allow.log 验证中间版本、两次替换、引用高亮与非破坏恢复。 | 本地文档回归已覆盖，网页来源能力另见 09.10。 |
 | 09.12 | 知识库存储与清理 | 部分完成 | desktop/document-retention.cjs 和 desktop/memory-manager.js 有限额和保留策略，document-retention-allow.log 验证引用保护与选定清理。 | 当前按索引记录字节计量，需补实际磁盘核算、物理去重、缓存清理与迁移校验。 |
 | 09.13 | 跨模式会话搜索 | 待验收 | desktop/chat-finder.js 和 desktop/search.cjs 支持聚合、过滤、预览及定位，chat-finder-allow.log 有跨模式、草稿和返回测试。 | 补验归档、日期边界、多级分支、项目路径和后台生成中的搜索返回。 |
 | 09.14 | 会话多选与分组整理 | 待验收 | desktop/chat-organizer.js 和 desktop/chat-organizer.cjs 提供筛选、多选、分组拖动与批量操作，chat-organizer-allow.log 覆盖归档、恢复和导出选择。 | 验收不同项目或助手间移动时模型、记忆、知识库和分支归属保持不变。 |
-| 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | 需补 PDF、多分支 ZIP、选中消息导出、逐项内容预览与敏感清单。 |
+| 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | f9cc078 可在阅读导出预览中勾选消息、显示时间、模型、资料引用、工具记录和图片。已测 PDF 中文提取、ZIP 分支索引、敏感提示、过期拒绝及跨进程备份导入。每条预览前 500 字，仅导出已有快照，无法恢复缺失的原始二进制附件。仍需大文档、复杂分支和多格式实机复核。 |
 | 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 系统与内置选择器仍为两项，菜单内仍保留管理附件。分模式固定排序和实机多屏截图待核对。 |
 | 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | 1764058 再测 PDF 原始字节、混合选区、排队、重发及已发送快照。真实提供商接收、费用和兼容性仍待验证。 |
 | 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 81aec05 已接入已发送的文本选区和图片快照、跨范围查找、仅本会话、原件加密另存与单独清理。重启双进程测试通过。旧记录无复用授权不显示，已归档会话、仅路径或 PDF 原件不直接复用。另存上限 10 MB。 |
 | 10.5 | 项目跨模式可见性 | 部分完成 | desktop/main.cjs 的 projects、replaceGroup 使用 projectsByMode，desktop/library.js 以路径取得项目标题。 | 2d58eb6 项目菜单支持双向打开、三档可见性与名称同步。通过信任取消、重启回退、查阅草稿和编程授权隔离测试。沿用各模式的目录成员记录，历史别名在明确共享或改名后统一。 |
 | 10.6 | 移除项目与历史保留 | 部分完成 | desktop/library.js、desktop/main.cjs、desktop/backup-chats.cjs、项目保留回归 | 已验证默认保留历史、离线分组、原目录重新关联和恢复点还原，另有整组回收入口。需核对搜索、导出与工作流引用。 |
-| 11.1 | 分模式联网策略 | 部分完成 | desktop/settings.js 的 web 页面跳转 desktop/studio.js，后者有 SearXNG 地址、正文读取和工作工具自动申请开关。 | b2cee76 四档策略和本次覆盖已接入。仅依据所选资料时禁用外部工具，按关键词和模型判断是否发起请求。ac3e56b 和 69269f4 验证普通队列分别恢复和撤销工具，执行时逐项校验权限。单次覆盖需等当前回复完成后单独发送，尚未支持随队列逐条传递。 |
+| 11.1 | 分模式联网策略 | 部分完成 | desktop/settings.js 的 web 页面跳转 desktop/studio.js，后者有 SearXNG 地址、正文读取和工作工具自动申请开关。 | 98dea0f 队列以可见的消息首行保留本次搜索、本次不搜索或多源核对。已通过 Electron 与回环模型验证逐条切换，搜索来源仍逐次确认。限定资料、自动化、临时模型等原有限制保留。 |
 | 11.2 | 主备搜索与多源核对 | 部分完成 | desktop/studio.js 配置单一 SearXNG 接口，desktop/workflow-resources.cjs 的 options 可列出搜索和网页正文读取。 | b2cee76 通过 Bing RSS、SearXNG 模拟结果、逐来源批准、备用回退、去重及保留不同摘要测试。多源核对仍依赖模型读取和比较原文，真实可用性及独立分歧展示未验收。 |
 | 11.3 | 会话浏览空间与身份 | 部分完成 | desktop/browser/host.cjs、desktop/browser/preferences.js、desktop/browser/spaces.cjs | 已按设置目标模式保存身份，隔离当前会话覆盖。还需验收按身份清理。 |
 | 11.4 | 网页引用与分级授权 | 部分完成 | desktop/browser/ask.js 支持区域标注截图，desktop/browser/preferences.js 有站点和身份规则，desktop/browser/host.cjs 控制交还及持久身份授权。 | 2242860 已接入手动标签本次只读观察，browser-spaces 验证跨标签拒绝、撤销和任务结束。 |
