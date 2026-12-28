@@ -24,6 +24,7 @@ smoke.check=async win=>{
       await js("window.pass=document.querySelector('.studio[open] input[type=password]');pass.value='fixture-password';window.scopeBox=pass.closest('section');void 0")
       if(pass===1)await js("[...scopeBox.querySelectorAll('[role=switch]')].find(n=>n.textContent==='提示词模板').click()")
       assert.equal(await js("[...scopeBox.querySelectorAll('[role=switch]')].find(n=>n.textContent==='提示词模板').ariaChecked"),'true')
+      if(pass===2)await js("[...scopeBox.querySelectorAll('[role=switch]')].find(n=>n.textContent.includes('本次启动')).click()")
       if(pass===1&&process.env.PI_REVIEW_DIR){
         await js("scopeBox.scrollIntoView({block:'center'})")
         await new Promise(r=>setTimeout(r,450))
@@ -40,6 +41,18 @@ smoke.check=async win=>{
       }
     }
     assert.equal(await js("JSON.parse(localStorage.getItem('slash.custom'))[0].body"),'test-sync-body')
+    assert.equal(await js("call('workExchange',{op:'status'}).then(x=>x.auto)"),true)
+    const tick=()=>js("call('workExchange',{op:'auto',raw:localStorage.getItem('slash.custom')})")
+    await js("localStorage.setItem('slash.custom',JSON.stringify([{id:'demo',body:'auto-update'}]))")
+    assert.equal((await tick()).pushed,1)
+    await js("localStorage.setItem('slash.custom','[]')")
+    const pull=await tick()
+    assert.equal(pull.templates[0].body,'auto-update')
+    await js("localStorage.setItem('slash.custom',"+JSON.stringify(JSON.stringify(pull.templates))+");call('workExchange',{op:'ack',token:"+JSON.stringify(pull.token)+",raw:localStorage.getItem('slash.custom')})")
+    assert.equal(await js("call('workExchange',{op:'status'}).then(x=>x.auto)"),true)
+    await js("call('workExchange',{op:'stop'})")
+    assert.equal(await tick(),undefined)
+    console.log('PASS encrypted auto push, pull, acknowledgement and stop')
     console.log('PASS encrypted sync selection, preview, password cleared and local template restored')
     app.exit(0)
   }catch(error){console.error(error);app.exit(1)}

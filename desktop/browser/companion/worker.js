@@ -2,6 +2,8 @@ let config,reply,version=0
 const grants=new Map()
 function read(cmd){
   if(location.href!==cmd.url||document.querySelector('input[type=password],input[autocomplete=one-time-code],[autocomplete^="cc-"],iframe'))throw Error()
+  if(cmd.op==='body')return {text:document.body.innerText.slice(0,12000)}
+  if(cmd.op==='selection')return {text:String(window.getSelection()||'').slice(0,12000)}
   if(cmd.op==='read'){
     const elements=[]
     globalThis.piRefs=new Map()

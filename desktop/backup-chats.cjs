@@ -245,7 +245,16 @@ function restoreFallbacks({entries,fallbacks}){
   if(Object.keys(mapped).length)return mapped
 }
 // Only generated names and validated UUIDs ever become filesystem paths.
-async function apply(ctx,payload,policy,progress,restore=false,finishMigration=null){
+function selection(payload,keys){
+  if(!keys)return payload
+  if(!Array.isArray(keys)||!keys.length)throw Error('请至少选择一个会话范围')
+  const selected=new Set(keys)
+  const keep=t=>selected.has(projectKey(t.mode,t.folder))
+  const projects=payload.projects.filter(keep)
+  if(projects.length!==selected.size)throw Error('项目选择已变化')
+  return {...payload,projects,chats:payload.chats.filter(keep),trash:payload.trash.filter(keep)}
+}
+async function apply(ctx,payload,policy,progress,restore=false,finishMigration=null,choices={}){
   verify(payload)
   const {library,data,root,save}=ctx
   const existing=new Map(allChats(library).map(c=>[c.id,c]))
@@ -254,9 +263,11 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
   let skipped=0
   for(const c of payload.chats){
     const duplicate=!restore&&existing.has(c.id)
-    if(duplicate&&policy==='overwrite'&&(existing.get(c.id).mode??0)!==c.mode)throw Error('同一标识的会话属于其他模式，请保留副本')
-    if(duplicate&&policy==='skip'){skipped++;continue}
-    mapping.set(c.id,duplicate&&policy==='copy'?randomUUID():c.id)
+    const decision=Object.hasOwn(choices,c.id)?choices[c.id]:policy
+    if(!['skip','overwrite','copy'].includes(decision))throw Error('无效的重复会话处理方式')
+    if(duplicate&&decision==='overwrite'&&(existing.get(c.id).mode??0)!==c.mode)throw Error('同一标识的会话属于其他模式，请保留副本')
+    if(duplicate&&decision==='skip'){skipped++;continue}
+    mapping.set(c.id,duplicate&&decision==='copy'?randomUUID():c.id)
   }
   const catalog=mergeGroups(payload,restore?{}:library.chatGroups,restore?null:mapping)
   const trashed=new Set(payload.trash.flatMap(t=>t.chats))
@@ -420,4 +431,4 @@ async function apply(ctx,payload,policy,progress,restore=false,finishMigration=n
     throw error
   }finally{if(!rollbackFailed)fs.rmSync(staging,{recursive:true,force:true})}
 }
-module.exports={inventory,snapshot,preview,apply,offlineMessages,transcript,writeSession,projectKey,sessionFile}
+module.exports={selection,inventory,snapshot,preview,apply,offlineMessages,transcript,writeSession,projectKey,sessionFile}

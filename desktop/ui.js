@@ -672,7 +672,7 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
     changeUI.sync()
     recent(newBranch?{createdId:chat.id}:newProject?{createdProject:chat.folder}:undefined)
     showModel();render(result.messages,true,null,result.running)
-    pausedFollow=false;navigation.enter(result.running);updateJump()
+    pausedFollow=false;favoritesUI.entered();navigation.enter(result.running);updateJump()
     if(changedAssistant)motion.reveal(by('history-list'),4,155)
     if(result.warning||info.migrationWarning)note(result.warning||info.migrationWarning)
     if(assistantUI.missing())note('此会话缺少助手配置，请点击左下角选择本地助手后继续')
@@ -1564,6 +1564,17 @@ function exceedsLimit(bytes){
 function addFiles(items){return attachmentUI.add(items)}
 // Keep Marked's escaped language token without allowing CSS classes in model output.
 class AnswerRenderer extends marked.Renderer{
+  link(token){
+    const html=super.link(token)
+    if(/^(?:file:|[a-z]:[\\/])/i.test(token.href)){
+      const link=document.createElement('a')
+      link.dataset.projectLink=token.href
+      link.href='#'
+      link.textContent=token.text
+      return link.outerHTML
+    }
+    return html
+  }
   code(token){
     const raw=token.raw||''
     const fence=raw.match(/^ {0,3}([~]{3,}|\x60{3,})/)
@@ -1733,6 +1744,12 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     node.dataset.tip=node.title
     node.removeAttribute('title')
   }
+  for(const link of content.querySelectorAll('a[href]')){
+    const raw=link.dataset.projectLink||link.getAttribute('href')
+    if(!raw||raw.startsWith('#'))continue
+    if(!/^[a-z][a-z0-9+.-]*:/i.test(raw)&&!raw.startsWith('//'))link.dataset.projectLink=raw
+    if(link.dataset.projectLink||/^https?:/i.test(link.href))link.dataset.tip=[link.dataset.tip,raw].filter(Boolean).join('\n')
+  }
   answerOutline.detach(n)
   if(streaming||n.querySelector('.code-block'))updateMarkdown(n,content,streaming)
   else n.replaceChildren(content)
@@ -1799,6 +1816,23 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     else answerMedia.render(n)
   }
   if(renderer===answerRenderer)answerOutline.render(n,t)
+  if(!streaming&&renderer===answerRenderer&&n.classList.contains('answer')){
+    const refs=new Map()
+    for(const a of n.querySelectorAll('a[href]')){
+      if(!/^https?:/i.test(a.href))continue
+      if(!refs.has(a.href))refs.set(a.href,a)
+    }
+    if(refs.size){
+      const list=el('details','answer-sources')
+      list.append(el('summary','','来源 · '+refs.size))
+      for(const [href,a] of refs){
+        const b=button('book-open',a.textContent||a.hostname,()=>window.piWorkspace.showSource(a))
+        b.dataset.tip=href
+        list.append(b)
+      }
+      n.append(list)
+    }
+  }
 }
 let pausedFollow=false
 const jumpLatest=button('arrow-down','回到最新',()=>{
@@ -2812,7 +2846,7 @@ async function submit(replay,extra=[],instruction){
       for(const n of optimistic)n.remove()
       chat.title=originalTitle;active(chat.title)
       insights.draw()
-      if(selected.length&&budgetFailure)attachmentUI.warn(error)
+      if(budgetFailure)attachmentUI.warn(error)
       else note(error)
     }else if(optimistic.length&&status?.isConnected){
       status.classList.remove('thinking')
@@ -2836,6 +2870,7 @@ function followAnswerLink(e){
   if(!a)return
   e.preventDefault()
   if(e.target.closest('button'))return
+  if(a.dataset.projectLink)return window.piWorkspace.openProjectLink(a.dataset.projectLink,e.ctrlKey)
   if(/^https?:/i.test(a.href))preferencesUI.link(a.href,e)
 }
 article.onclick=followAnswerLink

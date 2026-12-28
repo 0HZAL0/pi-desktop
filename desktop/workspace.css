@@ -209,3 +209,15 @@ dialog.code-dialog textarea{height:14vh;min-height:72px;resize:vertical}
 .run-plot{width:100%;max-width:840px;flex:none}
 .run-file{overflow-wrap:anywhere}
 .run-file pre{white-space:pre-wrap}
+
+.tool-call .tool-code pre.tool-excerpt{max-height:14em;overflow:auto}
+
+.source-item{padding:8px;overflow-wrap:anywhere}
+.source-item small{display:block;margin-top:5px;user-select:text}
+.source-hit{outline:2px solid var(--accent);outline-offset:-2px;border-radius:var(--radius-control)}
+.answer-sources{margin-top:12px;font-size:13px;color:var(--soft)}
+.answer-sources summary{cursor:pointer;width:fit-content}
+.answer-sources button{display:inline-flex;max-width:100%;gap:6px;padding:5px 8px}
+.answer-sources button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.answer-sources svg{width:15px;height:15px;flex:none}
+.link-actions{max-height:90vh;overflow:auto}

@@ -12,7 +12,7 @@ const modeSettings=(()=>{
     codeFold:false,lineNumbers:['auto','on','off'],codeWrap:['auto','on','off'],syntax:true,
     statsView:['hover','minimal','brief','detail','custom'],statsWhen:['hover','always'],
     statModel:false,statProvider:false,statEffort:false,statDuration:true,statFirst:false,statIO:false,statCache:false,statTime:true,statRetries:false,
-    tokens:false,speed:true,cost:false,link:['browser','system','ask'],quickTools:[],
+    tokens:false,speed:true,cost:false,link:['browser','system','ask'],fileLink:['panel','editor'],externalEditor:['auto','code','cursor','insiders'],quickTools:[],
     codeTheme:['auto','dark','light'],summaryModel:null,compression:['inherit','remind','needed','smart','threshold'],threshold:[30,95]
   }
   const shared={wheel:['direct','alt','off'],layout:['auto','split','chat','manual'],density:['standard','compact','relaxed'],

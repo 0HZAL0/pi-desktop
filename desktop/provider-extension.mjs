@@ -99,7 +99,7 @@ export default async function(pi){
     },{additionalProperties:false}),
     async execute(id,input,signal){
       const b=generation.budget
-      if(!process.connected||signal?.aborted||!b?.computer||b.automated||![0,2].includes(b.mode))throw Error('当前任务无法操作电脑')
+      if(!process.connected||signal?.aborted||!b?.computer||b.automated&&!b.workflowComputer||![0,2].includes(b.mode))throw Error('当前任务无法操作电脑')
       const key='cu-'+crypto.randomUUID()
       const result=await new Promise((resolve,reject)=>{
         requests.set(key,{resolve,reject})
@@ -139,6 +139,7 @@ export default async function(pi){
     if(generation.budget?.selectedOnly)return {block:true,reason:'本次仅依据所选资料回答'}
     if(generation.budget?.automated){
       const b=generation.budget
+      if(event.toolName==='browser_use'&&browser.enabled(b)||event.toolName==='computer_use'&&b.workflowComputer&&b.computer&&[0,2].includes(b.mode))return
       if(event.toolName==='desktop_resource'&&workflowOps.allowed(services,event.input?.operation))return
       const reason=workflowProject.guard(process.cwd(),b.mode,b.workflowTools,event.toolName,event.input)
       if(reason)return {block:true,reason}
@@ -483,7 +484,7 @@ export default async function(pi){
       const registered=pi.getActiveTools()
       if(registered.includes('freefall'))pi.setActiveTools(registered.filter(t=>t!=='freefall'))
       const active=pi.getActiveTools()
-      const enable=!!next.budget?.computer&&!next.budget.automated&&[0,2].includes(next.budget.mode)
+      const enable=!!next.budget?.computer&&(!next.budget.automated||next.budget.workflowComputer)&&[0,2].includes(next.budget.mode)
       if(enable!==active.includes('computer_use'))
         pi.setActiveTools(enable?[...active,'computer_use']:active.filter(t=>t!=='computer_use'))
       const current=pi.getActiveTools(),webEnabled=browser.enabled(next.budget)
@@ -504,7 +505,7 @@ export default async function(pi){
       }
       if(next.budget?.automated){
         previousTools=pi.getActiveTools()
-        pi.setActiveTools(previousTools.filter(name=>name==='desktop_resource'?!!services.length:workflowProject.allowed(next.budget.mode,next.budget.workflowTools,name)))
+        pi.setActiveTools(previousTools.filter(name=>name==='browser_use'?webEnabled:name==='computer_use'?enable:name==='desktop_resource'?!!services.length:workflowProject.allowed(next.budget.mode,next.budget.workflowTools,name)))
       }
     }
     else if(type==='continue-task'){

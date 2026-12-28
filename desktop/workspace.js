@@ -18,6 +18,12 @@ panel.hidden=true;desk.append(panel)
 const launches={side:['messages-square','侧边聊天'],file:['file-code-2','文件预览'],log:['square-terminal','控制台'],star:['bookmark','收藏'],memory:['brain','记忆与知识库'],context:['chart-pie','上下文']}
 let tabPages=new Map()
 const blank=t=>t?.manual&&!t.owner&&!t.url&&!t.busy
+let sourceAnchor
+function showSource(a){
+ sourceAnchor=a
+ setOverview('sources')
+ sourceAnchor=null
+}
 const sources=()=>[...new Map([...article.querySelectorAll('.answer a[href]')].filter(a=>/^https?:/i.test(a.href)).map(a=>[a.href,a])).values()]
 const activity=()=>navigation.state.tasks.length||web.tabs?.some(t=>t.running||t.attention)
 const summaryPolicy=()=>localStorage.getItem('pi.summary.fixed')==='1'
@@ -261,17 +267,46 @@ async function renderDetail(mode,node){
    tools.append(segments({inline:'行内',split:'并排',file:'文件'},choice,v=>{filters.set(key,v);draw(v)}))
    content.append(el('h4','',target.file.name),tools,code);draw(choice)
  }else if(mode==='sources'){
-   const search=el('input','pref-filter'),list=box('work-list')
-   search.placeholder='搜索标题或网址'
-   search.oninput=()=>{
+   const search=el('input','pref-filter'),list=box('work-list'),chosen=new Set(),anchor=sourceAnchor
+   const refs=sources()
+   const excerpt=a=>a.closest('p,li,td,blockquote')?.textContent.trim().slice(0,500)||a.textContent
+   const filter=formSelect('筛选来源',[['','全部站点'],...[...new Set(refs.map(a=>a.hostname))].map(host=>[host,host])],'')
+   const follow=button('messages-square','引用到草稿',()=>{
+     if(!chosen.size||chat.id!==id||!ready||submitting)return
+     const text=[...chosen].map(a=>'> '+(a.textContent+' · '+a.href+'\n'+excerpt(a)).replaceAll('\n','\n> ')).join('\n\n')+'\n\n'
+     input.setRangeText(text,input.selectionStart,input.selectionEnd,'end')
+     personal.keep();update();input.focus()
+   })
+   follow.disabled=true
+   search.placeholder='搜索标题、引用或网址'
+   filter.onchange=search.oninput=()=>{
      list.replaceChildren()
-     for(const a of sources().filter(a=>(a.href+' '+a.textContent).toLowerCase().includes(search.value.toLowerCase()))){
-       const b=button('globe',a.textContent||a.href,()=>{setOverview('');url(a.href)})
-       b.title=a.href
-       list.append(box('work-line',b,action('locate','定位引用',()=>{setOverview('');a.scrollIntoView({block:'center'});a.focus()}),action('copy','复制链接',()=>call('copy',a.href))))
+     for(const a of refs){
+       if(filter.value&&filter.value!==a.hostname||!(a.href+' '+a.textContent+' '+excerpt(a)).toLowerCase().includes(search.value.toLowerCase()))continue
+       const b=button('globe',a.textContent||a.href,()=>url(a.href))
+       b.dataset.tip=a.href
+       const check=el('input','')
+       check.type='checkbox';check.ariaLabel='选择来源 '+a.textContent;check.checked=chosen.has(a)
+       check.onchange=()=>{if(check.checked)chosen.add(a);else chosen.delete(a);follow.disabled=!chosen.size}
+       const locate=()=>{
+         const target=anchor?.href===a.href?anchor:a
+         if(!target.isConnected)return note('原引用已变化')
+         setOverview('');target.scrollIntoView({block:'center'});target.focus()
+         target.classList.add('source-hit')
+         setTimeout(()=>target.classList.remove('source-hit'),1800)
+       }
+       const item=box('source-item',box('work-line',b,check,action('locate','定位引用',locate),
+         action('copy','复制标题',()=>call('copy',a.textContent)),action('link','复制链接',()=>call('copy',a.href)),
+         action('quote','复制引用内容',()=>call('copy',excerpt(a)))),
+         el('small','work-muted',a.hostname+' · '+excerpt(a)))
+       list.append(item)
+       if(a.href===anchor?.href){
+         item.classList.add('source-hit')
+         requestAnimationFrame(()=>item.scrollIntoView({block:'center'}))
+       }
      }
    }
-   content.append(search,list);search.oninput()
+   content.append(search,box('work-line',filter,follow),list);search.oninput()
  }else{
    content.append(el('p','',by('context-ring').ariaLabel||'暂无上下文数据'),button('chart-pie','查看占用明细',()=>{setOverview('');by('context-ring').click()}),button('chart-column','查看用量统计',insights.dashboard))
    if(chat.title)await showContext(content,id)
@@ -487,7 +522,7 @@ function sidePage(node,owner,initial){
  field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!data.running){e.preventDefault();send.click()}}
  data.field=field;node.append(tools,log,jump,box('side-compose',field,send));draw()
 }
-async function filePage(node,owner,name){
+async function filePage(node,owner,name,target){
  const api=(op,args)=>call('workbench',{op,id:owner,...args})
  const project=!!chat.mode&&chat.folder!==info.root
  const browse=async(dir,attachments=false)=>{
@@ -543,8 +578,14 @@ async function filePage(node,owner,name){
      }catch(e){fail(e)}
    }))
    node.replaceChildren(header,q,code)
+   if(target&&text!=null){
+     const lines=code.value.split('\n'),first=Math.min(lines.length-1,target.start-1),last=Math.min(lines.length,target.end)
+     const offset=first?lines.slice(0,first).join('\n').length+1:0
+     code.focus();code.setSelectionRange(offset,lines.slice(0,last).join('\n').length)
+     code.scrollTop=Math.max(0,(first-3)*parseFloat(getComputedStyle(code).lineHeight))
+   }
  }
- return name?show(name):browse('')
+ return target?.dir?browse(name):name?show(name):browse('')
 }
 async function favorites(node){
  return favoritesUI.panel(node)
@@ -773,5 +814,61 @@ document.addEventListener('keydown',e=>{
 updateOverviewButton()
 const dirtyOwners=()=>[...pagesByOwner].filter(([,pages])=>[...pages.values()].some(p=>p.media&&p.dirty())).map(([id])=>id)
 const dirtyMedia=()=>dirtyOwners().length>0
-return {browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
+async function openProjectLink(raw,reverse=false,op){
+ const owner=chat.id
+ const operation=op||((preferencesUI.active().fileLink==='editor')!==reverse?'editor':'view')
+ try{
+   const target=await call('projectLink',{id:owner,raw,op:operation})
+   if(owner!==chat.id||target.opened)return
+   if(target.missing){
+     const message=el('span','','未找到 '+target.name+' ')
+     message.append(button('folder','重新定位',()=>currentFile('')))
+     return note(message)
+   }
+   if(operation==='reveal')return
+   if(operation==='editor'&&!target.dir)note('外部编辑器不可用或项目只读，已使用右侧预览')
+   if(['name','relative','file','position'].includes(operation)){
+     await call('copy',operation==='position'?target.file+':'+target.start:target[operation])
+     return note('已复制')
+   }
+   return currentFile(target.relative,target)
+ }catch(e){fail(e)}
+}
+article.addEventListener('contextmenu',e=>{
+ const a=e.target.closest('a[href]')
+ if(!a||a.closest('button'))return
+ const file=a.dataset.projectLink,href=a.href,owner=chat.id
+ if(!file&&!/^https?:/i.test(href))return
+ e.preventDefault()
+ const menu=el('div','queue-actions link-actions')
+ menu.popover='auto'
+ function add(glyph,title,fn){
+   menu.append(button(glyph,title,()=>{
+     menu.hidePopover()
+     if(owner===chat.id&&a.isConnected)Promise.resolve(fn()).catch(fail)
+   }))
+ }
+ if(file){
+   for(const [op,title] of Object.entries({view:'右侧预览',editor:'外部编辑器',reveal:'在资源管理器显示',name:'复制文件名',relative:'复制相对路径',file:'复制绝对路径',position:'复制路径及行号'})){
+     if(op==='editor'&&(chat.mode!==2||info.permission==='read'))continue
+     add(['view','editor','reveal'].includes(op)?'file-text':'copy',title,()=>openProjectLink(file,false,op))
+   }
+ }else{
+   add('globe','内置浏览器',()=>url(href))
+   add('external-link','系统浏览器',()=>call('link',href))
+   add('book-open','查看来源',()=>showSource(a))
+   add('copy','复制链接',()=>call('copy',href))
+ }
+ menu.ontoggle=()=>{if(!menu.matches(':popover-open'))menu.remove()}
+ document.body.append(menu);menu.showPopover()
+ menu.style.left=Math.max(4,Math.min(innerWidth-menu.offsetWidth-6,e.clientX))+'px'
+ menu.style.top=Math.max(4,Math.min(innerHeight-menu.offsetHeight-6,e.clientY))+'px'
+})
+function currentFile(file,target){
+ const owner=chat.id
+ return previewTab(crypto.randomUUID(),'当前文件','file-text',page=>{
+   filePage(page.node,owner,file,target).catch(e=>page.node.append(el('p','work-muted',providerError(e))))
+ })
+}
+return {showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
 })()

@@ -119,6 +119,20 @@ const toolActivity=(()=>{
         const block=el('div','tool-code'),actions=el('div','tool-actions')
         const text=slot.text=el('pre','')
         actions.append(button('wrap-text','换行',()=>text.classList.toggle('wrap')),button('copy','复制',()=>call('copy',text.textContent)))
+        const key=crypto.randomUUID(),owner=chat.id
+        const view=()=>piWorkspace.previewTab(key,'工具记录','square-terminal',page=>{
+          const log=el('pre','work-log',text.textContent)
+          const bar=el('div','work-line')
+          bar.append(el('strong','','历史记录 · '+kind(category(t))[1]),button('copy','复制',()=>call('copy',log.textContent)))
+          if(t.path&&chat.mode&&chat.folder!==info.root){
+            bar.append(button('file-text','查看当前文件',()=>piWorkspace.currentFile(t.path)))
+          }
+          if(['edit','write'].includes(t.name))bar.append(button('file-diff','会话差异',()=>piWorkspace.changes()))
+          page.node.append(bar,log)
+        })
+        const details=button('panel-right','在右侧查看',()=>{if(chat.id===owner)view()})
+        actions.append(details)
+        slot.preview=()=>{if(chat.id===owner&&row.isConnected)view()}
         block.append(actions,text)
         row.append(block)
       }
@@ -144,6 +158,13 @@ const toolActivity=(()=>{
       row.classList.toggle('tool-error',state==='失败')
       const params=t.params||[t.path,t.command,t.target].filter(Boolean).join('\n')
       slot.text.textContent=(params?'参数\n'+params+'\n\n':'')+'输出\n'+(t.output||(t.images?.length?'图片':'暂无文本输出'))
+      if(slot.text.textContent.length>1800||slot.text.textContent.split('\n').length>24){
+        slot.text.classList.add('tool-excerpt')
+        row.ontoggle=()=>{if(row.open)slot.preview()}
+      }else{
+        slot.text.classList.remove('tool-excerpt')
+        row.ontoggle=null
+      }
       title(g,animate)
     }
     function register(t,insert,active){

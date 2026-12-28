@@ -26,6 +26,19 @@ test('本地站点限制同样约束已授权的外部标签和导入操作',asy
     headers:{origin:'chrome-extension://'+'a'.repeat(32),'x-pi-pair':token}})
   assert.equal(res.status,200)
   await res.json()
+  const quote={tab:'0',url:tabs[0].url,kind:'link'}
+  assert.deepEqual(await bridge.quote(ctx.owner,quote,ctx.valid),{url:quote.url})
+  await assert.rejects(bridge.quote('wrong',quote,ctx.valid))
+  const poll=async reply=>(await fetch('http://127.0.0.1:'+port+'/pi',{method:'POST',body:JSON.stringify({tabs,reply}),
+    headers:{origin:'chrome-extension://'+'a'.repeat(32),'x-pi-pair':token}})).json()
+  const pending=bridge.quote(ctx.owner,{...quote,kind:'selection'},ctx.valid)
+  await new Promise(resolve=>setImmediate(resolve))
+  const cmd=await poll()
+  assert.equal(cmd.op,'selection')
+  await poll({id:cmd.id,data:{text:'片段',elements:[{}]}})
+  assert.deepEqual(await pending,{url:quote.url,text:'片段'})
+  assert.deepEqual((await bridge.run({action:'external_tabs'},ctx)).tabs,[])
+  asks.length=0
   for(const x of tabs)bridge.ui(ctx.owner,{cmd:'grant',tab:x.id,url:x.url})
   assert.deepEqual((await bridge.run({action:'external_tabs'},ctx)).tabs.map(x=>x.tab),['0'])
   for(const action of ['external_read','external_action','external_import'])

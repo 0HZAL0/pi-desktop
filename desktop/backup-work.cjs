@@ -17,6 +17,29 @@ function snapshot({library:l,storage},restore){
   for(const p of Object.values(data.generation))for(const field of ['params','headers'])if(p[field])p[field]=unpack(p[field])
   return data
 }
+function select(work,choices,projects){
+  if(!work)return work
+  const out={...work}
+  if(choices){
+    if(choices.memory===false)out.notes=out.notes.filter(n=>n.doc)
+    if(choices.knowledge===false){
+      out.notes=out.notes.filter(n=>!n.doc)
+      out.knowledgeBases=[]
+    }
+    if(choices.flows===false)out.workflows=[]
+    if(choices.templates===false)delete out.templates
+    if(choices.services===false){out.resources={};out.generation={}}
+    if(choices.prompts===false)delete out.systemPrompts
+  }
+  if(projects){
+    const scope=new Set(projects.map(k=>{const [mode,folder]=JSON.parse(k);return 'project:'+mode+':'+folder}))
+    const include=s=>!s?.startsWith('project:')||scope.has(s)
+    out.notes=out.notes.filter(n=>include(n.scope))
+    out.knowledgeBases=(out.knowledgeBases||[]).map(b=>({...b,links:b.links.filter(include)}))
+    out.workflows=out.workflows.filter(t=>t.steps.every(s=>!s.mode||scope.has('project:'+s.mode+':'+s.folder)))
+  }
+  return out
+}
 function prepare(ctx,next,raw,{overwrite,restore},plan){
   const data=structuredClone(raw)
   if(restore){
@@ -45,8 +68,10 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
     }
     return [...map.values()]
   }
-  const prompts=require('./system-prompts.cjs').validate(data.systemPrompts)
-  if(overwrite||!next.systemPrompts)next.systemPrompts=prompts
+  if(data.systemPrompts!==undefined){
+    const prompts=require('./system-prompts.cjs').validate(data.systemPrompts)
+    if(overwrite||!next.systemPrompts)next.systemPrompts=prompts
+  }
   for(const b of data.knowledgeBases||[]){
     check(uuid(b.id)&&typeof b.name==='string'&&b.name.length<=80&&Array.isArray(b.links)&&b.links.every(l=>typeof l==='string'&&/^(mode:[012]$|assistant:|project:[12]:)/.test(l)))
     b.links=b.links.map(l=>{
@@ -57,7 +82,7 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
       return folder?'project:'+m[1]+':'+folder:l
     })
   }
-  if(overwrite)next.documentPolicies={}
+  if(overwrite&&data.notes.some(n=>n.doc))next.documentPolicies={}
   if(overwrite&&next.documentSources)next.documentSources=next.documentSources.map(s=>({...s,auto:false,includeNew:false}))
   next.knowledgeBases=rows(next.knowledgeBases,data.knowledgeBases||[])
   for(const n of data.notes){
@@ -122,4 +147,4 @@ function prepare(ctx,next,raw,{overwrite,restore},plan){
   }
   next.generation=merge(next.generation,generation)
 }
-module.exports={snapshot,prepare}
+module.exports={snapshot,prepare,select}

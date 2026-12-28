@@ -99,5 +99,5 @@ function register(pi,T,requests,budget){
     }
   })
 }
-const enabled=b=>!!b&&!b.browserStopped&&!b.automated&&([0,2].includes(b.mode)||b.mode===1&&!!b.readTab)&&!!b.runId
+const enabled=b=>!!b&&!b.browserStopped&&(!b.automated||b.workflowBrowser===true&&[0,2].includes(b.mode))&&([0,2].includes(b.mode)||b.mode===1&&!!b.readTab)&&!!b.runId
 module.exports={register,checkLocalTarget,checkSiteOrigin,normalizeIdentity,validateWait,actions,enabled,prompt,scopeTools,codingOnly,pageWrites,maxWaitMs}

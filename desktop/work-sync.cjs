@@ -18,6 +18,7 @@ function clean(type,items){
     if(type==='assistants')return {...assistants.validate(item),id:item.id}
     const task=flows.validate(item)
     for(const step of task.steps){
+      delete step.interactive
       if(step.tools==='full')step.tools='command'
       if(typeof step.model.id!=='string'||typeof step.model.provider!=='string'||
         step.model.name!=null&&typeof step.model.name!=='string'||step.assistantId&&!assistants.uuid(step.assistantId))

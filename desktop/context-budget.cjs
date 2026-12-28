@@ -18,7 +18,7 @@ function estimate(text){
 }
 function assertFits(b,input,what){
   if(!Number.isSafeInteger(input)||input<0)throw Error('无法估算上下文，请检查附件和模型设置')
-  if(input+b.reserve>b.limit)throw Error(what+'预计需要 '+input+' Token，另需预留 '+b.reserve+' 输出，超过可用窗口 '+b.limit+'。请缩短内容、压缩历史或调大窗口。')
+  if(input+b.reserve>b.limit)throw Error(what+'预计需要 '+input+' Token，另需预留 '+b.reserve+' 输出，超过可用窗口 '+b.limit+'，预计缺口 '+(input+b.reserve-b.limit)+' Token。请缩短内容、压缩历史或调大窗口。')
 }
 function assessInput(b,used,extra,system){
   const fixed=extra+system

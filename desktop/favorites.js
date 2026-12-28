@@ -62,6 +62,62 @@ const favoritesUI=(()=>{
       by('notice').append(button('pencil','添加标签或备注',()=>edit(owner,k,value)))
     }
   }
+  const trail=[]
+  let back
+  function updateBack(){
+    if(!back){
+      back=button('arrow-left','',async()=>{
+        const prior=trail.at(-1)
+        if(!prior||prior.to!==chat.id||opening||submitting)return
+        await openChat(prior.saved?prior.id:null,prior.mode,prior.folder,false,true,{navigate:true,assistantId:prior.assistantId})
+        if(prior.saved?chat.id!==prior.id:chat.mode!==prior.mode||chat.folder!==prior.folder)return
+        prior.id=chat.id
+        trail.pop();updateBack()
+        requestAnimationFrame(()=>{if(chat.id===prior.id)feed.scrollTop=prior.top})
+      })
+      back.dataset.tip=back.ariaLabel='返回引用前的会话'
+      by('title').before(back)
+    }
+    back.hidden=trail.at(-1)?.to!==chat?.id
+  }
+  function locate(k){
+    const attr=k.includes('|v:')?'data-favorite-version':'data-message-key'
+    const n=article.querySelector('['+attr+'="'+CSS.escape(k)+'"]')
+    if(!n)return note('原消息已不在当前分支，收藏快照仍保留')
+    n.scrollIntoView({block:'center'})
+    n.classList.add('source-hit');setTimeout(()=>n.classList.remove('source-hit'),1800)
+  }
+  async function follow(c,k,data,owner){
+    const key=source(k)
+    if(c.id===chat.id)return locate(key)
+    const rows=await call('referenceContext',{id:c.id,key:key.split('|v:')[0]})
+    if(owner!==chat.id)return
+    return piWorkspace.previewTab('reference:'+c.id+':'+k,c.title,'messages-square',page=>{
+      const jump=button('arrow-up-right','前往原消息',async()=>{
+        if(chat.id!==owner||opening||submitting)return
+        const prior={id:owner,saved:!!chat.title,assistantId:chat.assistantId,top:feed.scrollTop,mode:chat.mode,folder:chat.folder,to:c.id}
+        await openChat(c.id,c.mode,info.root,false,true,{navigate:true})
+        if(chat.id!==c.id)return
+        trail.push(prior)
+        if(trail.length>30)trail.shift()
+        updateBack();locate(key)
+      })
+      jump.classList.add('reference-jump')
+      page.node.append(el('h4','',c.title),jump)
+      const target=rows.find(m=>m.selected)
+      if(!target||key.includes('|v:')&&version(key.split('|v:')[0],target.body)!==key){
+        page.node.append(el('small','work-muted','当前分支或版本已变化，以下为收藏快照。'),el('pre','context-copy',data.text))
+        return
+      }
+      for(const m of rows){
+        const section=el('section','source-item'+(m.selected?' source-hit':''))
+        section.append(el('small','work-muted',(m.role==='user'?'我':'助手')+' · '+new Date(m.time).toLocaleString()),
+          el('pre','context-copy',m.body+(m.truncated?'…':'')),copyMessage(m.body,'复制正文'))
+        page.node.append(section)
+      }
+      requestAnimationFrame(()=>page.node.querySelector('.source-hit')?.scrollIntoView({block:'center'}))
+    })
+  }
   async function panel(node,close){
     const owner=chat.id,selected=new Map()
     const q=el('input','pref-filter'),list=el('section','work-list favorite-list')
@@ -103,11 +159,7 @@ const favoritesUI=(()=>{
         check.onchange=()=>{if(check.checked)selected.set(t.key,t);else selected.delete(t.key);count()}
         const open=button('bookmark',c.title,async()=>{
           if(close)close()
-          await openChat(c.id,0,info.root,false,true,{navigate:true})
-          const attr=source(k).includes('|v:')?'data-favorite-version':'data-message-key'
-          const n=chat.id===c.id&&article.querySelector('['+attr+'="'+CSS.escape(source(k))+'"]')
-          if(n)n.scrollIntoView({block:'center'})
-          else note('原消息已不在当前分支，收藏快照仍保留')
+          await follow(c,k,data,owner).catch(fail)
         })
         const bar=el('div','favorite-filters')
         bar.append(check,open,el('small','work-muted',['聊天','查阅','编程'][c.mode]+(data.fragment?' · 选段':'')))
@@ -153,5 +205,5 @@ const favoritesUI=(()=>{
   }
   window.addEventListener('pi-marks',sync)
   window.addEventListener('storage',e=>{if(e.key?.startsWith('marks.'))sync()})
-  return {has,title,save,read,panel,source,version}
+  return {has,title,save,read,panel,source,version,entered(){if(back)updateBack()}}
 })()

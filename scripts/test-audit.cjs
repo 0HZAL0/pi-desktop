@@ -61,6 +61,13 @@ smoke.check=async win=>{
     await js('personal.favorites()')
     await wait("!!document.querySelector('.directory-dialog[open] .favorite-list button')")
     await js("document.querySelector('.directory-dialog[open] .favorite-list button').click()")
+    await wait("!!document.querySelector('.reference-jump')")
+    assert.equal(await js("chat.mode"),2)
+    await js("document.querySelector('.reference-jump').click()")
+    await wait('ready&&chat.mode===0&&input.value==="unsent"')
+    await js("document.querySelector('[aria-label=返回引用前的会话]').click()")
+    await wait('ready&&chat.mode===2')
+    await js('openChat('+JSON.stringify(id)+',0,info.root,false,true,{navigate:true})')
     await wait('ready&&chat.mode===0&&input.value==="unsent"')
     console.log('PASS draft, favorites and cross-mode navigation')
     for(const dark of [false,true]){

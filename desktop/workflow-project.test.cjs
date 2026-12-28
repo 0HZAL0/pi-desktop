@@ -96,3 +96,16 @@ test('完全访问需项目确认并单独确认步骤，开启定时和项目�
   assert.equal(projects.allowed(2,'full','computer_use'),false)
   assert.equal(projects.allowed(2,'full','browser_use'),false)
 })
+
+test('工作流交互工具只能用于当前聊天或编程步骤，默认不开放',()=>{
+  const {clean}=require('./workflow-project.cjs')
+  assert.equal(clean({}).interactive,undefined)
+  assert.deepEqual(clean({interactive:['browser_use']}).interactive,['browser_use'])
+  assert.throws(()=>clean({mode:1,folder:__dirname,interactive:['browser_use']}))
+  assert.throws(()=>clean({interactive:['other']}))
+  const {enabled}=require('./browser/tool.cjs')
+  const b={mode:0,runId:'x',automated:true}
+  assert.equal(enabled(b),false)
+  assert.equal(enabled({...b,workflowBrowser:true}),true)
+  assert.equal(enabled({...b,workflowBrowser:true,mode:1}),false)
+})

@@ -1,3 +1,15 @@
+window.pi.listen(async e=>{
+  if(e.type!=='work-sync-tick'||busy||!ready||document.querySelector('dialog[open]'))return
+  const raw=localStorage.getItem('slash.custom')
+  try{
+    const result=await call('workExchange',{op:'auto',raw})
+    if(!result?.templates)return
+    if(localStorage.getItem('slash.custom')!==raw)throw Error('本机模板有更新，请重新核对同步内容')
+    localStorage.setItem('slash.custom',JSON.stringify(result.templates))
+    slashMenu.refreshPins()
+    await call('workExchange',{op:'ack',token:result.token,raw:localStorage.getItem('slash.custom')})
+  }catch(e){fail(e)}
+})
 const testApprovals=new Map()
 window.pi.listen(e=>{
   if(e.type!=='workflow-test-approval')return
@@ -113,7 +125,8 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
       function refreshTools(ids=[]){
         selected.clear()
         for(const id of ids)selected.add(id)
-        const options=operationsFor(mode.value,assistant.value,project.value)
+        const options=[...operationsFor(mode.value,assistant.value,project.value)]
+        if(mode.value!=='1')options.push({id:'browser_use',label:'内置浏览器 · 每次确认'},{id:'computer_use',label:'电脑操作 · 需切到步骤会话逐次确认'})
         function choice(id,label){
           const b=providerSwitch(label,selected.has(id),on=>{
             if(on)selected.add(id)
@@ -149,7 +162,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
       if(source){
         assistant.value=source.assistantId||''
         updateLibrary(source.knowledge)
-        refreshTools(source.operations)
+        refreshTools([...(source.operations||[]),...(source.interactive||[])])
         model.value=String(models.findIndex(m=>m.id===source.model.id&&m.provider===source.model.provider))
         prompt.value=source.message
       }
@@ -173,7 +186,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
       step.read=()=>{
         if(mode.value!=='0'&&!project.value)throw Error('请先为步骤选择有效项目')
         if((mode.value==='0'&&assistant.selectedIndex<0)||!models[model.value])throw Error('请重新选择失效的助手或模型')
-        return {...(condition.value?{when:{op:condition.value,text:phrase.value}}:{}),operations:[...selected],mode:Number(mode.value),knowledge:knowledge.value,...(mode.value==='0'?{assistantId:assistant.value}:{folder:project.value,tools:tools.value}),model:models[model.value],message:prompt.value}
+        return {...(condition.value?{when:{op:condition.value,text:phrase.value}}:{}),operations:[...selected].filter(k=>!['browser_use','computer_use'].includes(k)),interactive:[...selected].filter(k=>['browser_use','computer_use'].includes(k)),mode:Number(mode.value),knowledge:knowledge.value,...(mode.value==='0'?{assistantId:assistant.value}:{folder:project.value,tools:tools.value}),model:models[model.value],message:prompt.value}
       }
       step.append(row(handle,mode,assistant,model,btn('arrow-up','上移',()=>step.previousElementSibling?.before(step)),btn('arrow-down','下移',()=>step.nextElementSibling?.after(step)),btn('trash-2','',()=>step.remove())),row(project,tools,knowledge),external,prompt,row(condition,phrase))
       const testResult=hint(''),approvals=el('div','studio-stack')
@@ -251,7 +264,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
     const key=task.id
     const run=state.runs.find(r=>r.taskId===key&&r.pending)
     const pendingStep=task.steps[run?.steps.filter(s=>!s.failed).length||0]
-    const summary=task.steps.map((s,i)=>(i+1)+'. '+(s.mode?['聊天','查阅','编程'][s.mode]+' · '+s.folder+' · '+({none:'不用工具',read:'只读',edit:'读写',command:'读写和命令',full:'完全访问 · 跨目录读写和命令无需逐次审批'})[s.tools]:assistantTitle(s.assistantId))+' · '+s.model.name+(s.knowledge?' · 知识库 '+(state.bases.find(b=>b.id===s.knowledge)?.name||'已失效'):'')+(s.operations?.length?' · '+s.operations.map(id=>operationsFor(s.mode,s.assistantId,s.folder).find(o=>o.id===id)?.label||'失效工具').join('、'):'')+(s.when?' · 上次输出'+(s.when.op==='contains'?'包含':'不含')+'「'+s.when.text+'」':'')+'　'+s.message).join('\n')
+    const summary=task.steps.map((s,i)=>(i+1)+'. '+(s.mode?['聊天','查阅','编程'][s.mode]+' · '+s.folder+' · '+({none:'不用工具',read:'只读',edit:'读写',command:'读写和命令',full:'完全访问 · 跨目录读写和命令无需逐次审批'})[s.tools]:assistantTitle(s.assistantId))+' · '+s.model.name+(s.knowledge?' · 知识库 '+(state.bases.find(b=>b.id===s.knowledge)?.name||'已失效'):'')+(s.operations?.length?' · '+s.operations.map(id=>operationsFor(s.mode,s.assistantId,s.folder).find(o=>o.id===id)?.label||'失效工具').join('、'):'')+(s.interactive?.length?' · '+s.interactive.map(n=>n==='browser_use'?'内置浏览器':'电脑操作').join('、'):'')+(s.when?' · 上次输出'+(s.when.op==='contains'?'包含':'不含')+'「'+s.when.text+'」':'')+'　'+s.message).join('\n')
     const change=async (op,enabled)=>{await req(op,{key,revision:task.revision??'initial',enabled});await draw()}
     const go=btn('play','运行一次',async()=>{
       if(await ask('runWorkflow',task.name+' · '+task.steps.length+' 步\n'+summary)){
@@ -385,12 +398,17 @@ studio.register('sync','同步',async({area,hint,btn,panel,api,toggle,draw})=>{
     autoSwitch,buttons)
   const secure=await api('workExchange',{op:'status'})
   const selected=new Set(secure?.selection||[])
+  let autoWork=!!secure?.auto
+  const workToggle=providerSwitch('应用后在本次启动期间自动同步',autoWork,async on=>{
+    if(!on)await api('workExchange',{op:'stop'})
+    autoWork=on;workToggle.ariaChecked=String(on)
+  })
   const labels={assistants:'聊天助手',templates:'提示词模板',workflows:'工作流定义'}
   const password=studio.field('同步密码，至少 8 位')
   password.type='password';password.autocomplete='off'
   async function workPreview(reuse){
     const raw=localStorage.getItem('slash.custom')
-    const result=await api('workExchange',{op:'preview',reuse,raw,selection:[...selected],password:password.value})
+    const result=await api('workExchange',{op:'preview',reuse,raw,selection:[...selected],password:password.value,auto:autoWork})
     if(!result)return
     password.value=''
     const d=insights.dialog('核对加密资料','pref-transfer'),choices={}
@@ -439,8 +457,8 @@ studio.register('sync','同步',async({area,hint,btn,panel,api,toggle,draw})=>{
   const secureButtons=row(btn('folder-sync','选择目录并预览',()=>workPreview(false)))
   if(secure)secureButtons.prepend(btn('refresh-cw','预览当前目录',()=>workPreview(true)))
   area('加密同步工作资料',hint(secure?.dir||'选择双方设备可访问的目录。'),
-    hint('手动同步勾选项。密码不写入磁盘。接收的工作流关闭定时，完全访问改为逐次审批。引用接收助手的计划也会关闭。'),
-    ...Object.keys(labels).map(k=>pick(selected,k,labels[k])),password,secureButtons)
+    hint('仅同步勾选项。自动同步每 30 秒在空闲时检查，遇到冲突暂停，退出后需重新输入密码。密码不写入磁盘。接收的工作流关闭定时，完全访问改为逐次审批。引用接收助手的计划也会关闭。'),
+    ...Object.keys(labels).map(k=>pick(selected,k,labels[k])),workToggle,password,secureButtons)
   area('手动读写完整偏好',hint('在两台设备上选择同一个同步目录。先在当前设备写入，再到另一台设备读取。目录由你自己的同步软件传输。'),
     hint('包含主题、功能偏好、上下文策略、附件上限和并发数。不会同步密钥、聊天、记忆、任务、项目权限或外部服务授权。'),
     row(btn('folder-up','写入同步目录',()=>sync('push')),btn('folder-down','从目录读取',()=>sync('pull'))),status)

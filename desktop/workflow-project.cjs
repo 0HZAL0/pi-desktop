@@ -42,7 +42,10 @@ function clean(step){
   if(![0,1,2].includes(mode)||!['read','none','edit','command','full'].includes(tools)||
     (mode!==2&&['edit','command','full'].includes(tools))||(!mode&&tools!=='none')||
     (mode&&(assistantId||!folder||typeof folder!=='string'||!path.isAbsolute(folder))))throw Error('请检查步骤模式、项目和工具权限')
-  return {...(mode?{mode,folder,tools}:{}),...require('./workflow-resources.cjs').clean(step)}
+  const interactive=step.interactive??[]
+  if(!Array.isArray(interactive)||interactive.length>2||new Set(interactive).size!==interactive.length||
+    interactive.some(name=>mode===1||!['browser_use','computer_use'].includes(name)))throw Error('步骤交互工具无效')
+  return {...(interactive.length?{interactive:[...interactive]}:{}),...(mode?{mode,folder,tools}:{}),...require('./workflow-resources.cjs').clean(step)}
 }
 function requireFull(library,step,identity){
   if(step.tools!=='full')return

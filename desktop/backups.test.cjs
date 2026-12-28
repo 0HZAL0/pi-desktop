@@ -862,3 +862,23 @@ test('attachment-free export omits saved excerpts, notes and older message snaps
   assert.deepEqual(JSON.parse(result.reading[key]),{legacy:'tag'})
   assert.doesNotMatch(JSON.stringify(result),/private attachment/)
 })
+
+test('迁移范围按项目和资料分类拆分，不改变备份原对象',()=>{
+  const a=JSON.stringify([2,'A']),b=JSON.stringify([2,'B'])
+  const rows=['A','B'].map(folder=>({mode:2,folder}))
+  const payload={chats:rows,projects:rows,trash:rows}
+  const chats=require('./backup-chats.cjs')
+  assert.deepEqual(chats.selection(payload,[b]).projects,[rows[1]])
+  assert.throws(()=>chats.selection(payload,[]))
+  const work={notes:[{scope:'project:2:A'},{scope:'project:2:B'},{doc:true,scope:'kb:k'}],
+    workflows:[{steps:rows}],knowledgeBases:[{links:['project:2:A','project:2:B']}],resources:{x:{}},systemPrompts:{},templates:[]}
+  const select=require('./backup-work.cjs').select
+  const part=select(work,{knowledge:false,services:false,prompts:false,templates:false},[a])
+  assert.deepEqual(part.notes,[work.notes[0]])
+  assert.deepEqual(part.resources,{})
+  assert.deepEqual(part.workflows,[])
+  assert.equal(part.systemPrompts,undefined)
+  assert.equal(part.templates,undefined)
+  assert.equal(work.notes.length,3)
+  assert.deepEqual(select(work,{memory:false},[b]).knowledgeBases[0].links,['project:2:B'])
+})

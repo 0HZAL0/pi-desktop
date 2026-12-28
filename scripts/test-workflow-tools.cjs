@@ -3,13 +3,13 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 if(!process.argv.includes('--smoke'))throw Error('只允许隔离测试')
 process.env.NO_PROXY='127.0.0.1,localhost'
 const smoke=require('../desktop/smoke.cjs'),calls=[]
-const deny=process.argv.includes('--deny')
+const deny=process.argv.includes('--deny'),browser=process.argv.includes('--browser')
 smoke.onRequest=(request,res)=>{
   calls.push({tools:(request.tools||[]).map(t=>t.function.name),last:request.messages.at(-1)})
   if(request.messages.at(-1).role!=='user')return
   res.writeHead(200,{'Content-Type':'text/event-stream'})
   const chunk=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n')
-  chunk({role:'assistant',tool_calls:[{index:0,id:'search_1',type:'function',function:{name:'desktop_resource',arguments:JSON.stringify({operation:'search',argument:'测试检索'})}}]})
+  chunk({role:'assistant',tool_calls:[{index:0,id:'search_1',type:'function',function:{name:browser?'browser_use':'desktop_resource',arguments:JSON.stringify(browser?{action:'tabs'}:{operation:'search',argument:'测试检索'})}}]})
   chunk({},'tool_calls');res.end('data: [DONE]\n\n')
   return true
 }
@@ -28,7 +28,7 @@ smoke.check=async win=>{
     await js("call('resources',{id:chat.id,op:'read',value:true})")
     await js("call('resources',{id:chat.id,op:'auto',value:true})")
     const model={provider:'fixture',id:'fixture',name:'Pi Local'}
-    const steps=[{mode:0,message:'根据检索回答',model,operations:['search']}]
+    const steps=[{mode:0,message:'根据检索回答',model,operations:browser?[]:['search'],interactive:browser?['browser_use']:[]}]
     const run=arg=>js("call('workflows',"+JSON.stringify(arg)+")")
     const state=await run({op:'add',entry:{name:'混合模式验收',steps,budget:0}})
     const key=state.tasks[0].id
@@ -36,8 +36,9 @@ smoke.check=async win=>{
     await wait("!![...document.querySelectorAll('.studio[open] button')].find(b=>b.textContent==='编辑')")
     await js("[...document.querySelectorAll('.studio[open] button')].find(b=>b.textContent==='编辑').click()")
     await wait("document.querySelectorAll('.studio-step').length===1")
-    assert.deepEqual(await js("document.querySelector('.studio-step').read().operations"),['search'])
-    for(const on of [true,false]){
+    assert.deepEqual(await js("document.querySelector('.studio-step').read().interactive"),browser?['browser_use']:[])
+    if(!browser)assert.deepEqual(await js("document.querySelector('.studio-step').read().operations"),['search'])
+    for(const on of browser?[]:[true,false]){
       assert.deepEqual(await js("(()=>{const b=document.querySelector('[data-operation=read]');b.click();return [b.ariaChecked,document.querySelector('.studio-step').read().operations]})()"),[String(on),on?['search','read']:['search']])
     }
     await js("document.querySelector('.studio[open]').close()")
@@ -48,13 +49,13 @@ smoke.check=async win=>{
     assert.equal(pending.mode,0)
     await js("openChat("+JSON.stringify(pending.id)+",0,null,false,true,{navigate:true})")
     await wait("!!document.querySelector('.approval .primary')")
-    assert.match(await js("document.querySelector('.approval').textContent"),/测试检索/)
+    assert.match(await js("document.querySelector('.approval').textContent"),browser?/内置浏览器/:/测试检索/)
     await js(deny?"document.querySelector('.approval .tool-actions button').click()":"document.querySelector('.approval .primary').click()")
     await wait('!!window.mixedResult')
-    assert.deepEqual(calls[0].tools,['desktop_resource'])
-    assert.equal(JSON.stringify(calls[1].last).includes('示例搜索结果'),!deny)
+    assert.deepEqual(calls[0].tools,[browser?'browser_use':'desktop_resource'])
+    assert.equal(JSON.stringify(calls[1].last).includes(browser?'tabs':'示例搜索结果'),!deny)
     assert.equal(calls[1].last.role,'tool')
-    console.log('PASS workflow search '+(deny?'denied':'approved')+' and editor tool selection')
+    console.log('PASS workflow '+(browser?'browser ':'search ')+(deny?'denied':'approved')+' and editor tool selection')
     app.exit(0)
   }catch(e){console.error(e,calls);app.exit(1)}
 }

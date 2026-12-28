@@ -12,7 +12,7 @@ window.preferencesUI=(()=>{
     ['read','text','消息与阅读','density width follow reasoning log foldTools statsView statsWhen statModel statProvider statEffort statDuration statFirst speed tokens statIO statCache cost statTime statRetries'],
     ['code','code','代码与作品','syntax lineNumbers codeWrap codeFold codeTheme'],
     ['context','chart-pie','上下文与压缩','summaryModel compression threshold continuation'],
-    ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link webPolicy webPrimary webFallback'],
+    ['prompt','scroll-text','提示词与助手'],['library','library','记忆与知识库','memoryWrite retrieval'],['web','globe','联网与浏览器','link fileLink externalEditor webPolicy webPrimary webFallback'],
     ['tools','blocks','工具与权限','quickTools resourcePolicy']
   ]
   const common=()=>modeSettings.read(snapshot?.data,-1)
@@ -160,7 +160,7 @@ window.preferencesUI=(()=>{
     statsView:'回答统计',statsWhen:'显示时机',statModel:'模型',statProvider:'提供商',statEffort:'思考强度',statDuration:'用时',statFirst:'首字响应',statIO:'输入与输出 Token',statCache:'缓存读写',statTime:'完成时间',statRetries:'重试次数',
     reasoning:'公开推理摘要',log:'工作记录',foldTools:'完成后折叠工具记录',tokens:'显示 Token',speed:'显示生成速度',cost:'显示预估费用',
     codeFold:'智能折叠长代码',lineNumbers:'行号',codeWrap:'代码换行',syntax:'语法高亮',codeTheme:'代码主题',summaryModel:'压缩模型',compression:'压缩策略',threshold:'压缩阈值',
-    link:'打开网页链接',quickTools:'新标签页快捷入口',wheel:'滚轮切换',layout:'窗口布局',font:'正文字体',mono:'代码字体',size:'正文字号',codeSize:'代码字号',theme:'外观',accent:'浅色强调色',darkAccent:'深色强调色',shortcuts:'快捷键'}
+    fileLink:'打开项目文件',externalEditor:'外部编辑器',link:'打开网页链接',quickTools:'新标签页快捷入口',wheel:'滚轮切换',layout:'窗口布局',font:'正文字体',mono:'代码字体',size:'正文字号',codeSize:'代码字号',theme:'外观',accent:'浅色强调色',darkAccent:'深色强调色',shortcuts:'快捷键'}
   const titles={enter:'Enter',ctrl:'Ctrl + Enter',followUp:'排队发送',steering:'追加指令',standard:'标准',compact:'紧凑',relaxed:'舒适',wide:'宽版',full:'全宽',
     smart:'智能跟随',never:'手动滚动',manual:'手动恢复',collapsed:'默认折叠',open:'始终展开',hidden:'不显示',auto:'自动',status:'仅显示状态',on:'开启',off:'关闭',
     inherit:'沿用原设置',remind:'仅提醒',needed:'按需压缩',threshold:'按阈值压缩',browser:'内置浏览器',system:'跟随系统',ask:'每次询问'}
@@ -376,6 +376,10 @@ window.preferencesUI=(()=>{
         if(prefs().webPolicy!=='off'){
           choice('webPrimary',[['bing','Bing'],['custom','SearXNG']],'Bing 无需配置。自定义接口沿用当前助手或模式的工作工具设置。','globe')
           toggle('webFallback','主来源不可用时，询问是否改用另一来源。','repeat')
+        }
+        if(scope===2){
+          choice('fileLink',[['panel','右侧预览'],['editor','外部编辑器']],'Ctrl + 单击临时反转，只读时使用内置预览。','file-code-2')
+          choice('externalEditor',[['auto','自动检测'],['code','VS Code'],['cursor','Cursor'],['insiders','VS Code Insiders']],'找不到时使用内置预览。','pencil')
         }
         choice('link',['browser',['system','系统浏览器'],'ask'],'Ctrl + 单击临时反转打开方式。','external-link')
         jump('globe','内置浏览器','身份与网页任务的独立授权',()=>manageBrowserSettings(false,scope))

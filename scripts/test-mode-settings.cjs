@@ -112,6 +112,8 @@ require('../desktop/smoke.cjs').check=async win=>{
     await wait(250)
     await js("configBackup();void 0")
     await until("!!document.querySelector('.backup-panel [data-option=chat]')")
+    await js("by('backup-tabs').selectOption('check')")
+    await until("document.querySelector('.backup-panel').textContent.includes('本地 MCP 程序')")
     await js("modal.close()")
     await wait(250)
     await js("studio.open('tasks');void 0")

@@ -301,6 +301,21 @@ function createAttachments(){
     note(message)
     if(files.length)by('notice').append(button(null,'管理附件',manage))
     by('notice').append(button(null,'调整窗口',adjust))
+    if(!/窗口|上下文|Token/i.test(message?.textContent||message))return
+    const owner=chat.id
+    const recheck=async()=>{
+      if(chat.id!==owner||busy||!ready||!model)return
+      if(files.some(f=>f.pending))return note('请等待附件解析完成')
+      const draft=input.value.trim(),total=estimate(draft).total,target=model
+      try{
+        const result=await call('previewModel',{chatId:owner,provider:model.provider,id:model.id,total,draft,retrieval:retrieval.get(owner)})
+        if(chat.id!==owner||target!==model||input.value.trim()!==draft||estimate(draft).total!==total)return
+        const parts='本轮及必要提示约 '+result.fixed+'，历史约 '+Math.max(0,result.input-result.fixed)+'，回复预留 '+result.reserve+' Token'
+        if(result.shortfall)warn(parts+'，预计缺口 '+result.shortfall+' Token')
+        else note(parts+'。预计可发送，草稿已保留。')
+      }catch(e){fail(e)}
+    }
+    by('notice').append(button(null,'保留原文',()=>piWorkspace.context()),button(null,'更换模型',()=>by('model').click()),button(null,'重新检查',recheck))
   }
   function validate(){
     const pendingEdit=files.find(f=>previews.get(f)?.dirty())

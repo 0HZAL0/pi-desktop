@@ -521,7 +521,11 @@ function host(win){
       }
       return
     }
-    if(a.op==='bridge')return external.ui(owner,a)
+    if(a.op==='bridge'){
+      if(!owner||mode===1&&a.cmd==='grant')throw Error('查阅模式仅支持按次引用')
+      if(a.cmd==='quote')return external.quote(owner,a,()=>!win.isDestroyed()&&(!spaces.current||spaces.current===owner))
+      return external.ui(owner,a)
+    }
     if(a.op==='consent')return policy.answer(a.ref,a.scope)
     if(a.op==='tls'&&t){
       const wc=t.view.webContents

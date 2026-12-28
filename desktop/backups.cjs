@@ -52,7 +52,7 @@ function createBackups(ctx){
     if(op==='cancel'){cancel(win);return}
     if(op==='discard'){previews.delete(win);return}
     if(op==='list')return {points:points(kind).map(id=>({id,date:Number(id.split('-')[1])})),
-      ...(kind==='chat'?chat.inventory(library,root):{})}
+      ...(kind==='chat'?chat.inventory(library,root):{projects:chat.inventory(library,root).projects})}
     if(current)throw Error('已有备份任务，请稍后再试')
     if(op==='delete'){fs.unlinkSync(pointFile(kind,opts.point));return}
     if(ctx.busy())throw Error('请等待对话完成后再操作')
@@ -108,6 +108,8 @@ function createBackups(ctx){
           if(!modes.length||!modes.every(i=>all.modes.includes(i)))throw Error('请选择迁移模式')
           payload.migrationModes=modes
           payload.settings=config.scopedSettings(payload.settings,modes)
+          if(opts.projects&&(!Array.isArray(opts.projects)||!opts.projects.length||opts.projects.some(k=>!modes.includes(JSON.parse(k)[0]))))throw Error('请至少选择一个会话范围')
+          if(payload.work)payload.work=require('./backup-work.cjs').select(payload.work,opts.workParts,opts.projects)
           await step('整理选定会话与附件')
           payload.migration=await chat.snapshot(ctx,{...all,modes,scope:opts.projects?.length?'projects':'all',projects:opts.projects,
             archived:opts.archived!==false,trash:!!opts.trash,attachments:opts.attachments!==false,format:'pichat',password:opts.password,reading:opts.reading},tick)
@@ -154,6 +156,9 @@ function createBackups(ctx){
         if(kind==='config'&&payload.migration){
           if(bytes[5]!==1)throw Error('迁移包必须加密')
           summary.migration=chat.preview(ctx,payload.migration)
+          const existing=new Map([...library.chats,...(library.trash||[]).flatMap(t=>t.chats)].map(c=>[c.id,c.title]))
+          summary.migration.groups=payload.migration.projects.map(p=>({key:chat.projectKey(p.mode,p.folder),mode:p.mode,name:p.name||p.folder}))
+          summary.migration.conflicts=payload.migration.chats.filter(c=>existing.has(c.id)).map(c=>({id:c.id,title:c.title,local:existing.get(c.id)}))
         }
         await tick()
         const token=randomUUID()
@@ -175,6 +180,10 @@ function createBackups(ctx){
         payload=pending.payload
       }
       await step('检查冲突')
+      if(!restore&&kind==='config'&&payload.migration){
+        const migration=chat.selection(payload.migration,opts.projects)
+        payload={...payload,migration,work:require('./backup-work.cjs').select(payload.work,opts.workParts,opts.projects)}
+      }
       const overwrite=restore||opts.policy==='overwrite'
       if(!restore&&!(kind==='config'?['merge','overwrite']:['skip','copy','overwrite']).includes(opts.policy))throw Error('请选择导入方式')
       if(!restore&&kind==='config'&&opts.includeChats){
@@ -197,7 +206,7 @@ function createBackups(ctx){
           if(job.cancel||win.isDestroyed())throw Error('操作已取消')
           result=commit()
         }:null
-        const chats=await chat.apply(ctx,payload.migration,opts.chatPolicy,tick,false,finish)
+        const chats=await chat.apply(ctx,payload.migration,opts.chatPolicy,tick,false,finish,opts.chatChoices)
         previews.delete(win)
         ctx.changed(kind,result.ui)
         return {...result,chats:chats.imported,reading:chats.reading,skipped:result.skipped+chats.skipped}

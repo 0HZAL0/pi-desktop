@@ -5,6 +5,7 @@ const {checkSiteOrigin}=require('./tool.cjs')
 const {clean}=require('./page.cjs')
 const elementRef=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 function sanitizeReply(data,op){
+  if(op==='selection'||op==='body')return {text:clean(data?.text||'').slice(0,12000)}
   if(op!=='read')return {dispatched:data?.dispatched===true}
   const text=clean(data?.text).slice(0,4000),elements=[]
   for(const item of Array.isArray(data?.elements)?data.elements:[]){
@@ -42,10 +43,10 @@ function bridge(win,policy){
           last=Date.now()
           if(reply&&pending.has(reply.id)){
             const x=pending.get(reply.id);pending.delete(reply.id)
-            if(!approved.has(x.cmd.tab)||reply.error)x.reject(Error('标签变化、敏感页面或未获授权，请复核'))
+            if(!x.valid()||!x.once&&approved.get(x.cmd.tab)!==x.cmd.url||reply.error)x.reject(Error('标签变化、敏感页面或未获授权，请复核'))
             else x.resolve({untrusted:sanitizeReply(reply.data,x.cmd.op)})
           }
-          const x=[...pending.values()].find(x=>!x.sent&&x.valid()&&approved.get(x.cmd.tab)===x.cmd.url)
+          const x=[...pending.values()].find(x=>!x.sent&&x.valid()&&(x.once||approved.get(x.cmd.tab)===x.cmd.url))
           if(x)x.sent=true
           res.end(JSON.stringify(x?.cmd||{}))
         }catch{res.writeHead(400);res.end()}
@@ -55,13 +56,38 @@ function bridge(win,policy){
     port=server.address().port
     return port+' '+token
   }
+  async function quote(id,a,valid){
+    const {tab,url,kind}=a
+    const live=()=>id===owner&&!!id&&valid()&&Date.now()-last<6000&&listed.some(x=>x.id===tab&&x.url===url&&x.granted)
+    if(!live()||!['selection','body','link'].includes(kind))throw Error('请刷新并重新授权外部标签')
+    const t={owner,persistent:true,profile:'external',id:'external-'+tab,view:{webContents:win.webContents}}
+    await policy.ask(t,'external',url)
+    if(!live())throw Error('标签授权已变化')
+    const link=new URL(url)
+    link.username=link.password=link.search=link.hash=''
+    if(kind==='link')return {url:link.href}
+    await policy.ask(t,'read',url)
+    if(!live())throw Error('标签授权已变化')
+    const {untrusted}=await new Promise((resolve,reject)=>{
+      const key=randomUUID(),cmd={id:key,tab,url,op:kind}
+      const timer=setTimeout(()=>{pending.delete(key);reject(Error('引用超时，请更新扩展后重试'))},8000)
+      pending.set(key,{cmd,valid:live,once:true,resolve:x=>{clearTimeout(timer);resolve(x)},reject:e=>{clearTimeout(timer);reject(e)}})
+    })
+    if(!live()||!untrusted?.text?.trim())throw Error('标签已变化或没有可引用的正文与选区')
+    return {url:link.href,text:untrusted.text}
+  }
   function ui(id,a){
     if(a.cmd==='pair')return begin(id)
     if(a.cmd==='stop'){stop();return}
     if(!id||owner!==id)return []
     const x=listed.find(x=>x.id===a.tab)
     if(a.cmd==='grant'&&x?.granted&&x.url===a.url)approved.set(x.id,x.url)
-    if(a.cmd==='revoke')approved.delete(a.tab)
+    if(a.cmd==='revoke'){
+      approved.delete(a.tab)
+      for(const [key,item] of pending)if(item.cmd.tab===a.tab){
+        pending.delete(key);item.reject(Error('标签授权已撤销'))
+      }
+    }
     return listed.map(x=>({...x,allowed:approved.get(x.id)===x.url}))
   }
   async function run(a,ctx){
@@ -91,6 +117,6 @@ function bridge(win,policy){
     })
   }
   win.once('closed',stop)
-  return {ui,run,stop,forget:id=>{if(id===owner)stop()}}
+  return {ui,run,quote,stop,forget:id=>{if(id===owner)stop()}}
 }
 module.exports={bridge,sanitizeReply}
