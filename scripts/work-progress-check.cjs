@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict')
-const progress="Array.from(article.querySelectorAll('.progress-answer'),n=>n.innerText.replace(/\\s+/g,' ').trim()).filter(Boolean)"
+const progress="Array.from(article.querySelectorAll('.progress-answer'),n=>{const refs=n.querySelector(':scope > .answer-sources');const text=n.innerText;return (refs?.innerText&&text.endsWith(refs.innerText)?text.slice(0,-refs.innerText.length):text).replace(/\\s+/g,' ').trim()}).filter(Boolean)"
 const texts=history=>history.filter(m=>m.role==='assistant').map(m=>m.content.filter(p=>p.type==='text').map(p=>p.text).join(''))
 
 async function checkHistory(js,actions,history,live,stageCount){

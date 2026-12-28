@@ -52,6 +52,7 @@ window.preferencesUI=(()=>{
     if(snapshot&&snapshot.revision!==next.revision)undo=null
     snapshot=next
     syncKeyHints()
+    clear.forEach((was,i)=>{if(!was&&profile(i).restore)personal.resumeMode(i)})
     if(clear.some((was,i)=>was&&!profile(i).restore))void personal.syncModes().catch(fail)
     if(!chat)return
     appearance()

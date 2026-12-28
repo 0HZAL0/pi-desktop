@@ -53,7 +53,10 @@ smoke.check=async win=>{
     await js(deny?"document.querySelector('.approval .tool-actions button').click()":"document.querySelector('.approval .primary').click()")
     await wait('!!window.mixedResult')
     assert.deepEqual(calls[0].tools,[browser?'browser_use':'desktop_resource'])
-    assert.equal(JSON.stringify(calls[1].last).includes(browser?'tabs':'示例搜索结果'),!deny)
+    const result=JSON.stringify(calls[1].last)
+    // Workflow search uses the multi-source fixture, not the legacy custom endpoint.
+    for(const marker of browser?['tabs']:['https://example.org/design','布局'])
+      assert.equal(result.includes(marker),!deny,marker)
     assert.equal(calls[1].last.role,'tool')
     console.log('PASS workflow '+(browser?'browser ':'search ')+(deny?'denied':'approved')+' and editor tool selection')
     app.exit(0)

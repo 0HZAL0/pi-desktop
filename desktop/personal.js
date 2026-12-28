@@ -14,6 +14,10 @@ const personal=(()=>{
     }
     for(const [id,draft] of drafts)if(!store(modeOf(id)))draft.saved=''
   }
+  function resumeMode(mode){
+    // Re-enable only the chosen mode. retry preserves newer text from other windows.
+    for(const [id,draft] of drafts)if(modeOf(id)===mode)retry(id,draft)
+  }
   async function syncModes(){
     cleanDisabled()
     for(const c of await call('chatInventory'))owners.set(c.id,c.mode)
@@ -174,11 +178,11 @@ const personal=(()=>{
       line.append(el('span','',name),el('kbd','',key))
       list.append(line)
     }
-    const toggle=providerSwitch('重启后恢复文字草稿',store(),v=>{
+    const toggle=providerSwitch('本模式重启后恢复草稿',store(),v=>{
       keep()
       preferencesUI.save(chat.mode,{restore:v}).then(()=>toggle.ariaChecked=String(store()))
     })
-    list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时不再询问。开启后文字以明文保存在本机，关闭此选项会清除本地副本，仅在当前窗口保留。附件仅在当前窗口内保留。'))
+    list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时不再询问。开启后文字以明文保存在本机，关闭后清除本模式已保存的文字及附件核对信息。附件原件仅在当前窗口保留。'))
     list.classList.add('shortcut-list')
     d.append(list);d.showModal()
   }
@@ -201,5 +205,5 @@ const personal=(()=>{
     return exit
   }
   window.addEventListener('beforeunload',keep)
-  return {syncModes,confirmClose,pendingFiles,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
+  return {resumeMode,syncModes,confirmClose,pendingFiles,keep,load,restore,key,clear,purge,init,preferences,favorites,hasFiles:()=>[...drafts].some(([id,d])=>id!==key(chat)&&d.files.length)}
 })()

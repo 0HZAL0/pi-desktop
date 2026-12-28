@@ -1,4 +1,4 @@
-// Only Chromium's temporary session storage persists between the three smoke processes.
+// Share one disposable profile across the three processes, including mode preferences.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const assert=require('node:assert/strict')
 const {setTimeout:delay}=require('node:timers/promises')
@@ -21,7 +21,9 @@ if(!process.versions.electron){
   assert.ok(process.argv.includes('--smoke')&&['save','restore','disabled'].includes(phase))
   assert.equal(path.dirname(fs.realpathSync(dir)),fs.realpathSync(os.tmpdir()))
   assert.match(path.basename(dir),/^pi-test-restart-\w{6}$/)
-  app.setPath('sessionData',dir)
+  const setPath=app.setPath.bind(app)
+  app.setPath=(key,value)=>setPath(key,key==='userData'?dir:value)
+  setPath('sessionData',dir)
   const smoke=require('../desktop/smoke.cjs')
   smoke.check=async win=>{
     const js=s=>win.webContents.executeJavaScript(s)
@@ -31,7 +33,7 @@ if(!process.versions.electron){
     }
     try{
       assert.equal(app.getPath('sessionData'),dir)
-      assert.match(path.basename(app.getPath('userData')),/^pi-test-/)
+      assert.equal(app.getPath('userData'),dir)
       await wait("typeof ready!=='undefined'&&ready&&!!model")
       const text='  重新启动后保留\n第二行 😀  '
       const type=(value,evaluate=js)=>evaluate("input.value="+JSON.stringify(value)+";input.dispatchEvent(new Event('input'))")
@@ -84,7 +86,7 @@ if(!process.versions.electron){
         await type('')
         const saved="localStorage.getItem('draft.'+personal.key(chat))"
         await toggle()
-        await wait("localStorage.saveDrafts==='0'",second)
+        await wait("!preferencesUI.restoreFor(chat.mode)",second)
         await open(a,second)
         await type('后台会话草稿',second)
         await open(b,second)
@@ -148,13 +150,13 @@ if(!process.versions.electron){
         await open(null)
         await type('只在当前窗口保留')
         await toggle()
-        assert.equal(await js('localStorage.saveDrafts'),'0')
+        await wait('!preferencesUI.restoreFor(chat.mode)')
         assert.deepEqual(await js("Object.keys(localStorage).filter(k=>k.startsWith('draft.'))"),[])
         await open(a)
         await open(null)
         assert.equal(await js('input.value'),'只在当前窗口保留')
       }else{
-        assert.equal(await js('localStorage.saveDrafts'),'0')
+        assert.equal(await js('preferencesUI.restoreFor(chat.mode)'),false)
         await js("addFiles([new File(['仅当前窗口'],'local.txt')]).then(()=>true)")
         assert.equal(await js("files[0].body"),'仅当前窗口')
       }

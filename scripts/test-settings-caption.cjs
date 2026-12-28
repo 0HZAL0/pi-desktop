@@ -46,6 +46,7 @@ $bitmap.Dispose()`
           const strip=nativeImage.createFromPath(nativePath)
           const width=strip.getSize().width,scale=width/metrics.width
           const bitmap=strip.toBitmap()
+          assert.ok(bitmap.some((value,i)=>i%4!==3&&value>80),'empty native capture')
           const pixel=x=>bitmap.subarray((Math.round(6*scale)*width+Math.round(x*scale))*4,(Math.round(6*scale)*width+Math.round(x*scale))*4+3)
           const left=pixel(metrics.width-154),right=pixel(metrics.width-122)
           assert.ok(left.length===3&&left.every((c,i)=>Math.abs(c-right[i])<=3),'caption background mismatch')

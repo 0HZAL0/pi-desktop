@@ -35,8 +35,12 @@ for(const arch of process.argv.slice(2).length?process.argv.slice(2):['x64','arm
     const b=fs.readFileSync(path.join(tmp,name))
     assert.equal(b.readUInt16LE(b.readUInt32LE(60)+4),arch==='x64'?0x8664:0xaa64,name)
   }
-  const code=fs.readdirSync('desktop',{withFileTypes:true}).filter(t=>t.isFile()&&!t.name.endsWith('.test.cjs'))
-  for(const t of code)assert.equal(digest(path.join(tmp,'resources/app/desktop',t.name)),digest(path.join('desktop',t.name)),t.name)
+  const tree=dir=>fs.readdirSync(dir,{recursive:true,withFileTypes:true})
+    .filter(t=>t.isFile()).map(t=>path.relative(dir,path.join(t.parentPath,t.name))).sort()
+  const target=path.join(tmp,'resources/app/desktop')
+  const code=tree('desktop').filter(name=>!name.endsWith('.test.cjs')&&!name.startsWith('portable'+path.sep))
+  assert.deepEqual(tree(target),code,'unexpected or missing files in desktop payload')
+  for(const name of code)assert.equal(digest(path.join(target,name)),digest(path.join('desktop',name)),name)
   const report={arch,version,payload:entry,files:code.length,resources:resources.length,sha256:digest(file),bytes:fs.statSync(file).size}
   fs.writeFileSync(path.join(dir,'audit.json'),JSON.stringify(report,null,2))
   console.log(report)
