@@ -1,5 +1,29 @@
 # Pi Desktop 更新日志
 
+## [v2.2.0](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.0) · 2026-12-28
+
+[Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/SHA256SUMS.txt)
+
+### 设置、模型与对话
+
+- 设置分为「通用」「聊天」「查阅」「编程」。模式偏好独立保存，可预览差异并从其他模式复制所选设置。复制后分别修改，互不联动。
+- 已有会话保留各自的模型。切换前检查附件、待续接任务和上下文容量。目标模型不支持工具时，可取消切换或选择仅讨论。仅讨论期间不会自动切到有工具权限的备用模型。
+- 生成期间默认按 `Enter` 排队、`Ctrl + Enter` 追加指令。可按模式互换默认行为，编辑、删除或调整待发消息的顺序。
+- 各模式可单独设置压缩模型、压缩策略和中断后的续接方式。改进长对话中附件、工具记录和未完成任务的保留。
+
+### 工作面板与资料
+
+- 右侧工作面板整合浏览器、文件预览和侧边聊天。「会话摘要」集中展示运行中心、文件差异、来源和上下文，支持固定和调宽。
+- 阅读密度、内容宽度、代码样式和回答统计可按模式设置。改进表格导出、附件预览和批量下载。
+- 新增记忆可在消息下方核对和撤销。知识库支持内容去重、版本保留、迁移和清理。外置知识库离线时保护原索引，仍可聊天和保存普通设置。
+- 改进浏览器标签页授权和管理员窗口授权。管理员窗口辅助程序仅适用于 Windows x64。
+
+### 升级注意事项
+
+- 三个包均未签名。升级前请备份配置、聊天记录和项目文件，并核对下载文件的 SHA-256。
+- 官方 2.1.0 x64 当前用户原目录升级时，安装器会先校验旧版缓存。缓存缺失或损坏时停止升级。若安装进程在移除旧版或复制新版文件时中断，请等待自动恢复完成后再重试。断电、系统重启或恢复进程同时退出不在保障范围内。
+- ARM64 版已检查归档和关键模块架构，尚未在 Windows on Arm 设备上实测。便携版更新前请退出并备份整个目录，只替换 `App`，保留 `Data` 和 `Workspace`。
+
 ## [v2.1.0](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.1.0) · Windows x64 与 ARM64
 
 - Windows x64 可从插件市场安装 Computer Use。点击输入框的电脑图标切换当前会话，右键打开设置。普通聊天和编程模式分别记忆授权，支持按应用限制访问。
