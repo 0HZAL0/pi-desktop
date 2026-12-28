@@ -66,6 +66,29 @@ test('重试历史写入即使在完全权限下也要单次确认，保留只�
   m.setPolicy(c,'read')
   await assert.rejects(m.authorize(c,e,false,true),/只读/)
 })
+test('one turn records net edits and excludes reverted files and transient output',async t=>{
+  const {manager:m,chat:c,file}=setup(t)
+  const restored=path.join(c.folder,'restored.md'),temp=path.join(c.folder,'scratch.md')
+  fs.writeFileSync(file,'first\nold\nlast\n')
+  fs.writeFileSync(restored,'original')
+  m.setPolicy(c,'full')
+  for(const id of ['a','b','c']){
+    await m.authorize(c,{id,name:'bash',input:{command:'fixture'}})
+    fs.writeFileSync(file,id==='c'?'first\nnew\nextra\nlast\n':'intermediate '+id)
+    fs.writeFileSync(restored,id==='c'?'original':'pending')
+    if(id==='a')fs.writeFileSync(temp,'scratch')
+    if(id==='c')fs.unlinkSync(temp)
+    m.finish(id)
+  }
+  m.end()
+  const rows=m.list(c)
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].files.length,1)
+  const net=m.view(c,rows[0].id,0)
+  assert.equal(net.name,'sample.md')
+  assert.deepEqual(net.parts.filter(p=>p.mode!=='same'),[{mode:'del',text:'old\n'},{mode:'add',text:'new\nextra\n'}])
+})
+
 test('command diff, whole turn conflict precheck and inverse checkpoints',async t=>{
   const {manager:m,chat:c,file}=setup(t)
   const b=file+'.b',d=file+'.d'
