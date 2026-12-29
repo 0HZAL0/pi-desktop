@@ -13,7 +13,7 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 .wb-spacer{flex:1}
 .wb-tabs,.wb-tab,.wb-group,.wb-address{display:flex;align-items:center;min-width:0}
 .wb-tabs{gap:var(--s1);overflow-x:auto;scrollbar-width:none;-webkit-app-region:no-drag}
-.wb-tab{flex:none;max-width:min(208px,40cqw);border-radius:var(--radius-control);padding-right:var(--s1)}
+.wb-tab{flex:none;max-width:min(208px,40cqw,100%);border-radius:var(--radius-control);padding-right:var(--s1)}
 .wb-tab:has([aria-selected=true]),.wb-group,.wb-address,#pi-browser .wb-nav>button{background:var(--message-bg);color:var(--ink)}
 .wb-tab:not(:has([aria-selected=true])):hover{background:var(--hover)}
 #pi-browser .wb-tab [data-op=show]{min-width:0;flex:auto;background:none;padding-right:var(--s1)}
@@ -43,7 +43,7 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 @container(max-width:520px){
   #pi-browser .wb-top{gap:0}
   #pi-browser .wb-top>button{padding:6px}
-  .wb-tab{max-width:calc(100cqw - 280px)}
+  .wb-tab{max-width:min(100%,calc(100cqw - 280px))}
   #pi-browser [data-op=give]{font-size:0;gap:0;padding:8px}
   .wb-address svg{display:none}
   .wb-address input{padding-right:0}

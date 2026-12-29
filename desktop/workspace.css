@@ -19,8 +19,8 @@
 .start-results button svg:last-child{color:var(--soft);width:15px}
 .start-results>small{display:block;padding:8px 16px;color:var(--soft);overflow-wrap:anywhere}
 @container(max-width:510px){.start-grid button{padding:12px;min-height:80px;font-size:13px}}
-@container(max-width:415px){.start-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.start-grid button{min-height:72px}.start-label{margin-top:16px}#pi-browser .wb-top .wb-tab{min-width:86px}}
-@container(max-width:360px){#pi-browser .wb-top .wb-tab{min-width:82px}#pi-browser .wb-top .wb-tab:not(:has([aria-selected=true])) [data-op=close]{display:none}}
+@container(max-width:415px){.start-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.start-grid button{min-height:72px}.start-label{margin-top:16px}#pi-browser .wb-top .wb-tab{min-width:min(86px,100%)}}
+@container(max-width:360px){#pi-browser .wb-top .wb-tab{min-width:min(82px,100%)}#pi-browser .wb-top .wb-tab:not(:has([aria-selected=true])) [data-op=close]{display:none}}
 
 
 #summary-toggle{position:relative}
@@ -129,7 +129,16 @@ body.summary-docked main>header{padding-right:12px;border-bottom:1px solid var(-
 #draft-expand{position:absolute;right:4px;top:3px;color:var(--soft);background:var(--composer-bg);padding:5px;opacity:0}
 #draft-expand svg{width:15px;height:15px}
 #box:hover #draft-expand,#draft-expand:focus-visible{opacity:1}
+@container(max-width:460px){
+ #pi-browser .wb-tab [data-op=show] svg{display:none}
+ #pi-browser .wb-tab [data-op=show]{padding-inline:4px}
+}
 @container(max-width:430px){#pi-browser .wb-top{gap:0}#pi-browser .wb-top>button{padding:5px}#pi-browser .wb-top [data-op=temp]{display:none}}
+@container(max-width:390px){
+ #pi-browser .wb-top{padding-left:4px}
+ #pi-browser .wb-top>button{padding-inline:4px}
+ #pi-browser .wb-tab{padding-right:2px;max-width:100%;font-size:12px}
+}
 @media(max-width:860px){body:not([data-layout=manual]) #pi-browser:not([hidden]){position:fixed;inset:0;z-index:12;min-width:0}#pi-browser .wb-divider{display:none}}
 body[data-layout=chat] #pi-browser:not([hidden]){position:fixed;inset:0 0 0 auto;z-index:12;width:min(100%,var(--wb-width,560px))}
 

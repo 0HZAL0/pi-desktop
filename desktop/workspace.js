@@ -373,7 +373,9 @@ function start(node){
  const current=()=>node.isConnected&&chat?.id===owner&&selected?.id===tab&&blank(selected)&&web.visible
  async function saveTools(next){
    if(!current())return
-   if(await preferencesUI.save(mode,{quickTools:next}))cards()
+   if(!await preferencesUI.save(mode,{quickTools:next}))return false
+   cards()
+   return true
  }
  const center=box('start-center'),q=el('input',''),grid=box('start-grid'),results=box('start-results')
  const search=el('label','start-search')
@@ -382,17 +384,60 @@ function start(node){
  q.ariaLabel=q.placeholder
  const more=action('ellipsis','更多工具',()=>{
    const d=insights.dialog('新标签页快捷入口','pref-transfer')
-   const draw=()=>{
-     d.querySelector('.provider-rows')?.remove()
-     const list=[...new Set([...pinned(),...Object.keys(launches)])].filter(allowed)
-     d.append(sortable(list,k=>[providerSwitch(launches[k][1],pinned().includes(k),async on=>{
-       const next=on?[...pinned(),k]:pinned().filter(t=>t!==k)
-       if(!next.length)return
-       await saveTools(next);draw()
-     })],async order=>{await saveTools(order.filter(k=>pinned().includes(k)));draw()}))
+   const holder=box('shortcut-list')
+   let saving=false,queued,tools=pinned()
+   function sync(){
+     for(const b of holder.querySelectorAll('[data-tool]')){
+       const on=tools.includes(b.dataset.tool)
+       b.ariaChecked=String(on)
+       b.disabled=on&&tools.length===1
+       if(b.disabled)b.dataset.tip='至少保留一个快捷入口'
+       else delete b.dataset.tip
+     }
    }
+   async function change(next,redraw=false){
+     if(!current())return
+     // Reflect each click immediately and serialize writes using the latest complete selection.
+     tools=modeSettings.quickTools(mode,next)
+     if(redraw)draw()
+     else sync()
+     queued=next
+     if(saving)return
+     saving=true
+     try{
+       while(queued){
+         const order=queued
+         queued=null
+         if(!await saveTools(order))break
+       }
+     }finally{
+       saving=false
+       queued=null
+       if(d.open&&current()){
+         const saved=pinned()
+         if(saved.join(',')!==tools.join(',')){tools=saved;draw()}
+       }
+     }
+   }
+   function draw(){
+     const scroll=d.scrollTop
+     const key=document.activeElement?.closest('.provider-line')?.querySelector('[data-tool]')?.dataset.tool
+     const list=[...new Set([...tools,...Object.keys(launches)])].filter(allowed)
+     holder.replaceChildren(sortable(list,k=>{
+       const b=providerSwitch(launches[k][1],tools.includes(k),on=>{
+         const next=list.filter(t=>t===k?on:tools.includes(t))
+         if(next.length)void change(next)
+       })
+       b.dataset.tool=k
+       return [b]
+     },order=>change(order.filter(k=>tools.includes(k)),true)))
+     sync()
+     if(key)holder.querySelector('[data-tool="'+key+'"]')?.parentElement.firstElementChild.focus({preventScroll:true})
+     d.scrollTop=scroll
+   }
+   d.append(holder)
    draw()
-   d.append(button('rotate-ccw','恢复默认顺序',async()=>{await saveTools([]);draw()}))
+   d.append(button('rotate-ccw','恢复默认顺序',()=>change([],true)))
    d.append(button('globe','浏览器工具与设置',()=>{d.close();desk.querySelector('[data-op=settings]').click()}))
    d.showModal()
  })
@@ -745,8 +790,8 @@ async function favorites(node){
 function launch(kind,data){
  if(!chat)return
  if(kind==='context')return setOverview('context')
- if(kind==='memory')return memorySuggestions.panel()
  if(!blank(selected))return
+ if(kind==='memory')return memorySuggestions.panel(selected.id)
  const previous=[...tabPages].find(([id,p])=>p.kind===kind&&p.owner===chat.id&&id!==selected.id&&
    (kind!=='side'||p.sideKey===sideKey(chat.id,data?.anchor)))
  if(previous&&!data)return openWeb('show',{id:previous[0]})
@@ -859,14 +904,17 @@ function enter(){
 // Bind previews to the exact manual tab returned by the host. A different
 // blank tab may have appeared while the new-tab request was in flight.
 let pendingPreview=Promise.resolve()
-function previewTab(key,title,glyph,render,draft=false,widthKind){
+function previewTab(key,title,glyph,render,draft=false,widthKind,startTab){
  const owner=chat.id
+ // A delayed preview must never claim a different tab, a web page, or another local tool.
+ const canOpen=()=>chat.id===owner&&(!startTab||web.visible&&web.space===owner&&
+   selected?.id===startTab&&blank(selected)&&tabPages.get(startTab)?.kind==='start')
  const open=async()=>{
-   if(chat.id!==owner||draft&&!files.includes(key))return
+   if(!canOpen()||draft&&!files.includes(key))return
    if(workspacePinned&&web.space!==owner)pin.click()
    setOverview('')
    await window.piShowLocalTool?.()
-   if(chat.id!==owner)return
+   if(!canOpen())return
    const current=[...tabPages].find(([,p])=>p.kind==='attachment'&&p.previewKey===key&&p.owner===owner&&!p.closed)
    if(current){
      const [id,page]=current
@@ -879,7 +927,7 @@ function previewTab(key,title,glyph,render,draft=false,widthKind){
      render(page);updateTabs()
      return
    }
-   const id=await openWeb('new',{persistent:true,previewOwner:owner})
+   const id=startTab||await openWeb('new',{persistent:true,previewOwner:owner})
    if(!id||chat.id!==owner||activeOwner!==owner)return
    if(draft&&!files.includes(key)){await openWeb('close',{id});return}
    const node=box('local-page')

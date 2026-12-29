@@ -1,4 +1,7 @@
 #prefs{
+  --setting-height:76px;
+  --label-indent:calc(17px + var(--s3));
+  --setting-pad:var(--s3);
   --edge:32px;
   --caption-clearance:calc(max(38px,env(titlebar-area-height,38px)) + 8px);
   --available:calc(100dvh - var(--caption-clearance) - var(--edge));
@@ -24,7 +27,11 @@
 #smallnav{display:none}
 #prefs #list{overflow-x:hidden;min-width:0}
 #prefs #list>:first-child::before{display:none}
-#prefs #list .item{padding:var(--s3) var(--s2);display:flex;align-items:center;gap:var(--s3);position:relative;min-height:76px}
+#prefs #list .item,#prefs #list .settings-drawer>button:first-child{
+  min-height:var(--setting-height);padding:var(--setting-pad) var(--s2)
+}
+#prefs #list .item{display:flex;align-items:center;gap:var(--s3);position:relative}
+#prefs #list .settings-drawer>button:first-child>svg:first-child{width:17px;height:17px;color:var(--soft);flex:none}
 #prefs #list .item>svg{flex:none}
 #prefs .description{flex:1;min-width:0;line-height:1.5;overflow-wrap:anywhere}
 #prefs #list .item+.item:before,#prefs #list .item+button:before,#prefs #list :is(.fold-region,button)+.item:before{content:"";position:absolute;inset:0 var(--s2) auto;height:1px;background:var(--line)}
@@ -64,7 +71,7 @@
 #prefs #list .item.jump{width:100%;text-align:left}
 #prefs #list .item.jump span{min-width:0}
 #prefs #list .item>svg{color:var(--soft);width:17px;height:17px}
-#prefs #list .item>[role=switch]{padding:8px}
+#prefs #list .item>[role=switch]{padding:var(--s2);margin-inline-end:calc(-1 * var(--row-pad))}
 #prefs #list .provider-line>[role=switch]{flex:1;justify-content:space-between}
 #prefs #list .item .form-select{width:min(245px,48%)}
 #prefs #feature-footer{justify-content:flex-end}
@@ -89,8 +96,8 @@ body[data-code-theme=light] .code-body,.previewText[data-code-theme=light] code{
 body[data-reading=compact]{--read-line:1.36;--read-gap:5px}
 body[data-reading=relaxed]{--read-line:1.8;--read-gap:14px}
 body[data-reading] .answer>:is(p,ol,ul,blockquote,table){line-height:var(--read-line,1.5);margin-bottom:var(--read-gap,var(--s2))}
-body[data-spacing=compact] #prefs #list .item{min-height:58px;padding-block:6px}
-body[data-spacing=relaxed] #prefs #list .item{min-height:86px}
+body[data-spacing=compact] #prefs{--setting-height:58px;--setting-pad:6px}
+body[data-spacing=relaxed] #prefs{--setting-height:86px}
 body[data-spacing=compact] :is(#prefrail button,#recent .recent-row, #tools>button){height:30px}
 body[data-spacing=relaxed] :is(#prefrail button,#recent .recent-row, #tools>button){height:40px}
 @media(max-width:850px){
@@ -177,7 +184,7 @@ article .memory-receipt:hover{background:var(--hover);color:var(--ink)}
 .code-options .action-row button{gap:8px;padding:8px}
 .code-options .action-row button:first-child{justify-content:flex-start}
 .studio-pin{display:flex;margin-left:auto;order:1}
-.studio>header>button{order:2;margin-right:calc(-1 * var(--s2))}
+.studio>header>button:not(.settings-back){order:2;margin-right:calc(-1 * var(--s2))}
 .studio>header>.studio-pin button{margin-right:0}
 .tool-pin{flex:none;cursor:grab}
 .tool-pin:active{cursor:grabbing}
