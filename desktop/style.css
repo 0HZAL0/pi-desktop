@@ -119,7 +119,8 @@ nav button{gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--ra
 nav .new-chat-icon{margin:0 -1px}
 .new-chat-icon svg{width:15px;stroke-width:2.5}
 kbd{margin-left:auto;font:11px "Segoe UI";color:var(--soft);opacity:0}
-button:hover kbd{opacity:1}
+button:is(:hover,:focus-visible) kbd{opacity:1}
+nav kbd{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .history-heading{position:relative;display:flex;align-items:center;margin-top:var(--s1)}
 #pinned-group{display:flow-root}
 #history-list .history-toggle{display:flex;gap:5px;color:var(--soft);font-size:12px;line-height:var(--s5)}
@@ -350,6 +351,7 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #session-status button{flex:none;color:var(--accent);padding:4px 8px;gap:5px}
 #session-status button svg{width:14px;height:14px}
 #session-status button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#notice .attachment-disabled button{display:inline-flex;padding:2px 4px;color:var(--accent);font:inherit}
 #notice:not(:empty){text-align:center;margin-top:var(--s3);color:var(--soft);font-size:12px;overflow-wrap:anywhere;max-height:var(--s12);overflow:auto}
 .active #feed{
   --bar-track:12px;display:block!important;overflow:auto;scrollbar-gutter:stable both-edges;isolation:isolate;
@@ -549,7 +551,7 @@ dialog header strong{flex:1}
 dialog header button{color:var(--soft);width:var(--header-size);height:var(--header-size);flex:none;justify-content:center}
 dialog header button>svg{width:18px;height:18px}
 dialog header button:last-child{margin-right:calc(-1 * var(--s2))}
-#back{margin-inline:calc(-1 * var(--s2))}
+#back,.settings-back{margin-inline:calc(-1 * var(--s2))}
 dialog footer{display:flex;align-items:center;justify-content:flex-end;gap:var(--s3);margin-top:var(--s5)}
 dialog footer button{justify-content:center;min-width:76px;height:40px;padding:0 var(--s4);border:1px solid var(--line)}
 /* Primary actions use a darker orange on light surfaces and dark ink on dark surfaces. */

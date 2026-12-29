@@ -130,11 +130,18 @@ const insights=(()=>{
       await compact(id,'')
     }catch(e){if(seq===epoch){stats=null;draw()}}
   }
-  function dialog(title,cls){
+  function dialog(title,cls,back){
     const d=el('dialog','insight-dialog '+cls),h=el('header','')
     d.setAttribute('closedby','any');d.ariaLabel=title
     h.append(el('strong','',title),button('x','',()=>d.close()))
     h.lastChild.ariaLabel='关闭'
+    if(typeof back==='function'){
+      const go=button('arrow-left','',()=>d.requestClose('settings'))
+      go.className='settings-back'
+      go.ariaLabel='返回设置'
+      h.prepend(go)
+      d.addEventListener('close',()=>{if(d.returnValue==='settings')back()},{once:true})
+    }
     d.append(h);document.body.append(d)
     motion.disposeDialog(d)
     return d
@@ -521,8 +528,8 @@ const insights=(()=>{
     return {refresh:()=>{if(!manual){tokenPricing.set(info.prices||{});sync()}},
       valid:()=>inputs.every(n=>n.validity.valid),value:()=>manual?{currency,...Object.fromEntries(keys.map((k,i)=>[k,inputs[i].value===''?null:inputs[i].valueAsNumber]))}:undefined}
   }
-  async function dashboard(){
-    const d=dialog('使用统计','usage-dialog')
+  async function dashboard(back){
+    const d=dialog('使用统计','usage-dialog',back)
     const scope=el('div','usage-scope'),report=el('div','usage-report'),notice=el('small','')
     let days=7,key='model',selection='',records=[]
     const groups={model:'模型',provider:'提供商',assistant:'助手',project:'项目',mode:'模式',chat:'会话'}

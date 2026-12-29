@@ -215,8 +215,8 @@ const personal=(()=>{
     list.classList.add('shortcut-list')
     d.append(list);d.showModal()
   }
-  async function favorites(){
-    const d=insights.dialog('我的收藏','directory-dialog')
+  async function favorites(back){
+    const d=insights.dialog('我的收藏','directory-dialog',back)
     d.showModal()
     await favoritesUI.panel(d,()=>d.close())
     d.querySelector('input')?.focus()

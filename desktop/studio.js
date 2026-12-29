@@ -9,10 +9,10 @@ const studio=(()=>{
     n.value=value
     return n
   }
-  function open(first,webMode){
+  function open(first,webMode,back){
     if(!ready)return
     const scoped=first==='web'&&webMode!==undefined&&webMode!==chat.mode
-    const d=insights.dialog(scoped?'搜索接口与网页读取':'工作工具','usage-dialog studio')
+    const d=insights.dialog(scoped?'搜索接口与网页读取':'工作工具','usage-dialog studio',back)
     const id=chat.id,body=el('section','usage-report studio-body'),err=el('small','studio-error')
     const api=(method,arg={})=>call(method,{...arg,id})
     let tab,serial=0,visit=0
@@ -32,7 +32,9 @@ const studio=(()=>{
     const switchTab=async key=>{
       if(!await leave(()=>draw(key,++visit)))tabs.setValue(tab)
     }
-    d.querySelector('header button').onclick=()=>d.requestClose()
+    d.querySelector('header [aria-label=关闭]').onclick=()=>d.requestClose()
+    const go=d.querySelector('.settings-back')
+    if(go)go.onclick=()=>leave(()=>d.close('settings'))
     d.oncancel=e=>{if(guard?.dirty()){e.preventDefault();leave(()=>d.close())}}
     const tabs=segments(pages,pages[first]?first:'web',switchTab)
     if(!scoped)d.append(tabs)

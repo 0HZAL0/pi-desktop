@@ -760,8 +760,8 @@ function managePortable(){
   resize()
   motion.page(1)
 }
-async function storageReport(){
-  const d=insights.dialog('存储空间','directory-dialog'),list=el('section','panel-stack')
+async function storageReport(back){
+  const d=insights.dialog('存储空间','directory-dialog',back),list=el('section','panel-stack')
   d.append(list);d.showModal()
   list.textContent='正在统计…'
   try{
@@ -775,7 +775,7 @@ async function storageReport(){
     const cache=rows.filter(([label])=>label.startsWith('pip 缓存')).reduce((sum,[,n])=>sum+n,0)
     if(cache)list.append(button('trash-2','清理 pip 下载缓存',async()=>{
       if(!await ask('clearPip','缓存目录合计 '+(cache/1024**2).toFixed(2)+' MiB'))return
-      try{await call('clearPip');d.close();storageReport()}catch(e){list.append(el('small','',providerError(e)))}
+      try{await call('clearPip');d.close();storageReport(back)}catch(e){list.append(el('small','',providerError(e)))}
     }))
     list.append(el('small','','按文件大小统计，不含项目源码。可在各备份页管理恢复点，在回收站清理会话。'))
     const pending=await call('orphanNotes')
@@ -1022,6 +1022,7 @@ function applyFeatures(){
   insights.sync()
   by('history-list').hidden=!features.enabled('recent')
   by('add').hidden=!features.enabled('attachments')
+  if(!by('add').hidden)by('notice').querySelector('.attachment-disabled')?.remove()
   document.body.classList.toggle('syntax',features.enabled('syntax'))
   document.body.classList.toggle('line-numbers',features.enabled('lineNumbers'))
   for(const button of article.querySelectorAll('.code-wrap'))syncCodeLayout(button)

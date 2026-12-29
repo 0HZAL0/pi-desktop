@@ -291,8 +291,20 @@ function createAttachments(){
     pending.set(f,queue)
     return queue
   }
+  function disabledNotice(){
+    const message=el('span','attachment-disabled','附件已关闭。')
+    const go=button(null,'前往交互与限制',()=>{
+      settings('interaction')
+      const toggle=by('feature-attachments')
+      toggle?.scrollIntoView({block:'center'})
+      toggle?.focus({preventScroll:true})
+    })
+    go.dataset.tip='设置 → 通用 → 交互与限制 → 文件与图片附件'
+    message.append(go)
+    note(message)
+  }
   function add(items,options={}){
-    if(!features.enabled('attachments'))return note('附件已关闭，可在设置的「功能与偏好」中开启')
+    if(!features.enabled('attachments'))return disabledNotice()
     if(!ready||submitting)return note('请等待会话就绪后再添加')
     const rejected=[],added=[],{offset,next}=options.position||editor.insertion()
     for(const file of items){
@@ -1645,6 +1657,7 @@ function createAttachments(){
   document.addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.hidden=true})
   window.addEventListener('blur',()=>drop.hidden=true)
   async function receive(dt){
+    if(!features.enabled('attachments'))return disabledNotice()
     const id=chat.id,entries=[...dt.items].map(t=>t.webkitGetAsEntry?.()).filter(Boolean)
     const direct=[...dt.files]
     if(!entries.some(t=>t.isDirectory))return add(direct)

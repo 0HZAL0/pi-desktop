@@ -146,8 +146,8 @@ const navigation=(()=>{
     draw()
     return draw
   }
-  function tasks(){
-    const d=insights.dialog('运行中心','task-dialog')
+  function tasks(back){
+    const d=insights.dialog('运行中心','task-dialog',back)
     const drawTasks=taskView=taskList(d,()=>d.close())
     d.addEventListener('close',()=>{if(taskView===drawTasks)taskView=null})
     d.showModal()

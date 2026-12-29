@@ -59,7 +59,7 @@ window.preferencesUI=(()=>{
     if(!active().predict)composerPrediction.invalidate()
     applyFeatures()
     window.piWorkspace?.refreshTools?.()
-    if(view&&modal.open&&!pending)draw()
+    if(view&&modal.open&&!pending)draw(category==='keys')
   }
   function extraPrefs(reset=false){
     const values={}
@@ -78,6 +78,8 @@ window.preferencesUI=(()=>{
     let rollback
     // Restoring an unverified model by ID would implicitly trust a changed endpoint.
     const canUndo=remember&&!(snapshot.predictionIssues?.[i]&&Object.hasOwn(patch,'prediction'))
+    const keyEdit=i===-1&&category==='keys'&&refreshKeys&&Object.hasOwn(values,'shortcuts')
+    const focus=keyEdit&&view?.contains(document.activeElement)?document.activeElement:null
     pending=true
     if(view)view.inert=true
     try{
@@ -114,7 +116,14 @@ window.preferencesUI=(()=>{
       load(await call('preferences'))
       if(view)draw(true)
       else fail(e)
-    }finally{pending=false;if(view)view.inert=false}
+    }finally{
+      pending=false
+      if(view)view.inert=false
+      if(focus?.isConnected&&view?.contains(focus)){
+        const next=focus.closest('[hidden]')?view.querySelector('.pref-filter'):focus
+        next?.focus({preventScroll:true})
+      }
+    }
   }
   const set=(k,v)=>save(scope,{[k]:v})
   const id=(tag,name,cls='')=>{const x=el(tag,cls);x.id=name;return x}
@@ -127,17 +136,24 @@ window.preferencesUI=(()=>{
     by('pref-tabs').remove();by('pref-theme').remove()
     by('feature-footer').hidden=true
     by('feature-footer').replaceChildren(...originalFooter)
-    modal.removeAttribute('id');view=null
+    modal.removeAttribute('id');view=null;refreshKeys=null
   }
-  let originalFooter=[]
-  function open(section){
+  let originalFooter=[],returnPoint,refreshKeys
+  function open(section,from){
     if(!info||!snapshot)return
+    const previous=from||(!view&&modal.open&&returnPoint)
+    returnPoint=null
+    if(previous){
+      scope=previous.scope
+      category=previous.category
+    }
     if(groups.some(([key])=>section===key)){
       scope=-1;category=section
       by('pref-tabs')?.setValue('general')
     }
     delete modal.dataset.fromComposer
     if(!view){
+      motion.cancel(modal)
       modal.classList.remove('managing','library','chat-search')
       for(const k of ['back','filter','assistant-scope'])by(k).hidden=true
       by('heading').textContent='设置'
@@ -163,6 +179,10 @@ window.preferencesUI=(()=>{
     draw()
     if(!modal.open){modal.showModal();by('close').focus({preventScroll:true})}
     else motion.page(-1)
+    if(previous&&scope===previous.scope&&category===previous.category){
+      view.scrollTop=previous.scroll
+      Array.from(view.querySelectorAll('[data-jump]')).find(b=>b.dataset.jump===previous.title)?.focus({preventScroll:true})
+    }
   }
   function foot(...actions){
     const label=flash||(scope<0?'所有模式共用':'仅对'+modes[scope][0]+'模式生效')
@@ -180,10 +200,17 @@ window.preferencesUI=(()=>{
   }
   function jump(ic,title,hint,fn,external=false){
     const b=button(ic,title,()=>{
+      const point={scope,category,scroll:view.scrollTop,title}
       close()
-      if(external)modal.close()
-      fn()
+      if(external){
+        modal.close()
+        fn(()=>open(undefined,point))
+      }else{
+        returnPoint=point
+        fn()
+      }
     })
+    b.dataset.jump=title
     b.className='item jump'
     if(hint)b.lastChild.append(el('em','',hint))
     if(fn===manageAccount)b.querySelector('em').id='account-summary'
@@ -295,7 +322,7 @@ window.preferencesUI=(()=>{
     item('settings-2',name,'',b)
   }
   function page(p){
-    const launch=(name,ic,t,hint='')=>jump(ic,t,hint,()=>studio.open(name),true)
+    const launch=(name,ic,t,hint='')=>jump(ic,t,hint,back=>studio.open(name,undefined,back),true)
     switch(category){
       case 'appearance':
         choice('theme','','sun')
@@ -341,7 +368,7 @@ window.preferencesUI=(()=>{
         attachmentDrawer(view)
         concurrency();break
       case 'alerts':remindersUI.render(view);break
-      case 'keys':keySettings(p);break
+      case 'keys':refreshKeys=keySettings(p);break
       case 'services':
         jump('key-round','模型服务','提供商、密钥、接口与模型管理',manageProviders)
         jump('chart-no-axes-combined','使用统计','用量趋势、请求与预估费用',insights.dashboard,true)
@@ -420,7 +447,7 @@ window.preferencesUI=(()=>{
         else windowControls.drawer(view,scope)
         break
       case 'prompt':
-        jump('square-pen','提示词模板与自定义指令','管理通用与本模式模板、变量和快捷键',()=>slashMenu.library(scope))
+        jump('square-pen','提示词模板与自定义指令','管理通用与本模式模板、变量和快捷键',back=>slashMenu.library(scope,'',back),true)
         jump('scroll-text','系统提示词','编辑聊天、查阅和编程的独立提示词',()=>manageSystemPrompts(scope))
         if(scope===0)jump('users','助手管理','新建、分组、置顶或调整顺序',()=>manageAssistants(()=>settings()))
         if(scope===0)jump('messages-square','会话管理','助手会话与归档',()=>manageLibrary('chat'))
@@ -444,7 +471,7 @@ window.preferencesUI=(()=>{
         }
         choice('link','Ctrl + 单击临时反转打开方式。','external-link')
         jump('globe','内置浏览器','身份与网页任务的独立授权',()=>manageBrowserSettings(false,scope))
-        jump('search','搜索接口与网页读取',scope?modes[scope][0]+'模式':'聊天模式 · '+assistantTitle(chat.mode===0?chat.assistantId:''),()=>studio.open('web',scope),true);break
+        jump('search','搜索接口与网页读取',scope?modes[scope][0]+'模式':'聊天模式 · '+assistantTitle(chat.mode===0?chat.assistantId:''),back=>studio.open('web',scope,back),true);break
       case 'tools':
         if(scope===1)choice('observation','仅用于查阅模式的「仅观察一次窗口」。每次手动选窗，不授予键鼠操作权限。','app-window')
         choice('resourcePolicy','仅自动使用已确认的纯说明技能及无参数本地只读工具。外部服务仍需申请。','blocks')
@@ -487,9 +514,12 @@ window.preferencesUI=(()=>{
     }
     const select=formSelect('设置分类',pages.map(([k,,t])=>[k,t]),category)
     select.onchange=()=>go(select.value);by('smallnav').replaceChildren(select)
-    view.replaceChildren()
-    by('pref-theme').replaceChildren(icon(document.body.classList.contains('dark')?'sun':'moon'))
-    page(prefs())
+    if(keep&&category==='keys'&&refreshKeys)refreshKeys(prefs())
+    else{
+      refreshKeys=null
+      view.replaceChildren()
+      page(prefs())
+    }
     for(const k of opened){
       const node=by(k)
       if(node){node.inert=false;view.querySelector('[aria-controls="'+k+'"]')?.setAttribute('aria-expanded','true')}
@@ -600,12 +630,19 @@ window.preferencesUI=(()=>{
   }
   const binding=(id,map)=>(map[id]??shortcuts[id][1]).replace(/Shift\+([!@#$%^&*()])$/,(_,s)=>'Shift+'+'1234567890'['!@#$%^&*()'.indexOf(s)])
   function syncKeyHints(){
-    for(const [name,key,title] of [['hide','hide','收起侧栏'],['show','hide','展开侧栏'],['new-collapsed','new','新对话'],['search-collapsed','search','搜索会话']]){
+    for(const [name,key,title] of [['hide','hide','收起侧栏'],['show','hide','展开侧栏'],
+      ['new','new'],['search','search'],['new-collapsed','new','新对话'],['search-collapsed','search','搜索会话']]){
       const b=by(name)
       if(!b)continue
       const active=binding(key,common().shortcuts)
-      b.ariaLabel=title
-      b.dataset.tip=title+(active?' '+active:'')
+      const badge=b.querySelector('kbd')
+      if(badge){
+        badge.textContent=active
+        badge.hidden=!active
+      }else{
+        b.ariaLabel=title
+        b.dataset.tip=title+(active?' '+active:'')
+      }
       if(active)b.setAttribute('aria-keyshortcuts',active.replace('Ctrl','Control'))
       else b.removeAttribute('aria-keyshortcuts')
     }
@@ -624,7 +661,7 @@ window.preferencesUI=(()=>{
     notice.setAttribute('role','status')
     search.placeholder='搜索快捷键';view.append(search,notice)
     search.oninput=()=>{for(const n of view.querySelectorAll('.item'))n.hidden=!n.textContent.toLowerCase().includes(search.value.toLowerCase())}
-    const templates=slashMenu.templates()
+    const templates=slashMenu.templates(),bindings=[]
     const templateScope=t=>t.scope==null?'全部模式':modes[t.scope]?.[0]||'当前模式'
     function conflict(key,except){
       const other=occupied(key,except,p.shortcuts)
@@ -633,11 +670,15 @@ window.preferencesUI=(()=>{
       return t?'模板 /'+t.id+'（'+templateScope(t)+'）':''
     }
     for(const [k,[name,initial]] of Object.entries(shortcuts)){
-      const current=binding(k,p.shortcuts)||'未绑定'
-      const overlap=conflict(current,k)
-      if(overlap)notice.textContent=name+' 与 '+overlap+' 冲突，请调整绑定'
+      let current=binding(k,p.shortcuts)||'未绑定'
       const b=button('keyboard',current,()=>{b.lastChild.textContent='请按组合键';notice.textContent='按退格键清除，Esc 取消'})
       b.dataset.binding=k
+      bindings.push(()=>{
+        const key=binding(k,p.shortcuts)||'未绑定'
+        if(current!==key)b.lastChild.textContent=current=key
+        const overlap=conflict(key,k)
+        if(overlap)notice.textContent=name+' 与 '+overlap+' 冲突，请调整绑定'
+      })
       b.onblur=()=>{b.lastChild.textContent=current}
       const assign=key=>{
         const other=conflict(key,k)
@@ -668,6 +709,14 @@ window.preferencesUI=(()=>{
       }
       item('scroll-text','模板 /'+t.id,templateScope(t),select)
     }
+    function refresh(next){
+      p=next
+      notice.textContent=''
+      for(const sync of bindings)sync()
+      search.oninput()
+    }
+    refresh(p)
+    return refresh
   }
   function key(e){
     if(e.defaultPrevented||e.isComposing||e.metaKey||!ready)return
