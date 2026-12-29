@@ -84,6 +84,10 @@ function save(){documentsOnDisk.save(true)}
 if(portable)migrationWarning=portable.relocate(library,save)||''
 for(const n of library.notes||[])if(n.scope==='assistant:undefined')n.scope='assistant:'
 const windows=new Map()
+function concurrencyChanged(){
+  scheduler.pump()
+  windows.forEach(r=>r.publish())
+}
 const scheduler=require('./task-scheduler.cjs').createScheduler({
   full:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0)>=(library.concurrency||3),
   occupied:dir=>[...windows.values()].some(r=>r.occupies(dir)),
@@ -414,8 +418,9 @@ function createRuntime(win,initialId,deliver,sideLedger){
     }
     return {data,predictionIssues,revision:settingsRevision}
   }
-  function updatePreferences({scope,patch,revision}){
+  function updatePreferences({scope,patch,revision,limits={}}){
     if(revision!==settingsRevision)throw Error('设置已在其他窗口更新，请重新打开设置')
+    const changes=modeSettings.changeLimits(scope,limits,{attachmentMB:attachmentLimit().mb,concurrency:library.concurrency||3},maxMB)
     const next=modeSettings.clean(scope,patch)
     const prior=library.modeSettings?.[scope]||{}
     if(next.summaryModel){
@@ -429,8 +434,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
       next.prediction={...modelKey(m),pin:params.pin(m)}
     }
     const all={...library.modeSettings,[scope]:{...prior,...next}}
-    changeChat(library,{modeSettings:all})
+    changeChat(library,{modeSettings:all,...changes})
     settingsRevision++
+    if(changes.attachmentMB)broadcast({type:'attachment-limit',limit:attachmentLimit()})
+    if(changes.concurrency)concurrencyChanged()
     if('prediction' in next||'predict' in next)invalidatePredictions()
     const snapshot=settingsSnapshot()
     broadcast({type:'mode-preferences',snapshot},win)
@@ -3321,7 +3328,7 @@ async function createWindow(initialId){
   })
   const sideLedger=require('./side-history.cjs').ledger()
   const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver,sideLedger),{
-    initialId,library,save,root,identity:portable?.identity,ledger,scheduler,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
+    initialId,library,save,root,identity:portable?.identity,ledger,scheduler,concurrencyChanged,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
     emit:event=>{if(!win.isDestroyed())win.webContents.send('pi-event',event)}
   })
   windows.set(win,runtime)

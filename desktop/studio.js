@@ -9,9 +9,10 @@ const studio=(()=>{
     n.value=value
     return n
   }
-  function open(first){
+  function open(first,webMode){
     if(!ready)return
-    const d=insights.dialog('工作工具','usage-dialog studio')
+    const scoped=first==='web'&&webMode!==undefined&&webMode!==chat.mode
+    const d=insights.dialog(scoped?'搜索接口与网页读取':'工作工具','usage-dialog studio')
     const id=chat.id,body=el('section','usage-report studio-body'),err=el('small','studio-error')
     const api=(method,arg={})=>call(method,{...arg,id})
     let tab,serial=0,visit=0
@@ -34,7 +35,8 @@ const studio=(()=>{
     d.querySelector('header button').onclick=()=>d.requestClose()
     d.oncancel=e=>{if(guard?.dirty()){e.preventDefault();leave(()=>d.close())}}
     const tabs=segments(pages,pages[first]?first:'web',switchTab)
-    d.append(tabs,body,err)
+    if(!scoped)d.append(tabs)
+    d.append(body,err)
     body.setAttribute('aria-live','polite')
     body.textContent='正在载入…'
     d.showModal()
@@ -45,9 +47,11 @@ const studio=(()=>{
       const version=++serial
       const current=()=>version===serial&&d.open
       d.querySelector('header .studio-pin')?.remove()
-      const pin=el('span','studio-pin')
-      pin.append(toolPins.configure('composer',key))
-      d.querySelector('header').append(pin)
+      if(!scoped){
+        const pin=el('span','studio-pin')
+        pin.append(toolPins.configure('composer',key))
+        d.querySelector('header').append(pin)
+      }
       const panel=el('div','studio-stack')
       panel.dataset.page=key
       const direction=tab?Math.sign(order.indexOf(key)-order.indexOf(tab)):0
@@ -84,7 +88,7 @@ const studio=(()=>{
         }
         const hint=t=>el('small','',t)
         const area=(title,...nodes)=>{const a=el('section','studio-stack studio-item');a.append(el('strong','',title),...nodes);panel.append(a);return a}
-        const action=(op,arg)=>api('resources',{op,key,...arg})
+        const action=(op,arg)=>api('resources',{op,key,...arg,...(scoped?{webMode}:{})})
         const programField=input=>row(input,btn('folder-open','选择程序',async()=>{
           const file=await action('chooseProgram')
           if(file&&current()&&input.isConnected&&chat.id===id){
@@ -125,16 +129,21 @@ const studio=(()=>{
         const access=el('div','studio-stack studio-access')
         panel.append(access)
         const policy=({manual:'仅手动指定',ask:'逐次申请',smart:'智能调用'})[config.policy]
-        if(policy)access.append(hint(modes[chat.mode][0]+' · '+policy+'，可在模式设置的「工具与权限」中更改。'))
+        if(scoped)access.append(hint('仅修改'+(webMode?modes[webMode][0]+'模式':'聊天模式 · 默认助手')+'的联网设置。'))
+        else if(policy)access.append(hint(modes[chat.mode][0]+' · '+policy+'，可在模式设置的「工具与权限」中更改。'))
         else access.append(hint('沿用原设置 · '+(chat.mode?modes[chat.mode][0]+'模式':assistantTitle(chat.assistantId))),toggle('允许模型逐次申请工作工具',!!config.auto,value=>update('auto',{value})))
         if(key==='web'){
           access.append(hint('对话搜索由各模式的「联网与浏览器」单独控制，不依赖扩展调用策略。发送搜索词前仍需逐次批准。'))
           const search=field('SearXNG 搜索接口 · https://…/search',config.search)
           const q=field('输入关键词'),url=field('https://…')
           const searchBox=area('联网搜索',row(search,btn('check','保存',()=>update('search',{value:search.value.trim()}))))
-          if(config.search)searchBox.append(row(q,btn('search','搜索',()=>remote('query',config.search,{q:q.value})),btn('x','停用',()=>update('search',{value:''}))))
+          if(config.search){
+            const disable=btn('x','停用',()=>update('search',{value:''}))
+            if(scoped)searchBox.querySelector('.studio-row').append(disable)
+            else searchBox.append(row(q,btn('search','搜索',()=>remote('query',config.search,{q:q.value})),disable))
+          }
           const readBox=area('网页读取',toggle('允许读取公开 HTTPS 网页',config.read,value=>update('read',{value})))
-          if(config.read)readBox.append(row(url,btn('globe','读取',()=>remote('web',url.value))))
+          if(!scoped&&config.read)readBox.append(row(url,btn('globe','读取',()=>remote('web',url.value))))
         }else{
           if(key==='mcp'){
             const url=field('HTTPS 服务地址')

@@ -241,7 +241,11 @@ function createPool(create,config){
     taskState:()=>({tasks:info(),unread:Object.fromEntries(unread),limit:limit()}),
     setConcurrency(value){
       if(!Number.isInteger(value)||value<1||value>6)throw Error('并发数必须在 1–6 之间')
-      library.concurrency=value;save();publish()
+      const before=library.concurrency
+      library.concurrency=value
+      try{save()}catch(error){library.concurrency=before;throw error}
+      if(config.concurrencyChanged)config.concurrencyChanged()
+      else publish()
     },
     async pauseTask(id){
       const r=[...running].find(r=>r.id()===id&&r.busy()&&!jobs.has(r))

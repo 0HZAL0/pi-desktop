@@ -59,8 +59,19 @@ const modeSettings=(()=>{
     const hidden=new Set(prefs.hidden.map(key)),order=new Map(prefs.order.map((m,i)=>[key(m),i]))
     return all.filter(m=>!hidden.has(key(m))).sort((a,b)=>(order.get(key(a))??Infinity)-(order.get(key(b))??Infinity))
   }
-  function compatible(source,target,i,models){
+  const exclusive={observation:[1,'单次窗口观察仅适用于查阅模式'],fileLink:[2,'打开项目文件仅适用于编程模式'],externalEditor:[2,'外部编辑器仅适用于编程模式']}
+  function quickTools(i,value){
+    const tools=value.length?value:i===2?['side','file','log','star']:['side','file','star']
+    return tools.filter(k=>i===2||k!=='log')
+  }
+  function compatible(source,target,i,models,from=i){
     const next=clean(i,source),skipped=[]
+    // Keep old snapshots readable, but never copy or reset another mode's private fields.
+    for(const [k,[mode,reason]] of Object.entries(exclusive)){
+      if(!Object.hasOwn(next,k)||i===mode&&from===mode)continue
+      if(i!==from&&next[k]!==target[k])skipped.push(reason)
+      next[k]=target[k]
+    }
     const available=new Set(models.map(key))
     for(const k of ['defaultModel','prediction','summaryModel']){
       if(!next[k]||available.has(key(next[k])))continue
@@ -92,6 +103,16 @@ const modeSettings=(()=>{
     if(!busy)return prefs.send==='enter'||ctrl?'send':'newline'
     return ctrl?(prefs.during==='followUp'?'steering':'followUp'):prefs.during
   }
-  return {read,clean,key,compatible,defaults,visible,select,sendKey}
+  function changeLimits(scope,limits,current,maxMB){
+    const changes={}
+    for(const [k,v] of Object.entries(limits)){
+      const max=k==='concurrency'?6:k==='attachmentMB'?maxMB:0
+      if(scope!==-1||!Number.isInteger(v?.to)||v.to<1||v.to>max)throw Error('偏好限制无效')
+      if(current[k]!==v.from)throw Error('限制已更新，请重新核对')
+      changes[k]=v.to
+    }
+    return changes
+  }
+  return {read,clean,key,compatible,defaults,visible,select,sendKey,quickTools,changeLimits}
 })()
 if(typeof module!=='undefined')module.exports=modeSettings

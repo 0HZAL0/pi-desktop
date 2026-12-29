@@ -417,7 +417,7 @@ function start(node){
  function allowed(k){return k!=='log'||chat.mode===2}
  function pinned(){
    const p=preferencesUI.active().quickTools
-   return (p.length?p:chat.mode===2?['side','file','log','star']:['side','file','star']).filter(allowed)
+   return modeSettings.quickTools(mode,p)
  }
  function cards(){
    if(chat?.id!==owner)return
@@ -885,11 +885,11 @@ article.addEventListener('auxclick',e=>{
  const a=e.target.closest('a[href]')
  if(e.button===1&&a&&/^https?:/i.test(a.href)){e.preventDefault();url(a.href,true)}
 })
-document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&overviewMode&&!document.querySelector('dialog[open]')&&!e.isComposing){
-   e.preventDefault();e.stopPropagation();setOverview(detailPage?summaryMode():'')
- }
-},true)
+function escape(){
+ if(!overviewMode)return false
+ setOverview(detailPage?summaryMode():'')
+ return true
+}
 updateOverviewButton()
 const dirtyOwners=()=>[...pagesByOwner].filter(([,pages])=>[...pages.values()].some(p=>p.media&&p.dirty())).map(([id])=>id)
 const dirtyMedia=()=>dirtyOwners().length>0
@@ -985,5 +985,5 @@ function pendingEdits(owner){
  if([...sideChats.values()].some(t=>t.owner===owner&&(t.running||t.draft.trim())))changes.push('未发送或正在处理的侧边聊天')
  return changes.join('、')
 }
-return {pendingEdits,dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
+return {escape,pendingEdits,dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
 })()

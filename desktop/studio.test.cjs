@@ -248,3 +248,30 @@ test('记忆修改、移入回收站、恢复和永久删除保留边界',async(
   await run('purge',{key})
   assert.deepEqual(library.notes,[])
 })
+
+test('从设置跨模式修改联网配置，隔离会话助手、工具授权与远程操作',async()=>{
+  let c={id:'a',mode:0,assistantId:'writer'}
+  const registered={skills:[{body:'private'}],mcp:[{secret:'private'}],auto:true,read:false,search:''}
+  const library={resources:{'mode:2':registered}}
+  const api=studio({library,owner:()=>c,save(){},test:true})
+  const config=(webMode,op='get',value)=>api.resources({id:'a',key:'web',webMode,op,value})
+  const url='https://code.example.invalid/search'
+  assert.deepEqual(await config(2),{search:'',read:false})
+  assert.deepEqual(await config(2,'search',url),{search:url,read:false})
+  await config(2,'read',true)
+  assert.deepEqual(library.resources['mode:2'],{...registered,search:url,read:true})
+  assert.deepEqual(await config(0),{search:'',read:false})
+  assert.deepEqual(await config(1),{search:'',read:false})
+  assert.equal(library.resources['assistant:writer'],undefined)
+  await assert.rejects(config(2,'search','http://example.invalid'))
+  for(const op of ['tools','auto','remove','web','query','slashCatalog'])await assert.rejects(config(2,op),/范围无效/)
+  await assert.rejects(config('2'),/范围无效/)
+  await assert.rejects(api.resources({id:'a',key:'mcp',webMode:2,op:'get'}),/范围无效/)
+  c={id:'b',mode:2}
+  await assert.rejects(config(2,'search',''),/重新打开/)
+  const live=await api.resources({id:'b',op:'get'})
+  assert.equal(live.search,url)
+  assert.equal(live.read,true)
+  await api.resources({id:'b',key:'web',op:'read',webMode:0,value:true})
+  assert.equal(library.resources['assistant:default'].read,true)
+})

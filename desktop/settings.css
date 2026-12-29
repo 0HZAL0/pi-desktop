@@ -76,7 +76,7 @@ dialog.pref-transfer,dialog.large-draft{width:min(570px,94vw);max-height:86vh;ov
 .pref-transfer label{display:flex;gap:8px;align-items:center;padding:7px;overflow-wrap:anywhere}
 .pref-transfer input{accent-color:var(--accent)}
 .pref-transfer summary{display:flex;border-top:1px solid var(--line);font-weight:600}
-.pref-transfer details>label{margin-left:20px}
+.pref-transfer details>label{margin-left:20px;white-space:pre-line}
 .pref-transfer footer{position:sticky;bottom:0;background:var(--dialog-bg);padding-top:10px}
 dialog.large-draft{width:min(860px,94vw)}
 .large-draft textarea{width:100%;height:54vh;resize:none;line-height:1.65}

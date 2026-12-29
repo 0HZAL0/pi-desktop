@@ -34,6 +34,7 @@ const features = (() => {
     if(event.key!==key&&event.key!==null)return
     values=device(read())
     if(!enabled('predictions'))composerPrediction.invalidate()
+    if(window.preferencesUI&&typeof ready!=='undefined'&&ready)applyFeatures()
   })
   function enabled(id){
     const scoped=window.preferencesUI?.feature(id)
@@ -48,6 +49,7 @@ const features = (() => {
   }
   return {
     catalog,enabled,legacy:read,stored:()=>({...values}),
+    deviceOptions:catalog.filter(({id})=>deviceKeys.has(id)),
     pickerSettings,pickerCounts,defaultPickerRows,
     pickerRows(id){
       return pickerCounts.includes(values[id])?values[id]:defaultPickerRows

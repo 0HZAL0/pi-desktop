@@ -59,3 +59,35 @@ test('回答统计按模式保存及复制，拒绝未知显示规则',()=>{
   assert.equal(copy.statCache,true)
   assert.throws(()=>prefs.clean(1,{statsView:'broken'}))
 })
+
+test('复制和恢复只写入双方可用的模式项，默认入口与工作面板一致',()=>{
+  const study={...prefs.defaults(1),observation:'ocr',send:'ctrl'}
+  const chat={...prefs.defaults(0),externalEditor:'cursor'}
+  const copy=prefs.compatible(study,chat,0,[],1)
+  assert.equal(copy.next.observation,chat.observation)
+  assert.equal(copy.next.externalEditor,'cursor')
+  assert.equal(copy.next.send,'ctrl')
+  assert.match(copy.skipped.join(' '),/仅适用于查阅/)
+  assert.equal(prefs.compatible(chat,study,1,[],0).next.observation,'ocr')
+  assert.equal(prefs.compatible(prefs.defaults(0),chat,0,[]).next.externalEditor,'cursor')
+  const code={...prefs.defaults(2),fileLink:'editor',externalEditor:'code'}
+  const other=prefs.compatible(code,study,1,[],2)
+  assert.equal(other.next.externalEditor,study.externalEditor)
+  assert.equal(other.next.fileLink,study.fileLink)
+  assert.deepEqual(prefs.quickTools(2,[]),['side','file','log','star'])
+  assert.deepEqual(prefs.quickTools(1,[]),['side','file','star'])
+  assert.deepEqual(prefs.quickTools(0,['side','log']),['side'])
+})
+
+test('恢复交互限制只接受通用范围内仍与预览一致的数值',()=>{
+  const saved={attachmentMB:15,concurrency:5}
+  const apply=(v,scope=-1)=>prefs.changeLimits(scope,v,saved,100)
+  const ok={attachmentMB:{from:15,to:5},concurrency:{from:5,to:3}}
+  assert.deepEqual(apply(ok),{attachmentMB:5,concurrency:3})
+  assert.throws(()=>apply(ok,0))
+  for(const value of [null,{},false,0,7,1.3,'3'])assert.throws(()=>apply({concurrency:{from:5,to:value}}))
+  assert.throws(()=>apply({other:{from:15,to:1}}))
+  assert.throws(()=>apply({attachmentMB:{from:15,to:101}}))
+  assert.throws(()=>apply({...ok,concurrency:{from:4,to:3}}),/已更新/)
+  assert.deepEqual(saved,{attachmentMB:15,concurrency:5})
+})

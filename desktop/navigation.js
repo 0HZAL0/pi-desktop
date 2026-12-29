@@ -46,6 +46,7 @@ const navigation=(()=>{
   function event(e){
     if(e.type==='interruption-error')note('中断记录保存失败，请检查本地存储')
     if(e.type==='queue-error')note('队列副本写入失败，请检查本地存储')
+    if(e.type==='limit'||e.type==='tasks')by('pref-concurrency')?.querySelector('.segments')?.setValue(String(e.limit))
     if(e.type==='limit'){state.limit=e.limit;taskView?.()}
     if(e.type==='tasks'){
       state=e

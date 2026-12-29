@@ -3035,9 +3035,15 @@ onComposer('keydown',e=>{
   }
 })
 document.onkeydown=e=>{
-  if(e.isComposing||e.keyCode===229||slashMenu.composing)return
-  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#changes-menu:popover-open,#attachment-menu:popover-open,#workspace-menu:popover-open')||by('popconfirm')||by('session-menu'))return
-  if(e.key==='Escape'&&busy&&!e.repeat)call('abort','escape')
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||slashMenu.composing)return
+  // Let Chromium dismiss the topmost menu first. Manual tooltips are not menus.
+  if($('dialog[open],[popover="auto"]:popover-open')||by('popconfirm')||by('session-menu'))return
+  if(e.key==='Escape'){
+    if(e.repeat)return
+    if(window.piWorkspace?.escape()){e.preventDefault();return}
+    if(busy)call('abort','escape')
+    return
+  }
   preferencesUI.key(e)
 }
 async function init(){
