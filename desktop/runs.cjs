@@ -6,7 +6,8 @@ function createPool(create,config){
   let switchingFrom
   const limit=()=>library.concurrency||3
   const info=()=>[...running].filter(r=>r.busy()).map(r=>({...r.describe(),automated:jobs.has(r)})).concat(scheduler?.list(pool)||[])
-  const publish=()=>emit({type:'tasks',tasks:info(),paused:(library.chats||[]).filter(c=>c.paused).map(c=>c.id),unread:Object.fromEntries(unread),limit:limit()})
+  const taskState=()=>({tasks:info(),paused:(library.chats||[]).filter(c=>c.paused).map(c=>c.id),unread:Object.fromEntries(unread),limit:limit()})
+  const publish=()=>emit({type:'tasks',...taskState()})
   const jobs=new Map(),checks=new Map(),askOnOpen=new Set(),compactErrors=new Map()
   // Reuse the owning Pi process for a threshold check before releasing it.
   // Never let an automated job create an additional, unbudgeted model call.
@@ -238,7 +239,7 @@ function createPool(create,config){
       }
       return compared
     },
-    taskState:()=>({tasks:info(),unread:Object.fromEntries(unread),limit:limit()}),
+    taskState,
     setConcurrency(value){
       if(!Number.isInteger(value)||value<1||value>6)throw Error('并发数必须在 1–6 之间')
       const before=library.concurrency

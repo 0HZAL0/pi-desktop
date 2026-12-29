@@ -190,6 +190,8 @@ async function refreshLibrary(change){
     by('title').textContent=current.title
   }
   recent(change)
+  navigation.refreshTasks()
+  window.piWorkspace?.syncSide()
   if(document.querySelector('.favorite-list'))window.dispatchEvent(new Event('pi-marks'))
   if(modal.open&&modal.classList.contains('library'))renderLibrary()
 }

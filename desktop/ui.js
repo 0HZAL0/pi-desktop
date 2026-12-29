@@ -66,6 +66,7 @@ by('cu-stop').onclick=()=>call('abort').catch(fail)
 by('cu-pause').onclick=()=>call('cuPause').catch(fail)
 function update(){
   composerPrediction.sync()
+  window.piWorkspace?.syncSide()
   if(!busy&&!by('cu-progress').hidden)showComputerProgress(null)
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   article.classList.toggle('generating',busy)
@@ -1025,6 +1026,7 @@ function applyFeatures(){
   document.body.classList.toggle('line-numbers',features.enabled('lineNumbers'))
   for(const button of article.querySelectorAll('.code-wrap'))syncCodeLayout(button)
   for(const body of article.querySelectorAll('.code-body'))syncCodeFold(body)
+  window.piWorkspace?.syncSideCode()
   update()
 }
 function manageFeatures(){
@@ -1604,7 +1606,7 @@ class AnswerRenderer extends marked.Renderer{
   }
 }
 const answerRenderer=new AnswerRenderer()
-// Comparison panes only need Markdown. Do not allow raw HTML controls or media.
+// Comparisons and side chats only need Markdown. Do not allow raw HTML controls or media.
 const comparisonRenderer=new AnswerRenderer()
 comparisonRenderer.html=({text})=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 function comparisonAnswer(text){
@@ -1659,7 +1661,7 @@ new ResizeObserver(([entry])=>{
 function syncCodeLayout(wrap){
   const body=wrap.closest('.code-block').querySelector('.code-body')
   const pref=preferencesUI.active()
-  const width=codeColumn||article.clientWidth
+  const width=wrap.closest('.side-log')?.clientWidth||codeColumn||article.clientWidth
   if(!body.dataset.numberOverride){
     const hide=pref.lineNumbers==='auto'&&(Number(body.dataset.count)<3||width>0&&width<340)
     body.classList.toggle('hide-numbers',hide)
@@ -1921,7 +1923,7 @@ function messageRanges(message,pattern){
     if(node.nodeType===Node.TEXT_NODE){
       nodes.push({node,start:text.length})
       text+=node.data
-    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'&&!node.classList.contains('message-actions')){
+    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'&&!node.matches('.message-actions,.media-bar,.code-toolbar')){
       for(const child of node.childNodes)collect(child)
       if(node.matches('br,p,li,pre,td,th,h1,h2,h3,h4,h5,h6'))text+=' '
     }
@@ -1939,6 +1941,16 @@ function messageRanges(message,pattern){
     ranges.push(range)
   }
   return ranges
+}
+function revealSearchCode(region){
+  const body=region.querySelector('.code-body')
+  if(region.inert){
+    region.previousElementSibling.querySelector('.code-fold').dataset.override='false'
+    body.style.marginTop=''
+    syncCodeFold(body)
+  }
+  // Search must measure the final layout, including a just-opened block.
+  for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
 }
 function locateMessage(query,hit){
   CSS.highlights.delete('search-hit')
@@ -1958,16 +1970,7 @@ function locateMessage(query,hit){
       if(region)regions.add(region)
       highlight.add(range)
     }
-    for(const region of regions){
-      const body=region.querySelector('.code-body')
-      if(region.inert){
-        region.previousElementSibling.querySelector('.code-fold').dataset.override='false'
-        body.style.marginTop=''
-        syncCodeFold(body)
-      }
-      // Search must measure the final layout, including a just-opened block.
-      for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
-    }
+    for(const region of regions)revealSearchCode(region)
     CSS.highlights.set('search-hit',highlight)
     const range=ranges[0],inside=range.startContainer.parentElement.closest('.sent-file pre')
     if(inside){
