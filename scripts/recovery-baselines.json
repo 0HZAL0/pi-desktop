@@ -1,0 +1,18 @@
+{
+  "2.1.0": {
+    "installer": "8d4e888511d1352fe1f7e475ae93dceec2332a69a4dc6830e9b5d9c9ec89dc24",
+    "Pi Desktop.exe": "b1c11047838d9ce810a869c973c772e70dfa349f8358fc149816f8b36a9ea22e",
+    "resources/app/package.json": "303c2de3ff6ad65d7d8cc01e8e9214db6976c76f9f003342c075f44fd3e9b33e",
+    "resources/app/desktop/main.cjs": "14177885298914ebccf93a502128f14c4711badad1adccf9481ec9388463e2f1",
+    "resources/app/desktop/index.html": "4dc019383ad3baf2d60e231b7174fd6da3040bb06f4ad852f2ee3e154b3fbec7",
+    "resources/app/desktop/ui.js": "9e6547c7a3c55a354e1edc696da16d4cd41e9b8d55fd37a8f7aae8edc655e4f6"
+  },
+  "2.2.0": {
+    "installer": "de50035391da42ed1869c75f7255887cce6990a090ed7008d78771b6d6de7f4f",
+    "Pi Desktop.exe": "ea1c875699ba2ad2cc60e14932f71d37b812d1c93dd52048e3b76f6386480100",
+    "resources/app/package.json": "d9b6e97dda7336ab6e53aaa47b893baae0fa561c9c4a32a63af692db327cf692",
+    "resources/app/desktop/main.cjs": "e385dee9276d006d6646b0888cc33456d46a2a4471cddcb85e412b07d25f1d7b",
+    "resources/app/desktop/index.html": "bada82009f0c8ee4a4c292813c0ac8eddafccf229c0da063bd05fe61baad15cb",
+    "resources/app/desktop/ui.js": "a6910de1a0270cc6978d1a2734cafd7bd149fb710528c62e08b81d271eb0ec95"
+  }
+}

@@ -52,9 +52,8 @@ studio.register('models','模型',async({panel,area,api,btn,hint,report,id,d,pro
         requestAnimationFrame(()=>{syncing=false})
       }
       const download=btn('download','导出文本',()=>{
-        const a=el('a','')
-        a.href=URL.createObjectURL(new Blob([[message,...rows.map(t=>t.model.name+'\n'+(t.text||t.error||''))].join('\n\n')],{type:'text/plain;charset=utf-8'}))
-        a.download='Pi-Compare-'+Date.now()+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+        const text=[message,...rows.map(t=>t.model.name+'\n'+(t.text||t.error||''))].join('\n\n')
+        return call('exportText',{kind:'compare',text}).catch(fail)
       })
       extrasRow.hidden=false
       extrasRow.replaceChildren(sync,download)

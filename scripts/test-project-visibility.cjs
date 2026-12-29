@@ -24,9 +24,8 @@ require('../desktop/smoke.cjs').check=async win=>{
     await wait('ready')
     await js("void openChat(null,1,info.root)")
     await wait('ready&&chat.mode===1')
+    require('../desktop/smoke.cjs').nextOpen(win,'openDirectory',require('node:path').resolve(__dirname,'../desktop'))
     await js("by('new-project').click();by('project-source').click()")
-    await picker('box.open&&current&&folderOnly&&!loading',"Array.from(entries.children).find(b=>b.dataset.tip==='desktop').click()")
-    await picker("!loading&&current.dir.endsWith('desktop')","accept.click()")
     await wait("by('project-name').value==='desktop'&&!by('project-create').disabled")
     await js("by('project-name').value='复用项目';by('project-create').click()")
     const trust="config?.kind==='project'&&confirmation.open"

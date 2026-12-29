@@ -1,5 +1,4 @@
 const {zipSync,strToU8}=require('fflate')
-const {writeFile}=require('node:fs/promises')
 const extensions={javascript:'js',typescript:'ts',python:'py',csharp:'cs',markdown:'md',ruby:'rb',shell:'sh',bash:'sh',powershell:'ps1',rust:'rs',plaintext:'txt',text:'txt',yaml:'yml'}
 function prepare(blocks){
   if(!Array.isArray(blocks)||!blocks.length||blocks.length>500)throw Error('请选择 1–500 项')
@@ -18,7 +17,7 @@ async function download(win,blocks){
   const {name,bytes}=prepare(blocks)
   const result=await require('electron').dialog.showSaveDialog(win,{title:'导出所选内容',defaultPath:name,properties:['showOverwriteConfirmation']})
   if(result.canceled||!result.filePath)return false
-  await writeFile(result.filePath,bytes)
+  await require('./save-file.cjs').destination(result.filePath)(bytes)
   return true
 }
 module.exports={prepare,download}

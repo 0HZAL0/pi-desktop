@@ -184,6 +184,7 @@ smoke.check=async win=>{
     const folder=path.join(app.getPath('userData'),'isolated-project')
     fs.mkdirSync(folder)
     await js("openChat(null,2,info.root)")
+    smoke.nextOpen(win,'openDirectory',folder)
     await js("void call('folder').then(folder=>openChat(null,2,folder))")
     async function picker(condition,code){
       for(let i=0;i<180;i++){
@@ -193,7 +194,6 @@ smoke.check=async win=>{
       }
       throw Error('picker timeout '+condition)
     }
-    await picker("box.open&&folderOnly&&!loading","void window.pick('accept',"+JSON.stringify(folder)+")")
     await picker("config?.kind==='project'&&confirmation.open","get('confirm-enter').click()")
     await wait("ready&&chat.folder==="+JSON.stringify(folder))
     const file=path.join(folder,'resume.txt')

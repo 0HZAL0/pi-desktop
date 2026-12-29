@@ -85,6 +85,13 @@ const studio=(()=>{
         const hint=t=>el('small','',t)
         const area=(title,...nodes)=>{const a=el('section','studio-stack studio-item');a.append(el('strong','',title),...nodes);panel.append(a);return a}
         const action=(op,arg)=>api('resources',{op,key,...arg})
+        const programField=input=>row(input,btn('folder-open','选择程序',async()=>{
+          const file=await action('chooseProgram')
+          if(file&&current()&&input.isConnected&&chat.id===id){
+            input.value=file
+            input.dispatchEvent(new Event('input',{bubbles:true}))
+          }
+        }))
         const update=async(op,arg)=>{await action(op,arg);await refresh()}
         const toggle=(label,on,fn)=>providerSwitch(label,on,async v=>{try{await fn(v)}catch(e){report(e)}})
         let config
@@ -133,7 +140,7 @@ const studio=(()=>{
             const url=field('HTTPS 服务地址')
             const service=area('MCP 服务',hint('HTTPS · Streamable HTTP · 2025-06-18'),row(url,btn('plus','添加',()=>update('add',{url:url.value}))),row(btn('file-plus','导入 mcpServers JSON',()=>update('import'))))
             const command=field('本地程序绝对路径 · .exe'),args=field('参数 · JSON 数组','[]')
-            const local=settingsDetails('本地服务 · stdio',row(command,args,btn('plus','添加',()=>update('add',{command:command.value,args:args.value}))),hint('仅添加可信程序。连接和调用会以当前账户权限启动它。'))
+            const local=settingsDetails('本地服务 · stdio',programField(command),row(args,btn('plus','添加',()=>update('add',{command:command.value,args:args.value}))),hint('仅添加可信程序。连接和调用会以当前账户权限启动它。'))
             service.append(local)
           }else{
             const url=field('GitHub · SKILL.md 文件链接')
@@ -201,7 +208,7 @@ const studio=(()=>{
               const name=field('名称',t.title),content=field(t.body?'技能正文':t.command?'可执行文件':'服务地址',t.body||t.command||t.url,t.body?'area':'text')
               const args=field('参数 · JSON 数组',JSON.stringify(t.args||[]))
               const controls=row(btn('x','取消',refresh),btn('check','保存',()=>update('edit',{server:t.id,value:key==='skills'?t.id:t.url,expectedBody:t.body,title:name.value,body:content.value,url:content.value,command:content.value,args:args.value})))
-              a.replaceChildren(name,content,...(t.command?[args]:[]),hint(t.body?'修改后停用，保留上一个版本。':'保存后需重新启用并授权，地址改变将清除原认证。'),controls)
+              a.replaceChildren(name,t.command?programField(content):content,...(t.command?[args]:[]),hint(t.body?'修改后停用，保留上一个版本。':'保存后需重新启用并授权，地址改变将清除原认证。'),controls)
               protect(()=>name.isConnected&&(name.value!==(t.title||'')||content.value!==(t.body||t.command||t.url)||args.value!==JSON.stringify(t.args||[])))
               name.focus()
             })
@@ -229,11 +236,7 @@ const studio=(()=>{
             }
             if(!t.locked)actions.append(edit)
             if(t.previous&&!t.locked)actions.append(btn('undo-2','还原上一版',()=>update('rollback',{value:t.id,expectedBody:t.body})))
-            if(t.body)actions.append(btn('download','导出',()=>{
-              const link=el('a','')
-              link.href=URL.createObjectURL(new Blob([t.body],{type:'text/markdown'}))
-              link.download='SKILL.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-            }))
+            if(t.body)actions.append(btn('download','导出',()=>call('exportText',{kind:'skill',text:t.body}).catch(fail)))
             if(t.activeHere)actions.append(key==='skills'?btn('plus','引用技能',async()=>{
               const [entry]=await action('slashSkills',{value:[t.id]})
               if(!entry||entry.body!==t.body)throw Error('技能已停用或内容已更改，请刷新')

@@ -76,7 +76,7 @@ function mergeUI(local,incoming){
   if(local[key]&&incoming[key])out[key]=JSON.stringify({...JSON.parse(incoming[key]),...JSON.parse(local[key])})
   return out
 }
-async function prepare(ctx,payload,opts){
+async function prepare(ctx,payload,opts,importedIds){
   const {library:l,providers,catalog,updater,root,toneFile,data,save}=ctx
   const {includeSettings,includeProviders,includeKeys,overwrite,restore}=opts
   if(!includeSettings&&!includeProviders&&!includeKeys&&!opts.includeAssistants&&!opts.includeWork)throw Error('请至少选择一项配置')
@@ -89,6 +89,18 @@ async function prepare(ctx,payload,opts){
   const ui=includeSettings?overwrite?uiValues(s.ui):mergeUI(old.ui,uiValues(s.ui)):null
   if(ui)for(const [k,v] of Object.entries(old.ui))if(k.startsWith('sidebar.fold.')&&!modes.includes(Number(k.split('.')[2])))ui[k]=v
   const next={...l}
+  const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
+  if(plan&&importedIds?.size){
+    const remapChat=c=>{
+      if(!importedIds.has(c.id))return c
+      const copy={...c}
+      if(c.selectedModel)copy.selectedModel={...c.selectedModel,provider:provider(c.selectedModel.provider)}
+      if(c.quickWindows)copy.quickWindows=cleanQuick(c.quickWindows,provider)
+      return copy
+    }
+    next.chats=l.chats.map(remapChat)
+    next.trash=l.trash.map(t=>({...t,chats:t.chats.map(remapChat)}))
+  }
   if(opts.includeAssistants&&modes.includes(0)){
     next.assistants=restore?payload.assistants:require('./assistants.cjs').merge(l.assistants||[],payload.assistants,overwrite)
     if(plan)next.assistants=next.assistants.map(a=>{
@@ -152,7 +164,6 @@ async function prepare(ctx,payload,opts){
       if(Object.keys(guards).length)next.retentionGuards[i]=guards
       else delete next.retentionGuards[i]
     }
-    const provider=p=>p.startsWith('desktop-')&&plan?.ids.has(p.slice(8))?'desktop-'+plan.ids.get(p.slice(8)):p
     next.modeSettings=restore?{}:{...l.modeSettings}
     if(overwrite)for(const i of [-1,...modes])delete next.modeSettings[i]
     if(s.modeSettings){

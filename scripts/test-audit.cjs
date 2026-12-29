@@ -42,6 +42,8 @@ smoke.check=async win=>{
     await wait("document.querySelector('[aria-label=收藏与标签]').ariaPressed==='true'")
     await js('personal.favorites()')
     await wait("!!document.querySelector('.directory-dialog[open] .favorite-list button')")
+    await js("(()=>{const q=document.querySelector('.directory-dialog[open] .pref-filter');q.value=assistantTitle(chat.assistantId);q.oninput()})()")
+    assert.equal(await js("document.querySelectorAll('.directory-dialog[open] .favorite-item').length"),1)
     await shot('01-favorites');await close()
     await js("document.querySelector('[aria-label=收藏与标签]').click()")
     await wait("!!document.querySelector('.bookmark-dialog[open]')")

@@ -4,6 +4,7 @@ const {Readable}=require('node:stream'),{compileFunction}=require('node:vm')
 // Pass a checked x64 candidate directory to exercise its installer and updater.
 const candidate=process.argv[2]&&path.resolve(process.argv[2])
 const released=process.argv[3]&&path.resolve(process.argv[3])
+const recent=candidate&&path.join(candidate,'v220')
 const base=candidate?path.join(candidate,'update-check'):path.resolve('dist/release-gate')
 const build=candidate?path.join(candidate,process.argv.includes('--x64-layout')?'x64':'dist'):path.resolve('dist/preflight-build')
 const manifest=candidate&&JSON.parse(fs.readFileSync(path.join(candidate,'payloads.json'))).find(row=>row.arch==='x64')
@@ -23,9 +24,9 @@ const assets=arches.map(arch=>{
 async function run(arch,old){
   const legacy=arch==='x64'?'dist/v1.6.0/win-unpacked':'dist/arm64/win-arm64-unpacked'
   const current=candidate?path.join(build,'win-unpacked'):path.join(build,arch,arch==='x64'?'win-unpacked':'win-arm64-unpacked')
-  const tree=old==='2.1.0'?released:old?legacy:current
+  const tree=old==='2.2.0'?recent:old==='2.1.0'?released:old?legacy:current
   const source=fs.readFileSync(path.join(tree,'resources/app/desktop/updater.cjs'),'utf8')
-  if(old==='2.1.0'){
+  if(old==='2.1.0'||old==='2.2.0'){
     assert.equal(arch,'x64')
     const pkg=JSON.parse(fs.readFileSync(path.join(tree,'resources/app/package.json')))
     assert.equal(pkg.version,old)
@@ -79,4 +80,7 @@ async function run(arch,old){
   fs.unlinkSync(accepted)
   fs.rmdirSync(dir)
 }
-;(async()=>{for(const old of (released?['1.6.0','2.1.0',null]:['1.6.0',null]))for(const arch of arches)await run(arch,old)})().catch(e=>{console.error(e);process.exitCode=1})
+const versions=['1.6.0']
+if(released)versions.push('2.1.0')
+if(recent&&fs.existsSync(recent))versions.push('2.2.0')
+;(async()=>{for(const old of [...versions,null])for(const arch of arches)await run(arch,old)})().catch(e=>{console.error(e);process.exitCode=1})

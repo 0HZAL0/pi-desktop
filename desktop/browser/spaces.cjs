@@ -9,9 +9,11 @@ function spaces({data,save,tabs,slot}){
   const belongs=t=>!!t&&(!current||(t.space??t.owner??current)===current)
   const list=()=>[...tabs.values()].filter(belongs)
   const remaining=()=>restore.filter(row=>row.space===current&&lookup(row.profile))
-  function enter(id,nextMode,selected,visible){
+  function enter(id,nextMode,selected,visible,canReturn,release){
     if(!id||id===current)return {selected,visible}
-    if(current)slots.set(current,{selected,visible})
+    // Unsaved chats get a new UUID on every open. Release them only when the panel actually switches.
+    if(current&&canReturn&&release&&!canReturn(current))release(current)
+    else if(current)slots.set(current,{selected,visible})
     current=id;mode=nextMode
     // Legacy tabs had no chat association. Assign them once, to the first active chat.
     for(const row of restore)row.space??=id

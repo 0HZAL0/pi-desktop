@@ -48,8 +48,8 @@ smoke.check=async win=>{
   }
   const trust=approve=>picker("config?.kind==='project'&&confirmation.open","get('confirm-"+(approve?'enter':'cancel')+"').click()")
   async function create(folder,browse=false){
+    smoke.nextOpen(win,'openDirectory',folder)
     await js(browse?"by('workspace-name').click();by('workspace-browse').click();by('project-source').click()":"by('new-project').click();by('project-source').click()")
-    await picker("box.open&&folderOnly&&!loading","void window.pick('accept',"+str(folder)+")")
     await wait("!by('project-create').disabled")
     await js("by('project-create').click()")
     await trust(true)
@@ -168,10 +168,8 @@ smoke.check=async win=>{
     await js('openChat('+str(owner)+')')
     assert.ok(await js("input.value==='后台草稿失败'&&files[0]?.body==='A,129'"))
     console.log('PASS 01 projects A/B, saved conversation, new draft, pending attachment isolation')
-    await js("files=[];input.value='';attachments();by('add').click();by('attachment-file').click();by('attachment-browse').click()")
-    const chosen=await picker("box.open&&!loading&&entries.childElementCount>1","(()=>{const rows=[...entries.children].filter(n=>n.dataset.tip.endsWith('.csv'));rows[0].click();for(const detail of [1,2])rows[1].dispatchEvent(new MouseEvent('click',{detail}));return selected.size})()")
-    assert.equal(chosen,2)
-    await picker("box.open","accept.click()")
+    await js("files=[];input.value='';attachments()")
+    await smoke.chooseAttachments(wc,[path.join(A,'清单.csv'),path.join(A,'周报.csv')])
     await wait("files.length===2&&files.every(f=>!f.pending&&!f.error)")
     const snapshots=await js("files.map(f=>({name:f.name,path:f.path,body:f.body}))")
     assert.deepEqual(snapshots.map(f=>f.name).sort(),['周报.csv','清单.csv'].sort())
@@ -179,7 +177,7 @@ smoke.check=async win=>{
       assert.ok(f.path.startsWith('pi-attachment:/')&&f.path.endsWith('/'+f.name)&&!f.path.includes(A))
       assert.equal(f.body,f.name==='清单.csv'?'A,129':csv)
     }
-    console.log('PASS 09 double-click keeps new selection and existing files')
+    console.log('PASS 09 system multi-select and private snapshots')
     await js("files=[];attachments();addFiles([new File(['第一行\\n第二行\\n第三行'],'三行.txt')]).then(()=>true)")
     await js("attachmentUI.preview(files[0]);void 0")
     await wait("!!$('.attachment-preview pre')")

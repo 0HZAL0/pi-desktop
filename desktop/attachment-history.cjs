@@ -19,7 +19,7 @@ function* snapshots(messages){
       if(p.image&&(!/^image\/(png|jpeg|gif|webp)$/.test(type)||!/^[a-zA-Z0-9+/]+={0,2}$/.test(body)))continue
       const name=p.name.split(/[\\/]/).pop().replace(/[\u0000-\u001f]/g,'_')
       const key=createHash('sha256').update(JSON.stringify([m.entryId,index,name,type])).update(body).digest('hex')
-      yield {key,name,type,body}
+      yield {key,name,type,body,at:Number(m.timestamp)||Date.parse(m.timestamp)||0}
     }
   }
 }
@@ -30,7 +30,7 @@ function history({current,chats,read},args){
   const owner=chats.find(c=>c.id===args.owner&&allowed(c))
   if(!owner)throw Error('原会话不可用')
   const items=snapshots(read(owner))
-  if(args.op==='list')return Array.from(items,({key,name,type})=>({key,name,type}))
+  if(args.op==='list')return Array.from(items,({key,name,type,at})=>({key,name,type,at}))
   if(args.op==='preview')for(const t of items)if(t.key===args.key)return t
   throw Error('附件已变化，请重新选择')
 }

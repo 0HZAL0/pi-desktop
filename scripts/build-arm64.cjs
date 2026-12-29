@@ -25,7 +25,7 @@ function stagedManifest(){
   const build={...pkg.build,directories:{output},electronVersion:version}
   // The x64-only helper is not built in the isolated ARM64 project.
   // electron-builder resolves the hook module before it can check the arch.
-  if(build.beforePack==='./scripts/build-cu-admin.cjs')delete build.beforePack
+  if(build.afterPack==='./scripts/build-cu-admin.cjs')delete build.afterPack
   delete build.electronDist
   return {...pkg,build}
 }

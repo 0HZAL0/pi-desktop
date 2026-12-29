@@ -29,6 +29,12 @@ const changeUI=(()=>{
         const files=formSelect('文件修改',[['deny','禁止修改'],['ask','每次询问'],['allow','允许直接修改']],rules?.files||'ask')
         const commands=formSelect('运行命令',[['deny','禁止运行'],['ask','每次询问']],rules?.commands||'deny')
         const footer=el('footer',''),error=el('small','att-error')
+        const browse=button('folder-open','选择子目录',async()=>{
+          try{
+            const chosen=await call('projectTarget',{id:owner.id,directory:true})
+            if(chosen!==null&&d.open&&owner===chat)dir.value=chosen
+          }catch(e){error.textContent=providerError(e)}
+        })
         const apply=button('check','应用',async()=>{
           if(owner!==chat||!ready||busy)return d.close()
           apply.disabled=true
@@ -38,7 +44,7 @@ const changeUI=(()=>{
           }catch(e){error.textContent=providerError(e);apply.disabled=false}
         })
         footer.append(button(null,'取消',()=>d.close()),apply)
-        d.append(el('p','',owner.folder),el('strong','','文件修改'),dir,files,el('strong','','运行命令'),commands,
+        d.append(el('p','',owner.folder),el('strong','','文件修改'),dir,browse,files,el('strong','','运行命令'),commands,
           el('small','','目录规则只限制文件修改工具。允许的命令可影响其他目录，读取权限保持不变。同项目新会话沿用此次设置。'),error,footer)
         d.showModal()
       }catch(e){fail(e)}

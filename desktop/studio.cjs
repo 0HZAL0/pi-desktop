@@ -137,6 +137,11 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
           return {id,title,description:description?.trim().slice(0,100)||'使用技能'}
         })
       }
+      if(op==='chooseProgram'&&key==='mcp'){
+        const file=await pick('executable')
+        if(owner()!==c)throw Error('会话已切换，请重新选择')
+        return file
+      }
       if(op==='lockSkill'&&key==='skills'){
         const skill=config().skills.find(t=>t.id===value)
         if(!skill)throw Error('技能已移除')
@@ -190,8 +195,9 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
         return patch('mcp',server,{allowed:[...allowed]})
       }
       if(op==='import'){
-        const file=(await pick())?.[0]
+        const file=(await pick('mcp'))?.[0]
         if(!file)return
+        if(owner()!==c)throw Error('会话已切换，请重新选择')
         const data=JSON.parse(file.bytes.toString('utf8'))
         const next=Object.values(data.mcpServers||{}).map(t=>({
           ...t.url?{url:endpoint(t.url).href}:localSpec(t.command,t.args),id:randomUUID(),on:false
@@ -239,7 +245,7 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
           unique('mcp',item)
           return change({mcp:[...config().mcp,item]})
         }
-        const file=(await pick())?.[0]
+        const file=(await pick('skill'))?.[0]
         if(!file)return expose(config())
         if(!/\.md$/i.test(file.name))throw Error('请选择 SKILL.md 文件')
         const body=file.bytes.toString('utf8')

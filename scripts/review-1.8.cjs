@@ -16,19 +16,44 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
     const point=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`)
     for(const type of ['mouseMove','mouseDown','mouseUp'])wc.sendInputEvent({type,...point,button:'left',clickCount:1})
   }
+  const clickOutside=async id=>{
+    // With six permission rows the expanded menu can cover the old fixed point.
+    const point=await js(`(async()=>{
+      const menu=by('${id}')
+      await Promise.allSettled(menu.getAnimations().map(a=>a.finished))
+      if(!menu.matches(':popover-open'))return null
+      const r=menu.getBoundingClientRect()
+      for(const region of [by('feed'),$('aside')]){
+        const b=region.getBoundingClientRect()
+        for(const x of [Math.ceil(b.left)+12,Math.floor(b.right)-16]){
+          for(let y=Math.ceil(b.top)+48;y<b.bottom-16;y+=24){
+            if(x>=r.left-4&&x<=r.right+4&&y>=r.top-4&&y<=r.bottom+4)continue
+            const node=document.elementFromPoint(x,y)
+            if(node&&region.contains(node)&&!node.closest('button,a,input,select,textarea,[popover],[role=button]'))return {x,y}
+          }
+        }
+      }
+    })()`)
+    assert.ok(point,'Missing outside target for '+id)
+    for(const type of ['mouseMove','mouseDown','mouseUp'])wc.sendInputEvent({type,...point,button:'left',clickCount:1})
+  }
   await click('permission')
   await snap('项目权限')
-  const aligned=async()=>assert.ok(await js(`(()=>{
-    const menu=$('#permission-menu:popover-open'),r=menu.getBoundingClientRect(),b=by('permission').getBoundingClientRect()
-    return !document.querySelector('dialog[open]')&&Math.abs(r.left-b.left)<1&&Math.abs(b.top-r.bottom-8)<1&&
-      menu.querySelectorAll('button').length===4&&menu.querySelector('[aria-pressed=true]').value===info.permission
-  })()`))
+  const policies=['read','ask','review','edit','full','custom']
+  const aligned=async()=>{
+    assert.deepEqual(await js("[...document.querySelectorAll('#permission-menu:popover-open button')].map(b=>b.value)"),policies)
+    assert.ok(await js(`(()=>{
+      const menu=$('#permission-menu:popover-open'),r=menu.getBoundingClientRect(),b=by('permission').getBoundingClientRect()
+      return !document.querySelector('dialog[open]')&&Math.abs(r.left-b.left)<1&&Math.abs(b.top-r.bottom-8)<1&&
+        menu.querySelector('[aria-pressed=true]').value===info.permission
+    })()`),'Permission menu anchor and selected policy')
+  }
   await aligned()
   const warning='rgb(207, 80, 10)'
   const color=selector=>js(`getComputedStyle($('${selector}')).color`)
   assert.notEqual(await color('#permission'),warning)
   const checkWarning=async()=>{
-    for(const key of ['read','ask','edit','full']){
+    for(const key of policies){
       for(const part of ['svg:first-child','span','em']){
         const selector='#permission-menu [value='+key+'] '+part
         assert.equal(await color(selector)===warning,key==='full',selector)
@@ -58,6 +83,8 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
   console.log('PASS full access warning color, cancellation and reset',dark?'dark':'light')
   const key=keyCode=>{for(const type of keyCode==='Enter'?['keyDown','char','keyUp']:['keyDown','keyUp'])wc.sendInputEvent({type,keyCode})}
   key('Down')
+  await wait("document.activeElement.value==='review'")
+  key('Down')
   await wait("document.activeElement.value==='edit'")
   key('Enter')
   await wait("info.permission==='edit'&&!$('#permission-menu:popover-open')")
@@ -70,7 +97,7 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
   await wait("!$('#permission-menu:popover-open')&&document.activeElement===by('permission')")
   await click('permission')
   await wait("!!$('#permission-menu:popover-open')")
-  for(const type of ['mouseDown','mouseUp'])wc.sendInputEvent({type,x:350,y:100,button:'left',clickCount:1})
+  await clickOutside('permission-menu')
   await wait("!$('#permission-menu:popover-open')&&info.permission==='edit'")
   const bubble=async()=>assert.ok(await js(`(()=>{
     const d=$('#changes-menu:popover-open'),r=d.getBoundingClientRect(),b=by('changes').getBoundingClientRect()
@@ -84,7 +111,7 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
   await wait("!$('#changes-menu:popover-open')&&document.activeElement===by('changes')")
   await act("by('changes').click();by('changes').click();by('changes').click()")
   await wait("!!$('#changes-menu:popover-open .change-list button')")
-  for(const type of ['mouseDown','mouseUp'])wc.sendInputEvent({type,x:350,y:100,button:'left',clickCount:1})
+  await clickOutside('changes-menu')
   await wait("!$('#changes-menu:popover-open')")
   // Restore the launch dimensions without accumulating fractional DPI rounding across themes.
   win.setSize(1240,820)
@@ -94,7 +121,8 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
   await send()
   await wait("!!$('.approval')")
   await act("by('permission').click()")
-  assert.ok(await js("busy&&document.querySelectorAll('#permission-menu:popover-open button:disabled').length===4"))
+  assert.ok(await js('busy'))
+  assert.deepEqual(await js("[...document.querySelectorAll('#permission-menu:popover-open button:disabled')].map(b=>b.value)"),policies)
   key('Escape')
   await wait("!$('#permission-menu:popover-open')&&busy&&!!$('.approval')")
   await snap('写入审批')

@@ -42,14 +42,17 @@ async function download(win,{items,op}){
   if(op==='directory'){
     const r=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']})
     if(r.canceled)return false
-    for(const row of rows)await save(r.filePaths[0],row)
+    await require('./save-file.cjs').selectedDirectory(r.filePaths[0]).run(async(dir,verify)=>{
+      for(const row of rows){verify();await save(dir,row)}
+    })
     return true
   }
   if(op!=='zip'&&(op!=='save'||rows.length!==1))throw Error('请选择导出方式')
   const result=await dialog.showSaveDialog(win,{defaultPath:op==='zip'?'图片.zip':rows[0].file,properties:['showOverwriteConfirmation']})
-  if(result.canceled)return false
+  if(result.canceled||!result.filePath)return false
+  const write=require('./save-file.cjs').destination(result.filePath,{exclusive:true})
   const bytes=op==='zip'?zipSync(Object.fromEntries(rows.map(r=>[r.file,r.bytes])),{level:0}):rows[0].bytes
-  await fs.writeFile(result.filePath,bytes,{flag:'wx'}).catch(e=>{if(e.code==='EEXIST')throw Error('文件已存在，请更换文件名');throw e})
+  await write(bytes)
   return true
 }
 module.exports={prepare,save,download}

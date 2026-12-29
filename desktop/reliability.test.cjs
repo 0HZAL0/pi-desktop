@@ -258,3 +258,90 @@ test('a background completion must not disconnect a pending pause or stop acknow
     assert.equal(released,1,method)
   }
 })
+
+test('暂停队列部分送达后不重复派发，保留未发和未知状态',async()=>{
+  const store={},q=journal(store,()=>{},()=>true)
+  const batch={...empty(),followUp:['first','second','third']},sent=[]
+  const rpc=async(k,p)=>{sent.push(p.message);if(p.message==='second')throw Error('断开')}
+  q.claim('a',batch.followUp,'claim')
+  assert.deepEqual(journal(structuredClone(store),()=>{},()=>false).saved('a'),batch)
+  await assert.rejects(q.replace('a',empty(),batch,rpc,'followUp',null,'claim'),/断开/)
+  const restarted=journal(structuredClone(store),()=>{},()=>true)
+  assert.deepEqual(restarted.details('a').followUp,['queued','uncertain','unsent'])
+  await assert.rejects(restarted.replace('a',empty(),batch,rpc,'followUp',null,'claim'),/已变化/)
+  assert.deepEqual(sent,['first','second'])
+  assert.deepEqual(restarted.saved('a'),batch)
+  restarted.claim('a',['fourth'],'single')
+  restarted.acknowledge('a','single')
+  assert.deepEqual(restarted.saved('a'),batch)
+})
+test('旧工作流手动确认绑定后只继续剩余步骤，拒绝变更已绑定的连接',async()=>{
+  const task={id:'a',budget:0,currency:'USD',steps:[{message:'first'},{message:'second'}]}
+  const run={taskId:'a',status:'已暂停',at:Date.now(),steps:[{id:'done'}],cost:0}
+  const library={workflows:[task],executions:[run]},sent=[]
+  const engine=workflows({library,save(){},locked:()=>false,previousText:()=> 'ok',pool:()=>({
+    runSingle:async s=>{sent.push(s);return {id:'result',text:'ok',cost:0}}
+  })})
+  const resume=confirm=>engine.action({op:'resume',key:'a'},undefined,()=> 'pin',undefined,confirm)
+  task.steps.forEach(step=>step.model={provider:'p',id:'m',name:'m'})
+  await assert.rejects(resume(()=>false),/未确认/)
+  assert.equal(task.steps[0].modelPin,undefined)
+  task.steps[0].modelPin='other'
+  await assert.rejects(resume(()=>true),/连接已变化/)
+  task.steps[0].modelPin='pin'
+  await resume(()=>true)
+  assert.deepEqual(sent.map(s=>s.modelPin),['pin'])
+  assert.match(sent[0].message,/^second/)
+  assert.deepEqual(run.steps.map(s=>s.id),['done','result'])
+  assert.equal(library.workflows[0].steps[1].modelPin,'pin')
+})
+test('临时会话切换回收标签，已保存会话和同一会话保留标签及选中状态',()=>{
+  const tabs=new Map(),data={sessions:[],people:[]}
+  const spaces=require('./browser/spaces.cjs').spaces({data,tabs,save(){}})
+  const release=id=>{
+    spaces.forget(id)
+    for(const [k,v] of tabs)if(v.space===id)tabs.delete(k)
+  }
+  const enter=id=>spaces.enter(id,0,'kept',true,owner=>owner==='saved',release)
+  enter('saved')
+  tabs.set('kept',{id:'kept',space:'saved'})
+  for(let n=0;n<25;n++){
+    const id='draft'+n
+    enter(id)
+    tabs.set(id,{id,space:id})
+    enter(id)
+    assert.equal(tabs.size,2)
+  }
+  assert.deepEqual(enter('saved'),{selected:'kept',visible:true})
+  assert.equal(tabs.size,1)
+})
+
+test('界面恢复排队在首次 RPC 前移交所有权，部分失败后重按不重发',async()=>{
+  const q=journal({},()=>{},()=>true),sent=[]
+  let paused=JSON.stringify(['first','second'])
+  const ui={addEventListener(){}}
+  const context={
+    window:ui,el:()=>({}),by:()=>({before(){}}),chat:{id:'a'},busy:true,
+    navigator:{locks:{request:(_,fn)=>fn()}},
+    localStorage:{getItem:()=>paused,removeItem:()=>{paused=null}},
+    call:async(op,{id,action,items,token})=>{
+      assert.equal(op,'queue')
+      if(action==='claimPause'){
+        q.claim(id,items,'batch')
+        return 'batch'
+      }
+      assert.equal(action,'resume')
+      assert.equal(paused,null)
+      return q.replace(id,empty(),{...empty(),followUp:items},async(_,p)=>{
+        sent.push(p.message)
+        if(p.message==='second')throw Error('连接中断')
+      },'followUp',null,token)
+    }
+  }
+  const source=fs.readFileSync(require.resolve('./inline-queue.js'),'utf8')
+  vm.runInNewContext(source.replace('return {send,render}', 'return {send,render,resume}'),context)
+  await assert.rejects(ui.inlineQueue.resume('a'),/连接中断/)
+  await ui.inlineQueue.resume('a')
+  assert.deepEqual(sent,['first','second'])
+  assert.deepEqual(q.details('a').followUp,['queued','uncertain'])
+})

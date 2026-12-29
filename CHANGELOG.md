@@ -1,5 +1,18 @@
 # Pi Desktop 更新日志
 
+## [v2.2.1](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.1) · 2026-12-29
+
+[Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/SHA256SUMS.txt)
+
+- 打开文件、选择项目目录和另存为统一使用 Windows 系统窗口。导出时可以修改文件名，取消或发现目标文件已变化时保留原文件。
+- 多个窗口同时导出到同一文件时，只保留先保存的一份。用 Windows 短文件名覆盖时保留原长文件名。若保存目录被替换或目录链接改指，Pi 会停止写入并提示重新选择。
+- 在输入框用 `@` 查找最近附件。历史附件支持多选加入草稿、隐藏和恢复。退出前会提醒未保存的内容。
+- 离开临时会话时回收标签页，放弃侧边聊天草稿和未保存的文件修改前请求确认。
+- 修复引用工具条关闭时突然缩小的问题。对齐会话摘要和浏览器按钮，恢复工作台图钉与关闭按钮的间距。
+- 撤销完全访问权限、替换项目目录或更改目录链接后，正在运行的工作流会在下次工具调用前停止。旧版暂停任务可在核对模型连接后继续剩余步骤。
+- 一键迁移时将历史会话和上下文窗口设置映射到目标设备的模型服务。超出上下文限制后重新打开会话仍显示超限原因。
+- Windows x64 用户级安装的升级中断恢复支持正式版 2.1.0 和 2.2.0，恢复前验证对应的旧版安装器。
+
 ## [v2.2.0](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.0) · 2026-12-28
 
 [Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/SHA256SUMS.txt)

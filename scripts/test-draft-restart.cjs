@@ -113,6 +113,10 @@ if(!process.versions.electron){
           try{
             await type('已保存的前缀和新内容')
             assert.equal(await js(saved),'已保存的前缀')
+            await js("void personal.confirmClose()")
+            await wait("confirmation.open&&by('confirm-path').textContent.includes('文字草稿')")
+            await js("by('confirm-cancel').click()")
+            await wait("!confirmation.open&&input.value==='已保存的前缀和新内容'")
             if(newer){
               await wait('ready&&!opening',second)
               await type(newer,second)
@@ -163,7 +167,17 @@ if(!process.versions.electron){
       await delay(700)
       win.once('closed',()=>console.log('CLOSED '+phase))
       win.close()
-      if(phase!=='disabled')return
+      if(phase==='save')return
+      if(phase==='restore'){
+        await wait("confirmation.open&&by('confirm-path').textContent.includes('文字草稿')")
+        await js("by('confirm-cancel').click()")
+        await wait("!confirmation.open&&input.value==='只在当前窗口保留'")
+        await delay(350)
+        win.close()
+        await wait("confirmation.open")
+        await js("by('confirm-enter').click()")
+        return
+      }
       await wait("confirmation.open")
       assert.equal(await js("by('confirm-path').textContent"),'1 个待发附件')
       await js("by('confirm-enter').click()")

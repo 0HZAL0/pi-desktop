@@ -8,7 +8,11 @@ const output=path.resolve('dist/window-qa',process.env.PI_WINDOW_RUN||'trial',sc
 const interaction=require('./test-window-interaction.cjs')
 fs.mkdirSync(output,{recursive:true})
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-const requests=[]
+const requests=[],measurements=[]
+process.env.PI_CONTEXT_OBSERVE='1'
+require('node:diagnostics_channel').subscribe('pi.context.budget',record=>{
+  if(record.phase==='provider')measurements.push(record)
+})
 let rejectSummary=false
 let dir
 smoke.setup=async folder=>{
@@ -76,7 +80,9 @@ smoke.check=async win=>{
     console.log('REQUESTS',requests.length,requests[0]?.max_tokens,requests[0]?.max_completion_tokens,await js("by('notice').innerText+' '+by('context-ring').ariaLabel"))
     assert.equal(requests.length,1)
     const cap=requests[0].max_completion_tokens??requests[0].max_tokens
-    assert.ok(cap<65536&&cap>60000)
+    const measured=measurements[0]?.input
+    assert.ok(measured>0&&measured<65536)
+    assert.equal(cap,65536-measured)
     await wait("by('context-ring').ariaLabel.includes('50%')")
     console.log('PASS actual request cap, 32768 / 65536 of 262144')
     if(process.env.PI_WINDOW_INTERACTION){
@@ -275,10 +281,15 @@ smoke.check=async win=>{
     const count=requests.length
     // The raw string fits, but the final serialized payload (including role
     // framing) does not. No outbound request or fallback is permitted.
-    await act("input.value='a'.repeat(7500);submit()")
-    await wait("!busy && by('notice').innerText.includes('工具和附件')")
+    const beforeLimit=measurements.length
+    await act("input.value='a'.repeat(6500);submit()")
+    await wait("!busy && !submitting && document.querySelector('.error-code')?.textContent.includes('PI_CONTEXT_LIMIT')")
+    assert.ok(measurements.length>beforeLimit&&measurements.at(-1).input+1024>4096)
     assert.equal(requests.length,count)
-    console.log('PASS serialized payload rejected before HTTP')
+    await js("openChat(chat.id,chat.mode,chat.folder,true,false)")
+    await wait("ready&&!opening&&document.querySelector('.error-code')?.textContent.includes('PI_CONTEXT_LIMIT')")
+    assert.equal(requests.length,count)
+    console.log('PASS serialized payload rejected before HTTP and correct reason restored on reopen')
     await act("document.body.classList.remove('motion');settings();manageFeatures();by('options-window').previousElementSibling.querySelector('button').click()")
     assert.equal(await js("by('options-window').getAnimations({subtree:true}).length"),0)
     await close()

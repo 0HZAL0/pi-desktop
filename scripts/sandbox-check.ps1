@@ -1,4 +1,4 @@
-param([switch]$InterruptUpgrade,[switch]$DuringCopy)
+param([switch]$InterruptUpgrade,[switch]$DuringCopy,[switch]$FreshInstall)
 # Run exclusively in a fresh Windows Sandbox. Never alter the host profile.
 $ErrorActionPreference = 'Stop'
 if ($env:USERNAME -ne 'WDAGUtilityAccount' -or $PSScriptRoot -ne 'C:\PiCheck') {
@@ -47,13 +47,17 @@ if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $appProfile) -
     throw 'Expected a fresh guest.'
 }
 $manifest = Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Encoding UTF8 -Raw | ConvertFrom-Json
-foreach ($i in 0,1) {
+if ($FreshInstall -and ($InterruptUpgrade -or $DuringCopy)) { throw 'Cannot interrupt a fresh install.' }
+$steps = if ($FreshInstall) { @(1) } else { @(0,1) }
+foreach ($i in $steps) {
+    $upgrade = $i -eq 1 -and !$FreshInstall
+    Write-Output "Verifying setup $i version $($manifest[$i].version)"
     $entries = @($manifest[$i].files)
     if ($entries.Count -lt 3) { throw 'Incomplete payload manifest.' }
     $setup = "$PSScriptRoot\setup$i.exe"
     if ((Get-FileHash -LiteralPath $setup).Hash -ne $manifest[$i].sha256) { throw 'Installer changed.' }
-    $setupArgs = if ($i -eq 0) { @('/S',"/D=$install") } else { @('/S','--updated') }
-    if ($i -eq 1 -and $manifest[0].version -eq '2.1.0') {
+    $setupArgs = if (!$upgrade) { @('/S',"/D=$install") } else { @('/S','--updated') }
+    if ($upgrade -and $manifest[0].version -in @('2.1.0','2.2.0')) {
         # Exercise the manual (no --updated) path with an unusable cache, only inside this guest.
         $cache = Join-Path (Split-Path $recoveryLog) 'installer.exe'
         $saved = $cache + '.test-' + [guid]::NewGuid()
@@ -69,7 +73,7 @@ foreach ($i in 0,1) {
             [IO.File]::Move($saved,$cache)
         }
     }
-    if ($i -eq 1 -and $InterruptUpgrade) {
+    if ($upgrade -and $InterruptUpgrade) {
         # Only in the fresh disposable VM. Interrupt the exact setup process we
         # started when its predecessor's executable disappears during removal.
         $oldExe = Join-Path $install 'Pi Desktop.exe'
@@ -88,7 +92,9 @@ foreach ($i in 0,1) {
         }
         if ($pending.HasExited -or [IO.File]::Exists($oldExe)) { throw "Interruption point missed. Exit=$($pending.ExitCode)" }
         if ($DuringCopy) {
-            $newFile = Join-Path $install 'resources\app\desktop\action-layout.js'
+            $introduced = $entries | Where-Object { $_.name -notin $manifest[0].files.name } | Select-Object -First 1
+            if (!$introduced) { throw 'Candidate did not add a desktop file.' }
+            $newFile = Join-Path $install $introduced.name
             while (![IO.File]::Exists($newFile) -and !$pending.HasExited -and [DateTime]::UtcNow -lt $limit) {
                 Start-Sleep -Milliseconds 10
             }
@@ -115,9 +121,9 @@ foreach ($i in 0,1) {
     }
     $result = Start-Process -FilePath $setup -ArgumentList $setupArgs -WindowStyle Hidden -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Installer failed $($result.ExitCode)" }
-    if ($i -eq 1 -and $manifest[0].version -eq '2.1.0' -and ((Get-Content -LiteralPath $recoveryLog -Tail 1) -notmatch ' committed$')) { throw 'No update commit receipt.' }
+    if ($upgrade -and $manifest[0].version -in @('2.1.0','2.2.0') -and ((Get-Content -LiteralPath $recoveryLog -Tail 1) -notmatch ' committed$')) { throw 'No update commit receipt.' }
     Assert-PiInstallation -Build $manifest[$i]
-    if ($i -eq 0) {
+    if (!$upgrade) {
         New-Item -ItemType Directory -Force -Path $appProfile | Out-Null
         $sentinel = [guid]::NewGuid().ToString()
         Set-Content -LiteralPath "$appProfile\qa-marker.txt" -Value $sentinel
@@ -126,8 +132,8 @@ foreach ($i in 0,1) {
     Write-Output "PASS setup $i version $($manifest[$i].version), payload and registration"
 }
 $exe = "$install\Pi Desktop.exe"
-Test-PiStartup -Phase 'updated'
+if ($FreshInstall) { Test-PiStartup -Phase 'fresh' } else { Test-PiStartup -Phase 'updated' }
 $remove = Start-Process -FilePath "$install\Uninstall Pi Desktop.exe" -WindowStyle Hidden -ArgumentList '/S','/currentuser' -Wait -PassThru
 if ($remove.ExitCode -ne 0 -or (Test-Path -LiteralPath $exe) -or (Get-PiTestRegistration)) { throw 'Uninstall failed.' }
 if ((Get-Content -LiteralPath "$appProfile\qa-marker.txt") -ne $sentinel) { throw 'Uninstall removed user data.' }
-Write-Output 'PASS isolated install, update, packaged smoke, uninstall and profile retention'
+Write-Output 'PASS isolated install, packaged smoke, uninstall and profile retention'

@@ -76,7 +76,7 @@ function create(win,data,slot){
     const {filePath}=await dialog.showSaveDialog(win,{defaultPath:'pi-browser-'+Date.now()+'.'+format})
     if(!filePath)return
     if(!filePath.endsWith('.'+format))throw Error('请保留文件扩展名')
-    await fs.writeFile(filePath,body,{flag:'wx'})
+    await require('../save-file.cjs').destination(filePath,{exclusive:true})(body)
     return filePath
   }
   void prune()

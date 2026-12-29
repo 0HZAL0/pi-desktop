@@ -317,11 +317,10 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo,g
       }),kind)
       const data=JSON.stringify({format:'pi-assistants-v1',kind,items},null,2)
       if(Buffer.byteLength(data)>32*1024*1024)throw Error('导出超过 32 MB，请分批选择')
-      const dest=await pick('destination')
-      if(!dest)return
-      const file='Pi-Assistants-'+Date.now()+'.json'
-      fs.writeFileSync(path.join(dest,file),data,{flag:'wx'})
-      return file
+      const file=await pick('save','Pi-Assistants-'+Date.now()+'.json')
+      if(!file)return
+      await require('./save-file.cjs').destination(file)(data)
+      return path.basename(file)
     },
     addAssistantPack(items){
       const before=library.assistants||[]
@@ -344,11 +343,10 @@ function actions({library,save,pick,changed,findChat,changeChat,mode,modelInfo,g
     },
     async exportAssistant(raw){
       const a=validate(raw)
-      const dest=await pick('destination')
-      if(!dest)return
-      const file='Pi-Assistant-'+Date.now()+'.json'
-      fs.writeFileSync(path.join(dest,file),JSON.stringify(a,null,2),{flag:'wx'})
-      return file
+      const file=await pick('save','Pi-Assistant-'+Date.now()+'.json')
+      if(!file)return
+      await require('./save-file.cjs').destination(file)(JSON.stringify(a,null,2))
+      return path.basename(file)
     }
   }
 }

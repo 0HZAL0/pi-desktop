@@ -1,5 +1,8 @@
 const {app,dialog}=require('electron')
-const full=process.argv.includes('--full')
+const revoke=process.argv.includes('--revoke')
+const replaceProject=process.argv.includes('--replace-project')
+const full=revoke||replaceProject||process.argv.includes('--full')
+let releaseWrite
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 if(!process.argv.includes('--smoke'))throw Error('只允许隔离测试')
 process.env.NO_PROXY='127.0.0.1,localhost'
@@ -13,10 +16,14 @@ require.cache[require.resolve('../desktop/picker.cjs')].exports=async(_,kind)=>{
 smoke.onRequest=(request,res)=>{
   calls.push({tools:(request.tools||[]).map(t=>t.function.name),last:request.messages.at(-1).role})
   if(!JSON.stringify(request.messages.at(-1)).includes('工作流写入测试')||request.messages.at(-1).role!=='user')return
-  res.writeHead(200,{'Content-Type':'text/event-stream'})
-  const chunk=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n')
-  chunk({role:'assistant',tool_calls:[{index:0,id:'mixed_write_1',type:'function',function:{name:'write',arguments:JSON.stringify({path:'verification.txt',content:'verified'})}}]})
-  chunk({},'tool_calls');res.end('data: [DONE]\n\n')
+  const write=()=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'})
+    const chunk=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({id:'x',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n')
+    chunk({role:'assistant',tool_calls:[{index:0,id:'mixed_write_1',type:'function',function:{name:'write',arguments:JSON.stringify({path:'verification.txt',content:'verified'})}}]})
+    chunk({},'tool_calls');res.end('data: [DONE]\n\n')
+  }
+  if(revoke||replaceProject)releaseWrite=write
+  else write()
   return true
 }
 smoke.check=async win=>{
@@ -28,7 +35,12 @@ smoke.check=async win=>{
   try{
     const data=app.getPath('userData')
     assert.match(path.basename(data),/^pi-test-/)
-    folder=fs.mkdtempSync(path.join(data,'project-'))
+    const original=fs.mkdtempSync(path.join(data,'project-'))
+    folder=original
+    if(replaceProject){
+      folder=path.join(data,'project-link')
+      fs.symlinkSync(original,folder,'junction')
+    }
     await wait('ready&&!!model')
     for(const i of [1,2]){
       await js('openChat(null,'+i+',info.root)')
@@ -74,6 +86,28 @@ smoke.check=async win=>{
     }
     await js("document.querySelector('.studio[open]').close()")
     await js("window.mixedResult=null;call('workflows',{op:'run',key:"+JSON.stringify(key)+"}).then(r=>window.mixedResult=r,e=>window.mixedResult=String(e));void 0")
+    if(revoke||replaceProject){
+      for(let i=0;i<400&&!releaseWrite;i++)await new Promise(resolve=>setTimeout(resolve,60))
+      assert.ok(releaseWrite,'未收到写入步骤请求')
+      if(replaceProject){
+        // The RPC keeps its original working directory open on Windows.
+        const other=fs.mkdtempSync(path.join(data,'replacement-'))
+        assert.equal(fs.realpathSync.native(folder),fs.realpathSync.native(original))
+        fs.unlinkSync(folder)
+        fs.symlinkSync(other,folder,'junction')
+      }else{
+        await js("call('permissions',{id:chat.id,value:'read'})")
+        await js("call('permissions',{id:chat.id,value:'full',confirmScope:true})")
+      }
+      releaseWrite()
+      await wait('!!window.mixedResult')
+      const result=await js('window.mixedResult')
+      assert.match(result.runs[0].status,/已中止|步骤失败/)
+      assert.equal(fs.existsSync(path.join(folder,'verification.txt')),false)
+      assert.equal(fs.existsSync(path.join(original,'verification.txt')),false)
+      console.log(replaceProject?'PASS changed project blocked during active workflow':'PASS revoked workflow remains blocked after another chat restores full access')
+      return app.exit(0)
+    }
     await wait('window.mixedResult||navigation.state.tasks.some(t=>t.automated&&t.waiting)')
     const pending=await js('navigation.state.tasks.find(t=>t.automated&&t.waiting)')
     if(full){

@@ -140,9 +140,12 @@ async function scenario(name,run,{size=18000,parallel=false,delay=0,forward,mode
       assert.equal(state.model.id,model.id)
       await ctl('compaction-policy',false)
       const budget=limits.budget({windows:{global:{kind:'tokens',value:limit}}},0,model,forward?{output:768}:{})
+      // Mirror the desktop host. Generation snapshots the enabled resource tools.
+      const services=['RAW_SAMPLE code=CITRUS-745 '+'z'.repeat(size)]
+      if(parallel)services.push('error')
+      await ctl('resources',services)
       await ctl('generation',{budget,...(forward?{output:768}:{})})
       await ctl('set','You are a synthetic context test. Obey the user exactly.')
-      await ctl('resources',['RAW_SAMPLE code=CITRUS-745 '+'z'.repeat(size)])
     }catch(e){if(!forward)console.error(stderr);throw e}
     const prompt=async message=>{
       const offset=events.length

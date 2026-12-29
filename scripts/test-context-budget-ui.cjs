@@ -233,9 +233,14 @@ smoke.check=async win=>{
     assert.equal(anchor.message.stopReason,'error')
     // Isolate image capability from the 4K capacity rejection exercised above.
     await js("call('setWindow',{scope:'model',model:models.find(m=>m.id==='coding'),value:{kind:'tokens',value:32768}})")
+    const pending=wire.length
     await js("chooseModel(models.find(m=>m.id==='coding'))")
     await ready()
-    const pending=wire.length
+    assert.equal(await js("model.id"),'fixture')
+    assert.match(await js("by('notice').textContent"),/支持图片/)
+    assert.equal(wire.length,pending)
+    // Simulate a stored text-only choice separately to exercise the host resume guard.
+    await js("call('model',models.find(m=>m.id==='coding')).then(m=>{model=m})")
     assert.equal(await js("model.input.includes('image')"),false)
     const picture=original.find(e=>e.message?.role==='user').message.content.find(p=>p.type==='image')
     assert.ok(picture,'Pi must persist the image before the interruption')

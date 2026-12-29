@@ -180,7 +180,12 @@ function createPool(create,config){
       if(!running.has(r))throw Error('任务已取消')
       require('./workflow-project.cjs').check(library,config.root,args,false,config.identity)
       onStart?.(r.id())
-      const response=await r.actions.prompt({message,title,images:[],retrieval:args.knowledge?{ids:[args.knowledge]}:undefined},true,()=>{require('./workflow-project.cjs').check(library,config.root,args,false,config.identity);onDispatch?.()},tools,{operations:args.operations,operationStamp:args.operationStamp,mode,assistantId,folder,interactive:args.interactive})
+      const access={operations:args.operations,operationStamp:args.operationStamp,mode,assistantId,folder,
+        interactive:args.interactive,fullEpoch:args.fullEpoch,projectStamp:args.projectStamp}
+      const response=await r.actions.prompt({message,title,images:[],retrieval:args.knowledge?{ids:[args.knowledge]}:undefined},true,()=>{
+        require('./workflow-project.cjs').check(library,config.root,args,false,config.identity)
+        onDispatch?.()
+      },tools,access)
       if(response?.disposition==='handled')job.finish({failed:true,aborted:true})
       publish()
       const {failed,aborted,budgetError}=await completion

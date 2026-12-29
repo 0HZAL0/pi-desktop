@@ -121,7 +121,7 @@ const favoritesUI=(()=>{
   async function panel(node,close){
     const owner=chat.id,selected=new Map()
     const q=el('input','pref-filter'),list=el('section','work-list favorite-list')
-    q.placeholder='搜索正文、标签或备注'
+    q.placeholder='搜索正文、会话、助手、项目、标签或备注'
     const select=(label)=>formSelect(label,[['',label]],'')
     const mode=select('全部模式'),origin=select('全部会话'),tag=select('全部标签')
     const filters=el('div','favorite-filters')
@@ -152,7 +152,8 @@ const favoritesUI=(()=>{
       for(const t of records){
         const {c,k,data,value}=t
         if(mode.value&&String(c.mode)!==mode.value||origin.value&&c.id!==origin.value||tag.value&&!data.tags.includes(tag.value))continue
-        if(![c.title,c.folder,data.text,data.note,...data.tags].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))continue
+        const originName=c.mode?(c.projectTitle||(c.folder===info.root?'未关联项目':folderName(c.folder))):assistantTitle(c.assistantId)
+        if(![c.title,c.folder,originName,data.text,data.note,...data.tags].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))continue
         const item=el('section','favorite-item')
         const check=el('input','');check.type='checkbox';check.ariaLabel='选择收藏 · '+c.title
         check.disabled=!data.text;check.checked=selected.has(t.key)
@@ -162,7 +163,7 @@ const favoritesUI=(()=>{
           await follow(c,k,data,owner).catch(fail)
         })
         const bar=el('div','favorite-filters')
-        bar.append(check,open,el('small','work-muted',['聊天','查阅','编程'][c.mode]+(data.fragment?' · 选段':'')))
+        bar.append(check,open,el('small','work-muted',['聊天','查阅','编程'][c.mode]+' · '+originName+(data.fragment?' · 选段':'')))
         if(data.text)bar.append(copyMessage(data.text,'复制收藏'))
         const editButton=button('pencil','',()=>edit(c.id,k,value))
         editButton.ariaLabel='编辑收藏';bar.append(editButton)

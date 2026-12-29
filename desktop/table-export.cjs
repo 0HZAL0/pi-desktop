@@ -37,8 +37,8 @@ function prepare({rows,format}){
 async function download(win,args){
   const bytes=prepare(args)
   const result=await require('electron').dialog.showSaveDialog(win,{defaultPath:'表格.'+args.format,properties:['showOverwriteConfirmation']})
-  if(result.canceled)return false
-  await require('node:fs/promises').writeFile(result.filePath,bytes)
+  if(result.canceled||!result.filePath)return false
+  await require('./save-file.cjs').destination(result.filePath)(bytes)
   return true
 }
 module.exports={prepare,download}

@@ -2,21 +2,23 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-## 下载 Pi Desktop v2.2.0
+## 下载 Pi Desktop v2.2.1
+
+v2.2.1 使用 Windows 系统对话框选择文件、保存位置和项目目录，支持多选历史附件。多个窗口同时覆盖同一份文件时，只有先提交的更改会保存，其他窗口会提示重新选择。
 
 请选择与 Windows 处理器架构匹配的版本。希望把应用、会话和项目一起放在移动硬盘上的 x64 用户，可以选择便携版。
 
 | Windows 版本 | 下载 |
 | --- | --- |
-| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Setup-x64.exe) |
-| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Setup-arm64.exe) |
-| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/Pi-Desktop-Portable-x64.zip) |
+| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-x64.exe) |
+| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-arm64.exe) |
+| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Portable-x64.zip) |
 
-[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.0) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.1) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
 **三份文件均未进行数字签名。** Windows 可能提示发布者未知。请在[安装前核对 SHA-256](#安装与启动)，升级前备份配置、聊天记录和项目文件。ARM64 安装版已核对安装包内容和原生模块架构，尚未在 Windows on Arm 设备上实机运行。
 
-## v2.2.0 上手指南
+## v2.2.1 上手指南
 
 1. 按 `Ctrl + ,` 打开设置。「通用」管理所有模式共用的界面、模型服务、扩展和备份。「聊天」「查阅」「编程」分别保存模型、发送、阅读、压缩和工具偏好。在设置里切换标签不会切换正在进行的对话。
 2. 要复用设置，先选**目标模式**，点「从其他模式复制」，选择来源并勾选要应用的差异。例如，在「查阅」里复制「聊天」的阅读密度，后续调整查阅模式不会改变聊天模式。
@@ -77,7 +79,7 @@ Get-FileHash .\Pi-Desktop-Setup-*.exe, .\Pi-Desktop-Portable-*.zip -Algorithm SH
 
 安装版的默认工作区位于 `%APPDATA%\Pi Desktop\workspace`。首次使用请按下方说明登录或配置模型服务。
 
-**从官方 2.1.0 x64 升级**时，请使用原来的 Windows 用户和安装目录，并保留旧安装器缓存。缓存缺失或校验失败时，安装器会在卸载旧版前停止。如果安装进程意外退出，请等待自动恢复完成再重试。可查看 `%LOCALAPPDATA%\pi-workspace-updater\recovery.log`。这项保护仅适用于上述升级路径，不保证断电、系统重启或恢复程序同时退出后自动回滚。
+**升级到 v2.2.1**时，自动恢复支持官方 2.1.0 和 2.2.0 的 x64 用户级安装。升级前，请使用原来的 Windows 用户和安装目录，并保留旧安装器缓存。缓存缺失或校验失败时，安装器会在卸载旧版前停止。如果安装进程意外退出，请等待自动恢复完成再重试。可查看 `%LOCALAPPDATA%\pi-workspace-updater\recovery.log`。这项保护仅适用于上述升级路径，不保证断电、系统重启或恢复程序同时退出后自动回滚。
 
 ### Windows x64 便携版
 
@@ -89,7 +91,7 @@ Get-FileHash .\Pi-Desktop-Setup-*.exe, .\Pi-Desktop-Portable-*.zip -Algorithm SH
 
 在「设置 → 通用 → 备份与同步 → 软件配置备份」中选择「一键迁移备份」。换机时先导入聊天文件，再导入配置文件并选择工作资料。迁移范围和验收步骤见[本地验收说明](docs/audit-acceptance.md)。
 
-「备份与同步」提供两个独立的备份入口。选择导出目录后自动生成带时间的文件名，导入时可以选取文件或将文件拖到导入区域。请先核对预览，仅导入可信的备份。
+「备份与同步」提供两个独立的备份入口。系统「另存为」窗口会建议带时间的文件名，可修改文件名和保存位置，导入时可以选取文件或将文件拖到导入区域。请先核对预览，仅导入可信的备份。
 
 - **软件配置备份**生成 `.piconfig`。包含界面和功能偏好、通知与声音、更新、回收站期限、模型选择、思考强度及模型匹配设置。提供商默认不导出。勾选提供商后可选带上 API 密钥，此时必须设置至少 8 位的密码。不会导出 Pi 登录凭据。
 - **配置导入**可分别选择软件设置、提供商配置和 API 密钥。合并会保留本地已配置的值，覆盖会更新备份涉及的项目。单独导入密钥时，按提供商标识或名称查找本地项目，并校验协议和接口地址。没有匹配项会跳过。不会将已有密钥转交给不同地址。
@@ -202,7 +204,7 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 
 鼠标移到项目名上或用 Tab 聚焦，选择 ×「不在工作区使用」，当前新会话就会切到默认目录并使用该目录的权限。原项目的草稿和附件留在原处。点「未关联项目」可重新选择项目或打开文件夹。从查阅切到编程的新会话时，也可以主动打开刚才的查阅项目，按提示确认信任。
 
-输入框文字按会话自动保存，切回会话或重启应用后可继续输入，发送或清空后移除。新对话的草稿按模式、项目和助手分开。关闭窗口时，纯文字草稿不会触发确认弹窗。
+输入框文字按会话自动保存，切回会话或重启应用后可继续输入，发送或清空后移除。新对话的草稿按模式、项目和助手分开。关闭窗口前会提醒无法恢复的文字草稿和待发附件，已保存的文字无需再次确认。
 
 每个模式的「输入与发送 → 重启后恢复草稿」默认开启。草稿文字以明文保存在本机。关闭时会清除该模式已保存的草稿和附件核对信息，当前窗口中的草稿会保留。临时图片不会跨重启保存。
 
@@ -285,9 +287,9 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 
 通过会话的悬停按钮或右键菜单置顶后，侧栏顶部的「置顶」分组会增加一个快捷入口，最近置顶的排在最前。会话在「最近会话」和所属项目中保留原有位置。各处打开的是同一条会话，从任一处取消置顶只会移除顶部的快捷入口。当前模式没有可见的置顶会话时，整个分组自动隐藏。
 
-打开内置文件或文件夹选择器后，可从资源管理器拖入本地文件或文件夹，直接跳转到它所在的目录。符合类型的文件会自动选中。在文件夹选择器中拖入文件夹会定位并选中它，拖入文件则可选择它所在的目录。确认后才会使用所选项目。
+打开文件、选择项目目录、选择同步目录和另存为均使用系统对话框。选定新项目目录后仍需确认信任。单文件编辑器中的「保存到项目」允许在当前项目内选择位置，写入前会显示差异，已关联的文件可用 Ctrl + S 保存到原位置。
 
-点击输入框加号中的「内置文件选择器」。单击文件夹进入，点击向上箭头返回上一级。也可以在地址栏输入带盘符的绝对路径并按 Enter 切换目录。搜索仅筛选当前目录。附件支持跨目录多选，点击已选文件可取消选择。选择器不支持直接输入 UNC 网络共享路径。
+点击输入框「＋ → 添加文件或图片」直接打开系统文件选择器，可多选文件。输入 @ 可搜索当前助手或项目中允许复用的近期附件。通过「＋ → 最近使用」可预览、多选并加入草稿，跨范围查找需要手动开启。隐藏记录只影响本机列表，清理原件副本不会删除源文件或会话中的附件。
 
 首次选择新项目文件夹时，确认「信任并添加」后才会保存并打开。默认工作区和已有项目无需重复确认，切换或恢复编程模式也不会弹出权限提示。添加项目、删除对话和打开外部链接时默认聚焦「取消」，按 Esc 可取消。外部链接确认后由系统默认浏览器打开。
 
@@ -350,7 +352,7 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 | --- | --- | --- |
 | Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
 | Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
-| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.2.0/Pi-Desktop-Portable-x64.zip` |
+| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.2.1/Pi-Desktop-Portable-x64.zip` |
 
 ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 

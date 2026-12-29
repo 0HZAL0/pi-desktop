@@ -82,6 +82,39 @@ exports.setup=async dir=>{
   if(exports.secondFixture)providers.backup={...providers.fixture,models:[{id:'backup-local',name:'Local Backup',input:['text']}]}
   fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers}))
 }
+// Keep native picker tests isolated from the user's files and desktop.
+exports.nextOpen=(win,kind,...paths)=>{
+  const {dialog}=require('electron'),original=dialog.showOpenDialog
+  dialog.showOpenDialog=async(owner,options)=>{
+    dialog.showOpenDialog=original
+    if(owner!==win||!options.properties.includes(kind))throw Error('系统选择器窗口或类型不匹配')
+    return {canceled:!paths.length,filePaths:paths}
+  }
+}
+// Intercept only the system chooser in the isolated smoke window.
+exports.chooseAttachments=async(wc,files)=>{
+  const debug=wc.debugger
+  debug.attach('1.3')
+  let timer,receive
+  try{
+    await debug.sendCommand('Page.enable')
+    await debug.sendCommand('Page.setInterceptFileChooserDialog',{enabled:true})
+    const opened=new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error('未触发系统多选')),6000)
+      receive=(_,name,params)=>{if(name==='Page.fileChooserOpened')resolve(params)}
+      debug.on('message',receive)
+    })
+    const [params]=await Promise.all([opened,debug.sendCommand('Runtime.evaluate',{
+      expression:"by('add').click();by('attachment-file').click()",userGesture:true
+    })])
+    if(params.mode!=='selectMultiple')throw Error('未启用文件多选')
+    await debug.sendCommand('DOM.setFileInputFiles',{backendNodeId:params.backendNodeId,files})
+  }finally{
+    clearTimeout(timer)
+    if(receive)debug.off('message',receive)
+    debug.detach()
+  }
+}
 exports.check=async win=>{
   const js=s=>win.webContents.executeJavaScript(s)
   const reload=()=>new Promise(resolve=>{
@@ -309,19 +342,6 @@ exports.check=async win=>{
     }
     throw Error('Picker timeout '+condition)
   }
-  async function dropIntoPicker(paths){
-    await picker("box.open && !loading && !box.getAnimations().length")
-    const view=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
-    const debug=view.webContents.debugger
-    debug.attach('1.3')
-    try{
-      const {width,height}=view.getBounds()
-      for(const type of ['dragEnter','dragOver','drop']){
-        await debug.sendCommand('Input.dispatchDragEvent',{type,x:width/2,y:height/2,
-          data:{items:[],files:paths,dragOperationsMask:1}})
-      }
-    }finally{debug.detach()}
-  }
   const wait=async (condition,retry)=>{
     for(let i=0;i<100;i++){
       if(await js(condition))return
@@ -438,24 +458,18 @@ exports.check=async win=>{
     wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28)
     wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(1600,40)
     fs.writeFileSync(audioFile,wav)
+    exports.nextOpen(win,'openFile',audioFile)
     await js("document.querySelector('[aria-controls=options-sound]').click();by('reminder-file').click()")
-    const audioPicker=await picker("box.open && config.kind==='sound' && !loading")
-    await audioPicker(`selected.add(${JSON.stringify(audioFile)});update();accept.click()`)
-    await waitClosed()
     await wait("by('reminder-file').textContent==='test.wav' && !by('reminder-error').textContent")
     await js("by('close').click()")
     for(const [key,value] of Object.entries(require('./reminders.cjs').preferences())){
       if(key!=='lastVolume')await js(`call('setReminder',${JSON.stringify({key,value})})`)
     }
     console.log('PASS reminder switches, policy selection, persistence and custom audio')
-    await js("settings('account');by('account-summary').click();by('avatar-upload').click()")
-    const avatarPicker=await picker("box.open && config.kind==='avatar' && !loading")
     const avatarFile=path.join(app.getPath('userData'),'avatar.png')
     fs.writeFileSync(avatarFile,(await win.webContents.capturePage({x:0,y:0,width:120,height:80})).toPNG())
-    await dropIntoPicker([avatarFile])
-    await picker(`!loading && selected.has(${JSON.stringify(avatarFile)}) && entries.querySelector('.located')?.dataset.tip==='avatar.png'`)
-    await avatarPicker('accept.click()')
-    await waitClosed()
+    exports.nextOpen(win,'openFile',avatarFile)
+    await js("settings('account');by('account-summary').click();by('avatar-upload').click()")
     await wait("by('avatar-crop').open && !$('#avatar-preview img')")
     await wait("!by('avatar-crop').getAnimations().length")
     const [cx,cy]=await js(`(()=>{
@@ -1300,46 +1314,22 @@ exports.check=async win=>{
     await wait("by('value-attachment').textContent==='1 MB' && info.attachmentLimit.mb===1")
     await js("by('close').click();submit()")
     await wait("!busy && files.length===1 && by('notice').textContent.includes('1 MB')")
-    await js("files=[];attachments();note();by('add').click();by('attachment-browse').click()")
-    const cancelled=await picker("box.open && current && !loading")
-    if(!await cancelled("message.textContent.includes('1 MB')"))throw Error('Attachment limit missing from picker')
+    await js("files=[];attachments();note()")
     const large=path.join(app.getPath('userData'),'large.txt')
-    fs.writeFileSync(large,Buffer.alloc(1048577))
-    if(!await cancelled(`window.pick('accept',[${JSON.stringify(large)}]).then(r=>r.error.includes('1 MB'))`))throw Error('Picker limit not enforced')
-    await cancelled("get('cancel').click()")
-    await waitClosed()
-    await wait("files.length===0 && input.value==='draft'")
+    fs.writeFileSync(large,Buffer.alloc(1048577,65))
+    await exports.chooseAttachments(win.webContents,[large])
+    await wait("files.length===0 && input.value==='draft' && by('notice').textContent.includes('1 MB')")
     await js("settings('interaction');by('attachment-summary').click();by('reset-attachment-limit').click()")
     await wait("by('value-attachment').textContent==='5 MB' && info.attachmentLimit.mb===5")
     await js("by('attachment-summary').click()")
     await wait("by('options-attachment').inert && !by('options-attachment').offsetHeight")
     await js("by('close').click()")
+    await exports.chooseAttachments(win.webContents,[large])
+    await wait("files.length===1 && files[0].size===1048577 && !files[0].pending && !files[0].error")
+    // Clear the real disk attachment before switching modes and reloading the window.
+    await js("$('#file-refs .att-x').click()")
+    await wait("!files.length && !localStorage.getItem('draft-files.'+personal.key(chat))")
     console.log('PASS attachment limits, combined size, existing drafts, picker and reset')
-    await js("theme(true);by('add').click();by('attachment-browse').click()")
-    const file=await picker("box.open && current && !loading")
-    if(!await file("document.body.classList.contains('dark')"))throw Error('Picker theme mismatch')
-    await panel(file,'#picker')
-    const pickerView=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))
-    if(process.env.PI_LAYOUT_DIR){
-      const point=await file(`(()=>{
-        const r=entries.getBoundingClientRect()
-        return {x:Math.round(r.right-6),y:Math.round(r.top+24)}
-      })()`)
-      pickerView.webContents.sendInputEvent({type:'mouseMove',...point})
-      await picker("entries.classList.contains('bar-active') && !box.classList.contains('bar-active')")
-      pickerView.webContents.sendInputEvent({type:'mouseWheel',...point,deltaX:0,deltaY:-72,canScroll:true})
-      await picker("entries.scrollTop>0")
-      await file('entries.scrollTop=0')
-    }
-    await checkTip('#places button',await file('config.start'),pickerView.webContents)
-    await file("get('places').children[1].dataset.tip='目录/'.repeat(60)")
-    await checkTip('#places button:nth-child(2)','目录/'.repeat(60),pickerView.webContents)
-    if(!await file("get('tooltip').getBoundingClientRect().height>30"))throw Error('Long tooltip did not wrap')
-    await file("for(const b of entries.children)if(['README.md','package.json'].includes(b.dataset.tip))b.click()")
-    if(!await file("selected.size===2"))throw Error('Multi-select failed')
-    await file("accept.click()")
-    await wait("files.length===2 && files.every(f=>f.size>0)")
-    await js('theme(false)')
     await clickMode(1)
     await wait("ready && chat.mode===1 && !by('folder') && by('new-project').offsetWidth>0")
     async function clickHeadingPlus(id){
@@ -1359,22 +1349,11 @@ exports.check=async win=>{
     await js("files=[];attachments();input.value='项目草稿'")
     await clickHeadingPlus('new-project')
     await wait("by('project-dialog').open && document.activeElement===by('project-name') && by('project-create').disabled")
+    exports.nextOpen(win,'openDirectory')
     await js("by('project-source').click()")
-    const folder=await picker("box.open && current && folderOnly && !loading")
-    await panel(folder,'#picker')
-    await folder("address.value='invalid';get('address').requestSubmit()")
-    await picker("!loading && message.classList.contains('error') && address.value===current.dir")
-    await folder("Array.from(entries.children).find(b=>b.dataset.tip==='desktop').click()")
-    await picker("!loading && current.dir.endsWith('desktop')")
-    await folder("get('up').click()")
-    await picker("!loading && current.dir===config.start")
-    await dropIntoPicker([path.join(__dirname,'ui.js')])
-    await picker("!loading && current.dir.endsWith('desktop') && !droppedFolder")
-    await dropIntoPicker([__dirname])
-    await picker("!loading && current.dir===config.start && droppedFolder?.endsWith('desktop')")
-    await folder("get('places').firstChild.click()")
-    await picker("!loading && !droppedFolder && current.dir===config.start")
-    await folder("accept.click()")
+    await wait("!by('project-source').disabled&&by('project-create').disabled")
+    exports.nextOpen(win,'openDirectory',await js('info.root'))
+    await js("by('project-source').click()")
     await wait("by('project-error').textContent.includes('默认工作区') && by('project-create').disabled")
     await js("by('project-cancel').click()")
     const originalId=await js('chat.id')
@@ -1391,11 +1370,8 @@ exports.check=async win=>{
     }
     async function addDesktopProject(approve,title='桌面项目'){
       await watchProjectMotion()
+      exports.nextOpen(win,'openDirectory',__dirname)
       await js("by('new-project').click();by('project-source').click()")
-      const choose=await picker("box.open && current && folderOnly && !loading")
-      await choose("Array.from(entries.children).find(b=>b.dataset.tip==='desktop').click()")
-      await picker("!loading && current.dir.endsWith('desktop')")
-      await choose("accept.click()")
       await wait("by('project-name').value==='desktop' && !by('project-create').disabled && by('project-path').textContent.endsWith('desktop')")
       await js(`by('project-name').value='${title}';by('project-create').click()`)
       const trust=await picker("config?.kind==='project' && confirmation.open && document.activeElement===get('confirm-cancel')")
@@ -1417,9 +1393,8 @@ exports.check=async win=>{
       await checkProjectMotion(approve?'in':'')
     }
     for(const approve of [false,true])await addDesktopProject(approve)
+    exports.nextOpen(win,'openDirectory',__dirname)
     await js("by('new-project').click();by('project-source').click()")
-    const duplicate=await picker("box.open && folderOnly && !loading && current?.dir.endsWith('desktop')")
-    await duplicate("accept.click()")
     await wait("by('project-error').textContent.includes('已在项目列表中') && by('project-create').disabled && info.library.folders.length===2")
     await js("by('project-close').click()")
     await js("theme(true);void call('link','https://example.org/path')")
@@ -2056,7 +2031,7 @@ exports.check=async win=>{
     console.log('PASS session menu, rename, pin, move with history, branch isolation and new window')
     console.log('PASS archive, unarchive, search, project and session management, restore, retention and empty trash')
     console.log('PASS model memory, fallback, history, saved modes, new chat, project trust and cancellation')
-    console.log('PASS delete, file selection, folder navigation and external link confirmation')
+    console.log('PASS delete, native file and folder selection, project trust and external link confirmation')
     console.log('PASS motion, sidebar, switches, persistence, reset, RPC stream, model, restore, abort. Reduced motion:',reduced)
     app.exit(0)
   }catch(e){

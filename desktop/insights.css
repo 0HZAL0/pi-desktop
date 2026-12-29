@@ -223,9 +223,10 @@ dialog.change-dialog{width:min(840px,94vw)}
 
 
 #run-actions{display:flex;margin-left:auto;gap:4px;-webkit-app-region:no-drag}
-#run-actions button,#tools #queue{gap:4px;padding:6px;align-self:flex-end;color:var(--soft);height:28px;flex:none}
+#run-actions button,#tools #queue{gap:4px;padding:6px;color:var(--soft);height:28px;flex:none}
+#tools #queue{align-self:flex-end}
 #run-actions svg,#queue svg{width:16px;height:16px}
-#run-actions button{width:28px;justify-content:center}
+#run-actions button{width:28px;justify-content:center;align-self:center}
 #task-list{position:relative}
 #task-list small{
   position:absolute;top:-5px;left:15px;min-width:15px;line-height:15px;padding:0 3px;
@@ -469,7 +470,8 @@ body:not(.dark) .window-editor :is(.number-tick,.segments button[aria-pressed=fa
 #context-card .quick-window summary{font-size:13px;padding:6px}
 #context-card .window-row input[type=number]{width:84px;padding:4px}
 
-#cite-selection:not([hidden]){display:flex;gap:2px;padding:3px;border-radius:var(--radius-control)}
+#cite-selection{gap:2px;padding:3px;border-radius:var(--radius-control)}
+#cite-selection:not([hidden]){display:flex}
 #cite-selection button{display:flex;align-items:center;padding:5px 8px;gap:5px}
 .template-library{width:min(560px,94vw)}
 .template-library .studio-row>*{min-width:0;flex:1}

@@ -180,7 +180,7 @@ function workflows({library,save,pool,locked,previousText,root,identity,download
       else update({executions:retained([result,...history().filter(r=>r!==result)]),...(disable?{workflows:tasks().map(t=>t.id===task.id?{...t,enabled:false}:t)}:{})})
     }
   }
-  async function action({op,key,entry,at,revision,enabled,testId},runtime=pool?.(),bindModel,confirmFull){
+  async function action({op,key,entry,at,revision,enabled,testId},runtime=pool?.(),bindModel,confirmFull,confirmLegacy){
     function confirm(task){
       const full=task.steps.filter(s=>s.tools==='full')
       if(full.length&&!confirmFull?.(task,op))throw Error('未确认工作流完全访问')
@@ -209,7 +209,7 @@ function workflows({library,save,pool,locked,previousText,root,identity,download
       task.currency=state().currency
       update({workflows:[task,...tasks()]})
     }else if(op!=='list'){
-      const t=tasks().find(t=>t.id===key)
+      let t=tasks().find(t=>t.id===key)
       if(t&&op!=='edit'&&(revision??'initial')!==(t.revision??'initial'))throw Error('任务已在其他窗口更改，请刷新')
       const run=outstanding(key)
       if(op==='pause'&&run&&active.has(key)){
@@ -217,7 +217,26 @@ function workflows({library,save,pool,locked,previousText,root,identity,download
       }
       if(!t||active.has(key))throw Error('任务不存在或仍在运行')
       if(bindModel&&(['run','retry','resume'].includes(op)||op==='enable'&&enabled)){
-        for(const step of t.steps)if(step.modelPin!==bindModel(step))throw Error('模型连接已变化，请编辑并重新保存工作流')
+        const legacy=op==='resume'&&run&&!run.inflight&&!/未完成/.test(run.status)&&t.steps.some(s=>s.modelPin==null)
+        const steps=t.steps.map(step=>{
+          const modelPin=bindModel(step)
+          if(!modelPin||step.modelPin!==modelPin&&!(legacy&&step.modelPin==null))throw Error('模型连接已变化，请编辑并重新保存工作流')
+          return {...step,modelPin}
+        })
+        if(legacy){
+          if((run.revision??'initial')!==(t.revision??'initial'))throw Error('任务定义已更改，无法恢复')
+          for(const step of steps)projects.check(library,root,step,false,identity)
+          if(!confirmLegacy?.(t))throw Error('未确认旧工作流的模型连接，已保留暂停进度')
+          if(!tasks().includes(t)||outstanding(key)!==run||active.has(key)||run.inflight||
+            steps.some(step=>step.modelPin!==bindModel(step)))throw Error('任务或模型连接已变化，请刷新')
+          const next={...t,steps}
+          update({workflows:tasks().map(item=>item===t?next:item)})
+          if(subscriptions.has(t)){
+            subscriptions.set(next,subscriptions.get(t))
+            subscriptions.delete(t)
+          }
+          t=next
+        }
       }
       if(op==='enable'&&(eventTask(t)||t.time||['interval','after'].includes(t.schedule))){
         if(typeof enabled!=='boolean')throw Error('请明确选择是否启用定时')

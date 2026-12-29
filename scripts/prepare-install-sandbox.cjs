@@ -4,18 +4,23 @@ const assert=require('node:assert/strict')
 const [prior,next]=process.argv.slice(2)
 if(!prior||!next)throw Error('Expected two x64 build directories with audit.json')
 const {execFileSync}=require('node:child_process')
-// v2.1.0's published Windows x64 installer, pinned independently of local staging metadata.
-const released='8d4e888511d1352fe1f7e475ae93dceec2332a69a4dc6830e9b5d9c9ec89dc24'
+const baselines=require('./recovery-baselines.json')
+const from=process.argv.find(v=>v.startsWith('--from-release-'))?.slice('--from-release-'.length)
+if(from&&!Object.hasOwn(baselines,from))throw Error('Unsupported recovery baseline')
 function unpackReleased(dir){
   const setup=path.join(dir,'Pi-Desktop-Setup-x64.exe')
-  assert.equal(hash(setup),released,'Unexpected v2.1.0 installer')
+  const released=baselines[from].installer
+  assert.equal(hash(setup),released,'Unexpected installer for '+from)
   const dest=path.join(root,'previous')
   const extract=(file,...items)=>execFileSync(path.resolve('node_modules/electron-winstaller/vendor/7z-x64.exe'),
     ['x',file,'-o'+dest,'-y',...items],{windowsHide:true,stdio:'pipe'})
   extract(setup,'$PLUGINSDIR/app-64.7z')
   extract(path.join(dest,'$PLUGINSDIR','app-64.7z'),'Pi Desktop.exe','resources/app/package.json','resources/app/desktop/*')
   const pkg=JSON.parse(fs.readFileSync(path.join(dest,'resources/app/package.json')))
-  assert.equal(pkg.version,'2.1.0')
+  assert.equal(pkg.version,from)
+  for(const [file,expected] of Object.entries(baselines[from])){
+    if(file!=='installer')assert.equal(hash(path.join(dest,file)),expected,file)
+  }
   assert.equal(pkg.main,'desktop/main.cjs')
   return {arch:'x64',version:pkg.version,sha256:released,unpacked:dest}
 }
@@ -24,7 +29,7 @@ const source=path.join(root,'input')
 fs.mkdirSync(source)
 const hash=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const manifest=[prior,next].map((dir,i)=>{
-  const audit=i===0&&process.argv.includes('--from-release-2.1.0')?unpackReleased(dir):JSON.parse(fs.readFileSync(path.join(dir,'audit.json')))
+  const audit=i===0&&from?unpackReleased(dir):JSON.parse(fs.readFileSync(path.join(dir,'audit.json')))
   const unpacked=audit.unpacked||path.join(dir,'win-unpacked')
   assert.equal(JSON.parse(fs.readFileSync(path.join(unpacked,'resources/app/package.json'))).version,audit.version)
   assert.equal(audit.arch,'x64')
@@ -35,15 +40,16 @@ const manifest=[prior,next].map((dir,i)=>{
   const base=path.join(unpacked,desktop)
   const sources=fs.readdirSync(base,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile())
     .map(entry=>path.relative(base,path.join(entry.parentPath,entry.name)).replaceAll('\\','/')).sort()
-  if(audit.unpacked)assert.deepEqual(sources,require('./desktop-2.1.0-x64.json'),'Rollback baseline differs from released x64 installer')
+  if(audit.unpacked)assert.deepEqual(sources,require('./desktop-'+from+'-x64.json'),'Rollback baseline differs from released x64 installer')
   if(!audit.unpacked)assert.equal(sources.length,audit.files,'Desktop payload count does not match audit')
   const files=['Pi Desktop.exe','resources/app/package.json',...sources.map(name=>desktop+'/'+name)]
   return {version:audit.version,sha256:audit.sha256,files:files.map(name=>({name,sha256:hash(path.join(unpacked,name))}))}
 })
-if(process.argv.includes('--from-release-2.1.0')){
+if(from){
   assert.match(manifest[1].version,/^\d+\.\d+\.\d+$/)
   const [major,minor,patch]=manifest[1].version.split('.').map(Number)
-  assert.ok(major>2||major===2&&(minor>1||minor===1&&patch>0),'Expected an upgrade from 2.1.0')
+  const [a,b,c]=from.split('.').map(Number)
+  assert.ok(major>a||major===a&&(minor>b||minor===b&&patch>c),'Expected an upgrade from '+from)
 }
 assert.notEqual(manifest[0].sha256,manifest[1].sha256)
 assert.notDeepEqual(manifest[0].files,manifest[1].files)
@@ -65,8 +71,8 @@ $folder = [System.Security.SecurityElement]::Escape($inputDir)
 for(const file of ['setup0.exe','setup1.exe','manifest.json','check.ps1']){
   prepare+=`if ((Get-FileHash -LiteralPath (Join-Path $inputDir '${file}')).Hash -ne '${hash(path.join(source,file))}') { throw 'Changed or missing ${file}' }\n`
 }
-const scenarios=[['Pi-Install.wsb',''],['Pi-Interrupt.wsb',' -InterruptUpgrade']]
-if(process.argv.includes('--from-release-2.1.0'))scenarios.push(['Pi-Interrupt-Copy.wsb',' -InterruptUpgrade -DuringCopy'])
+const scenarios=[['Pi-Fresh.wsb',' -FreshInstall'],['Pi-Install.wsb',''],['Pi-Interrupt.wsb',' -InterruptUpgrade']]
+if(from)scenarios.push(['Pi-Interrupt-Copy.wsb',' -InterruptUpgrade -DuringCopy'])
 for(const [file,flags] of scenarios){
   fs.writeFileSync(path.join(root,file),config(host,flags))
   prepare+=`$xml = @"\n${config('$folder',flags)}\n"@\n`

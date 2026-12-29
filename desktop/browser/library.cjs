@@ -166,7 +166,12 @@ function library({win,tabs,policy,emit,downloads,files,delivery,spaces,selected}
       case 'pdf':{
         if(!t.manual)throw Error('请先接管页面')
         const {filePath}=await dialog.showSaveDialog(win,{defaultPath:'page.pdf'})
-        if(filePath&&wc.getURL()===url)await fs.promises.writeFile(filePath,await wc.printToPDF({}),{flag:'wx'})
+        if(filePath&&wc.getURL()===url){
+          const write=require('../save-file.cjs').destination(filePath,{exclusive:true})
+          const pdf=await wc.printToPDF({})
+          if(wc.isDestroyed()||wc.getURL()!==url)throw Error('页面已变化，请重新导出')
+          await write(pdf)
+        }
         break
       }
       case 'record':
@@ -176,7 +181,7 @@ function library({win,tabs,policy,emit,downloads,files,delivery,spaces,selected}
       case 'timeline':return frames.filter(f=>f.tab===t.id&&f.owner===owner)
       case 'report':{
         const {filePath}=await dialog.showSaveDialog(win,{defaultPath:'browser-report.json'})
-        if(filePath)await fs.promises.writeFile(filePath,JSON.stringify({records:t.records,errors:t.errors,checkpoint:t.checkpoint},null,2),{flag:'wx'})
+        if(filePath)await require('../save-file.cjs').destination(filePath,{exclusive:true})(JSON.stringify({records:t.records,errors:t.errors,checkpoint:t.checkpoint},null,2))
         break
       }
     }

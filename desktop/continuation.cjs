@@ -132,10 +132,14 @@ function decorate(chat,rows){
     }else out.push(m)
     if(!resumePoint){delete m.resumePoint;continue}
     if(resumePoint.latest&&needsTools(rows))resumePoint.needsTools=true
-    if(failed(m))m.resumePoint=resumePoint
-    else{
+    const reason=chat.interruptions?.[m.entryId]?.reason
+    if(failed(m)){
+      // A local guard cancels the adapter. Keep the reason in the display projection only.
+      if(!resumePoint.paused&&reason&&m.stopReason==='aborted')
+        out[out.length-1]={...m,resumePoint,errorMessage:reason,stopReason:'error'}
+      else m.resumePoint=resumePoint
+    }else{
       // Stopping in a tool or before the first token may leave no aborted assistant entry.
-      const reason=chat.interruptions?.[m.entryId]?.reason
       out.push({role:'interruption',entryId:'stop-'+m.entryId,timestamp:resumePoint.end,
         errorMessage:reason||'Request aborted',stopReason:reason?'error':'aborted',resumePoint})
     }

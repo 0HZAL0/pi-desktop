@@ -113,3 +113,19 @@ test('仅当前待续接轮中的工具请求影响切换',()=>{
   assert.equal(api.needsTools([user,tool,{role:'toolResult'},done,user]),false)
   assert.equal(api.decorate({paused:true},[user,tool]).at(-1).resumePoint.needsTools,true)
 })
+
+test('本机超限中止展示已保存的窗口原因，保留原始消息、断点和手动暂停语义',()=>{
+  const describe=require('./chat-errors.js'),chat={}
+  const last={...abort,errorMessage:'Request aborted'},rows=[{...user},last]
+  const reason='含提示词、工具和附件的上下文预计需要 7100 Token，另需预留 1024 输出，超过可用窗口 4096'
+  api.record(chat,rows,false,reason)
+  const shown=api.decorate(JSON.parse(JSON.stringify(chat)),rows).at(-1)
+  assert.equal(describe(shown).codes,'PI_CONTEXT_LIMIT')
+  assert.equal(shown.errorMessage,reason)
+  assert.equal(shown.resumePoint.id,last.entryId)
+  assert.equal(last.stopReason,'aborted')
+  assert.equal(last.errorMessage,'Request aborted')
+  api.record(chat,rows,true,reason)
+  const paused=api.decorate(chat,rows).at(-1)
+  assert.equal(describe(paused,{paused:paused.resumePoint.paused}).codes,'PI_PAUSED')
+})

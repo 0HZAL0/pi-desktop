@@ -620,6 +620,10 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   if(!dest&&[...pendingSubmissions.values()].some(s=>!s.saved&&s.mode===mode))
     return note('该模式的新会话仍在等待发送，请先打开已有会话或在运行中心取消排队')
   if(confirmation.open&&!(keep&&!remember))return
+  if(chat&&!chat.title&&dest!==chat.id&&slot?.refreshDraft!==chat.id&&!leaveQueue){
+    const owner=chat,edits=window.piWorkspace?.pendingEdits(owner.id)
+    if(edits&&(!await ask('discardTempWorkspace',edits)||owner!==chat||opening||submitting))return
+  }
   composerPrediction.leave()
   let lastMessage
   slashMenu.close()

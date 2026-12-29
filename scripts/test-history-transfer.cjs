@@ -40,31 +40,27 @@ if(!process.versions.electron){
         args.stamp=stamp
         args.selected=[rows[0].key]
       }
-      const task=format?js("call('backup',"+str({...args,op:'export'})+")"):js("call('backup',{kind:'chat',op:'export',modes:[0],scope:'all',format:'pichat',attachments:"+attachments+"})")
-      for(let i=0;i<200;i++){
-        const v=win.contentView.children.find(c=>c.webContents?.getURL().endsWith('/picker.html'))
-        if(v&&!v.webContents.isLoading()&&await v.webContents.executeJavaScript("config?.kind==='destination'&&box.open&&!loading")){
-          await v.webContents.executeJavaScript("void window.pick('accept',"+str(dir)+")")
-          const {file}=await task
-          assert.equal(path.dirname(file),dir)
-          if(format){
-            const bytes=fs.readFileSync(file)
-            if(format==='pdf')assert.equal(bytes.subarray(0,5).toString(),'%PDF-')
-            else{
-              const files=require('fflate').unzipSync(bytes)
-              const index=JSON.parse(Buffer.from(files['index.json']).toString())
-              assert.equal(index.length,1)
-              const page=Buffer.from(files[index[0].file]).toString()
-              assert.match(page,/原问题/);assert.doesNotMatch(page,/真实正文|Hello Pi/)
-            }
-            return
-          }
-          fs.copyFileSync(file,path.join(dir,attachments?'import.pichat':'redacted.pichat'),fs.constants.COPYFILE_EXCL)
-          return
-        }
-        await delay(50)
+      require('electron').dialog.showSaveDialog=async(owner,{defaultPath})=>{
+        assert.equal(owner,win)
+        assert.equal(path.dirname(defaultPath),dir)
+        return {canceled:false,filePath:path.join(dir,(attachments?'full-':'plain-')+path.basename(defaultPath))}
       }
-      throw Error('destination picker timeout')
+      const task=format?js("call('backup',"+str({...args,op:'export'})+")"):js("call('backup',{kind:'chat',op:'export',modes:[0],scope:'all',format:'pichat',attachments:"+attachments+"})")
+      const {file}=await task
+      assert.equal(path.dirname(file),dir)
+      if(format){
+        const bytes=fs.readFileSync(file)
+        if(format==='pdf')assert.equal(bytes.subarray(0,5).toString(),'%PDF-')
+        else{
+          const files=require('fflate').unzipSync(bytes)
+          const index=JSON.parse(Buffer.from(files['index.json']).toString())
+          assert.equal(index.length,1)
+          const page=Buffer.from(files[index[0].file]).toString()
+          assert.match(page,/原问题/);assert.doesNotMatch(page,/真实正文|Hello Pi/)
+        }
+        return
+      }
+      fs.copyFileSync(file,path.join(dir,attachments?'import.pichat':'redacted.pichat'),fs.constants.COPYFILE_EXCL)
     }
     try{
       assert.match(path.basename(app.getPath('userData')),/^pi-test-/)

@@ -177,7 +177,8 @@ article .memory-receipt:hover{background:var(--hover);color:var(--ink)}
 .code-options .action-row button{gap:8px;padding:8px}
 .code-options .action-row button:first-child{justify-content:flex-start}
 .studio-pin{display:flex;margin-left:auto;order:1}
-.studio>header>button{order:2}
+.studio>header>button{order:2;margin-right:calc(-1 * var(--s2))}
+.studio>header>.studio-pin button{margin-right:0}
 .tool-pin{flex:none;cursor:grab}
 .tool-pin:active{cursor:grabbing}
 
@@ -197,7 +198,6 @@ body[data-reading=relaxed] .answer li+li{margin-top:8px}
 body[data-code-theme=dark] :is(.work-log,.diff-code){color-scheme:dark;background:#202124;color:#eee}
 body[data-code-theme=light] :is(.work-log,.diff-code){color-scheme:light;background:#faf9f6;color:#2c2c2b}
 .attachment-options button[hidden]{display:none}
-.attachment-options :is(#attachment-system,#attachment-browse){padding-inline-start:30px}
 
 .draft-quotes{max-height:min(26vh,210px);overflow:auto;padding:4px 10px;font-size:13px;color:var(--soft)}
 .draft-quotes summary{cursor:pointer;padding:5px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -733,6 +733,8 @@ let queuedTool,activeOwner,workspacePinned=false
 window.pi.listen(e=>{
  if(e.type!=='workspace-forgotten')return
  for(const [key,data] of sideChats)if(data.owner===e.owner)sideChats.delete(key)
+ filters.delete(e.owner)
+ filters.delete(e.owner+'/diff')
  const pages=pagesByOwner.get(e.owner)
  if(!pages)return
  for(const page of pages.values())page.dispose?.()
@@ -977,5 +979,11 @@ function currentFile(file,target){
 }
 const dirtySide=()=>[...sideChats.values()].some(t=>t.running||t.draft.trim())
 const refreshTools=()=>panel.firstChild?.refreshTools?.()
-return {dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
+function pendingEdits(owner){
+ const changes=[]
+ if([...(pagesByOwner.get(owner)?.values()||[])].some(page=>page.dirty?.()))changes.push('未保存的文件或附件修改')
+ if([...sideChats.values()].some(t=>t.owner===owner&&(t.running||t.draft.trim())))changes.push('未发送或正在处理的侧边聊天')
+ return changes.join('、')
+}
+return {pendingEdits,dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
 })()

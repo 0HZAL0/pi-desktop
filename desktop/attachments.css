@@ -204,6 +204,11 @@ dialog.image-preview.image-full{width:100vw;height:100vh;max-width:100vw;max-hei
 .retrieval-scope svg{width:15px;height:15px}
 
 .att-panel .att-snapshot{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;margin:auto}
-.att-panel .att-row[hidden]{display:none}
+.att-panel .att-row[hidden],.att-panel .att-row button[hidden]{display:none}
+.att-panel .att-recent-options input.att-grow{flex-basis:160px}
+.att-panel .att-recent{padding-block:5px;border-bottom:1px solid var(--line)}
+.att-panel .att-recent .att-grow{justify-content:flex-start;text-align:left}
+.att-panel .att-recent :is(small,button span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-panel .att-recent small{max-width:32%;color:var(--soft)}
 
 .attachment-crop canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
