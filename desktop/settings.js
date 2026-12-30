@@ -708,7 +708,9 @@ window.preferencesUI=(()=>{
       }
       item('keyboard',name,keyScope(k),b).append(iconButton('x','清除绑定',()=>assign('')),iconButton('rotate-ccw','恢复默认',()=>assign(initial)))
     }
-    view.append(button('rotate-ccw','恢复全部应用快捷键',()=>set('shortcuts',{})))
+    const reset=button('rotate-ccw','恢复全部应用快捷键',()=>set('shortcuts',{}))
+    reset.className='reset-keys'
+    view.append(reset)
     for(const t of templates){
       const select=formSelect('模板 /'+t.id,[['','未绑定'],...Array.from({length:9},(_,i)=>[String(i+1),'Ctrl+Shift+'+(i+1)])],t.shortcut||'')
       select.onchange=()=>{

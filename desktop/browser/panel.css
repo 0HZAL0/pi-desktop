@@ -9,7 +9,7 @@ body:has(#pi-browser:not([hidden])) main header{padding-right:var(--s3);border-b
 #pi-browser button{padding:var(--s2);gap:var(--s2);white-space:nowrap;justify-content:center;flex:none}
 #pi-browser button:disabled{opacity:.45;background:none}
 #pi-browser svg{width:16px;height:16px;pointer-events:none}
-#pi-browser .wb-top{padding-right:152px;height:var(--s12);-webkit-app-region:drag;border-bottom:1px solid var(--line);color:var(--soft)}
+#pi-browser .wb-top{padding-right:var(--caption-inset);padding-bottom:var(--caption-pad);height:var(--s12);-webkit-app-region:drag;border-bottom:1px solid var(--line);color:var(--soft)}
 .wb-spacer{flex:1}
 .wb-tabs,.wb-tab,.wb-group,.wb-address{display:flex;align-items:center;min-width:0}
 .wb-tabs{gap:var(--s1);overflow-x:auto;scrollbar-width:none;-webkit-app-region:no-drag}

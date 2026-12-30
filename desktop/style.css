@@ -9,9 +9,12 @@ input,textarea,.question,.answer,.confirm-path{user-select:text}
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;
   --column:690px;--control:36px;--panel-pad:var(--s6);--scrollbar:6px;
   --caption-height:max(38px,env(titlebar-area-height,38px));
+  --caption-inset:max(152px,100vw - env(titlebar-area-width,100vw) + var(--s3));
+  --caption-pad:max(0px,var(--s12) - var(--caption-height));
   --caption-clearance:calc(var(--caption-height) + var(--s2));
   --dialog-limit:calc(100dvh - 2 * var(--caption-clearance));
   --menu-available:calc(100% - var(--caption-clearance) - var(--s2));
+  --tool-size:28px;--composer-line:24px;
   --action-pad:2px;--slider-pad:3px;--slider-track:#e2e1db;--menu-pad:6px;
   --rail:clamp(207px,25vw - 3px,252px);--mode-width:138px;--rail-pad:5px;--divider-height:1px;--icon-axis:25px;--label-edge:47px;
   --corner-column:52px;--corner-size:34px;--nav-row:40px;
@@ -221,7 +224,7 @@ button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 
 /* One column shared by the start screen, composer and conversation. */
 main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;container-type:inline-size}
-main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2);-webkit-app-region:drag}
+main header{justify-content:flex-start;padding:0 var(--caption-inset) var(--caption-pad) var(--s4);gap:var(--s2);-webkit-app-region:drag}
 .collapsed aside{margin-left:calc(-1 * var(--rail))}
 #show,.collapsed-action,#feed,.active #welcome,[hidden]{display:none!important}
 .collapsed #show,.collapsed .collapsed-action{display:flex!important}
@@ -240,7 +243,7 @@ main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2)
 #cu-pause{flex:none;padding:3px 8px;font-size:12px;color:var(--accent)}
 textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:16px;line-height:24px;width:100%;min-height:56px;max-height:26vh;padding:var(--s1) var(--s2)}
 #input,#file-refs{
-  font-size:16px;line-height:24px;white-space:pre-wrap;overflow-wrap:anywhere;
+  font-size:16px;line-height:var(--composer-line);white-space:pre-wrap;overflow-wrap:anywhere;
   overflow:auto;user-select:text;outline:none;cursor:text;
   --limit:clamp(20vh,60vh - 240px,26vh);padding:var(--s1);min-height:calc(1lh + 2 * var(--s1));
   max-height:calc(round(down,var(--limit) - 2 * var(--s1),1lh) + 2 * var(--s1));
@@ -254,9 +257,12 @@ textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:1
 .dark #input::before{color:var(--placeholder);opacity:1}
 textarea::placeholder{color:var(--soft);opacity:.84}
 #tools{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1)}
-#tools button{height:var(--control);font-size:13px;gap:6px}
-#add,#computer-tool,#send,.side-compose button{width:var(--control);height:var(--control);justify-content:center;flex:none}
-#tools :is(#add,#computer-tool,#freefall-tool){align-self:flex-end;width:28px;height:28px;padding:0}
+#tools button{height:var(--tool-size);font-size:13px;gap:6px}
+#tools #send,.side-compose button{width:var(--control);height:var(--control);justify-content:center;flex:none}
+#tools :is(#add,#studio,#tools-more,#computer-tool,#freefall-tool,#changes,.tool-pin){
+  flex:none;width:var(--tool-size);padding:0;justify-content:center
+}
+#tools :is(#studio,#tools-more,.tool-pin) svg{width:16px;height:16px}
 #computer-tool[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 #computer-tool[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
 #computer-tool[data-state=assist]{color:var(--danger)}
@@ -285,13 +291,12 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 .cu-settings .cu-log{display:grid;gap:var(--s1);overflow-wrap:anywhere}
 #computer-tool svg{width:16px;height:16px}
 #add svg,#send svg,.side-compose button svg{height:20px;width:20px}
-#tools :is(#model,#effort){align-self:flex-end;height:28px;padding:0 var(--s1);justify-content:center}
+#tools :is(#model,#effort){padding:0 var(--s1);justify-content:center}
 #tools #model{margin-left:auto;min-width:min(76px,21%);max-width:44%;anchor-name:--model-trigger;color:var(--ink)}
 #tools #model,#quick-menu.models .segments>span{font-size:14px}
 #tools #effort{anchor-name:--effort-trigger;flex:none;color:var(--soft);font-size:12px;margin-left:calc(-1 * var(--s1))}
-#tools #tools-more{anchor-name:--tools-more;flex:none;width:28px;height:28px;justify-content:center;padding:0}
+#tools-more{anchor-name:--tools-more}
 #tools>[data-folded],#tools:not(:has(>[data-folded])) #tools-more{display:none}
-#tools #tools-more svg{width:16px;height:16px}
 #tools:has(#computer-tool[data-folded][aria-pressed=true]) #tools-more{color:var(--accent)}
 #tools:has(#attachment-count[data-folded].invalid) #tools-more{color:var(--danger)}
 #tools[data-tight] #effort{min-width:0;flex-shrink:1}
@@ -809,9 +814,6 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
 #feature-footer{justify-content:space-between;gap:var(--s3);margin:calc(var(--footer-gap) - var(--s4)) 0 0;padding-top:var(--s3);border-top:1px solid var(--line);font-size:12px;color:var(--soft)}
 #reset-features{flex:none;min-width:0;color:var(--ink);height:var(--s8);border:0;padding:0 var(--s2);margin-right:calc(-1 * var(--s2))}
 #reset-features:disabled{opacity:.45;background:none}
-@container (max-width:580px){
-  #tools button:not(#send,#add,#computer-tool){padding-inline:6px}
-}
 @media(max-height:650px){
   textarea{max-height:20vh}
   #notice:not(:empty){max-height:var(--s8);margin-top:var(--s2)}
@@ -894,7 +896,7 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
 .backup-progress progress{width:100%;accent-color:var(--accent)}
 .backup-progress button{justify-self:end}
 
-#tools #cu-settings{height:28px;width:18px;flex:none;padding:0;justify-content:center;margin-left:-5px;color:var(--soft)}
+#tools #cu-settings{width:18px;flex:none;padding:0;justify-content:center;margin-left:calc(-1 * var(--s1));color:var(--soft)}
 #tools #cu-settings svg{width:14px;height:14px}
 #cu-progress,#web-progress{display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:var(--side);padding:6px 8px;margin-bottom:6px;border-radius:var(--radius-control);font-size:12px}
 :is(#cu-progress,#web-progress) span{flex:1 1 120px;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5;color:var(--ink)}

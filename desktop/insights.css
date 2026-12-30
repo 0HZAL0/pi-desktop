@@ -1,4 +1,4 @@
-#tools #context-ring{margin-left:auto;align-self:flex-end;flex:none;justify-content:center;padding:0;width:28px;height:28px;anchor-name:--meter}
+#tools #context-ring{margin-left:auto;flex:none;justify-content:center;padding:0;width:var(--tool-size);anchor-name:--meter}
 #tools #context-ring:not([hidden],[data-folded])+#model{margin-left:0}
 #context-ring svg{width:16px;height:16px;transform:rotate(-90deg);fill:none;stroke:var(--tone);stroke-width:2}
 #context-ring circle:first-child{opacity:.24}
@@ -54,7 +54,8 @@ body.motion #context-ring circle{transition:stroke-dashoffset 205ms var(--settle
 .price-grid,.usage-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px}
 .price-box small,.insight-dialog small{color:var(--soft);overflow-wrap:anywhere}
 dialog.usage-dialog{width:min(652px,94vw);font-size:13px;flex-direction:column;overflow:hidden;max-height:min(90vh,var(--dialog-limit));font-variant-numeric:tabular-nums}
-.usage-dialog>.segments,.usage-scope,.currency-line{margin-block:12px}
+.usage-dialog>.segments,.usage-scope,.currency-line{margin-block:var(--s3)}
+.usage-dialog>.segments+.usage-scope{margin-top:0}
 .usage-scope select:first-child{width:116px}
 .usage-scope select:last-child{flex:1}
 .currency-line .segments{width:170px;margin-right:auto}
@@ -155,7 +156,7 @@ body:not(.hide-tool-log) .tool-live~.status{display:none}
 .usage-bars.dense .usage-col:nth-last-child(-n+3):not(:last-child) small{display:none}
 
 
-#tools :is(#permission,#changes){flex:none;height:28px;align-self:end;padding:5px;color:var(--soft)}
+#tools :is(#permission,#changes){flex:none;padding:6px;color:var(--soft)}
 #tools #permission[data-policy=full],
 #permission-menu button[value=full] :is(svg:first-child,span,em){color:rgb(207,80,10)}
 #permission svg,#changes svg,.change-dialog svg:not(:where(header svg,.code-toolbar svg)),#permission-menu svg,.change-summary svg{width:16px;height:16px}
@@ -222,11 +223,10 @@ dialog.change-dialog{width:min(840px,94vw)}
 .diff-code .add{background:#3ea45922;color:light-dark(#147033,#8ed59a)}
 
 
-#run-actions{display:flex;margin-left:auto;gap:4px;-webkit-app-region:no-drag}
-#run-actions button,#tools #queue{gap:4px;padding:6px;color:var(--soft);height:28px;flex:none}
-#tools #queue{align-self:flex-end}
+#run-actions{display:flex;margin-left:auto;gap:var(--s1);-webkit-app-region:no-drag}
+#run-actions button,#tools #queue{gap:var(--s1);padding:6px;color:var(--soft);flex:none}
 #run-actions svg,#queue svg{width:16px;height:16px}
-#run-actions button{width:28px;justify-content:center;align-self:center}
+#run-actions button{width:var(--s8);height:var(--s8);justify-content:center;align-self:center}
 #task-list{position:relative}
 #task-list small{
   position:absolute;top:-5px;left:15px;min-width:15px;line-height:15px;padding:0 3px;

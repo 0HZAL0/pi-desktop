@@ -119,7 +119,10 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
       })()`)
       console.log('matrix',value)
       assert.equal(value[3],dark)
-      assert.ok(Math.abs(value[1]-w)<4&&Math.abs(value[2]-h)<4)
+      // Windows includes the invisible resize border in the renderer's bounds.
+      const [outerW,outerH]=win.getSize(),[innerW,innerH]=win.getContentSize()
+      assert.ok(Math.abs(outerW-w)<4&&Math.abs(outerH-h)<4)
+      assert.ok(Math.abs(value[1]-innerW)<4&&Math.abs(value[2]-innerH)<4)
       assert.deepEqual(value[4],[])
     }
   }
@@ -136,7 +139,9 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
   })()`)
   console.log('menu',menu)
   assert.deepEqual(menu.slice(0,2),['8px','6px'])
-  assert.equal(menu[2],menu[3])
+  // Chromium rounds computed lengths while custom properties retain full precision.
+  assert.ok(menu.slice(2,4).every(value=>value.endsWith('px')))
+  assert.ok(Math.abs(parseFloat(menu[2])-parseFloat(menu[3]))<.00001)
   assert.equal(menu[4],reduced?'0s':'0.14s, 0.195s, 0.205s, 0.14s')
   wc.debugger.attach()
   try{

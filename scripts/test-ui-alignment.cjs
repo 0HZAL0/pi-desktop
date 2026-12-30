@@ -68,8 +68,59 @@ require('../desktop/smoke.cjs').check=async win=>{
       assert.ok(selected.y>=rail.y-1&&selected.bottom<=rail.bottom+1)
       assert.equal(await js("$('#prefrail [aria-current]').innerText"),'模型与生成')
     }
-    await closeSettings()
     console.log('PASS 03 04 08 设置首尾间距、展开及切换模式滚动')
+
+    // Check both sides of the small-nav breakpoint, including wrapping labels.
+    for(const [w,h,density] of [[851,636,'standard'],[776,558,'compact'],[850,636,'relaxed'],[777,584,'standard']]){
+      await js("preferencesUI.save(-1,{density:'"+density+"'})")
+      await size(w,h)
+      for(const [scope,name] of [['code','上下文与压缩'],['general','交互与限制']]){
+        await tab(scope)
+        await category(name)
+        const cut=await js("("+String(()=>{
+          const v=by('list'),r=v.getBoundingClientRect(),clipped=[]
+          for(const top of [0,v.scrollHeight]){
+            v.scrollTop=top
+            for(const el of v.querySelectorAll('.item>.segments,.item>.form-select,.settings-disclosure>svg:last-of-type,.item .toggle')){
+              const c=el.getBoundingClientRect()
+              if([r.top,r.bottom].some(y=>c.top<y-1&&c.bottom>y+1))clipped.push(el.parentElement.innerText)
+            }
+          }
+          return clipped
+        })+")()")
+        assert.deepEqual(cut,[],[name,w,h,density,cut].join(' '))
+      }
+    }
+    await tab('code')
+    await category('上下文与压缩')
+    await size(1240,820)
+    const arrow=k=>measure('[aria-controls=options-'+k+']>svg:last-of-type')
+    near((await arrow('window')).cx,(await arrow('compact')).cx)
+    await tab('general')
+    await category('快捷键')
+    for(const w of [1240,850]){
+      await size(w,636)
+      const wrap=await measure('#prefwrap'),field=await measure('#list>.pref-filter')
+      near(field.right,wrap.right)
+      if(w>850)near(field.x,(await measure('#prefrail')).right+24)
+      else{
+        const select=await measure('#smallnav select')
+        near(field.x,wrap.x)
+        near(select.x,field.x)
+        near(select.right,field.right)
+      }
+    }
+    await closeSettings()
+    await size(1240,820)
+    for(const [command,name] of [['navigation.tasks()','task'],['insights.dashboard()','usage']]){
+      await js('void '+command)
+      const dialog='.'+name+'-dialog[open]'
+      await until("!!$('"+dialog+">header+.segments')")
+      await wait(320)
+      near((await measure(dialog+'>header+.segments')).y-(await measure(dialog+'>header')).bottom,12)
+      await js("$('"+dialog+"').close()")
+    }
+    console.log('PASS 09 10 11 展开箭头、搜索与分类控件边界、二级弹窗间距')
 
     await js("openChat(null,2,info.root)")
     await until("ready&&!opening&&chat.mode===2")
@@ -85,7 +136,24 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js("by('permission-menu').hidePopover()")
     console.log('PASS 07 权限菜单避开原生标题栏并能滚到底部')
     await size(1240,820)
-    await js("computerUI.plugin(true);input.value='核对分栏 slow';submit();void 0")
+    assert.deepEqual(await js('('+require('./test-workspace-actions.cjs')+')()'),[])
+    for(const density of ['compact','relaxed','standard']){
+      await js("preferencesUI.save(-1,{density:'"+density+"'})")
+      await js("computerUI.plugin(true)")
+      await wait(180)
+      const send=await measure('#send')
+      near(send.w,36)
+      near(send.h,36)
+      let right=0
+      for(const id of ['add','studio','computer-tool','cu-settings','permission','changes','context-ring','send']){
+        const button=await measure('#'+id)
+        assert.ok(button.w>0&&button.x>=right-1,id+' 与相邻按钮重叠或不可见')
+        near((await measure('#'+id+'>svg')).cy,send.cy)
+        right=button.right
+      }
+    }
+    console.log('PASS 01 02 原生窗口和应用按钮同轴、三种密度输入工具对齐')
+    await js("input.value='核对分栏 slow';submit();void 0")
     await until("!!busy&&article.innerText.includes('Hello')")
     await click('#web-toggle')
     await until("!!$('.start-grid')")
@@ -94,6 +162,8 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js("computerUI.plugin(true)")
     for(const w of [1240,1160,1120,1080,1050]){
       await size(w,820)
+      near((await measure('.side-compose')).bottom,(await measure('#box')).bottom)
+      near((await measure('.side-compose button')).cy,(await measure('#send')).cy)
       const check=await js("("+String(()=>{
         const s=by('send'),r=s.getBoundingClientRect(),model=by('model').firstElementChild
         const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)
@@ -117,7 +187,7 @@ require('../desktop/smoke.cjs').check=async win=>{
     await click('.wb-top [data-op=hide]')
     await wait(400)
     assert.ok(await js("!by('tools-more').offsetWidth&&by('studio').offsetWidth>0&&by('changes').offsetWidth>0"))
-    console.log('PASS 05 06 分屏与缩放保留模型、折叠工具、点击停止和恢复')
+    console.log('PASS 05 06 12 分屏时保留模型、折叠工具、点击停止、恢复与两侧发送键对齐')
     assert.deepEqual(errors,[])
     app.exit(0)
   }catch(e){

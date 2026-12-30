@@ -77,7 +77,7 @@ dialog.att-panel{gap:12px;width:min(720px,94vw);max-height:min(88vh,var(--dialog
 .att-image{display:block;max-width:100%;max-height:54vh;margin:auto;cursor:zoom-in;border-radius:var(--radius-control)}
 .att-image.enlarged{max-width:none;max-height:none;min-width:125%;cursor:zoom-out}
 @media(max-height:650px){.att-panel .att-content,.att-panel .att-sections{max-height:40vh}}
-#tools #attachment-count{align-self:flex-end;height:28px;padding:4px 6px;flex:none;gap:4px;color:var(--soft);font-variant-numeric:tabular-nums}
+#tools #attachment-count{padding:4px 6px;flex:none;gap:var(--s1);color:var(--soft);font-variant-numeric:tabular-nums}
 #tools #attachment-count svg{width:15px;height:15px}
 #tools #attachment-count.invalid{color:var(--danger)}
 .att-panel:focus{outline:none}
