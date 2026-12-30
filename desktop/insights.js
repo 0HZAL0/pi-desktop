@@ -64,8 +64,13 @@ const insights=(()=>{
     if(Number.isFinite(stats?.reserve))
       rows.splice(5,0,line('输出预留',fmt(stats.reserve)),line('预计还可输入',p==null?waiting:fmt(Math.max(0,max-n-stats.reserve))))
     attachmentUI.meter(rows,line,b,used,max-(stats?.reserve||0))
-    if(stats?.breakdown){
-      const detail=el('details','meter-note')
+    const old=card().querySelector('.quick-window')
+    const identity=model&&JSON.stringify([chat?.id,model.provider,model.id,model.contextWindow])
+    const previous=card().querySelector('details.meter-note')
+    const detailFocused=previous?.contains(document.activeElement)
+    const detail=stats?.breakdown?el('details','meter-note'):null
+    if(detail){
+      if(previous?.open&&old?.dataset.identity===identity)detail.open=true
       detail.append(el('summary','','当前上下文构成（估算）'))
       for(const [key,title] of Object.entries({system:'系统提示',schemas:'工具和技能说明',history:'历史消息',tools:'工具结果',summary:'历史摘要'}))
         detail.append(line(title,fmt(stats.breakdown[key])))
@@ -75,9 +80,7 @@ const insights=(()=>{
     const more=button('chevron-down','',()=>confirmCompact())
     more.ariaLabel=more.dataset.tip='指定本次压缩保留重点'
     compress.disabled=!!(busy||working||!ready||!chat?.title||!model||chat.unlinked)
-    const focusIndex=[...card().querySelectorAll('button')].indexOf(document.activeElement)
-    const old=card().querySelector('.quick-window')
-    const identity=model&&JSON.stringify([chat?.id,model.provider,model.id,model.contextWindow])
+    const focusIndex=[...card().querySelectorAll('.meter-actions button')].indexOf(document.activeElement)
     let quick=old
     if(!quick||quick.dataset.identity!==identity){
       old?.stopFollowing()
@@ -100,7 +103,8 @@ const insights=(()=>{
       while(quick.previousSibling)quick.previousSibling.remove()
       quick.before(...rows,el('hr',''),actions)
     }else card().replaceChildren(...rows,el('hr',''),actions,quick)
-    if(focusIndex===0||focusIndex===1)(focusIndex===0&&!compress.disabled?compress:view).focus({preventScroll:true})
+    const focused=detailFocused?(detail?.firstElementChild||view):actions.querySelectorAll('button')[focusIndex]
+    if(focused)(focused.disabled?view:focused).focus({preventScroll:true})
   }
   async function refresh(threshold=false){
     const id=chat?.id,seq=++epoch

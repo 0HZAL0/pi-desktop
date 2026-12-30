@@ -7,8 +7,13 @@
 .start-label{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--soft);margin:26px 0 10px}
 .start-label>button{width:30px;height:30px;padding:6px;justify-content:center}
 .start-label svg{width:16px}
-.start-grid{display:grid;grid-template-columns:repeat(var(--tool-count,4),minmax(0,1fr));gap:8px}
-.start-grid button{background:var(--side);color:var(--ink);padding:16px;min-height:92px;display:flex;align-items:flex-start;flex-direction:column;justify-content:space-between;border-radius:var(--radius-panel);gap:14px;font-size:14px;white-space:nowrap}
+/* Reserve six full-width glyphs (记忆与知识库) and both insets before adding a column. */
+.start-grid{
+  --shortcut-pad:14px;display:grid;gap:var(--s2);font-size:14px;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,6em + 2 * var(--shortcut-pad)),1fr))
+}
+.start-grid button{background:var(--side);color:var(--ink);min-height:92px;flex-direction:column;border-radius:var(--radius-panel);font-size:inherit}
+.start-grid button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dark .start-grid button{background:var(--message-bg)}
 .start-grid button:hover,.start-grid button:focus-visible{background:color-mix(in srgb,var(--message-bg),var(--ink) 6%)}
 .start-grid button svg{width:18px;height:18px}
@@ -18,8 +23,10 @@
 .start-results button small{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
 .start-results button svg:last-child{color:var(--soft);width:15px}
 .start-results>small{display:block;padding:8px 16px;color:var(--soft);overflow-wrap:anywhere}
-@container(max-width:510px){.start-grid button{padding:12px;min-height:80px;font-size:13px}}
-@container(max-width:415px){.start-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.start-grid button{min-height:72px}.start-label{margin-top:16px}#pi-browser .wb-top .wb-tab{min-width:min(86px,100%)}}
+@container(max-width:510px){.start-grid{--shortcut-pad:var(--s3);font-size:13px}.start-grid button{min-height:80px}}
+/* Keep the default four shortcuts in balanced rows when four columns won't fit. */
+@container(max-width:470px){.start-grid:has(>:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:415px){.start-grid button{min-height:72px}.start-label{margin-top:16px}#pi-browser .wb-top .wb-tab{min-width:min(86px,100%)}}
 @container(max-width:360px){#pi-browser .wb-top .wb-tab{min-width:min(82px,100%)}#pi-browser .wb-top .wb-tab:not(:has([aria-selected=true])) [data-op=close]{display:none}}
 
 
@@ -98,7 +105,7 @@ body.summary-docked main>header{padding-right:12px;border-bottom:1px solid var(-
 .session-notes .work-muted{margin-left:0}
 .session-notes .start-search{height:36px;flex:none;padding:0 12px}
 .session-notes .work-log{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-#pi-browser .start-grid button{display:flex;align-items:flex-start;justify-content:space-between;padding:14px}
+#pi-browser .start-grid button{display:flex;align-items:flex-start;justify-content:space-between;padding:var(--shortcut-pad)}
 #pi-browser .start-search input{background:transparent;border:none;outline:none;padding:0}
 .start-results:empty{display:none}
 .work-line{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;min-width:0}

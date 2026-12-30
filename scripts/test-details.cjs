@@ -146,7 +146,7 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
     await sleep(820)
     assert.equal((await read())[0],'0')
   }
-  await bar('.form-options')
+  await bar('.form-select:open .form-options')
   const fieldState=()=>sample('select focus',`return [fieldTest.value,fieldTest.matches(':open'),document.activeElement.tagName,document.activeElement.className,document.activeElement.textContent.slice(0,10)]`)
   await fieldState();await key('End');await fieldState();await key('Enter');await fieldState()
   assert.ok(await js("fieldTest.value==='54'&&document.activeElement===fieldTest"))
@@ -155,12 +155,12 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
   await wait("!!$('.skill-menu:popover-open')")
   await sleep(300)
   const menu=await sample('skills before/after',`
-    const n=$('.skill-menu'),width=()=>n.firstChild.getBoundingClientRect().width
+    const n=$('.skill-menu:popover-open .slash-options'),width=()=>n.firstChild.getBoundingClientRect().width
     const before=width()
     for(let i=0;i<60;i++)n.append(n.firstChild.cloneNode(true))
     return [before,width()]`)
   assert.ok(Math.abs(menu[0]-menu[1])<.1)
-  await bar('.skill-menu')
+  await bar('.skill-menu:popover-open .slash-options')
   await close()
   console.log('PASS scrollports, keyboard, focus and scrollbar motion')
   await act("studio.open('mcp')")

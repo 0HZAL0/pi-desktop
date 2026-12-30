@@ -371,7 +371,9 @@ exports.check=async win=>{
     const frame=await firstFrame
     if(!frame||frame.error)throw frame?.error||Error('Missing startup frame')
     const expected=startDark?'#191919':'#faf9f5'
-    const pixel=frame.image.crop({x:420,y:100,width:1,height:1}).toBitmap()
+    // capturePage uses physical pixels. Sample the main background clear of the sidebar at any DPI.
+    const frameSize=frame.image.getSize()
+    const pixel=frame.image.crop({x:Math.floor(frameSize.width/2),y:Math.floor(frameSize.height/5),width:1,height:1}).toBitmap()
     const color='#'+Buffer.from(pixel.subarray(0,3)).reverse().toString('hex')
     console.log('Startup background:',frame.background,'first capture:',color)
     if(process.env.PI_LAYOUT_DIR){
@@ -579,7 +581,9 @@ exports.check=async win=>{
       const above=profile.top+parseFloat(line.top)-by('assistant').getBoundingClientRect().bottom
       const below=-parseFloat(line.top)-parseFloat(line.height)
       const right=rail.getBoundingClientRect().right-parseFloat(getComputedStyle(rail).borderRightWidth)
-      if([above,below,right-profile.right,innerHeight-profile.bottom].some(gap=>Math.abs(gap-profile.left)>.1))return false
+      // Compare subpixel positions in the same coordinate space as the controls.
+      const bottom=rail.getBoundingClientRect().bottom
+      if(Math.abs(bottom-innerHeight)>.51||[above,below,right-profile.right,bottom-profile.bottom].some(gap=>Math.abs(gap-profile.left)>.1))return false
       if(assistant.left+assistant.width/2!==avatar.left+avatar.width/2||
         by('assistant-label').getBoundingClientRect().left!==by('user').getBoundingClientRect().left||
         by('assistant').offsetWidth!==by('profile').offsetWidth||
@@ -590,8 +594,8 @@ exports.check=async win=>{
         range.selectNodeContents(button.firstElementChild.nextSibling)
         return range.getBoundingClientRect().left===by('user').getBoundingClientRect().left
       })
-      return labelsAligned && avatar.left===innerHeight-avatar.bottom && icons.length>0 &&
-        icons.every(icon=>icon.left+icon.width/2===avatar.left+avatar.width/2)
+      return labelsAligned && Math.abs(avatar.left-(bottom-avatar.bottom))<.01 && icons.length>0 &&
+        icons.every(icon=>Math.abs(icon.left+icon.width/2-avatar.left-avatar.width/2)<.01)
     })()`)
     await wait("by('hide').getBoundingClientRect().left===8 && by('hide').getBoundingClientRect().top===8")
     await js("by('hide').click()")

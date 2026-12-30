@@ -98,11 +98,14 @@ require('../desktop/smoke.cjs').check=async win=>{
     near((await arrow('window')).cx,(await arrow('compact')).cx)
     await tab('general')
     await category('快捷键')
-    for(const w of [1240,850]){
+    for(const w of [1240,850,848]){
       await size(w,636)
       const wrap=await measure('#prefwrap'),field=await measure('#list>.pref-filter')
       near(field.right,wrap.right)
-      if(w>850)near(field.x,(await measure('#prefrail')).right+24)
+      // At fractional DPI, innerWidth rounds a layout width such as 850.29 to 850.
+      const narrow=await js("matchMedia('(max-width:850px)').matches")
+      if(w!==850)assert.equal(narrow,w<850)
+      if(!narrow)near(field.x,(await measure('#prefrail')).right+24)
       else{
         const select=await measure('#smallnav select')
         near(field.x,wrap.x)
@@ -181,6 +184,15 @@ require('../desktop/smoke.cjs').check=async win=>{
     await wait(380)
     near((await measure('#changes-menu')).x,(await measure('#tools-more')).x)
     await js("by('changes-menu').hidePopover()")
+    await click('#tools-more')
+    await until("!!$('#tools-menu:popover-open [data-source=context-ring]')")
+    await click('#tools-menu [data-source=context-ring]')
+    await until("!!$('#context-card:popover-open .meter-actions>button')")
+    await wait(290)
+    near((await measure('#context-card')).x,(await measure('#tools-more')).x)
+    await js("$('#context-card .meter-actions>button').focus();insights.draw()")
+    assert.ok(await js("document.activeElement===$('#context-card .meter-actions>button')"))
+    await js("by('context-card').hidePopover()")
     const stop=await measure('#send')
     for(const type of ['mouseDown','mouseUp'])wc.sendInputEvent({type,x:Math.round(stop.cx),y:Math.round(stop.cy),button:'left',clickCount:1})
     await until("!busy")
@@ -188,6 +200,43 @@ require('../desktop/smoke.cjs').check=async win=>{
     await wait(400)
     assert.ok(await js("!by('tools-more').offsetWidth&&by('studio').offsetWidth>0&&by('changes').offsetWidth>0"))
     console.log('PASS 05 06 12 分屏时保留模型、折叠工具、点击停止、恢复与两侧发送键对齐')
+    await size(1240,820)
+    await click('#web-toggle')
+    await until("!!$('.wb-top [data-op=new]')&&!by('pi-browser').hidden")
+    if(!await js("!!$('.start-grid')"))await click('.wb-top [data-op=new]')
+    await until("!!$('.start-grid')")
+    const grid=width=>js("("+String(w=>{
+      const panel=by('pi-browser')
+      panel.style.setProperty('--wb-width',w+'px')
+      const grid=document.querySelector('.start-grid'),search=document.querySelector('.start-search')
+      const r=grid.getBoundingClientRect(),s=search.getBoundingClientRect()
+      const clipped=[...grid.children].filter(b=>{
+        const text=b.querySelector('span'),rect=text.getBoundingClientRect(),card=b.getBoundingClientRect()
+        const inset=parseFloat(getComputedStyle(b).paddingRight)
+        return text.scrollWidth>text.clientWidth+1||rect.right>card.right-inset+1||rect.left<card.left+inset-1
+      })
+      return {w:panel.offsetWidth,count:grid.childElementCount,n:getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        overflow:grid.scrollWidth>grid.clientWidth||Math.abs(s.left-r.left)>1||Math.abs(s.right-r.right)>1,
+        clipped:clipped.map(b=>b.innerText)}
+    })+")("+width+")")
+    assert.equal((await grid(417)).n,2)
+    await click('.start-label button')
+    for(const tool of ['memory','context']){
+      await until("!!$('dialog[open] [data-tool="+tool+"]')")
+      await click('dialog[open] [data-tool='+tool+']')
+      await until("!!$('.start-grid [data-launch="+tool+"]')")
+    }
+    await js("$('.pref-transfer[open]').close()")
+    for(const w of [360,369,389,415,417,426,460,468,469,470,510,511,512,535,570,620]){
+      const layout=await grid(w)
+      near(layout.w,w)
+      assert.equal(layout.count,6)
+      assert.deepEqual(layout.clipped,[],JSON.stringify(layout))
+      assert.ok(!layout.overflow)
+      if(w===417||w===570)assert.equal(layout.n,w===417?3:4)
+    }
+    await js("by('pi-browser').style.removeProperty('--wb-width')")
+    console.log('PASS 13 伸缩工作面板时保留完整工具名称、内边距、搜索框对齐和默认入口布局')
     assert.deepEqual(errors,[])
     app.exit(0)
   }catch(e){

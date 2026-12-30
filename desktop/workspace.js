@@ -453,9 +453,9 @@ function start(node){
    grid.dataset.order=tools.join(',')
    grid.replaceChildren()
    let drag
-   grid.style.setProperty('--tool-count',Math.min(4,tools.length))
    for(const k of tools){
      const b=button(...launches[k],()=>{if(current())launch(k)})
+     b.dataset.tip=launches[k][1]
      b.dataset.launch=k;b.draggable=true
      b.ondragstart=e=>{drag=k;e.dataTransfer.setData('text/plain',k)}
      b.ondragover=e=>{if(drag)e.preventDefault()}
