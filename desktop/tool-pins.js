@@ -131,11 +131,18 @@ const toolPins=(()=>{
       cancelAnimationFrame(frame)
       frame=requestAnimationFrame(()=>anchor.syncPins())
     }
-    const size=new ResizeObserver(sync)
-    size.observe(by('tools'))
+    const tools=by('tools')
+    const size=new ResizeObserver(entries=>{
+      // Fit the toolbar before this width is painted. Child-only changes can
+      // still be batched because fitting may itself change the effort label.
+      if(!entries.some(entry=>entry.target===tools))return sync()
+      cancelAnimationFrame(frame)
+      anchor.syncPins()
+    })
+    size.observe(tools)
     size.observe(by('effort'))
     const changes=new MutationObserver(sync)
-    changes.observe(by('tools'),{subtree:true,attributes:true,attributeFilter:['hidden','aria-pressed','disabled']})
+    changes.observe(tools,{subtree:true,attributes:true,attributeFilter:['hidden','aria-pressed','disabled']})
     for(const id of ['queue','attachment-count','permission','effort'])changes.observe(by(id),{childList:true,subtree:true})
     window.addEventListener('storage',e=>{if(e.key?.startsWith('pi.pins.'))apply()})
   }

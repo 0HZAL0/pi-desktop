@@ -4,7 +4,7 @@
 
 [Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/SHA256SUMS.txt)
 
-- 分屏或缩窄窗口时，输入框优先保留模型、发送和停止按钮。临时收起的工具可从「更多输入工具」使用，空间恢复后自动归位。
+- 分屏或拖动窗口边缘时，输入框会随宽度变化及时收起工具，给模型、发送和停止按钮留出空间。收起的工具可从「更多输入工具」使用，空间恢复后自动归位。
 - 统一主窗口标题栏、输入工具和两侧发送按钮的对齐。权限菜单避开 Windows 窗口按钮，设置列表改善了高缩放下的首尾裁切，展开选项后会滚动到可操作的位置。
 - 侧边聊天沿用当前模式的发送键，支持独立查找，阻止发送空白消息。主会话完成首轮、侧边收到回复后可在两边空闲时转为分支。
 - 工作面板会复用空白标签并定位已打开的工具。新标签页按可用宽度排列入口，连续修改快捷入口时保留最后的选择。

@@ -175,7 +175,21 @@ require('../desktop/smoke.cjs').check=async win=>{
           active:!by('queue').hidden&&!by('computer-tool').hidden&&by('pi-browser').offsetWidth>0}
       })+")()")
       assert.ok(check.active&&check.stop&&check.inside&&check.width>=32,JSON.stringify([w,check]))
+      // Sample each new toolbar width before paint as well as the settled layout above.
+      if(w===1240)await js("("+String(()=>{
+        const tools=by('tools'),samples=[]
+        const observer=new ResizeObserver(()=>{
+          const bar=tools.getBoundingClientRect()
+          const stop=by('send').getBoundingClientRect()
+          samples.push({width:bar.width,overflow:stop.right-bar.right})
+        })
+        observer.observe(tools)
+        window.finishToolbarCheck=()=>{observer.disconnect();return samples}
+      })+")()")
     }
+    const frames=await js("finishToolbarCheck()")
+    assert.ok(new Set(frames.map(f=>f.width)).size>=2,'分栏测试未覆盖工具栏宽度变化')
+    assert.deepEqual(frames.filter(f=>f.overflow>1),[],'工具栏变窄的首帧不能遮挡停止按钮')
     assert.ok((await measure('#tools-more')).w>0)
     await click('#tools-more')
     await until("!!$('#tools-menu:popover-open [data-source=changes]')")
