@@ -226,7 +226,7 @@ dialog.change-dialog{width:min(840px,94vw)}
 #run-actions{display:flex;margin-left:auto;gap:var(--s1);-webkit-app-region:no-drag}
 #run-actions button,#tools #queue{gap:var(--s1);padding:6px;color:var(--soft);flex:none}
 #run-actions svg,#queue svg{width:16px;height:16px}
-#run-actions button{width:var(--s8);height:var(--s8);justify-content:center;align-self:center}
+#run-actions button{width:var(--caption-button-size);height:var(--caption-button-size);justify-content:center;align-self:center}
 #task-list{position:relative}
 #task-list small{
   position:absolute;top:-5px;left:15px;min-width:15px;line-height:15px;padding:0 3px;
@@ -290,19 +290,6 @@ dialog.change-dialog{width:min(840px,94vw)}
 .studio-body button[hidden]{display:none}
 .compare-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
 .compare-results:empty{display:none}
-
-dialog.workbench{width:min(860px,94vw)}
-.bench-layout{display:grid;grid-template-columns:minmax(128px,26%) minmax(0,1fr);gap:16px}
-.bench-layout.hide-tree{grid-template-columns:minmax(0,1fr)}
-.bench-layout.hide-tree .file-list{display:none}
-.file-list{overflow:auto;max-height:54vh}
-.file-list details>div{padding-left:12px}
-.file-list summary{padding:8px;cursor:pointer}
-.file-list button{justify-content:flex-start;width:100%;text-align:left;background:none;overflow-wrap:anywhere}
-.file-list button svg{flex:none}
-.workbench .studio-body :is(textarea,pre){font:13px/1.6 Consolas,monospace;height:46vh;max-height:54vh;tab-size:2}
-.workbench pre{padding:12px;border-radius:var(--radius-control)}
-
 
 #box{anchor-name:--composer}
 .skill-menu{

@@ -6,7 +6,6 @@ const changeUI=(()=>{
   let saving=false,confirming=false
   function sync(){
     const b=by('permission'),mode=info.permission||'ask'
-    by('bench').hidden=chat.mode!==2||chat.folder===info.root||!!chat.unlinked
     by('changes').hidden=b.hidden=chat.mode!==2
     if(b.hidden)return
     b.dataset.tip='会话权限 · '+names[mode]
@@ -99,6 +98,7 @@ const changeUI=(()=>{
       menu.hidePopover()
       info.permission=e.value;info.fullScope=e.fullScope
       sync()
+      window.piWorkspace?.refreshTools()
       return
     }
     if(e.type==='checkpoint-unavailable'){

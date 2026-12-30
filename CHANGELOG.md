@@ -1,5 +1,12 @@
 # Pi Desktop 更新日志
 
+## 未发布
+
+- 工作面板的标签栏移到标题栏下方。悬停全屏按钮可选择四向停靠、填满、均分或在新窗口中打开。交换位置时两个区域一起移动，关闭界面动效时直接切换。
+- 在新标签页直接打开项目文件、终端和 Git。文件预览的标签显示文件名，文本和 Markdown 长段落随面板宽度换行。
+- 自动布局按窗口宽度依次收起工作面板和导航栏，拉宽时反向恢复。固定面板、标签和草稿随布局保留。
+- 对齐标题栏与侧栏控件。输入区工具和文字与加号对齐，发送按钮保留原尺寸。长会话名末尾和滚动消息顶部使用渐隐过渡。
+
 ## [v2.2.2](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.2) · 2026-12-30
 
 [Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/SHA256SUMS.txt)

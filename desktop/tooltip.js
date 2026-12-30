@@ -1,5 +1,6 @@
 // A manual popover stays above modal dialogs and outside scroll clipping.
-;(()=>{
+function installTooltips(window){
+  const {document}=window
   const tip=document.createElement('div')
   tip.id='tooltip'
   tip.popover='manual'
@@ -20,6 +21,7 @@
   function show(){
     if(!owner?.isConnected||!owner.getClientRects().length||owner.closest('.dragging')||!label(owner))return hide()
     const context=owner.id==='context-ring'
+    if(owner.matches('[aria-controls="wb-layout"][aria-expanded=true]'))return hide()
     if(context&&owner.popoverTargetElement?.matches(':popover-open'))return hide()
     const rect=owner.getBoundingClientRect()
     tip.classList.toggle('context-tip',context)
@@ -33,8 +35,8 @@
     const edge=8, gap=9
     const left=rect.left+(rect.width-width)/2
     const below=rect.bottom+gap
-    const top=below+height<=innerHeight-edge?below:rect.top-gap-height
-    tip.style.left=Math.max(edge,Math.min(left,innerWidth-edge-width))+'px'
+    const top=below+height<=window.innerHeight-edge?below:rect.top-gap-height
+    tip.style.left=Math.max(edge,Math.min(left,window.innerWidth-edge-width))+'px'
     tip.style.top=Math.max(edge,top)+'px'
     observer.observe(document.body,{childList:true,subtree:true})
     observer.observe(owner,{attributes:true,attributeFilter:['data-tip','aria-label','hidden']})
@@ -70,4 +72,6 @@
   }
   window.addEventListener('resize',hide)
   window.addEventListener('blur',hide)
-})()
+  window.addEventListener('pagehide',hide)
+}
+installTooltips(window)

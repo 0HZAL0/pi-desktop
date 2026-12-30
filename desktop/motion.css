@@ -61,7 +61,7 @@ body:not(.motion) dialog::backdrop{transition:none!important;animation:none!impo
 .motion #workspace-name svg:last-child{transition:rotate 205ms var(--settle)}
 .motion #box{transition:box-shadow 170ms,border-color 170ms}
 .motion #input-area{height:var(--input-height,auto);overflow:clip;transition:height 235ms var(--settle)}
-.motion.window-resizing :is(aside,#mode,#input-area){transition:none}
+.motion.window-resizing :is(aside,#mode,#input-area,main>header){transition:none}
 .motion.window-resizing #input-area{height:auto}
 /* Let open popovers retain their own hit testing, including passive tips. */
 .motion :is([popover]:not(#quick-menu),#cite-selection){

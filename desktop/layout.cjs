@@ -52,7 +52,8 @@ module.exports=async(win,dir)=>{
   await js("document.body.classList.remove('dark')")
   await js("by('profile').classList.remove('selected');by('new').classList.remove('selected')")
   await js('recent()')
-  await js("settings()")
+  // The last visited page may be the short account pane. Shortcuts always overflow.
+  await js("settings('keys')")
   await shot('settings')
   await checkScrollbars(wc,js)
   await js("modal.close();manageFeatures()")
@@ -172,7 +173,7 @@ function measure(){
     document.body.classList.toggle('dark',dark)
     const expandedIcons={}
     for(const collapsed of [false,true]){
-      document.body.classList.toggle('collapsed',collapsed)
+      setSidebarCollapsed(collapsed)
       active('')
       const initialBox=r('#box')
       same('center',x('#box'),x('main'))
@@ -185,7 +186,8 @@ function measure(){
       same('send inset',initialBox.right-r('#send').right-border,8)
       same('add inset',r('#add').left-initialBox.left-border,8)
       same('composer tool gap',r('#tools').top-r('#input').bottom,4)
-      same('toggle',r(collapsed?'#show':'#hide').left,8)
+      same('toggle axis',x(collapsed?'#show':'#hide'),25)
+      same('toggle height',r(collapsed?'#show':'#hide').height,r('#web-toggle').height)
       for(const id of ['new','search']){
         const button=r('#'+id+'-collapsed')
         if(!collapsed){
@@ -203,7 +205,8 @@ function measure(){
         }
         if(button.right>=r('#box').left)errors.push(id+' overlaps composer')
       }
-      if(collapsed)same('new chat gap',r('#new-collapsed').top-r('#show').bottom,r('#show').top)
+      if(collapsed)same('new chat below title bar',y('#new-collapsed'),r('main>header').bottom+parseFloat(getComputedStyle(document.body).getPropertyValue('--nav-row'))/2)
+      same('caption center',y('#mode'),y('#web-toggle'))
       same('mode center',y('#mode'),y(collapsed?'#show':'#hide'))
       same('mode placement',collapsed?r('#mode').left:r('aside').right-r('#mode').right,collapsed?52:8)
       same('mode thumb',x('#mode-thumb'),x('#mode [aria-checked=true]'))
@@ -309,7 +312,7 @@ function measure(){
       article.replaceChildren()
       active('')
     }
-    document.body.classList.remove('collapsed')
+    setSidebarCollapsed(false)
     by('new-project').click()
     same('project center',x('#project-dialog'),innerWidth/2)
     same('project fields',r('#project-source').left,r('#project-name').left)
@@ -333,7 +336,8 @@ function measure(){
     fit('#effort-menu')
     by('effort-menu').hidePopover()
     for(const show of [settings,manageFeatures,searchChats]){
-      show()
+      if(show===settings)settings('appearance')
+      else show()
       same('modal X',x('dialog[open]'),innerWidth/2)
       const panel=r('dialog[open]'),close=r('#close')
       same('close button insets',close.top-panel.top,panel.right-close.right)
@@ -344,10 +348,15 @@ function measure(){
         by('filter').oninput()
         same('search input position',r('#filter').top,top)
       }else{
-        same('modal Y',y('dialog[open]'),innerHeight/2)
+        if(show===settings){
+          const clearance=Math.max(38,navigator.windowControlsOverlay.getTitlebarAreaRect().height)+8
+          same('settings below caption',panel.top,Math.max(clearance,(innerHeight-780)/2))
+          same('settings mode alignment',x('#pref-tabs'),x('#prefs'))
+        }else same('modal Y',y('dialog[open]'),innerHeight/2)
         const row=by('list').firstChild.getBoundingClientRect()
         const border=parseFloat(getComputedStyle(modal).borderRightWidth)
-        same('settings left gutter',row.left-panel.left-border,16)
+        const hasRail=show===settings&&by('prefrail').offsetWidth>0
+        same('settings left gutter',row.left-(hasRail?r('#prefrail').right:panel.left+border),16)
         same('settings right gutter',panel.right-border-row.right,16)
         same('settings scrollbar axis',panel.right-border-r('#list').right+6,8)
       }

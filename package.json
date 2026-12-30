@@ -20,6 +20,7 @@
     "test:unit": "node --test desktop/*.test.cjs",
     "test:ui-consistency": "electron scripts/test-ui-consistency.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:ui-alignment": "electron scripts/test-ui-alignment.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
+    "test:workspace-layout": "electron scripts/test-responsive-workspace.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling && electron scripts/test-workspace-layout.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:predictions": "electron scripts/test-predictions.cjs --smoke",
     "test:cu": "node --test plugins/computer-use/*.test.mjs",
     "test:cu-ui": "electron scripts/test-cu-ui.cjs --smoke",

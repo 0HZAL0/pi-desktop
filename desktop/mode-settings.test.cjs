@@ -74,9 +74,28 @@ test('复制和恢复只写入双方可用的模式项，默认入口与工作�
   const other=prefs.compatible(code,study,1,[],2)
   assert.equal(other.next.externalEditor,study.externalEditor)
   assert.equal(other.next.fileLink,study.fileLink)
-  assert.deepEqual(prefs.quickTools(2,[]),['side','file','log','star'])
+  assert.deepEqual(prefs.quickTools(2,[]),['side','file','terminal','git','log','star'])
   assert.deepEqual(prefs.quickTools(1,[]),['side','file','star'])
   assert.deepEqual(prefs.quickTools(0,['side','log']),['side'])
+})
+
+test('项目快捷入口支持排序和去重，复制到非编程模式时保留可用入口',()=>{
+  const {quickTools}=prefs.clean(2,{quickTools:['git','side','terminal','git','log']})
+  assert.deepEqual(quickTools,['git','side','terminal','log'])
+  assert.deepEqual(prefs.quickTools(2,['file','bench','star']),['file','terminal','git','star'])
+  assert.equal(prefs.launcher('file',2)[1],'项目文件')
+  assert.equal(prefs.launcher('file',2,false)[1],'文件预览')
+  assert.deepEqual(prefs.quickTools(2,quickTools),quickTools)
+  assert.deepEqual(prefs.quickTools(2,['file','star']),['file','star'])
+  for(const mode of [0,1]){
+    assert.deepEqual(prefs.quickTools(mode,quickTools),['side'])
+    const target={quickTools:['star','file']}
+    const {next,skipped}=prefs.compatible({quickTools:['terminal','git','log']},target,mode,[],2)
+    assert.deepEqual(next.quickTools,target.quickTools)
+    assert.notEqual(next.quickTools,target.quickTools)
+    for(const name of ['终端','Git','执行记录'])assert.ok(skipped.some(s=>s.includes(name)))
+  }
+  for(const k of ['toString','unknown',['git']])assert.throws(()=>prefs.clean(2,{quickTools:[k]}),/工具无效/)
 })
 
 test('恢复交互限制只接受通用范围内仍与预览一致的数值',()=>{

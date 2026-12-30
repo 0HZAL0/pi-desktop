@@ -202,7 +202,7 @@ const personal=(()=>{
   function preferences(){
     const d=insights.dialog('快捷键与草稿','directory-dialog')
     const list=el('section','panel-stack')
-    for(const [key,name] of [['Ctrl + N','新对话'],['Ctrl + K','搜索会话'],['Ctrl + F','对话目录与消息搜索'],['Ctrl + B','切换侧栏'],['Ctrl + ,','设置'],['Ctrl + S','保存工作台文件'],['Esc','关闭当前弹窗或停止生成']]){
+    for(const [key,name] of [['Ctrl + N','新对话'],['Ctrl + K','搜索会话'],['Ctrl + F','对话目录与消息搜索'],['Ctrl + B','切换侧栏'],['Ctrl + ,','设置'],['Ctrl + S','保存项目文件'],['Esc','关闭当前弹窗或停止生成']]){
       const line=el('div','storage-line')
       line.append(el('span','',name),el('kbd','',key))
       list.append(line)

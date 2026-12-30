@@ -1,7 +1,7 @@
 // Reuse live browser tabs. A blank manual tab hosts one local tool at a time.
 window.piWorkspace=(()=>{
 const body=document.body,desk=by('pi-browser'),head=desk.querySelector('.wb-top')
-const hide=head.querySelector('[data-op=hide]'),toggleWork=by('web-toggle')
+const toggleWork=by('web-toggle')
 const layout=()=>window.piBrowserLayout?.()
 const box=(cls,...children)=>{const n=el('div',cls);n.append(...children);return n}
 const action=(glyph,label,fn)=>{
@@ -10,12 +10,16 @@ const action=(glyph,label,fn)=>{
   return b
 }
 const meta={tasks:['list-checks','运行中心'],diff:['file-diff','文件差异'],sources:['book-open','来源'],context:['chart-pie','上下文']}
-let tool=false,records=[],diffTarget=null,summarySeq=0,web={},selected=null
-const openWeb=(op,args={})=>call('browser',{op,...args})
+let records=[],diffTarget=null,summarySeq=0,web={},selected=null
+const openWeb=(op,args={})=>{
+ if(op==='show')window.piFoldBrowser(false)
+ return call('browser',{op,...args})
+}
 const pagesByOwner=new Map(),sideChats=new Map(),filters=new Map()
 const panel=el('section','local-tools')
 panel.hidden=true;desk.append(panel)
-const launches={side:['messages-square','侧边聊天'],file:['file-code-2','文件预览'],log:['square-terminal','控制台'],star:['bookmark','收藏'],memory:['brain','记忆与知识库'],context:['chart-pie','上下文']}
+const {launches}=modeSettings
+const launcher=kind=>modeSettings.launcher(kind,chat?.mode,projectViews.available())
 let tabPages=new Map()
 const blank=t=>t?.manual&&!t.owner&&!t.url&&!t.busy
 let sourceAnchor
@@ -29,11 +33,11 @@ const activity=()=>navigation.state.tasks.length||web.tabs?.some(t=>t.running||t
 const summaryPolicy=()=>localStorage.getItem('pi.summary.fixed')==='1'
 const overview=el('section',''),ovHead=box('ov-heading'),ovContent=box('ov-scroll'),ovBack=action('arrow-left','返回会话摘要',()=>setOverview(summaryMode()))
 const ovTitle=el('strong','','会话摘要')
-const ovButton=action('list-checks','会话摘要',()=>setOverview(overviewMode?'':summaryMode()))
+const ovButton=action('list-checks','会话摘要',()=>setOverview(overview.hidden?summaryMode():''))
 const ovPin=action('pin','固定摘要',()=>{keepDock=!keepDock;localStorage.setItem('pi.summary.fixed',keepDock?'1':'0');setOverview(summaryMode())})
 ovPin.id='summary-pin'
 const ovClose=action('x','关闭摘要',()=>setOverview(''))
-const ovSide=action('panel-right-open','切换到工作面板',()=>{setOverview('');if(!tool)toggleWork.click()})
+const ovSide=action('panel-right-open','切换到工作面板',()=>{setOverview('');if(desk.hidden)toggleWork.click()})
 const ovResize=box('wb-divider')
 const summaryMode=()=>keepDock?'dock':'float'
 let overviewMode='',keepDock=summaryPolicy(),ovWidth=Math.max(300,Math.min(580,Number(localStorage.piSummaryWidth)||384)),detailWidth=660,lastScope='',detailPage=null
@@ -44,15 +48,15 @@ ovResize.tabIndex=0;ovResize.role='separator';ovResize.ariaLabel='调整详情�
 ovSide.id='summary-switch'
 overview.append(ovHead,ovContent);body.append(overview)
 function updateOverviewButton(){
- const dock=overviewMode&&overviewMode!=='float'
- const parent=dock?ovHead:tool?head:by('run-actions')
- const neighbor=dock?ovSide:tool?hide:toggleWork
+ const dock=!overview.hidden&&overviewMode!=='float'
+ const parent=dock?ovHead:by('run-actions')
+ const neighbor=dock?ovSide:toggleWork
  if(ovButton.parentElement!==parent||ovButton.nextSibling!==neighbor)parent.insertBefore(ovButton,neighbor)
- ovButton.ariaPressed=String(Boolean(overviewMode))
+ ovButton.ariaPressed=String(!overview.hidden)
  ovButton.classList.toggle('has-activity',!!activity())
 }
 function sizeOverview(){
- if(!overviewMode)return
+ if(overview.hidden)return
  const float=overviewMode==='float'
  const available=innerWidth-(body.classList.contains('collapsed')?0:$('aside').offsetWidth)
  const layoutMode=body.dataset.layout
@@ -82,7 +86,31 @@ ovResize.onpointerdown=e=>{if(e.button===0)ovResize.setPointerCapture(e.pointerI
 ovResize.onpointermove=e=>{if(ovResize.hasPointerCapture(e.pointerId)&&e.buttons===1)resetOverviewWidth(innerWidth-e.clientX)}
 ovResize.ondblclick=()=>resetOverviewWidth(0)
 ovResize.onkeydown=e=>{if(e.key==='Home')resetOverviewWidth(0);else if(['ArrowLeft','ArrowRight'].includes(e.key))resetOverviewWidth(overview.offsetWidth+(e.key==='ArrowLeft'?24:-24))}
-window.addEventListener('resize',sizeOverview)
+// Follow the existing split/overlay breakpoints. Only crossing a boundary changes the layout,
+// so manual toggles and vertical resizing remain usable even on narrow displays.
+const narrowWork=matchMedia('(max-width:1020px)'),narrowRail=matchMedia('(max-width:860px)')
+let workNarrow=false,railNarrow=false
+function foldRight(fold){
+ if(overviewMode&&overviewMode!=='float'){
+   overview.hidden=fold
+   body.classList.toggle('summary-docked',!fold)
+ }
+ window.piFoldBrowser(fold)
+ updateOverviewButton()
+ layout()
+}
+function resizeWorkspace(){
+ const auto=body.dataset.layout==='auto'
+ const work=auto&&narrowWork.matches,rail=auto&&narrowRail.matches
+ if(work&&!workNarrow||rail&&!railNarrow)foldRight(true)
+ if(rail!==railNarrow)setSidebarCollapsed(rail,true)
+ if(!work&&workNarrow)foldRight(false)
+ workNarrow=work;railNarrow=rail
+ sizeOverview()
+}
+window.addEventListener('resize',resizeWorkspace)
+new MutationObserver(resizeWorkspace).observe(body,{attributes:true,attributeFilter:['data-layout']})
+toggleWork.addEventListener('click',()=>{if(overviewMode&&overview.hidden)setOverview('')},true)
 new MutationObserver(sizeOverview).observe(body,{attributes:true,attributeFilter:['class']})
 document.addEventListener('pointerdown',e=>{
  if(overviewMode==='float'&&!overview.contains(e.target)&&!ovButton.contains(e.target))setOverview('')
@@ -370,7 +398,7 @@ function refresh(){
 }
 function start(node){
  const owner=chat.id,tab=selected.id,mode=chat.mode
- const current=()=>node.isConnected&&chat?.id===owner&&selected?.id===tab&&blank(selected)&&web.visible
+ const current=()=>node.isConnected&&chat?.id===owner&&selected?.id===tab&&blank(selected)&&!desk.hidden
  async function saveTools(next){
    if(!current())return
    if(!await preferencesUI.save(mode,{quickTools:next}))return false
@@ -422,9 +450,10 @@ function start(node){
    function draw(){
      const scroll=d.scrollTop
      const key=document.activeElement?.closest('.provider-line')?.querySelector('[data-tool]')?.dataset.tool
-     const list=[...new Set([...tools,...Object.keys(launches)])].filter(allowed)
+     const list=modeSettings.quickTools(mode,[...new Set([...tools,...Object.keys(launches)])])
      holder.replaceChildren(sortable(list,k=>{
-       const b=providerSwitch(launches[k][1],tools.includes(k),on=>{
+       const label=launcher(k)[1]+(modeSettings.projectTools.includes(k)&&!projectViews.available()?'（关联项目后显示）':'')
+       const b=providerSwitch(label,tools.includes(k),on=>{
          const next=list.filter(t=>t===k?on:tools.includes(t))
          if(next.length)void change(next)
        })
@@ -441,7 +470,6 @@ function start(node){
    d.append(button('globe','浏览器工具与设置',()=>{d.close();desk.querySelector('[data-op=settings]').click()}))
    d.showModal()
  })
- function allowed(k){return k!=='log'||chat.mode===2}
  function pinned(){
    const p=preferencesUI.active().quickTools
    return modeSettings.quickTools(mode,p)
@@ -449,13 +477,19 @@ function start(node){
  function cards(){
    if(chat?.id!==owner)return
    const tools=pinned()
-   if(grid.dataset.order===tools.join(','))return
-   grid.dataset.order=tools.join(',')
+   // Keep project tools in the saved order when this conversation has no project.
+   const linked=projectViews.available()
+   const visible=tools.filter(k=>linked||!modeSettings.projectTools.includes(k))
+   const order=tools.join(',')+':'+linked
+   if(grid.dataset.order===order)return
+   grid.dataset.order=order
    grid.replaceChildren()
+   if(!visible.length)grid.append(el('small','work-muted','关联编程项目后显示所选工具'))
    let drag
-   for(const k of tools){
-     const b=button(...launches[k],()=>{if(current())launch(k)})
-     b.dataset.tip=launches[k][1]
+   for(const k of visible){
+     const [glyph,title]=launcher(k)
+     const b=button(glyph,title,()=>{if(current())launch(k)})
+     b.dataset.tip=title
      b.dataset.launch=k;b.draggable=true
      b.ondragstart=e=>{drag=k;e.dataTransfer.setData('text/plain',k)}
      b.ondragover=e=>{if(drag)e.preventDefault()}
@@ -473,8 +507,8 @@ function start(node){
        menu.popover='auto'
        const add=(ic,label,next)=>menu.append(button(ic,label,()=>{menu.hidePopover();void saveTools(next)}))
        const rest=tools.filter(t=>t!==k)
-       if(tools[0]!==k)add('pin','移到首位',[k,...rest])
-       if(rest.length)add('pin-off','从新标签页移除',rest)
+       if(visible[0]!==k)add('pin','移到首位',[k,...rest])
+       if(visible.length>1)add('pin-off','从新标签页移除',rest)
        add('rotate-ccw','恢复默认顺序',[])
        menu.ontoggle=()=>{if(!menu.matches(':popover-open'))menu.remove()}
        node.append(menu);menu.showPopover()
@@ -532,7 +566,7 @@ function start(node){
    const ticket=seq
    clearTimeout(timer)
    const hit=local(text)?await lookupFiles(text):null
-   if(ticket!==seq||!current()||q.value.trim()!==text||document.activeElement!==q)return
+   if(ticket!==seq||!current()||q.value.trim()!==text||q.ownerDocument.activeElement!==q)return
    if(e.key==='ArrowDown')results.querySelector('button')?.focus()
    else if(hit)launch('file',hit.file)
    else if(!local(text))navigate(text)
@@ -721,9 +755,14 @@ function sidePage(node,owner,initial){
 }
 async function filePage(node,owner,name,target){
  const api=(op,args)=>call('workbench',{op,id:owner,...args})
- const project=!!chat.mode&&chat.folder!==info.root
+ const project=!!chat.mode&&chat.folder!==info.root&&!chat.unlinked
+ let tree,request=0
  const browse=async(dir,attachments=false)=>{
    if(owner!==chat.id)return
+   const token=++request
+   delete node.refreshTools
+   delete node.dataset.filename
+   updateTabLabels()
    const list=box('file-tree')
    if(!project||attachments){
      const refresh=()=>browse('',true).catch(fail)
@@ -748,34 +787,89 @@ async function filePage(node,owner,name,target){
      node.replaceChildren(header,list)
      return
    }
+   if(!dir&&projectViews.available(owner)){
+     tree??=projectViews.files(owner,show,()=>browse('',true))
+     node.replaceChildren(tree)
+     return
+   }
    if(!dir)list.append(button('paperclip','会话附件',()=>browse('',true).catch(fail)))
    const rows=await api('tree',{name:dir})
+   if(token!==request)return
    if(dir)list.append(button('arrow-left','返回上一级',()=>browse(dir.split(/[\\/]/).slice(0,-1).join('/')).catch(fail)))
    for(const r of rows)list.append(button(r.dir?'folder':'file-text',r.name,()=> (r.dir?browse(r.file):show(r.file)).catch(fail)))
    node.replaceChildren(list)
  }
- async function show(file){
-   display(file,await api('view',{name:file}))
+ async function show(file,offset,needle){
+   const token=++request
+   const text=await api('view',{name:file})
+   if(token===request)display(file,text,offset,needle)
  }
- function display(file,text){
+ function display(file,text,offset,needle){
    const q=el('input','pref-filter'),code=el('textarea','file-view')
-   code.readOnly=true;code.value=text??'文件已移除';code.spellcheck=false
+   code.readOnly=true;code.value=text??'文件已移除';code.spellcheck=false;code.ariaLabel=file
+   code.classList.toggle('prose',/\.(txt|md|mdx|markdown|rst|adoc)$/i.test(file))
+   code.setSelectionRange(0,0)
+   node.dataset.filename=file.split(/[\\/]/).at(-1)
+   updateTabLabels()
    q.ariaLabel=q.placeholder='查找文件内容'
    q.onkeydown=e=>{
      if(e.key!=='Enter'||!q.value)return
      const a=code.value.indexOf(q.value,code.selectionEnd),i=a<0?code.value.indexOf(q.value):a
      if(i>=0){code.focus();code.setSelectionRange(i,i+q.value.length)}
    }
-   const header=box('work-line',button('arrow-left',file,()=>browse('').catch(fail)),action('copy','复制',()=>call('copy',code.value)))
-   if(text!=null&&chat.mode===2&&owner===chat.id&&info.permission!=='read')header.append(action('pencil','编辑文件',async()=>{
-     if(owner!==chat.id)return
-     try{
-       const latest=await api('view',{name:file})
-       if(owner===chat.id&&latest!=null)singleFile.open(latest,'',file)
-     }catch(e){fail(e)}
-   }))
-   node.replaceChildren(header,q,code)
-   if(target&&text!=null){
+   const back=button('arrow-left',file,()=>browse('').catch(fail))
+   back.dataset.tip='返回文件树 · '+file
+   const header=box('work-line',back,action('copy','复制',()=>call('copy',code.value)))
+   const status=el('small','work-muted')
+   if(text!=null){
+     const position=()=>{
+       const pos=code.value.slice(0,code.selectionStart).split('\n')
+       status.textContent='第 '+pos.length+' 行，第 '+(pos.at(-1).length+1)+' 列 · UTF-8 · '+(text.includes('\r\n')?'CRLF':'LF')
+     }
+     code.onkeyup=code.onclick=code.onselect=position
+     position()
+     let preview
+     function togglePreview(kind,b){
+       const close=preview?.dataset.preview===kind
+       preview?.remove();preview=null
+       for(const item of header.querySelectorAll('[aria-pressed]'))item.ariaPressed='false'
+       code.hidden=q.hidden=status.hidden=!close
+       if(close)return
+       if(kind==='markdown')preview=comparisonAnswer(code.value)
+       else{
+         preview=el('pre','work-log',code.value)
+         preview.dataset.language=file.split('.').at(-1)
+         if(code.value.length<=200000)highlightCode(preview)
+       }
+       b.ariaPressed='true'
+       preview.dataset.preview=kind
+       node.append(preview)
+     }
+     for(const [kind,glyph,title] of [['code','code','代码预览'],['markdown','book-open','阅读 Markdown']]){
+       if(kind==='markdown'&&!/\.(md|markdown)$/i.test(file))continue
+       const b=action(glyph,title,()=>togglePreview(kind,b))
+       b.ariaPressed='false';header.append(b)
+     }
+     const edit=action('pencil','编辑文件',async()=>{
+       if(!projectViews.available(owner)||info.permission==='read')return
+       try{
+         const latest=await api('view',{name:file})
+         if(!projectViews.available(owner)||info.permission==='read'||!header.isConnected||desk.hidden)return
+         if(latest==null)return note('文件已移除，请刷新文件树')
+         await singleFile.open(latest,'',file)
+       }catch(e){fail(e)}
+     })
+     header.append(edit)
+     node.refreshTools=()=>{edit.hidden=!projectViews.available(owner)||info.permission==='read'}
+     node.refreshTools()
+   }
+   node.replaceChildren(header,q,code,status)
+   if(offset!=null&&text!=null){
+     q.value=needle
+     const start=text.slice(0,offset).replaceAll('\r\n','\n').length
+     code.focus();code.setSelectionRange(start,start+needle.length)
+     code.scrollTop=Math.max(0,(code.value.slice(0,start).split('\n').length-3)*parseFloat(getComputedStyle(code).lineHeight))
+   }else if(target&&text!=null){
      const lines=code.value.split('\n'),first=Math.min(lines.length-1,target.start-1),last=Math.min(lines.length,target.end)
      const offset=first?lines.slice(0,first).join('\n').length+1:0
      code.focus();code.setSelectionRange(offset,lines.slice(0,last).join('\n').length)
@@ -791,6 +885,7 @@ function launch(kind,data){
  if(!chat)return
  if(kind==='context')return setOverview('context')
  if(!blank(selected))return
+ if(modeSettings.projectTools.includes(kind)&&!projectViews.available())return
  if(kind==='memory')return memorySuggestions.panel(selected.id)
  const previous=[...tabPages].find(([id,p])=>p.kind===kind&&p.owner===chat.id&&id!==selected.id&&
    (kind!=='side'||p.sideKey===sideKey(chat.id,data?.anchor)))
@@ -802,6 +897,8 @@ function launch(kind,data){
  const error=e=>node.append(el('p','work-muted',providerError(e)))
  if(kind==='side'){entry.sideKey=sideKey(chat.id,data?.anchor);sidePage(node,chat.id,data)}
  if(kind==='file')filePage(node,chat.id,data).catch(error)
+ if(kind==='terminal')projectViews.terminal(node,chat.id)
+ if(kind==='git')projectViews.git(node,chat.id)
  if(kind==='star')favorites(node).catch(error)
  if(kind==='log'){
    const log=el('pre','work-log')
@@ -809,13 +906,13 @@ function launch(kind,data){
      log.textContent=[...article.querySelectorAll('.tool-log,.status,.turn-process')].map(x=>x.textContent.trim()).filter(Boolean).join('\n\n')||'当前会话暂无执行记录'
    }
    sync()
-   node.append(box('work-line',button('refresh-cw','刷新执行记录',sync),button('square-terminal','项目工作台',()=>by('bench').click())),log)
+   node.append(box('work-line',button('refresh-cw','刷新执行记录',sync)),log)
  }
  updateTabs()
 }
 function updateTabs(){
  const local=chat&&blank(selected)
- let entry=local&&tabPages.get(selected.id)
+ let entry=local?tabPages.get(selected.id):null
  if(entry&&entry.owner!==chat.id)entry=null
  if(local&&!entry){
    const node=box('local-page')
@@ -835,13 +932,7 @@ function updateTabs(){
    entry.node.refreshFavorites?.()
    if(entry.kind==='side')syncSideCode()
  }
- for(const b of head.querySelectorAll('[data-op=show]')){
-   const page=tabPages.get(b.dataset.id)
-   if(!page)continue
-   const [glyph,title]=page.owner===chat?.id&&(page.title?[page.glyph,page.title]:launches[page.kind])||['plus','新标签页']
-   if(b.dataset.tip===title)continue
-   b.dataset.tip=title;b.replaceChildren(icon(glyph),el('span','',title))
- }
+ updateTabLabels()
  entry?.node.syncSide?.()
  const kind=entry?.widthKind||entry?.kind||'web'
  if(desk.dataset.page!==kind){
@@ -849,6 +940,17 @@ function updateTabs(){
    const width=localStorage.getItem('pi.workspace.width.'+kind)||(kind==='web'&&localStorage.piBrowserWidth)
    if(Number(width)>0)desk.style.setProperty('--wb-width',Number(width)+'px')
    else desk.style.removeProperty('--wb-width')
+ }
+}
+function updateTabLabels(){
+ for(const b of head.querySelectorAll('[data-op=show]')){
+   const page=tabPages.get(b.dataset.id)
+   if(!page)continue
+   const file=page.node.dataset.filename
+   const [glyph,title]=page.owner!==chat?.id||page.kind==='start'?['plus','新标签页']:
+     file?['file-text',file]:page.title?[page.glyph,page.title]:launcher(page.kind)
+   if(b.dataset.tip===title&&b.dataset.glyph===glyph)continue
+   b.dataset.glyph=glyph;b.dataset.tip=title;b.replaceChildren(icon(glyph),el('span','',title))
  }
 }
 let queuedTool,activeOwner,workspacePinned=false
@@ -866,9 +968,10 @@ window.pi.listen(e=>{
 function browser(state,tab){
  if(activeOwner&&state.space&&state.space!==activeOwner){
    if(workspacePinned&&!state.visible)pin.click()
+   updateOverviewButton()
    return
  }
- web=state;selected=tab;tool=state.visible
+ web=state;selected=tab
 
  const live=new Set(state.tabs.filter(blank).map(t=>t.id))
  for(const [owner,pages] of pagesByOwner){
@@ -896,7 +999,11 @@ function enter(){
  tabPages=pagesByOwner.get(activeOwner)||new Map()
  pagesByOwner.set(activeOwner,tabPages)
  summarySeq++;records=[];diffTarget=null;queuedTool=null
- if(overviewMode)setOverview(keepDock?'dock':'')
+ if(overviewMode){
+   const folded=overview.hidden
+   setOverview(keepDock?'dock':'')
+   if(folded&&keepDock)foldRight(true)
+ }
  panel.firstChild?.dispatchEvent(new Event('deactivate'))
  panel.inert=!!(workspacePinned&&web.space!==activeOwner)
  if(!workspacePinned)openWeb('enter-space',{chatId:activeOwner}).catch(fail)
@@ -907,7 +1014,7 @@ let pendingPreview=Promise.resolve()
 function previewTab(key,title,glyph,render,draft=false,widthKind,startTab){
  const owner=chat.id
  // A delayed preview must never claim a different tab, a web page, or another local tool.
- const canOpen=()=>chat.id===owner&&(!startTab||web.visible&&web.space===owner&&
+ const canOpen=()=>chat.id===owner&&(!startTab||!desk.hidden&&web.space===owner&&
    selected?.id===startTab&&blank(selected)&&tabPages.get(startTab)?.kind==='start')
  const open=async()=>{
    if(!canOpen()||draft&&!files.includes(key))return
@@ -940,7 +1047,7 @@ function previewTab(key,title,glyph,render,draft=false,widthKind,startTab){
    }
    entry.close=close
    entry.dispose=()=>{entry.closed=true;node.dispatchEvent(new Event('close'));node.remove()}
-   entry.active=()=>!entry.closed&&web.space===owner&&chat.id===owner&&tabPages.get(id)===entry&&selected?.id===id&&web.visible&&(!draft||files.includes(key))
+   entry.active=()=>!entry.closed&&web.space===owner&&chat.id===owner&&tabPages.get(id)===entry&&selected?.id===id&&!desk.hidden&&(!draft||files.includes(key))
    tabPages.set(id,entry)
    updateTabs()
    try{render(entry)}catch(e){close();throw e}
@@ -1012,12 +1119,13 @@ article.addEventListener('auxclick',e=>{
  if(e.button===1&&a&&/^https?:/i.test(a.href)){e.preventDefault();url(a.href,true)}
 })
 function escape(){
- if(tool&&panel.firstElementChild?.closeFind?.())return true
- if(!overviewMode)return false
+ if(!desk.hidden&&panel.firstElementChild?.closeFind?.())return true
+ if(overview.hidden)return false
  setOverview(detailPage?summaryMode():'')
  return true
 }
 updateOverviewButton()
+resizeWorkspace()
 const dirtyOwners=()=>[...pagesByOwner].filter(([,pages])=>[...pages.values()].some(p=>p.media&&p.dirty())).map(([id])=>id)
 const dirtyMedia=()=>dirtyOwners().length>0
 function relocate(owner,target,operation){
@@ -1060,7 +1168,7 @@ async function openProjectLink(raw,reverse=false,op){
      return note(message)
    }
    if(operation==='reveal')return
-   if(operation==='editor'&&!target.dir)note('外部编辑器不可用或项目只读，已使用右侧预览')
+   if(operation==='editor'&&!target.dir)note('外部编辑器不可用或项目只读，已在工作面板预览')
    if(['name','relative','file','position'].includes(operation)){
      await call('copy',operation==='position'?target.file+':'+target.start:target[operation])
      return note('已复制')
@@ -1083,7 +1191,7 @@ article.addEventListener('contextmenu',e=>{
    }))
  }
  if(file){
-   for(const [op,title] of Object.entries({view:'右侧预览',editor:'外部编辑器',reveal:'在资源管理器显示',name:'复制文件名',relative:'复制相对路径',file:'复制绝对路径',position:'复制路径及行号'})){
+   for(const [op,title] of Object.entries({view:'工作面板预览',editor:'外部编辑器',reveal:'在资源管理器显示',name:'复制文件名',relative:'复制相对路径',file:'复制绝对路径',position:'复制路径及行号'})){
      if(op==='editor'&&(chat.mode!==2||info.permission==='read'))continue
      add(['view','editor','reveal'].includes(op)?'file-text':'copy',title,()=>openProjectLink(file,false,op))
    }

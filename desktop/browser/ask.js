@@ -270,12 +270,14 @@ window.createBrowserAsk=({panel,screen,current,error})=>{
       }else{await exit();input.focus()}
     }catch(e){error(e)}finally{s.wait=false}
   }
-  document.addEventListener('keydown',e=>{
+  function shortcut(e){
     if(active&&e.key==='Escape'||e.ctrlKey&&e.shiftKey&&e.code==='Period'&&!panel.hidden&&!e.isComposing&&!document.querySelector('dialog[open]')){
       e.stopImmediatePropagation();e.preventDefault()
       if(!e.repeat)toggle()
     }
-  },true)
+  }
+  document.addEventListener('keydown',shortcut,true)
+  panel.addEventListener('keydown',e=>{if(panel.ownerDocument!==document)shortcut(e)},true)
   window.pi.listen(e=>{
     if(e.type==='ask-browser')toggle()
     if(e.type==='ask-cancel'&&active?.id===e.id)exit()

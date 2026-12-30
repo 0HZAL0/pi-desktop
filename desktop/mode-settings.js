@@ -18,6 +18,16 @@ const modeSettings=(()=>{
   const shared={wheel:['direct','alt','off'],layout:['auto','split','chat','manual'],density:['standard','compact','relaxed'],
     font:'',mono:'',size:[12,24],codeSize:[11,22],accent:['default','blue','green','purple','rose'],darkAccent:['same','default','blue','green','purple','rose'],theme:['current','system','light','dark'],shortcuts:{}}
   const keys=['new','search','hide','settings','directory','workspace','summary','editor','model','attachments','templates','memory','usage','context','side','focus','fileFind','fileSave','fileFormat']
+  const launches={side:['messages-square','侧边聊天'],file:['file-code-2','文件预览'],terminal:['square-terminal','终端'],git:['git-branch','Git'],
+    log:['scroll-text','执行记录'],star:['bookmark','收藏'],memory:['brain','记忆与知识库'],context:['chart-pie','上下文']}
+  const projectTools=['terminal','git'],codeTools=[...projectTools,'log']
+  function launcher(k,mode,linked=true){
+    return k==='file'&&mode===2&&linked?['folder-tree','项目文件']:launches[k]
+  }
+  function expandTools(items){
+    if(!items.includes('bench'))return items
+    return [...new Set(items.flatMap(k=>k==='bench'?['file',...projectTools]:[k]))]
+  }
   const defaults=i=>Object.fromEntries(Object.entries(i===-1?shared:rules).map(([k,v])=>[k,
     k==='send'&&i===2?'ctrl':Array.isArray(v)?!v.length?[]:typeof v[0]==='number'?({size:16,codeSize:14,threshold:80}[k]??null):v[0]:v]))
   const validId=s=>typeof s==='string'&&s.trim()&&s.length<=512
@@ -36,8 +46,9 @@ const modeSettings=(()=>{
       else if(Array.isArray(r)&&!r.length){
         if(!Array.isArray(v)||v.length>10000)throw Error('列表无效')
         if(k==='quickTools'){
-          if(!v.every(x=>['side','file','star','log','memory','context'].includes(x)))throw Error('工具无效')
-          out[k]=[...new Set(v)]
+          const tools=expandTools(v)
+          if(!tools.every(x=>typeof x==='string'&&Object.hasOwn(launches,x)))throw Error('工具无效')
+          out[k]=[...new Set(tools)]
         }else out[k]=Array.from(new Map(v.map(x=>[key(model(x)),model(x)])).values())
       }else if(k==='shortcuts'){
         out[k]={}
@@ -61,8 +72,8 @@ const modeSettings=(()=>{
   }
   const exclusive={observation:[1,'单次窗口观察仅适用于查阅模式'],fileLink:[2,'打开项目文件仅适用于编程模式'],externalEditor:[2,'外部编辑器仅适用于编程模式']}
   function quickTools(i,value){
-    const tools=value.length?value:i===2?['side','file','log','star']:['side','file','star']
-    return tools.filter(k=>i===2||k!=='log')
+    const tools=value.length?expandTools(value):['side','file',...codeTools,'star']
+    return tools.filter(k=>i===2||!codeTools.includes(k))
   }
   function compatible(source,target,i,models,from=i){
     const next=clean(i,source),skipped=[]
@@ -87,10 +98,10 @@ const modeSettings=(()=>{
       next[k]=valid.length?valid:target[k]
       if(k==='fallbacks'&&!valid.length)next.fallback=target.fallback
     }
-    if(i!==2&&next.quickTools?.includes('log')){
-      skipped.push('控制台仅适用于编程模式')
-      next.quickTools=next.quickTools.filter(k=>k!=='log')
-      if(!next.quickTools.length)next.quickTools=target.quickTools
+    if(i!==2&&next.quickTools?.length){
+      for(const k of codeTools)if(next.quickTools.includes(k))skipped.push(launches[k][1]+'仅适用于编程模式')
+      next.quickTools=quickTools(i,next.quickTools)
+      if(!next.quickTools.length)next.quickTools=[...(target.quickTools||[])]
     }
     return {next,skipped:[...new Set(skipped)]}
   }
@@ -113,6 +124,6 @@ const modeSettings=(()=>{
     }
     return changes
   }
-  return {read,clean,key,compatible,defaults,visible,select,sendKey,quickTools,changeLimits}
+  return {read,clean,key,compatible,defaults,visible,select,sendKey,quickTools,launches,launcher,projectTools,changeLimits}
 })()
 if(typeof module!=='undefined')module.exports=modeSettings

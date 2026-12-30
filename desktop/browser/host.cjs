@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto')
 const {actions,validateWait,pageWrites,checkSiteOrigin}=require('./tool.cjs')
 const {attach,clean}=require('./page.cjs')
 const {perform,address,safe,load}=require('./actions.cjs')
+const workspaceWindow=require('./window.cjs')
 const hosts=new WeakMap()
 const profileSlots=new Set()
 const labels={key:'发送按键',type:'输入文字',check:'切换选项',hover:'指向控件',scroll:'滚动页面',double_click:'双击',right_click:'右键点击',open:'打开网页',navigate:'导航',observe:'读取页面',click:'点击',drag:'拖动',fill:'填写',select:'选择',wait:'等待加载',extract:'提取内容',screenshot:'查看画面',reload:'刷新验证'}
@@ -13,6 +14,7 @@ function host(win){
   profileSlots.add(slot)
   const tabs=new Map(),profiles=new Map(),calls=new Map(),stopped=new Set()
   let staging,selected,attached,bounds,sound=true,enabled=true,visible=false
+  let surface=win,attachedTo
   const policy=require('./policy.cjs').policy(win,slot)
   enabled=policy.data.enabled!==false
   sound=policy.data.sound!==false
@@ -47,19 +49,34 @@ function host(win){
     const t=tabs.get(selected)
     const next=visible&&bounds&&spaces.belongs(t)&&t?.manual&&!t.picking&&!t.busy&&!t.crashed?t.view:null
     if(win.isDestroyed())return
-    if(attached&&attached!==next){
-      win.contentView.removeChildView(attached)
+    if(attached&&(attached!==next||attachedTo!==surface)){
+      if(!attachedTo.isDestroyed())attachedTo.contentView.removeChildView(attached)
       if([...tabs.values()].some(x=>x.view===attached))park(attached,true)
+      attached=null
     }
     if(next){
       if(next!==attached){
         staging?.contentView.removeChildView(next)
-        win.contentView.addChildView(next)
+        surface.contentView.addChildView(next)
       }
       next.setBounds(bounds)
     }
     attached=next
+    attachedTo=surface
     emit()
+  }
+  // A native page sits above renderer popovers. While the view is parked, let the
+  // owning window composite the last visible frame for this transition only.
+  // Never use the model's frame path, recordings or the persistent browser history.
+  async function transitionImage(t){
+    if(!visible||!t?.manual||t.owner||t.attention||t.busy||t.view!==attached||attachedTo!==win)return
+    const epoch=t.epoch
+    try{
+      const image=await t.view.webContents.capturePage(undefined,{stayHidden:true})
+      if(!image.isEmpty()&&visible&&!closing&&spaces.belongs(t)&&selected===t.id&&
+        t.epoch===epoch&&t.manual&&!t.owner&&!t.attention&&!t.busy&&!t.picking)
+        return 'data:image/jpeg;base64,'+image.toJPEG(88).toString('base64')
+    }catch{ /* The native view may have been closed or navigated. */ }
   }
   // Keep detached tabs on a non-activating native surface for Chromium compositing.
   const displayEvents=['display-added','display-removed','display-metrics-changed']
@@ -464,6 +481,22 @@ function host(win){
     selected=active||selected
   }
   async function ui(a,owner,mode,folder,ctx={models:[]}){
+    if(a.op==='prepare-window'){
+      if(!visible)throw Error('请先打开工作面板')
+      return workspaceWindow.prepare(win,()=>{
+        if(surface===win||win.isDestroyed())return
+        surface=win;bounds=null;sync()
+      })
+    }
+    if(a.op==='show-window'||a.op==='show-owner'){
+      const child=workspaceWindow.current(win)
+      if(child){
+        const target=a.op==='show-window'?child:win
+        if(target.isMinimized())target.restore()
+        target.show()
+      }
+      return !!child
+    }
     if(a.op==='enter-space'){
       if(ctx.owner&&ctx.owner===a.chatId){
         ;({selected,visible}=spaces.enter(ctx.owner,mode,selected,visible,ctx.canReturn,id=>api.forget(id)))
@@ -632,7 +665,15 @@ function host(win){
         break
       case 'show':visible=true;selected=t?.id||spaces.list().at(-1)?.id||create(null,true,spaces.profile()).id;library.checkpoint();break
       case 'hide':visible=false;break
-      case 'bounds':bounds=a.rect;break
+      case 'bounds':{
+        const target=a.separate?workspaceWindow.current(win):win
+        if(!target)return
+        const still=a.arranging&&!a.rect&&target===win?transitionImage(t):null
+        surface=target
+        bounds=a.rect
+        sync()
+        return still
+      }
       case 'sound':sound=typeof a.value==='boolean'?a.value:!sound;policy.data.sound=sound;policy.save();break
       case 'enabled':
         enabled=typeof a.value==='boolean'?a.value:!enabled;policy.data.enabled=enabled;policy.save()

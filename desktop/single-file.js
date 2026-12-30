@@ -57,7 +57,7 @@ const singleFile=(()=>{
       }
       function insert(text){
         editor.focus()
-        if(!document.execCommand('insertText',false,text))editor.setRangeText(text,editor.selectionStart,editor.selectionEnd,'end')
+        if(!editor.ownerDocument.execCommand('insertText',false,text))editor.setRangeText(text,editor.selectionStart,editor.selectionEnd,'end')
         update()
       }
       function replaceAll(){
@@ -127,8 +127,8 @@ const singleFile=(()=>{
       top.append(name)
       if(writable)top.append(button('save','保存到项目',()=>save(true)))
       search.append(find,button('search','下一处',locate),replace,button(null,'全部替换',replaceAll))
-      bottom.append(button('undo-2','撤销',()=>{editor.focus();document.execCommand('undo');update()}),
-        button('redo-2','重做',()=>{editor.focus();document.execCommand('redo');update()}),
+      bottom.append(button('undo-2','撤销',()=>{editor.focus();editor.ownerDocument.execCommand('undo');update()}),
+        button('redo-2','重做',()=>{editor.focus();editor.ownerDocument.execCommand('redo');update()}),
         button('braces','格式化 JSON',format),
         button('download','下载',()=>call('exportContent',[{language:name.value.split('.').at(-1),text:editor.value}]).catch(fail)))
       node.classList.add('single-editor')

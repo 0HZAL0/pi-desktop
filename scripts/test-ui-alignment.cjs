@@ -37,6 +37,21 @@ require('../desktop/smoke.cjs').check=async win=>{
     return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,cx:r.x+r.width/2,cy:r.y+r.height/2}
   })+")("+JSON.stringify(selector)+")")
   const near=(a,b,tolerance=1)=>assert.ok(Math.abs(a-b)<=tolerance,a+' ≠ '+b)
+  const checkTools=async()=>{
+    const add=await measure('#add'),send=await measure('#send')
+    near(add.h,28);near(add.w,28);near(send.w,36);near(send.h,36)
+    near(add.bottom,send.bottom,.1)
+    near(add.cy-send.cy,4,.1)
+    near(add.x,(await measure('#tools')).x,.1)
+    const issues=await js("("+String(()=>{
+      const center=n=>{const r=n.getBoundingClientRect();return r.top+r.height/2}
+      const axis=center(by('add'))
+      const items=document.querySelectorAll('#tools>button:not(#send),#tools>button:not(#send)>:is(svg,span,small):not([aria-hidden])')
+      return [...items].filter(n=>n.offsetWidth!==0&&n.getClientRects().length&&Math.abs(center(n)-axis)>.5)
+        .map(n=>[n.id||n.parentElement.id,n.tagName,center(n)-axis])
+    })+")()")
+    assert.deepEqual(issues,[],'所有可见工具和文字须与加号同轴')
+  }
   try{
     await until("ready&&!!window.piWorkspace")
     await size(1240,820)
@@ -144,27 +159,30 @@ require('../desktop/smoke.cjs').check=async win=>{
       await js("preferencesUI.save(-1,{density:'"+density+"'})")
       await js("computerUI.plugin(true)")
       await wait(180)
-      const send=await measure('#send')
-      near(send.w,36)
-      near(send.h,36)
+      await checkTools()
       let right=0
-      for(const id of ['add','studio','computer-tool','cu-settings','permission','changes','context-ring','send']){
+      for(const id of ['add','studio','computer-tool','cu-settings','permission','changes','context-ring','model','effort','send']){
         const button=await measure('#'+id)
         assert.ok(button.w>0&&button.x>=right-1,id+' 与相邻按钮重叠或不可见')
-        near((await measure('#'+id+'>svg')).cy,send.cy)
         right=button.right
       }
     }
     console.log('PASS 01 02 原生窗口和应用按钮同轴、三种密度输入工具对齐')
+    const toggle=await measure('#web-toggle')
     await js("input.value='核对分栏 slow';submit();void 0")
     await until("!!busy&&article.innerText.includes('Hello')")
+    near((await measure('#web-toggle')).cx,toggle.cx,.1)
+    await checkTools()
     await click('#web-toggle')
     await until("!!$('.start-grid')")
+    near((await measure('#web-toggle')).cx,toggle.cx,.1)
+    near((await measure('#web-toggle')).cy,toggle.cy,.1)
     await click('[data-launch=side]')
     await until("!!$('.side-compose')")
     await js("computerUI.plugin(true)")
     for(const w of [1240,1160,1120,1080,1050]){
       await size(w,820)
+      await checkTools()
       near((await measure('.side-compose')).bottom,(await measure('#box')).bottom)
       near((await measure('.side-compose button')).cy,(await measure('#send')).cy)
       const check=await js("("+String(()=>{
@@ -243,6 +261,8 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js("$('.pref-transfer[open]').close()")
     for(const w of [360,369,389,415,417,426,460,468,469,470,510,511,512,535,570,620]){
       const layout=await grid(w)
+      near((await measure('#web-toggle')).cx,toggle.cx,.1)
+      near((await measure('#web-toggle')).cy,toggle.cy,.1)
       near(layout.w,w)
       assert.equal(layout.count,6)
       assert.deepEqual(layout.clipped,[],JSON.stringify(layout))

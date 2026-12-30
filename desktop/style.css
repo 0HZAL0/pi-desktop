@@ -9,16 +9,17 @@ input,textarea,.question,.answer,.confirm-path{user-select:text}
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;
   --column:690px;--control:36px;--panel-pad:var(--s6);--scrollbar:6px;
   --caption-height:max(38px,env(titlebar-area-height,38px));
+  --caption-button-size:var(--s8);
   --caption-inset:max(152px,100vw - env(titlebar-area-width,100vw) + var(--s3));
-  --caption-pad:max(0px,var(--s12) - var(--caption-height));
+  --caption-offset:calc((var(--caption-height) - var(--corner-size)) / 2);
+  --caption-bar:calc(var(--caption-height) + var(--divider-height));
   --caption-clearance:calc(var(--caption-height) + var(--s2));
   --dialog-limit:calc(100dvh - 2 * var(--caption-clearance));
   --menu-available:calc(100% - var(--caption-clearance) - var(--s2));
   --tool-size:28px;--composer-line:24px;
   --action-pad:2px;--slider-pad:3px;--slider-track:#e2e1db;--menu-pad:6px;
   --rail:clamp(207px,25vw - 3px,252px);--mode-width:138px;--rail-pad:5px;--divider-height:1px;--icon-axis:25px;--label-edge:47px;
-  --corner-column:52px;--corner-size:34px;--nav-row:40px;
-  --new-chat-top:calc(var(--corner-size) + 2 * var(--s2));
+  --corner-column:52px;--corner-size:var(--caption-button-size);--nav-row:40px;
   --rail-text:calc(var(--s4) - var(--rail-pad));
   --avatar:32px;--avatar-gap:calc(var(--icon-axis) - var(--rail-pad) - var(--avatar)/2);
 }
@@ -67,28 +68,32 @@ svg{width:18px;height:18px;stroke-width:1.75;flex:none}
 header{height:var(--s12);display:flex;align-items:center;justify-content:space-between;flex:none}
 aside{flex:0 0 var(--rail);min-width:0;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);padding:0 var(--rail-pad) var(--rail-pad)}
 /* Keep navigation icon centers fixed across both sidebar states. */
-aside>header{height:calc(var(--new-chat-top) + (var(--corner-size) - var(--nav-row)) / 2)}
+aside>header{height:var(--caption-bar)}
 #hide,#show,.collapsed-action{
-  position:fixed;inset:var(--s2) auto auto var(--s2);
-  width:var(--corner-size);height:var(--corner-size);z-index:1
+  position:fixed;inset:var(--caption-offset) auto auto calc(var(--icon-axis) - var(--corner-size) / 2);
+  width:var(--corner-size);height:var(--corner-size);z-index:1;padding:0;justify-content:center
 }
-.collapsed-action{top:var(--new-chat-top);padding:0;justify-content:center}
+#hide svg,#show svg,#mode button svg{width:var(--s4);height:var(--s4)}
+.collapsed-action{
+  --new-chat-top:calc(var(--caption-bar) + (var(--nav-row) - var(--corner-size)) / 2);
+  top:var(--new-chat-top)
+}
 #search-collapsed{top:calc(var(--new-chat-top) + var(--nav-row))}
 .collapsed #hide{display:none}
 /* A padded draggable header still intercepts native clicks on Windows.
    Keep its bounds outside the switch, including during sidebar motion. */
-.collapsed main header{margin-left:calc(var(--corner-column) + var(--mode-width))}
+.collapsed main>header{margin-left:calc(var(--corner-column) + var(--mode-width))}
 #mode,.number-slider,.segments,.library-options{
   padding:var(--slider-pad);border-radius:var(--radius-control);
   touch-action:none;-webkit-app-region:no-drag
 }
 .library-options,.number-slider,.segments{position:relative}
 #mode,.number-slider,.library-options,dialog .segments{background:var(--slider-track)}
-#mode,.number-slider{height:34px}
+.number-slider{height:34px}
 /* Keep the switch accessible when the sidebar becomes inert. */
 #mode{
-  --index:0;position:fixed;z-index:2;top:var(--s2);left:calc(var(--rail) - var(--mode-width) - var(--s2));
-  width:var(--mode-width);display:grid;grid-template-columns:repeat(3,1fr)
+  --index:0;position:fixed;z-index:2;top:var(--caption-offset);left:calc(var(--rail) - var(--mode-width) - var(--s2));
+  width:var(--mode-width);height:var(--corner-size);display:grid;grid-template-columns:repeat(3,1fr)
 }
 .collapsed #mode{left:var(--corner-column)}
 #mode-thumb,.number-thumb,.segments::before{
@@ -98,7 +103,7 @@ aside>header{height:calc(var(--new-chat-top) + (var(--corner-size) - var(--nav-r
 }
 #mode-thumb,.number-thumb,.segments::before,.option-marker{box-shadow:0 1px 4px #0002}
 #mode button{position:relative;justify-content:center;padding:0;font-size:13px;color:var(--soft);background:none}
-#mode button svg{width:17px;height:17px;pointer-events:none}
+#mode button svg{pointer-events:none}
 #mode button[aria-checked=true]{color:var(--ink)}
 #mode button[aria-checked=true] svg{stroke-width:2}
 #tooltip{
@@ -149,6 +154,13 @@ nav kbd{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #history-list .project-sessions .recent-row>button:first-child,.project-empty{padding-left:var(--indent)}
 .project-empty{line-height:var(--s8);color:var(--soft);font-size:13px}
 .recent-row,.project-row{position:relative}
+#history-list .recent-row>button:first-child{display:flex;gap:0;text-overflow:clip}
+.session-name{min-width:0;overflow:hidden;container-type:scroll-state}
+.session-name>span{display:block}
+/* Only the overflowing text fades, including when hover actions take up space. */
+@container scroll-state(scrollable:right){
+  .session-name>span{mask-image:linear-gradient(to right,#000 max(0px,100% - 2.5em),transparent)}
+}
 #history-list .project-row:is(:hover,:focus-within) .project-toggle{padding-right:38px;background:var(--hover)}
 #history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:68px;background:var(--hover)}
 .dark #history-list .recent-row>button.selected{background:var(--selected)}
@@ -223,8 +235,9 @@ button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 .avatar{background:var(--avatar-bg);color:var(--avatar-ink);border-radius:50%;width:var(--avatar);height:var(--avatar);flex:none;display:grid;place-items:center;font-family:Georgia}
 
 /* One column shared by the start screen, composer and conversation. */
-main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;container-type:inline-size}
-main header{justify-content:flex-start;padding:0 var(--caption-inset) var(--caption-pad) var(--s4);gap:var(--s2);-webkit-app-region:drag}
+main,#chat-pane{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;container-type:inline-size}
+#panes{display:flex;position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;container:panes/inline-size}
+main>header{height:var(--caption-bar);border-bottom:var(--divider-height) solid transparent;justify-content:flex-start;padding:0 var(--caption-inset) 0 var(--s4);gap:var(--s2);-webkit-app-region:drag}
 .collapsed aside{margin-left:calc(-1 * var(--rail))}
 #show,.collapsed-action,#feed,.active #welcome,[hidden]{display:none!important}
 .collapsed #show,.collapsed .collapsed-action{display:flex!important}
@@ -235,7 +248,7 @@ main header{justify-content:flex-start;padding:0 var(--caption-inset) var(--capt
 /* The greeting and message feed take turns filling the space above the composer. */
 #welcome,.active #feed{flex:1;min-height:0}
 #welcome{display:flex;justify-content:center;align-items:center;gap:var(--s4);margin-bottom:var(--s3);font:normal clamp(30px,3.3vw,44px)/1.3 var(--serif);letter-spacing:-1px}
-#center{flex:none;margin-bottom:var(--s4)}
+#center{flex:none;margin-bottom:var(--s4);border-radius:var(--radius-panel)}
 #greeting-mark{width:1.16em;height:1.16em}
 #box{border-radius:var(--radius-panel);background:var(--composer-bg);border:1px solid var(--line);box-shadow:var(--composer-shadow);padding:var(--s2)}
 #box:focus-within{box-shadow:var(--composer-focus-shadow);border-color:color-mix(in srgb,var(--line),var(--ink) 10%)}
@@ -256,7 +269,8 @@ textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:1
 }
 .dark #input::before{color:var(--placeholder);opacity:1}
 textarea::placeholder{color:var(--soft);opacity:.84}
-#tools{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1)}
+/* The 28px tools share the add button's bottom edge. Send keeps its 36px hit area. */
+#tools{display:flex;align-items:flex-end;gap:var(--s1);margin-top:var(--s1)}
 #tools button{height:var(--tool-size);font-size:13px;gap:6px}
 #tools #send,.side-compose button{width:var(--control);height:var(--control);justify-content:center;flex:none}
 #tools :is(#add,#studio,#tools-more,#computer-tool,#freefall-tool,#changes,.tool-pin){
@@ -376,7 +390,12 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
   --bar-track:12px;display:block!important;overflow:auto;scrollbar-gutter:stable both-edges;isolation:isolate;
   /* Scroll behind the top corners without covering the last message or focused controls. */
   margin-bottom:calc(-1 * var(--radius-panel));padding-bottom:var(--radius-panel);
-  scroll-padding-bottom:var(--radius-panel)
+  scroll-padding-block:var(--s6) var(--radius-panel)
+}
+/* Fade the transcript below the title, keeping sticky code controls and the scrollbar above it. */
+.active #feed::before{
+  content:"";display:block;position:sticky;top:0;z-index:1;pointer-events:none;
+  height:var(--s6);margin-bottom:calc(-1 * var(--s6));background:linear-gradient(var(--bg),transparent)
 }
 .active #box{position:relative}
 article{--message-font-size:15px;--work-gap:10px;padding:var(--s6) 0;font:17px/1.55 "Segoe UI","Microsoft YaHei UI";overflow-wrap:anywhere}
