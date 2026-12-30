@@ -224,7 +224,7 @@ exports.drive=function(){
       assert.equal(await js('updateState.installed'),false)
       await assert.rejects(js("call('login')"))
       await assert.rejects(js("call('saveProvider',{showPi:true})"))
-      await js("settings();by('list').querySelector('button').click()")
+      await js("settings('account');[...by('list').querySelectorAll('button.jump')].find(b=>b.textContent.includes('U 盘便携版')).click()")
       await wait("by('heading').textContent==='U 盘便携版'")
       if(run+1<passwords.length){
         await js("[...by('list').querySelectorAll('button')].find(b=>b.textContent.includes('修改便携密码')).click()")

@@ -344,6 +344,7 @@ smoke.check=async win=>{
     await js('switchMode(2)')
     await wait('ready&&chat.mode===2')
     await execute('workspace')
+    smoke.nextOpen(win,'openDirectory',folder)
     await js("Array.from(document.querySelectorAll('.slash-options button')).find(b=>b.innerText.includes('打开文件夹')).click();by('project-source').click()")
     async function picker(condition,code){
       for(let i=0;i<180;i++){
@@ -353,7 +354,6 @@ smoke.check=async win=>{
       }
       throw Error('picker timeout '+condition)
     }
-    await picker("box.open&&folderOnly&&!loading","void window.pick('accept',"+str(folder)+")")
     await wait("!by('project-create').disabled")
     await js("by('project-create').click()")
     await picker("config?.kind==='project'&&confirmation.open","get('confirm-enter').click()")
@@ -369,7 +369,18 @@ smoke.check=async win=>{
     }finally{wc.debugger.detach()}
     await press('Enter')
     await shot('permission')
-    await press('Up');await press('Enter')
+    const choosePolicy=label=>js("[...document.querySelectorAll('.slash-options button')].find(b=>b.querySelector('span')?.textContent==="+str(label)+").click()")
+    await choosePolicy('自定义')
+    await wait("!!document.querySelector('dialog[open] [aria-label=可修改目录]')")
+    const sub=path.join(folder,'数据')
+    fs.mkdirSync(sub)
+    smoke.nextOpen(win,'openDirectory',sub)
+    await js("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='选择子目录').click()")
+    await wait("document.querySelector('dialog[open] [aria-label=可修改目录]').value==='数据'")
+    await close()
+    assert.notEqual(await js("info.permission"),'custom')
+    await execute('permission')
+    await choosePolicy('完全访问')
     await wait("confirmation.open");await js("by('confirm-cancel').click()")
     await delay(250)
     assert.notEqual(await js("info.permission"),'full')

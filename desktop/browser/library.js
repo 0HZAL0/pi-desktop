@@ -22,8 +22,9 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   }
   const suggestions=make(panel,'datalist')
   suggestions.id='web-suggestions';url.setAttribute('list',suggestions.id)
-  let signature=''
+  let signature='',findTab
   function update(s){
+    if(!find.hidden&&findTab!==s.selected)find.hidden=true
     const key=JSON.stringify([s.history,s.bookmarks,s.downloads])
     if(signature===key)return
     signature=key
@@ -92,8 +93,9 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
   query.placeholder='在页面内查找'
   query.oninput=()=>call('find',{text:query.value})
   query.onkeydown=e=>{
+    if(e.isComposing)return
     if(e.key==='Enter')query.oninput()
-    if(e.key==='Escape')end()
+    if(e.key==='Escape'){e.preventDefault();end()}
   }
   function end(){find.hidden=true;call('find',{text:''});layout()}
   button(find,'关闭',end)
@@ -101,7 +103,11 @@ window.webLibrary=({panel,call,url,ask,error,current,state,layout})=>{
     if(panel.hidden||ask.active)return
     hideSettings()
     if(op==='address'){url.focus();url.select()}
-    else if(op==='find'){find.hidden=false;query.focus();layout()}
+    else if(op==='find'){
+      if(window.piWorkspace?.findLocal())return
+      findTab=current()?.id
+      find.hidden=false;query.focus();layout()
+    }
     else if(op==='in'||op==='out')call('zoom',{step:op==='in'?.1:-.1})
     else if(op==='new')$('[data-op=new]').click()
     else call(op)

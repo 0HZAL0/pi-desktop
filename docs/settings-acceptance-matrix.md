@@ -151,7 +151,7 @@ efbbf47..a559d72 已在独立分支完成三批源码变更。桌面单测 739 �
 | 09.13 | 跨模式会话搜索 | 待验收 | desktop/chat-finder.js 和 desktop/search.cjs 支持聚合、过滤、预览及定位，chat-finder-allow.log 有跨模式、草稿和返回测试。 | 补验归档、日期边界、多级分支、项目路径和后台生成中的搜索返回。 |
 | 09.14 | 会话多选与分组整理 | 待验收 | desktop/chat-organizer.js 和 desktop/chat-organizer.cjs 提供筛选、多选、分组拖动与批量操作，chat-organizer-allow.log 覆盖归档、恢复和导出选择。 | 验收不同项目或助手间移动时模型、记忆、知识库和分支归属保持不变。 |
 | 09.15 | 阅读导出与可导入备份 | 部分完成 | desktop/backups.js 区分 pichat、Markdown、HTML、JSON、TXT，可选择会话、附件和归档范围。 | f9cc078 可在阅读导出预览中勾选消息、显示时间、模型、资料引用、工具记录和图片。已测 PDF 中文提取、ZIP 分支索引、敏感提示、过期拒绝及跨进程备份导入。44f8d09 的 ZIP 增加关联消息的图片和文本快照。每条预览前 500 字，仅导出已有快照，无法恢复缺失的原始二进制附件。仍需大文档、复杂分支和多格式实机复核。 |
-| 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 系统与内置选择器仍为两项，菜单内仍保留管理附件。分模式固定排序和实机多屏截图待核对。 |
+| 10.1–10.2 | 附件入口、统一引用与截图 | 部分完成 | desktop/attachments.js 的 references、native 和截图菜单，desktop/attachment-crop.js。reference-picker、attachment-crop 专项通过。 | 已按后续要求改为系统文件选择器，附件管理位于草稿区。分模式固定排序和实机多屏截图待核对。 |
 | 10.3 | 附件选区与批量发送 | 外部待验 | desktop/attachments.js、desktop/attachment-range.js、desktop/pdf-delivery.cjs。release-c8395a2f 下 attachment-full、attachment-panel、attachment-batch 和 attachment-range 日志均通过。 | 1764058 再测 PDF 原始字节、混合选区、排队、重发及已发送快照。真实提供商接收、费用和兼容性仍待验证。 |
 | 10.4 | 历史附件复用 | 部分完成 | desktop/attachments.js 的 recent、scope、reuse 仅在当前窗口按助手和项目保存最近添加的文件。desktop/sent-attachments.js 可预览已发送副本。 | 81aec05 已接入已发送的文本选区和图片快照、跨范围查找、仅本会话、原件加密另存与单独清理。重启双进程测试通过。旧记录无复用授权不显示，已归档会话、仅路径或 PDF 原件不直接复用。另存上限 10 MB。 |
 | 10.5 | 项目跨模式可见性 | 部分完成 | desktop/main.cjs 的 projects、replaceGroup 使用 projectsByMode，desktop/library.js 以路径取得项目标题。 | 2d58eb6 项目菜单支持双向打开、三档可见性与名称同步。通过信任取消、重启回退、查阅草稿和编程授权隔离测试。沿用各模式的目录成员记录，历史别名在明确共享或改名后统一。 |

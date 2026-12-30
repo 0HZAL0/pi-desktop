@@ -70,28 +70,41 @@ function createBackups(ctx){
         if(kind!=='config'||typeof opts.password!=='string'||opts.password.length<8)throw Error('请设置至少 8 位备份密码')
         const dest=await ctx.pick(win,'destination')
         if(!dest)return
-        const folder=path.join(dest,'Pi-Migration-'+Date.now()+'-'+randomUUID().slice(0,8))
-        const temp=folder+'.tmp'
-        await fs.promises.mkdir(temp)
-        try{
-          await step('整理配置与工作资料')
-          const settings=await config.snapshot(ctx,{ui:opts.ui,templates:opts.templates,includeProviders:true,includeKeys:!!opts.includeKeys,includeAssistants:true,includeWork:true})
-          const write=async(type,payload,name)=>{
-            const bytes=await runWorker(job,'pack',type,payload,opts.password,version)
-            await fs.promises.writeFile(path.join(temp,name),bytes,{flag:'wx',mode:0o600,flush:true})
+        const {selectedDirectory,stageFile}=require('./save-file.cjs')
+        return await selectedDirectory(dest).run(async(real,verify)=>{
+          const folder=path.join(real,'Pi-Migration-'+Date.now()+'-'+randomUUID().slice(0,8))
+          const temp=folder+'.tmp'
+          await fs.promises.mkdir(temp)
+          const staging=selectedDirectory(temp),written=[]
+          if(staging.real!==temp)throw Error('迁移临时目录已改变，请重新选择保存位置')
+          try{
+            await staging.run(async(_,checkStage)=>{
+              await step('整理配置与工作资料')
+              const settings=await config.snapshot(ctx,{ui:opts.ui,templates:opts.templates,includeProviders:true,includeKeys:!!opts.includeKeys,includeAssistants:true,includeWork:true})
+              const write=async(type,payload,name)=>{
+                const bytes=await runWorker(job,'pack',type,payload,opts.password,version)
+                verify()
+                checkStage()
+                written.push(await stageFile(path.join(temp,name),bytes))
+              }
+              await write('config',settings,'Pi.piconfig')
+              await step('整理聊天、附件与收藏')
+              const chats=await chat.snapshot(ctx,{...all,format:'pichat',password:opts.password,reading:opts.reading},tick)
+              await write('chat',chats,'Pi.pichat')
+              await tick()
+            })
+            staging.verify()
+            verify()
+            for(const item of written)item.verify()
+            await fs.promises.rename(temp,folder)
+            return {file:path.join(dest,path.basename(folder))}
+          }catch(error){
+            staging.verify()
+            for(const item of written)await item.discard()
+            if(!fs.readdirSync(temp).length)await fs.promises.rmdir(temp)
+            throw error
           }
-          await write('config',settings,'Pi.piconfig')
-          await step('整理聊天、附件与收藏')
-          const chats=await chat.snapshot(ctx,{...all,format:'pichat',password:opts.password,reading:opts.reading},tick)
-          await write('chat',chats,'Pi.pichat')
-          await tick()
-          await fs.promises.rename(temp,folder)
-          return {file:folder}
-        }catch(error){
-          for(const name of ['Pi.piconfig','Pi.pichat'])await fs.promises.rm(path.join(temp,name),{force:true})
-          await fs.promises.rmdir(temp)
-          throw error
-        }
+        })
       }
       if(op==='readPreview'&&kind==='chat'){
         if(!extensions.chat.slice(1).includes(opts.format)||!opts.modes?.length)throw Error('请选择阅读格式和模式')
@@ -104,8 +117,12 @@ function createBackups(ctx){
           throw Error('迁移包必须使用至少 8 位密码加密')
         if(!extensions[kind].includes(ext))throw Error('导出格式无效')
         if(kind==='chat'&&!opts.modes?.length)throw Error('请选择对话模式')
-        const folder=await ctx.pick(win,'destination')
-        if(!folder)return
+        const now=new Date()
+        const stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().replace(/[-:]/g,'').replace('T','-').slice(0,15)
+        const name='Pi-'+(opts.migration?'Migration':kind==='chat'?'Chat':'Config')+'-'+stamp
+        const file=await ctx.pick(win,'save',name+'.'+ext)
+        if(!file)return
+        const write=require('./save-file.cjs').destination(file)
         await step('整理数据')
         const reading=kind==='chat'&&ext!=='pichat'
         const payload=await module.snapshot(ctx,{...opts,recovery:false},tick)
@@ -125,17 +142,7 @@ function createBackups(ctx){
         let bytes=reading?await runWorker(job,'reading',payload,opts,false):await runWorker(job,'pack',kind,payload,opts.password||'',version)
         if(ext==='pdf'){await step('排版 PDF');bytes=await require('./reading-export.cjs').pdf(bytes)}
         await step('写入备份')
-        const now=new Date()
-        const stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().replace(/[-:]/g,'').replace('T','-').slice(0,15)
-        const name='Pi-'+(opts.migration?'Migration':kind==='chat'?'Chat':'Config')+'-'+stamp
-        let file=path.join(folder,name+'.'+ext)
-        for(let i=2;fs.existsSync(file);i++)file=path.join(folder,name+'-'+i+'.'+ext)
-        const temp=file+'.'+randomUUID()+'.tmp'
-        try{
-          await fs.promises.writeFile(temp,bytes,{flag:'wx',mode:0o600})
-          await tick()
-          await fs.promises.copyFile(temp,file,fs.constants.COPYFILE_EXCL)
-        }finally{fs.rmSync(temp,{force:true})}
+        await write(bytes,tick)
         return {file,count:payload.chats?.length}
       }
       if(op==='preview'){
@@ -213,7 +220,7 @@ function createBackups(ctx){
               if(n.removedWith)n.removedWith=removed.get(JSON.stringify([n.removedWith,n.origin?.chat]))
             }
           }
-          const commit=await config.prepare(ctx,source,{...opts,restore:false,overwrite})
+          const commit=await config.prepare(ctx,source,{...opts,restore:false,overwrite},new Set(mapping.values()))
           if(job.cancel||win.isDestroyed())throw Error('操作已取消')
           result=commit()
         }:null

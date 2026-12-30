@@ -27,7 +27,7 @@ const built=require(path.join(resources,'package.json'))
 if(built.version!==pkg.version||built.portable!==true||built.main!==config.extraMetadata.main||
   !fs.existsSync(path.join(resources,built.main))||fs.existsSync(path.join(resources,'pi.cmd'))||
   fs.existsSync(path.join(app,'Uninstall Pi Desktop.exe')))throw Error('便携版入口或内容检查失败')
-for(const file of ['Pi Desktop.exe','resources/app/node_modules/node-win-x64/bin/node.exe',
+for(const file of ['Pi Desktop.exe','resources/app/desktop/cu/bin/PiWindow.exe','resources/app/node_modules/node-win-x64/bin/node.exe',
   'resources/app/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
   'resources/app/node_modules/@earendil-works/pi-tui/native/win32/prebuilds/win32-x64/win32-platform.node']){
   const fd=fs.openSync(path.join(app,file),'r')

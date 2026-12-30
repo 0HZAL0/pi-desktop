@@ -102,12 +102,17 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
       return input.layer?scopes.change(library,c,input,persist):scopes.view(library,c)
     },
     memory:require("./memory.cjs").memory({library,owner,persist,pick,root,documents,save,admit}),
-    async resources({id,op,key,value,url,q,tool,args,token,command,server,title,locked,expectedPreviousUrl,expectedBody,body:content},checkRun){
+    async resources({id,op,key,webMode,value,url,q,tool,args,token,command,server,title,locked,expectedPreviousUrl,expectedBody,body:content},checkRun){
       const c=owner()
       if(!c||id!==c.id)throw Error('请重新打开当前会话')
-      const name=scope(c)
-      const config=()=>settings(c)
-      const change=patch=>expose(persist('resources',{...all(),[name]:{...config(),...patch}})[name])
+      // Editing another mode must not expose its tools or allow running them.
+      const scoped=webMode!==undefined
+      if(scoped&&(checkRun||key!=='web'||![0,1,2].includes(webMode)||!['get','search','read'].includes(op)))throw Error('联网设置范围无效')
+      const target=scoped&&webMode!==c.mode?{mode:webMode}:c
+      const name=scope(target)
+      const config=()=>settings(target)
+      const publicConfig=s=>scoped?{search:s.search||'',read:!!s.read}:expose(s)
+      const change=patch=>publicConfig(persist('resources',{...all(),[name]:{...config(),...patch}})[name])
       const patch=(k,target,diff)=>change({[k]:config()[k].map(t=>t.id===target?{...t,...diff}:t)})
       const log=(title,ok)=>change({log:[{title,ok,time:Date.now()},...(config().log||[])].slice(0,40)})
       const unique=(name,item,skip)=>{
@@ -116,6 +121,7 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
         if(config()[name].some(t=>t.id!==skip&&same(t)))throw Error(name==='skills'?'相同技能已添加，请编辑或更新原技能':'服务已添加，请编辑已有配置')
       }
       if(op==='get'){
+        if(scoped)return publicConfig(config())
         const result=expose(config())
         result.policy=scopes.policy(library,c)
         result.inherited={}
@@ -136,6 +142,11 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
             body.replace(/^---\r?\n[\s\S]*?\r?\n---\s*/,'').split(/\r?\n/).find(line=>line.trim()&&!line.startsWith('#'))
           return {id,title,description:description?.trim().slice(0,100)||'使用技能'}
         })
+      }
+      if(op==='chooseProgram'&&key==='mcp'){
+        const file=await pick('executable')
+        if(owner()!==c)throw Error('会话已切换，请重新选择')
+        return file
       }
       if(op==='lockSkill'&&key==='skills'){
         const skill=config().skills.find(t=>t.id===value)
@@ -190,8 +201,9 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
         return patch('mcp',server,{allowed:[...allowed]})
       }
       if(op==='import'){
-        const file=(await pick())?.[0]
+        const file=(await pick('mcp'))?.[0]
         if(!file)return
+        if(owner()!==c)throw Error('会话已切换，请重新选择')
         const data=JSON.parse(file.bytes.toString('utf8'))
         const next=Object.values(data.mcpServers||{}).map(t=>({
           ...t.url?{url:endpoint(t.url).href}:localSpec(t.command,t.args),id:randomUUID(),on:false
@@ -239,7 +251,7 @@ function studio({library,save,owner,pick,test,root,storage,documents,admit,insta
           unique('mcp',item)
           return change({mcp:[...config().mcp,item]})
         }
-        const file=(await pick())?.[0]
+        const file=(await pick('skill'))?.[0]
         if(!file)return expose(config())
         if(!/\.md$/i.test(file.name))throw Error('请选择 SKILL.md 文件')
         const body=file.bytes.toString('utf8')

@@ -3,6 +3,9 @@ const assert=require('node:assert/strict')
 module.exports=async({win,wc,js,act,wait,close,sleep,gate,db,library})=>{
   const hold=key=>gate[key]={started:Promise.withResolvers(),done:Promise.withResolvers()}
   const sample=async(label,expr)=>{const r=await js(expr);console.log(label,JSON.stringify(r));return r}
+  // Allow the models and sync pages to have distinct heights instead of hitting the same viewport cap.
+  win.setSize(1240,1140)
+  await sleep(250)
   await act("theme(true);studio.open('models')")
   await wait("!!$('.studio .primary')")
   await sleep(300)
@@ -29,7 +32,7 @@ module.exports=async({win,wc,js,act,wait,close,sleep,gate,db,library})=>{
   await sleep(110)
   await act('traceActive=false')
   const trace=await sample('frames','trace')
-  assert.ok(await js("$('.studio-body').innerText.includes('跨设备配置')"))
+  assert.ok(await js("$('.studio-body').innerText.includes('双向同步偏好')"))
   await close()
   await act("modelEditor({protocol:'gpt',models:[]},-1,()=>{})")
   await sleep(280)
@@ -41,13 +44,13 @@ module.exports=async({win,wc,js,act,wait,close,sleep,gate,db,library})=>{
   await close()
   const geometry=await sample('task dimensions',`[0,1,12,105,0].map(n=>{
     navigation.event({type:'tasks',tasks:Array.from({length:n},(_,id)=>({id})),unread:{},limit:3})
-    return [n,by('task-list').offsetWidth,by('studio').offsetLeft,by('title').offsetWidth]
+    return [n,by('summary-toggle').offsetWidth,by('studio').offsetLeft,by('title').offsetWidth,by('task-list').offsetWidth]
   })`)
   assert.deepEqual(first.slice(0,2),[34,18])
   assert.equal(interim[1][1],interim[0][1])
   assert.ok(trace.every(f=>f[2]&&f[3]===trace[0][3]&&f[4]===trace[0][4]))
   assert.deepEqual(reopen,[true,true,'alternate'])
-  assert.ok(geometry.every(g=>g[1]===28&&g[2]===geometry[0][2]&&g[3]===geometry[0][3]))
+  assert.ok(geometry.every(g=>g[1]===32&&g[2]===geometry[0][2]&&g[3]===geometry[0][3]&&g[4]===0))
   const motionOn=await js("document.body.classList.contains('motion')")
   if(motionOn)assert.ok(new Set(trace.map(f=>f[1])).size>5,'no intermediate heights')
   else assert.equal(new Set(trace.map(f=>f[1])).size,2)
@@ -58,7 +61,8 @@ module.exports=async({win,wc,js,act,wait,close,sleep,gate,db,library})=>{
     await sleep(190)
     const badge=await sample('badge',`(()=>{
       const b=by('task-list'),k=b.lastElementChild,s=getComputedStyle(k)
-      return [s.opacity,s.transitionDuration,b.ariaLabel,k.textContent,b.offsetWidth,b.offsetHeight]
+      const summary=by('summary-toggle')
+      return [s.opacity,s.transitionDuration,b.ariaLabel,k.textContent,summary.offsetWidth,summary.offsetHeight,summary.classList.contains('has-activity')]
     })()`)
     assert.equal(badge[0],n?'1':'0')
     assert.equal(badge[1],motionOn?(n?'0.14s':'0.105s'):'0s')
@@ -66,7 +70,7 @@ module.exports=async({win,wc,js,act,wait,close,sleep,gate,db,library})=>{
       assert.ok(badge[2].includes(String(n)))
       assert.equal(badge[3],n>99?'99+':String(n))
     }
-    assert.deepEqual(badge.slice(4),[28,28])
+    assert.deepEqual(badge.slice(4),[32,32,n>0])
   }
   await act("studio.open('web')")
   await wait("!!$('.studio .studio-access')")
@@ -89,7 +93,7 @@ module.exports=async({win,wc,js,act,wait,close,sleep,gate,db,library})=>{
   await act("$('.studio').close();studio.open('sync')")
   paused.done.resolve()
   await sleep(320)
-  assert.ok(await js("document.querySelectorAll('.studio').length===1&&$('.studio-body').innerText.includes('跨设备配置')"))
+  assert.ok(await js("document.querySelectorAll('.studio').length===1&&$('.studio-body').innerText.includes('双向同步偏好')"))
   await close()
   await act("features.set('motion',false);motion.sync();studio.open('models')")
   await wait("!!$('.studio .primary')")

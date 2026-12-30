@@ -177,21 +177,27 @@ const personal=(()=>{
     else drafts.delete(id)
     return draft
   }
+  const hiddenOwner=key=>/^pi\.recent\.hidden\.([a-f0-9-]{36})\./.exec(key)?.[1]
   function purge(ids){
     for(const id of ids){
       clear(id)
       for(const prefix of ['marks.','position.','pi.paused.queue.'])localStorage.removeItem(prefix+id)
     }
-    if(ids.length)window.dispatchEvent(new Event('pi-marks'))
+    if(ids.length){
+      const removed=new Set(ids)
+      for(const k of Object.keys(localStorage))if(removed.has(hiddenOwner(k)))localStorage.removeItem(k)
+      window.dispatchEvent(new Event('pi-marks'))
+    }
   }
   async function init(){
     const chats=await call('chatInventory')
     for(const c of chats)owners.set(c.id,c.mode)
-    const ids=new Set(chats.map(c=>c.id))
+    const ids=new Set(chats.map(c=>c.id)),missingIds=new Set()
     for(const k of Object.keys(localStorage)){
-      const id=/^(?:marks|position|draft|draft-files|pi\.paused\.queue)\.([a-f0-9-]{36})$/.exec(k)?.[1]
-      if(id&&!ids.has(id))purge([id])
+      const id=hiddenOwner(k)||/^(?:marks|position|draft|draft-files|pi\.paused\.queue)\.([a-f0-9-]{36})$/.exec(k)?.[1]
+      if(id&&!ids.has(id))missingIds.add(id)
     }
+    purge([...missingIds])
   }
   function preferences(){
     const d=insights.dialog('快捷键与草稿','directory-dialog')
@@ -205,12 +211,12 @@ const personal=(()=>{
       keep()
       preferencesUI.save(chat.mode,{restore:v}).then(()=>toggle.ariaChecked=String(store()))
     })
-    list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时不再询问。开启后文字以明文保存在本机，关闭后清除本模式已保存的文字及附件核对信息。附件原件仅在当前窗口保留。'))
+    list.prepend(toggle,el('small','','按会话自动保存输入框文字，关闭窗口时仅提醒无法恢复的内容。开启后文字以明文保存在本机，关闭后清除本模式已保存的文字及附件核对信息。附件原件仅在当前窗口保留。'))
     list.classList.add('shortcut-list')
     d.append(list);d.showModal()
   }
-  async function favorites(){
-    const d=insights.dialog('我的收藏','directory-dialog')
+  async function favorites(back){
+    const d=insights.dialog('我的收藏','directory-dialog',back)
     d.showModal()
     await favoritesUI.panel(d,()=>d.close())
     d.querySelector('input')?.focus()
@@ -219,7 +225,10 @@ const personal=(()=>{
     if(!chat)return true
     if(submitting||opening){note('请等待当前操作完成再关闭窗口');return false}
     keep()
-    const risk=uxRules.loss(drafts)
+    const risk=uxRules.loss(drafts,(id,text)=>{
+      try{return store(modeOf(id))&&localStorage.getItem('draft.'+id)===text}
+      catch{return false}
+    })
     const detail=[risk,window.piWorkspace?.dirtySide?.()?'未发送或正在处理的侧边聊天':'',window.piWorkspace?.dirtyMedia?.()?'未保存的文件、表格或作品修改':'',attachmentUI.hasFailed()?'后台发送失败的附件':'',article.querySelector('.message-editor')?'正在编辑的消息':''].filter(Boolean).join('、')
     if(!detail)return true
     if(confirmation.open)return false

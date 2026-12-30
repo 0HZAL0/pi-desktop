@@ -82,7 +82,7 @@ const memorySuggestions=(()=>{
     }catch(e){if(owner===chat)fail(e)}
   }
   const panels=new Map()
-  function panel(){
+  function panel(startTab){
     const id=chat.id
     return piWorkspace.previewTab('notes:'+id,'会话记忆','brain',page=>{
       const {node}=page
@@ -138,7 +138,7 @@ const memorySuggestions=(()=>{
       node.append(el('h4','','会话记忆'),studio.row(button('library','管理全部记忆',()=>studio.open('notes')),
         button('book-open','知识库',()=>studio.open('memory')),button('refresh-cw','刷新',load)),
         el('small','work-muted','显示当前范围内已启用的记忆。智能调用仅在相关时带入。'),field,list)
-    }).then(()=>panels.get(id)?.())
+    },false,'memory',startTab).then(()=>panels.get(id)?.())
   }
   return {scan,refresh,suggest,drafts,panel}
 })()

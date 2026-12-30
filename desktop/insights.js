@@ -64,8 +64,13 @@ const insights=(()=>{
     if(Number.isFinite(stats?.reserve))
       rows.splice(5,0,line('输出预留',fmt(stats.reserve)),line('预计还可输入',p==null?waiting:fmt(Math.max(0,max-n-stats.reserve))))
     attachmentUI.meter(rows,line,b,used,max-(stats?.reserve||0))
-    if(stats?.breakdown){
-      const detail=el('details','meter-note')
+    const old=card().querySelector('.quick-window')
+    const identity=model&&JSON.stringify([chat?.id,model.provider,model.id,model.contextWindow])
+    const previous=card().querySelector('details.meter-note')
+    const detailFocused=previous?.contains(document.activeElement)
+    const detail=stats?.breakdown?el('details','meter-note'):null
+    if(detail){
+      if(previous?.open&&old?.dataset.identity===identity)detail.open=true
       detail.append(el('summary','','当前上下文构成（估算）'))
       for(const [key,title] of Object.entries({system:'系统提示',schemas:'工具和技能说明',history:'历史消息',tools:'工具结果',summary:'历史摘要'}))
         detail.append(line(title,fmt(stats.breakdown[key])))
@@ -75,9 +80,7 @@ const insights=(()=>{
     const more=button('chevron-down','',()=>confirmCompact())
     more.ariaLabel=more.dataset.tip='指定本次压缩保留重点'
     compress.disabled=!!(busy||working||!ready||!chat?.title||!model||chat.unlinked)
-    const focusIndex=[...card().querySelectorAll('button')].indexOf(document.activeElement)
-    const old=card().querySelector('.quick-window')
-    const identity=model&&JSON.stringify([chat?.id,model.provider,model.id,model.contextWindow])
+    const focusIndex=[...card().querySelectorAll('.meter-actions button')].indexOf(document.activeElement)
     let quick=old
     if(!quick||quick.dataset.identity!==identity){
       old?.stopFollowing()
@@ -100,7 +103,8 @@ const insights=(()=>{
       while(quick.previousSibling)quick.previousSibling.remove()
       quick.before(...rows,el('hr',''),actions)
     }else card().replaceChildren(...rows,el('hr',''),actions,quick)
-    if(focusIndex===0||focusIndex===1)(focusIndex===0&&!compress.disabled?compress:view).focus({preventScroll:true})
+    const focused=detailFocused?(detail?.firstElementChild||view):actions.querySelectorAll('button')[focusIndex]
+    if(focused)(focused.disabled?view:focused).focus({preventScroll:true})
   }
   async function refresh(threshold=false){
     const id=chat?.id,seq=++epoch
@@ -130,11 +134,18 @@ const insights=(()=>{
       await compact(id,'')
     }catch(e){if(seq===epoch){stats=null;draw()}}
   }
-  function dialog(title,cls){
+  function dialog(title,cls,back){
     const d=el('dialog','insight-dialog '+cls),h=el('header','')
     d.setAttribute('closedby','any');d.ariaLabel=title
     h.append(el('strong','',title),button('x','',()=>d.close()))
     h.lastChild.ariaLabel='关闭'
+    if(typeof back==='function'){
+      const go=button('arrow-left','',()=>d.requestClose('settings'))
+      go.className='settings-back'
+      go.ariaLabel='返回设置'
+      h.prepend(go)
+      d.addEventListener('close',()=>{if(d.returnValue==='settings')back()},{once:true})
+    }
     d.append(h);document.body.append(d)
     motion.disposeDialog(d)
     return d
@@ -521,8 +532,8 @@ const insights=(()=>{
     return {refresh:()=>{if(!manual){tokenPricing.set(info.prices||{});sync()}},
       valid:()=>inputs.every(n=>n.validity.valid),value:()=>manual?{currency,...Object.fromEntries(keys.map((k,i)=>[k,inputs[i].value===''?null:inputs[i].valueAsNumber]))}:undefined}
   }
-  async function dashboard(){
-    const d=dialog('使用统计','usage-dialog')
+  async function dashboard(back){
+    const d=dialog('使用统计','usage-dialog',back)
     const scope=el('div','usage-scope'),report=el('div','usage-report'),notice=el('small','')
     let days=7,key='model',selection='',records=[]
     const groups={model:'模型',provider:'提供商',assistant:'助手',project:'项目',mode:'模式',chat:'会话'}

@@ -66,6 +66,7 @@ by('cu-stop').onclick=()=>call('abort').catch(fail)
 by('cu-pause').onclick=()=>call('cuPause').catch(fail)
 function update(){
   composerPrediction.sync()
+  window.piWorkspace?.syncSide()
   if(!busy&&!by('cu-progress').hidden)showComputerProgress(null)
   article.classList.toggle('actions-locked',busy||!ready||!!chat?.unlinked)
   article.classList.toggle('generating',busy)
@@ -620,6 +621,10 @@ async function openChat(id=null,mode=0,folder=info.root,keep=false,remember=true
   if(!dest&&[...pendingSubmissions.values()].some(s=>!s.saved&&s.mode===mode))
     return note('该模式的新会话仍在等待发送，请先打开已有会话或在运行中心取消排队')
   if(confirmation.open&&!(keep&&!remember))return
+  if(chat&&!chat.title&&dest!==chat.id&&slot?.refreshDraft!==chat.id&&!leaveQueue){
+    const owner=chat,edits=window.piWorkspace?.pendingEdits(owner.id)
+    if(edits&&(!await ask('discardTempWorkspace',edits)||owner!==chat||opening||submitting))return
+  }
   composerPrediction.leave()
   let lastMessage
   slashMenu.close()
@@ -755,8 +760,8 @@ function managePortable(){
   resize()
   motion.page(1)
 }
-async function storageReport(){
-  const d=insights.dialog('存储空间','directory-dialog'),list=el('section','panel-stack')
+async function storageReport(back){
+  const d=insights.dialog('存储空间','directory-dialog',back),list=el('section','panel-stack')
   d.append(list);d.showModal()
   list.textContent='正在统计…'
   try{
@@ -770,7 +775,7 @@ async function storageReport(){
     const cache=rows.filter(([label])=>label.startsWith('pip 缓存')).reduce((sum,[,n])=>sum+n,0)
     if(cache)list.append(button('trash-2','清理 pip 下载缓存',async()=>{
       if(!await ask('clearPip','缓存目录合计 '+(cache/1024**2).toFixed(2)+' MiB'))return
-      try{await call('clearPip');d.close();storageReport()}catch(e){list.append(el('small','',providerError(e)))}
+      try{await call('clearPip');d.close();storageReport(back)}catch(e){list.append(el('small','',providerError(e)))}
     }))
     list.append(el('small','','按文件大小统计，不含项目源码。可在各备份页管理恢复点，在回收站清理会话。'))
     const pending=await call('orphanNotes')
@@ -928,12 +933,14 @@ function settingsDrawer(parent,key,glyph,label,description){
   const expand=button(glyph,label,()=>{
     fold.inert=!fold.inert
     expand.ariaExpanded=String(!fold.inert)
-    if(!fold.inert&&parent===by('list')&&fold===parent.lastElementChild){
-      // Keep the last drawer visible as its height grows, including with motion off.
+    if(!fold.inert&&parent===by('list')){
+      // Follow the expanding panel, keeping its heading accessible even if it is taller than the list.
       const reveal=()=>{
         if(fold.inert||!fold.isConnected||!modal.open)return
-        const overflow=fold.getBoundingClientRect().bottom-parent.getBoundingClientRect().bottom
-        if(overflow>0)parent.scrollTop+=Math.ceil(overflow)
+        const list=parent.getBoundingClientRect(),top=row.getBoundingClientRect().top-list.top
+        const overflow=fold.getBoundingClientRect().bottom-list.bottom
+        const delta=Math.min(top,Math.max(0,overflow))
+        if(Math.abs(delta)>.5)parent.scrollTop+=Math.ceil(delta)
         if(fold.getAnimations().some(a=>a.transitionProperty==='grid-template-rows'))requestAnimationFrame(reveal)
       }
       requestAnimationFrame(reveal)
@@ -1017,10 +1024,12 @@ function applyFeatures(){
   insights.sync()
   by('history-list').hidden=!features.enabled('recent')
   by('add').hidden=!features.enabled('attachments')
+  if(!by('add').hidden)by('notice').querySelector('.attachment-disabled')?.remove()
   document.body.classList.toggle('syntax',features.enabled('syntax'))
   document.body.classList.toggle('line-numbers',features.enabled('lineNumbers'))
   for(const button of article.querySelectorAll('.code-wrap'))syncCodeLayout(button)
   for(const body of article.querySelectorAll('.code-body'))syncCodeFold(body)
+  window.piWorkspace?.syncSideCode()
   update()
 }
 function manageFeatures(){
@@ -1600,7 +1609,7 @@ class AnswerRenderer extends marked.Renderer{
   }
 }
 const answerRenderer=new AnswerRenderer()
-// Comparison panes only need Markdown. Do not allow raw HTML controls or media.
+// Comparisons and side chats only need Markdown. Do not allow raw HTML controls or media.
 const comparisonRenderer=new AnswerRenderer()
 comparisonRenderer.html=({text})=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 function comparisonAnswer(text){
@@ -1655,7 +1664,7 @@ new ResizeObserver(([entry])=>{
 function syncCodeLayout(wrap){
   const body=wrap.closest('.code-block').querySelector('.code-body')
   const pref=preferencesUI.active()
-  const width=codeColumn||article.clientWidth
+  const width=wrap.closest('.side-log')?.clientWidth||codeColumn||article.clientWidth
   if(!body.dataset.numberOverride){
     const hide=pref.lineNumbers==='auto'&&(Number(body.dataset.count)<3||width>0&&width<340)
     body.classList.toggle('hide-numbers',hide)
@@ -1917,7 +1926,7 @@ function messageRanges(message,pattern){
     if(node.nodeType===Node.TEXT_NODE){
       nodes.push({node,start:text.length})
       text+=node.data
-    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'&&!node.classList.contains('message-actions')){
+    }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName!=='BUTTON'&&!node.matches('.message-actions,.media-bar,.code-toolbar')){
       for(const child of node.childNodes)collect(child)
       if(node.matches('br,p,li,pre,td,th,h1,h2,h3,h4,h5,h6'))text+=' '
     }
@@ -1935,6 +1944,16 @@ function messageRanges(message,pattern){
     ranges.push(range)
   }
   return ranges
+}
+function revealSearchCode(region){
+  const body=region.querySelector('.code-body')
+  if(region.inert){
+    region.previousElementSibling.querySelector('.code-fold').dataset.override='false'
+    body.style.marginTop=''
+    syncCodeFold(body)
+  }
+  // Search must measure the final layout, including a just-opened block.
+  for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
 }
 function locateMessage(query,hit){
   CSS.highlights.delete('search-hit')
@@ -1954,16 +1973,7 @@ function locateMessage(query,hit){
       if(region)regions.add(region)
       highlight.add(range)
     }
-    for(const region of regions){
-      const body=region.querySelector('.code-body')
-      if(region.inert){
-        region.previousElementSibling.querySelector('.code-fold').dataset.override='false'
-        body.style.marginTop=''
-        syncCodeFold(body)
-      }
-      // Search must measure the final layout, including a just-opened block.
-      for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
-    }
+    for(const region of regions)revealSearchCode(region)
     CSS.highlights.set('search-hit',highlight)
     const range=ranges[0],inside=range.startContainer.parentElement.closest('.sent-file pre')
     if(inside){
@@ -3031,9 +3041,15 @@ onComposer('keydown',e=>{
   }
 })
 document.onkeydown=e=>{
-  if(e.isComposing||e.keyCode===229||slashMenu.composing)return
-  if($('dialog[open],#model-menu:popover-open,#effort-menu:popover-open,#permission-menu:popover-open,#changes-menu:popover-open,#attachment-menu:popover-open,#workspace-menu:popover-open')||by('popconfirm')||by('session-menu'))return
-  if(e.key==='Escape'&&busy&&!e.repeat)call('abort','escape')
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||slashMenu.composing)return
+  // Let Chromium dismiss the topmost menu first. Manual tooltips are not menus.
+  if($('dialog[open],[popover="auto"]:popover-open')||by('popconfirm')||by('session-menu'))return
+  if(e.key==='Escape'){
+    if(e.repeat)return
+    if(window.piWorkspace?.escape()){e.preventDefault();return}
+    if(busy)call('abort','escape')
+    return
+  }
   preferencesUI.key(e)
 }
 async function init(){

@@ -233,3 +233,21 @@ test('cache current version for five minutes across launches, invalidate on vers
   await next.updater.check(true)
   assert.equal(calls,3)
 })
+
+test('Windows x64 recovery guards match the verified prior versions and desktop inventories',()=>{
+  const baselines=require('../scripts/recovery-baselines.json')
+  const nsis=fs.readFileSync(path.join(__dirname,'../build/installer.nsh'),'utf8')
+  const versions=[...nsis.matchAll(/\$R8 == "(\d+\.\d+\.\d+)"/g)].map(m=>m[1])
+  assert.deepEqual(versions.sort(),Object.keys(baselines).sort())
+  assert.ok(versions.includes('2.1.0')&&versions.includes('2.2.0'))
+  const files=['main.cjs','ui.js','index.html']
+  for(const version of versions){
+    const hashes=baselines[version]
+    for(const key of ['installer','Pi Desktop.exe','resources/app/package.json',...files.map(f=>'resources/app/desktop/'+f)])
+      assert.match(hashes[key],/^[0-9a-f]{64}$/,version+' '+key)
+    const paths=require('../scripts/desktop-'+version+'-x64.json')
+    assert.equal(new Set(paths.map(p=>p.toLowerCase())).size,paths.length)
+    for(const file of [...files,'context-window.js'])assert.ok(paths.includes(file))
+    for(const file of paths)assert.doesNotMatch(file,/(^|\/)\.\.?(\/|$)|[:\\]|^\/|\.test\.cjs$/)
+  }
+})

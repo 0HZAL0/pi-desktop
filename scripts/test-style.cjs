@@ -1,5 +1,6 @@
 // PI_STYLE_CHECK=1 electron scripts/review.cjs --smoke
 const assert=require('node:assert/strict')
+const workspaceActions=require('./test-workspace-actions.cjs')
 module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
   const key=async keyCode=>{
     for(const type of ['keyDown','keyUp'])wc.sendInputEvent({type,keyCode})
@@ -113,14 +114,15 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
         const box=dialog.getBoundingClientRect(),rect=button.getBoundingClientRect(),style=getComputedStyle(dialog)
         const offsets=[rect.top-box.top-parseFloat(style.borderTopWidth),box.right-rect.right-parseFloat(style.borderRightWidth)]
         if(rect.width!==34||rect.height!==34||button.querySelector('svg').clientWidth!==18||offsets.some(v=>Math.abs(v-16)>.6))bad.push(button)
-        for(const tool of document.querySelectorAll('#run-actions button:not([hidden])')){
-          if(tool.offsetWidth!==28||tool.offsetHeight!==28)bad.push(tool)
-        }
-        return [devicePixelRatio,innerWidth,innerHeight,document.body.classList.contains('dark'),bad.map(n=>n.className)]
+        const issues=bad.map(n=>[n.id||n.className||n.ariaLabel,n.offsetWidth,n.offsetHeight,n===button?offsets:null])
+        return [devicePixelRatio,innerWidth,innerHeight,document.body.classList.contains('dark'),issues.concat((${workspaceActions})())]
       })()`)
       console.log('matrix',value)
       assert.equal(value[3],dark)
-      assert.ok(Math.abs(value[1]-w)<4&&Math.abs(value[2]-h)<4)
+      // Windows includes the invisible resize border in the renderer's bounds.
+      const [outerW,outerH]=win.getSize(),[innerW,innerH]=win.getContentSize()
+      assert.ok(Math.abs(outerW-w)<4&&Math.abs(outerH-h)<4)
+      assert.ok(Math.abs(value[1]-innerW)<4&&Math.abs(value[2]-innerH)<4)
       assert.deepEqual(value[4],[])
     }
   }
@@ -137,7 +139,9 @@ module.exports=async({win,wc,js,act,wait,close,sleep,library})=>{
   })()`)
   console.log('menu',menu)
   assert.deepEqual(menu.slice(0,2),['8px','6px'])
-  assert.equal(menu[2],menu[3])
+  // Chromium rounds computed lengths while custom properties retain full precision.
+  assert.ok(menu.slice(2,4).every(value=>value.endsWith('px')))
+  assert.ok(Math.abs(parseFloat(menu[2])-parseFloat(menu[3]))<.00001)
   assert.equal(menu[4],reduced?'0s':'0.14s, 0.195s, 0.205s, 0.14s')
   wc.debugger.attach()
   try{

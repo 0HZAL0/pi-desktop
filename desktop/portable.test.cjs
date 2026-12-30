@@ -196,7 +196,7 @@ test('installation-style config and chat imports re-encrypt credentials and rest
       toneFile:path.join(data,'tone'),catalog:{status:()=>({auto:true,aliases:[]}),importSettings(){}},
       updater:{status:()=>({autoCheck:true,autoUpdate:false,intervalDays:0}),importSettings(){}},
       portable:portable?{restorePaths:p=>restorePaths(p,paths)}:null,
-      pick:async()=>data,progress(){},changed(){},busy:()=>false})
+      pick:async(_,kind,name)=>kind==='save'?path.join(data,require('node:crypto').randomUUID()+'-'+name):data,progress(){},changed(){},busy:()=>false})
     const win={isDestroyed:()=>false}
     return {providers,call:(kind,op,args)=>b.handle(win,{...args,kind,op})}
   }

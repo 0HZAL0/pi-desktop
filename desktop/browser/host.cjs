@@ -101,11 +101,11 @@ function host(win){
     if(!t.view.webContents.isDestroyed()&&t.view.webContents.debugger.isAttached()&&!t.busy)t.view.webContents.debugger.detach()
     sync()
   }
-  function close(t){
+  function close(t,forgetting=false){
     t.version++
     if(!closing)jobs.stop(t)
     library.discard(t.id)
-    if(!closing&&t.persistent&&!t.view.webContents.isDestroyed()&&/^https?:/.test(t.view.webContents.getURL())){
+    if(!forgetting&&!closing&&t.persistent&&!t.view.webContents.isDestroyed()&&/^https?:/.test(t.view.webContents.getURL())){
       library.closed.push({space:t.space,url:t.view.webContents.getURL().split(/[?#]/)[0],profile:t.profile})
       if(library.closed.length>20)library.closed.shift()
     }
@@ -466,7 +466,7 @@ function host(win){
   async function ui(a,owner,mode,folder,ctx={models:[]}){
     if(a.op==='enter-space'){
       if(ctx.owner&&ctx.owner===a.chatId){
-        ;({selected,visible}=spaces.enter(ctx.owner,mode,selected,visible))
+        ;({selected,visible}=spaces.enter(ctx.owner,mode,selected,visible,ctx.canReturn,id=>api.forget(id)))
         if(policy.data.startup)restorePages(true)
         sync()
       }
@@ -769,7 +769,7 @@ function host(win){
     spaces.forget(owner)
     if(!win.isDestroyed())win.webContents.send('pi-event',{type:'workspace-forgotten',owner})
     jobs.forget(owner);files.forget(owner);external.forget(owner);void delivery.archived(owner,true)
-    for(const t of [...tabs.values()])if(t.owner===owner||t.space===owner)close(t)
+    for(const t of [...tabs.values()])if(t.owner===owner||t.space===owner)close(t,true)
     library.checkpoint()
     for(const grants of [people.grants,policy.grants])for(const key of grants.keys())if(key.startsWith(owner+' '))grants.delete(key)
   },async request(a,ctx){

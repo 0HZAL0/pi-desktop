@@ -17,8 +17,8 @@
 <aside>
   <header><button id="hide" aria-label="收起侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button></header>
   <nav>
-    <button id="new"><b class="new-chat-icon"><i data-lucide="plus"></i></b>新对话<kbd>Ctrl N</kbd></button>
-    <button id="search"><i data-lucide="search"></i>搜索<kbd>Ctrl K</kbd></button>
+    <button id="new"><b class="new-chat-icon"><i data-lucide="plus"></i></b>新对话<kbd aria-hidden="true" hidden></kbd></button>
+    <button id="search"><i data-lucide="search"></i>搜索<kbd aria-hidden="true" hidden></kbd></button>
   </nav>
   <div id="history-list">
     <section id="pinned-group" aria-labelledby="pinned-heading" hidden>
@@ -48,16 +48,16 @@
 <main>
   <header>
     <button id="show" aria-label="展开侧栏 Ctrl+B"><i data-lucide="panel-left"></i></button>
-    <button id="new-collapsed" class="collapsed-action" aria-label="新对话" aria-keyshortcuts="Control+N" data-tip="新对话 Ctrl+N">
+    <button id="new-collapsed" class="collapsed-action" aria-label="新对话" data-tip="新对话">
       <b class="new-chat-icon" aria-hidden="true"><i data-lucide="plus"></i></b>
     </button>
-    <button id="search-collapsed" class="collapsed-action" aria-label="搜索会话" aria-keyshortcuts="Control+K" data-tip="搜索会话 Ctrl+K">
+    <button id="search-collapsed" class="collapsed-action" aria-label="搜索会话" data-tip="搜索会话">
       <i data-lucide="search" aria-hidden="true"></i>
     </button>
     <span id="title"></span>
     <button id="unarchive" hidden aria-label="取消归档"><i data-lucide="archive-restore"></i>已归档</button>
     <div id="run-actions">
-      <button id="web-toggle" aria-label="内置浏览器" data-tip="内置浏览器" aria-controls="pi-browser"><i data-lucide="panel-right"></i><span></span></button>
+      <button id="web-toggle" aria-label="打开工作面板" data-tip="打开工作面板" aria-controls="pi-browser"><i data-lucide="panel-right"></i><span></span></button>
       <button id="bench" data-tip="项目工作台" aria-label="项目工作台" hidden><i data-lucide="panels-top-left"></i></button>
       <button id="directory" hidden data-tip="对话目录与收藏" aria-label="对话目录与收藏"><i data-lucide="list-tree"></i></button>
       <button id="task-list" data-tip="运行中心 · 后台任务与并发" aria-label="运行中心 · 后台任务与并发"><i data-lucide="activity"></i><small aria-hidden="true"></small></button>
@@ -97,6 +97,7 @@
       </div>
       <div id="tools">
         <button id="add" aria-label="添加附件" data-tip="添加附件" popovertarget="attachment-menu" aria-haspopup="dialog"><i data-lucide="plus"></i></button>
+        <button id="tools-more" aria-label="更多输入工具" data-tip="更多输入工具" popovertarget="tools-menu" aria-haspopup="dialog"><i data-lucide="ellipsis"></i></button>
         <button id="studio" data-tip="工作工具" aria-label="工作工具"><i data-lucide="blocks"></i></button>
         <button id="freefall-tool" hidden aria-label="打开 FreeFall" data-tip="FreeFall · 操作已有窗口"><i data-lucide="panels-top-left"></i></button>
         <button id="computer-tool" hidden aria-label="电脑操作" aria-pressed="false" data-tip="启用电脑操作"><i data-lucide="monitor"></i></button>
@@ -129,6 +130,7 @@
   </div>
 </div>
 <div id="attachment-menu" popover="auto" role="dialog" aria-label="添加附件"></div>
+<div id="tools-menu" class="action-layout-menu" popover="auto" role="dialog" aria-label="更多输入工具"></div>
 <div id="attachment-drop" hidden>松开以添加文件或文件夹</div>
 <div id="permission-menu" popover="auto" role="dialog" aria-label="编程权限"></div>
 <div id="changes-menu" class="change-dialog" popover="auto" role="dialog" aria-label="文件修改记录"></div>

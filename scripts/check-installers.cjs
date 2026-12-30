@@ -60,15 +60,19 @@ for(const arch of arches.length?arches:['x64','arm64']){
   const tree=dir=>fs.readdirSync(dir,{recursive:true,withFileTypes:true})
     .filter(t=>t.isFile()).map(t=>path.relative(dir,path.join(t.parentPath,t.name))).sort()
   const target=path.join(tmp,'resources/app/desktop')
-  const code=tree('desktop').filter(name=>(arch!=='arm64'||name!==path.join('cu','bin','PiWindow.exe'))&&!name.endsWith('.test.cjs')&&!name.startsWith('portable'+path.sep))
+  const helper=path.join('cu','bin','PiWindow.exe')
+  const code=tree('desktop').filter(name=>name!==helper&&!name.endsWith('.test.cjs')&&!name.startsWith('portable'+path.sep))
+  if(arch==='x64'){code.push(helper);code.sort()}
   assert.deepEqual(tree(target),code,'unexpected or missing files in desktop payload')
   const unpacked=path.join(dir,arch==='arm64'?'win-arm64-unpacked':'win-unpacked')
   assert.equal(digest(path.join(tmp,'Pi Desktop.exe')),digest(path.join(unpacked,'Pi Desktop.exe')))
   if(signed)verify(path.join(tmp,'Pi Desktop.exe'))
   for(const name of code){
-    const helper=signed&&name===path.join('cu','bin','PiWindow.exe')
-    if(helper)verify(path.join(target,name))
-    assert.equal(digest(path.join(target,name)),digest(path.join(helper?path.join(unpacked,'resources/app/desktop'):'desktop',name)),name)
+    if(name===helper){
+      if(signed)verify(path.join(target,name))
+      else assert.equal(digest(path.join(target,name)),digest(path.join(dir,'recovery-x64/PiWindow.exe')),name)
+      assert.equal(digest(path.join(target,name)),digest(path.join(unpacked,'resources/app/desktop',name)),name)
+    }else assert.equal(digest(path.join(target,name)),digest(path.join('desktop',name)),name)
   }
   const report={arch,signatureVerified:signed,version,payload:entry,files:code.length,resources:resources.length,sha256:digest(file),bytes:fs.statSync(file).size}
   fs.writeFileSync(path.join(dir,'audit.json'),JSON.stringify(report,null,2))

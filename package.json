@@ -18,6 +18,8 @@
     "dist:portable:win": "node scripts/build-portable.cjs",
     "test:all": "npm run test:unit && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:unit": "node --test desktop/*.test.cjs",
+    "test:ui-consistency": "electron scripts/test-ui-consistency.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
+    "test:ui-alignment": "electron scripts/test-ui-alignment.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:predictions": "electron scripts/test-predictions.cjs --smoke",
     "test:cu": "node --test plugins/computer-use/*.test.mjs",
     "test:cu-ui": "electron scripts/test-cu-ui.cjs --smoke",
@@ -60,9 +62,9 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "build": {
-    "beforePack": "./scripts/build-cu-admin.cjs",
+    "afterPack": "./scripts/build-cu-admin.cjs",
     "appId": "io.github.0hzal0.pi-desktop",
     "electronDist": "node_modules/electron/dist",
     "asar": false,
@@ -70,6 +72,7 @@
     "files": [
       "desktop/**/*",
       "!desktop/*.test.cjs",
+      "!desktop/cu/bin/PiWindow.exe",
       "!desktop/portable/**/*",
       "pi.cmd",
       "README.md",

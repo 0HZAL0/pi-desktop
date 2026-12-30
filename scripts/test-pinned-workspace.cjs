@@ -17,6 +17,12 @@ smoke.check=async win=>{
     win.setContentSize(1390,870)
     await until('ready&&!!window.piWorkspace')
     await js("openChat(null,0,info.root)")
+    for(let n=0;n<21;n++){
+      assert.ok(await js("call('browser',{op:'new',persistent:true,previewOwner:chat.id})"))
+      await js("openChat(null,0,info.root)")
+      await until("ready&&!opening&&by('pi-browser').hidden")
+    }
+    console.log('PASS 21 unsaved browser spaces released without exhausting the tab limit')
     await js("manageBrowserSettings(true,2)")
     await until("!!document.querySelector('[data-section=身份]')")
     await js("document.querySelector('[data-section=身份]').click()")
@@ -48,10 +54,17 @@ smoke.check=async win=>{
     await until("by('pi-browser').hidden")
     await js("piWorkspace.side('草稿乙')")
     await until("document.querySelector('.side-text')?.value==='草稿乙'")
-    await js("openChat(firstChat,0,info.root,false,true,{navigate:true})")
+    const leaveDraft=()=>js("void openChat(firstChat,0,info.root,false,true,{navigate:true})")
+    await leaveDraft()
+    await until("confirmation.open&&confirmation.textContent.includes('侧边聊天')")
+    await js("confirmation.querySelector('#confirm-cancel').click()")
+    await until("!confirmation.open&&document.querySelector('.side-text')?.value==='草稿乙'")
+    await leaveDraft()
+    await until("confirmation.open")
+    await js("confirmation.querySelector('#confirm-enter').click()")
     await until("chat.id===firstChat&&!by('pi-browser').hidden&&document.querySelector('.side-text')?.value==='草稿甲'")
     assert.equal(await js("!!document.querySelector('.side-text').closest('[inert]')"),false)
-    console.log('PASS pinned panel stays visible, unpin restores destination, two separate drafts retained')
+    console.log('PASS pinned panel stays visible, unpin restores destination, temporary side draft protected before discard')
     app.exit(0)
   }catch(e){console.error(e);app.exit(1)}
 }

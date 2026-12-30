@@ -92,26 +92,16 @@ module.exports=async({win,wc,js,act,wait,snap,close,dark,sleep})=>{
   for(const [tab,name] of Object.entries({chat:'会话管理',archive:'归档列表',trash:'回收站'})){
     await snap(name,"manageLibrary('"+tab+"')");await close()
   }
-  const picker=async(label)=>{
-    let view
-    for(let i=0;i<120;i++){
-      view=win.contentView.children.find(v=>v.webContents?.getURL().endsWith('/picker.html'))?.webContents
-      if(view&&await view.executeJavaScript("typeof box!=='undefined'&&box.open&&!!current&&!loading").catch(()=>false))break
-      await sleep(60)
-    }
-    assert.ok(view)
-    await snap(label,'',450,view)
-    await view.executeJavaScript("get('cancel').click()").catch(()=>{})
-    await sleep(300)
-  }
-  await act("by('add').click()");await picker('附件文件选择器')
+  // Native dialogs are outside the renderer screenshot surface.
+  await snap('附件菜单',"by('add').click()")
+  await act("by('attachment-menu').hidePopover()")
   for(const [i,label] of [[1,'查阅'],[2,'编程']]){
     await js('switchMode('+i+')')
     await wait("ready&&chat.mode==="+i)
     await snap(label+'首页',"input.blur()")
     if(i===1){
       await snap('新建项目',"by('new-project').click()")
-      await act("by('project-source').click()");await picker('项目文件夹选择器');await close()
+      await close()
       await snap('项目管理',"manageLibrary('project')");await close()
     }
   }

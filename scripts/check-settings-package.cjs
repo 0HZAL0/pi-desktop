@@ -10,16 +10,18 @@ const seven=path.resolve('node_modules/electron-winstaller/vendor/7z-x64.exe')
 const run=(...args)=>execFileSync(seven,args,{encoding:'utf8',windowsHide:true,maxBuffer:48*1024*1024})
 const audit=[]
 {
-  const arch='x64',folder=path.join(base,process.argv.includes('--x64-layout')?'x64':'dist')
+  const arch=process.argv.includes('--arm64')?'arm64':'x64'
+  const folder=path.join(base,arch==='arm64'?'arm64':process.argv.includes('--x64-layout')?'x64':'dist')
   const tree=path.join(folder,arch==='x64'?'win-unpacked':'win-arm64-unpacked')
   const installer=path.join(folder,'Pi-Desktop-Setup-'+arch+'.exe')
   const digest=createHash('sha256').update(fs.readFileSync(installer)).digest('hex')
-  assert.deepEqual(JSON.parse(fs.readFileSync(process.argv.includes('--x64-layout')?path.join(tree,'resources/app/package.json'):path.join(base,'package.json'))).version,version)
+  assert.deepEqual(JSON.parse(fs.readFileSync(arch==='arm64'||process.argv.includes('--x64-layout')?path.join(tree,'resources/app/package.json'):path.join(base,'package.json'))).version,version)
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'pi-package-check-'))
   try{
     const file=run('l','-slt',installer).match(/^Path = (.*\.7z)\r?$/m)[1]
     run('e',installer,file,'-o'+tmp,'-y')
     const archive=path.join(tmp,path.basename(file))
+    run('t',archive)
     const list=run('l','-slt','-ba',archive).replaceAll('\r','').split('\n\n')
     const natives=[],checked=new Set()
     let size=0
@@ -52,11 +54,26 @@ const audit=[]
       assert.ok(fs.readFileSync(src).equals(fs.readFileSync(path.join(app,file))),file)
     }
     for(const item of checked)if(item.startsWith('resources/app/desktop/'))assert.doesNotMatch(item,/\.test\.cjs$|\.sqlite$|library\.json$|providers\.json$/)
-    const foreign=natives.filter(n=>n.machine!==(arch==='x64'?'8664':'aa64'))
+    const machine=arch==='x64'?'8664':'aa64'
+    const terminal=cpu=>'resources/app/node_modules/@earendil-works/pi-tui/native/win32/prebuilds/win32-'+cpu+'/win32-platform.node'
+    for(const file of ['Pi Desktop.exe',terminal(arch),'resources/app/node_modules/node-win-'+arch+'/bin/node.exe',
+      'resources/app/node_modules/@napi-rs/canvas-win32-'+arch+'-msvc/skia.win32-'+arch+'-msvc.node',
+      'resources/app/node_modules/@koromix/koffi-win32-'+arch+'/win32_'+arch+'/koffi.node']){
+      assert.equal(natives.find(n=>n.name===file)?.machine,machine,file)
+    }
+    const count=[...checked].filter(name=>name.startsWith('resources/app/desktop/')).length
+    if(arch==='arm64')assert.ok(!checked.has('resources/app/desktop/cu/bin/PiWindow.exe'))
+    else assert.equal(natives.find(n=>n.name==='resources/app/desktop/cu/bin/PiWindow.exe')?.machine,machine)
+    // NSIS ships an x86 helper. The terminal package includes both Windows prebuilds.
+    const foreign=natives.filter(n=>n.machine!==machine)
+    const allowed=new Map([['resources/elevate.exe','14c'],[terminal(arch==='x64'?'arm64':'x64'),arch==='x64'?'aa64':'8664']])
+    for(const {name,machine:actual} of foreign)assert.equal(actual,allowed.get(name),name)
     console.log('PASS',version,arch,checked.size,'files',size,'bytes',natives.length,'PE',JSON.stringify({foreign,extras}).slice(0,600))
     audit.push({arch,version,digest,size,files:checked.size,natives,foreign,extras})
+    if(arch==='arm64'||process.argv.includes('--x64-layout'))
+      fs.writeFileSync(path.join(folder,'audit.json'),JSON.stringify({arch,version,sha256:digest,bytes:fs.statSync(installer).size,files:count},null,2))
   }finally{
     if(path.dirname(tmp)===os.tmpdir()&&path.basename(tmp).startsWith('pi-package-check-'))fs.rmSync(tmp,{recursive:true,force:true})
   }
 }
-fs.writeFileSync(path.join(base,'payloads.json'),JSON.stringify(audit,null,2))
+fs.writeFileSync(path.join(base,process.argv.includes('--arm64')?'payloads-arm64.json':'payloads.json'),JSON.stringify(audit,null,2))

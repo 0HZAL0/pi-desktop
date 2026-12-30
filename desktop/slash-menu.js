@@ -135,8 +135,8 @@ const slashMenu=(()=>{
   function draftTarget(){
     return {owner:chat,token:{start:input.selectionStart,end:input.selectionEnd},skills:[]}
   }
-  function library(scope=chat.mode,selected=''){
-    editCustom(draftTarget(),scope,selected,false)
+  function library(scope=chat.mode,selected='',back){
+    editCustom(draftTarget(),scope,selected,false,back)
   }
   function refreshPins(){
     document.querySelectorAll('#tools .template-pin').forEach(n=>n.remove())
@@ -159,8 +159,8 @@ const slashMenu=(()=>{
     const t=key&&templates().find(t=>t.shortcut===key&&allowed(t,chat.mode))
     if(t){e.preventDefault();e.stopImmediatePropagation();close();fill(t,draftTarget())}
   },true)
-  function editCustom(s,mode=chat.mode,selected='',slash=true){
-    const d=insights.dialog('提示词模板与自定义指令','usage-dialog slash-dialog template-library')
+  function editCustom(s,mode=chat.mode,selected='',slash=true,back){
+    const d=insights.dialog('提示词模板与自定义指令','usage-dialog slash-dialog template-library',back)
     const name=studio.field('指令名称，例如 summary'),category=studio.field('分类')
     const body=studio.field('提示词','','area'),error=el('small','provider-status'),saved=el('section','slash-saved')
     const scope=formSelect('适用范围',[['','通用'],...scopeNames.map((v,i)=>[String(i),v])],'')

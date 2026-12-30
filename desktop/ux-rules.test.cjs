@@ -34,11 +34,17 @@ test('撤销一轮按新增、修改和删除列出全部路径',()=>{
   assert.equal(undo([items[0]]).kind,'undoRecreate')
   assert.equal(undo([items[1]]).kind,'revertFiles')
 })
-test('关闭时文字草稿不弹窗，仍提示跨会话的待发附件',()=>{
+test('关闭时只警告未恢复的文字和非重复附件，逐会话校验',()=>{
   const drafts=new Map([['A',{text:'A',files:[{}]}],['B',{text:'B',files:[{duplicate:true}]}]])
-  assert.equal(loss(drafts),'1 个待发附件')
-  drafts.get('A').files=[]
-  assert.equal(loss(drafts),'')
+  const saved=new Map([['A','A'],['B','B']])
+  const risk=()=>loss(drafts,(id,text)=>saved.get(id)===text)
+  assert.equal(risk(),'1 个待发附件')
+  saved.delete('B')
+  assert.equal(risk(),'1 份未保存的文字草稿、1 个待发附件')
+  drafts.get('A').files=[];saved.set('A','旧版本')
+  assert.equal(risk(),'2 份未保存的文字草稿')
+  drafts.get('B').text='';saved.set('A','A')
+  assert.equal(risk(),'')
 })
 test('历史附件组装保持原文和空行，不改变旧消息',()=>{
   for(const text of ['纯文字','问题\n\n附件 测试.csv\n名称,金额\r\n门店,123\n\n\n附件 a.txt\n第一行\n第二行\n','原文\n\n附件 无正文']){

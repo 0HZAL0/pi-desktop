@@ -3,7 +3,7 @@
   panel.id='pi-browser'
   panel.hidden=true
   panel.innerHTML=`
-    <div class="wb-divider" role="separator" aria-label="调整浏览器宽度，双击恢复默认" aria-orientation="vertical" tabindex="0"></div>
+    <div class="wb-divider" role="separator" aria-label="调整工作面板宽度，双击恢复默认" aria-orientation="vertical" tabindex="0"></div>
     <div class="wb-row wb-top">
       <div class="wb-tabs"></div><button data-op="new"></button><button data-op="temp"></button>
       <div class="wb-spacer"></div><button data-op="full"></button><button data-op="hide"></button>
@@ -32,7 +32,7 @@
   document.body.append(panel)
   const $=s=>panel.querySelector(s),button=op=>$('[data-op="'+op+'"]')
   const screen=$('.wb-screen'),settings=$('.wb-settings'),url=$('input'),pic=$('.wb-picture'),img=$('img')
-  const glyphs={jobs:['list-checks','任务中心'],ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏'],hide:['panel-right-close','隐藏浏览器'],
+  const glyphs={jobs:['list-checks','任务中心'],ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏显示工作面板'],hide:['panel-right-close','收起工作面板'],
     back:['arrow-left','后退'],forward:['arrow-right','前进'],refresh:['rotate-cw','刷新'],settings:['ellipsis','更多工具'],give:['sparkles','交给模型']}
   function glyph(op,name,label){
     const b=button(op)
@@ -49,7 +49,18 @@
     catch{url.value=''}
   }
   url.onblur=displayURL
-  $('.wb-tabs').onwheel=e=>{if(e.deltaY){e.currentTarget.scrollLeft+=e.deltaY;e.preventDefault()}}
+  const tabs=$('.wb-tabs')
+  function revealSelectedTab(){
+    const group=tabs.querySelector('[aria-selected=true]')?.parentElement
+    if(!group||!tabs.clientWidth)return
+    const item=group.getBoundingClientRect(),view=tabs.getBoundingClientRect()
+    if(item.right>view.right)tabs.scrollLeft+=Math.ceil(item.right-view.right)
+    else if(item.left<view.left)tabs.scrollLeft-=Math.ceil(view.left-item.left)
+  }
+  // The work panel, title and available tab strip can all resize independently.
+  const tabSize=new ResizeObserver(revealSelectedTab)
+  tabSize.observe(tabs)
+  tabs.onwheel=e=>{if(e.deltaY){e.currentTarget.scrollLeft+=e.deltaY;e.preventDefault()}}
   let state={},tab,lastBounds,lastTabs,fetching=false
   const divider=$('.wb-divider')
   function resize(width){
@@ -180,7 +191,7 @@
     tab=s.tabs.find(t=>t.id===s.selected)
     const active=s.tabs.find(t=>t.attention)||s.tabs.find(t=>t.busy)||s.tabs.find(t=>t.paused)
     toggle.setAttribute('aria-expanded',String(s.visible))
-    toggle.dataset.tip=active?.status||'内置浏览器'
+    toggle.dataset.tip=toggle.ariaLabel+(active?.status?' · '+active.status:'')
     toggle.querySelector('span').hidden=!active
     toggle.classList.toggle('attention',!!active?.attention)
     if(ask.active&&(!s.visible||previous?.id!==tab?.id))void ask.exit()
@@ -196,7 +207,9 @@
     const signature=JSON.stringify(s.tabs.map(t=>[t.id,t.title,t.pinned,t.attention,t.id===s.selected]))
     if(signature!==lastTabs){
       lastTabs=signature
-      const row=$('.wb-tabs');row.replaceChildren()
+      tabSize.disconnect()
+      tabs.replaceChildren()
+      tabSize.observe(tabs)
       for(const t of s.tabs){
         const b=document.createElement('button'),x=document.createElement('button')
         const group=document.createElement('div'),label=document.createElement('span')
@@ -215,8 +228,8 @@
         b.dataset.op='show';b.dataset.id=t.id;b.dataset.tip=t.title||'新标签'
         b.setAttribute('aria-selected',String(tab.id===t.id))
         x.append(icon('x'));x.dataset.op='close';x.dataset.id=t.id;x.ariaLabel=x.dataset.tip='关闭标签'
-        group.append(b,x);row.append(group)
-        if(tab.id===t.id)queueMicrotask(()=>group.scrollIntoView({block:'nearest',inline:'nearest'}))
+        group.append(b,x);tabs.append(group)
+        if(tab.id===t.id)tabSize.observe(group)
       }
     }
     if(document.activeElement!==url)displayURL()
@@ -287,7 +300,7 @@
     if(op==='address'){url.focus();return}
     if(op==='full'){
       const full=panel.classList.toggle('wb-full')
-      glyph('full',full?'minimize-2':'maximize-2',full?'分屏':'全屏')
+      glyph('full',full?'minimize-2':'maximize-2',full?'恢复工作面板分屏':'全屏显示工作面板')
       layout();return
     }
     if(op==='play'){

@@ -169,10 +169,11 @@ function batches({files,policy,directory,notify,choose,enabled}){
       const dest=await choose()
       if(!dest)return
       if(!/\.zip$/i.test(dest))throw Error('请选择 ZIP 文件名')
+      const write=require('../save-file.cjs').destination(dest,{exclusive:true})
       const items=read(get(owner,j.id),a.ids,4*max)
       const entries=Object.fromEntries(items.map(({name,data},i)=>[(i+1)+'-'+name,data]))
       const zip=await new Promise((resolve,reject)=>require('fflate').zip(entries,{level:0},(e,v)=>e?reject(e):resolve(v)))
-      await fs.promises.writeFile(dest,zip,{flag:'wx'})
+      await write(zip)
       return true
     }
     if(a.op==='batch-files')return read(j,a.ids,max)

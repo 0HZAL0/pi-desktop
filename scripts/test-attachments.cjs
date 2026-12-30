@@ -124,8 +124,7 @@ smoke.check=async win=>{
       await shot(prefix+'menu')
       await js("by('attachment-menu').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
       assert.equal(await js("document.activeElement.hidden"),false)
-      assert.equal(await js("by('attachment-file').click(); document.activeElement.id"),'attachment-system')
-      assert.equal(await js("by('attachment-browse').hidden"),false)
+      assert.ok(await js("!!by('attachment-file')&&!by('attachment-system')&&!by('attachment-browse')"))
       await js("by('attachment-menu').hidePopover();by('context-ring').click()")
       await wait("by('context-card').textContent.includes('附件估计')")
       await shot(prefix+'meter')
@@ -257,8 +256,8 @@ smoke.check=async win=>{
       }
       throw Error('项目选择器超时')
     }
+    smoke.nextOpen(win,'openDirectory',folder)
     await js("void call('folder').then(folder=>openChat(null,2,folder))")
-    await pick("box.open&&folderOnly&&!loading","void window.pick('accept',"+JSON.stringify(folder)+")")
     await pick("config?.kind==='project'&&confirmation.open","get('confirm-enter').click()")
     await wait("ready&&chat.folder==="+JSON.stringify(folder))
     assert.ok(await js("call('attachmentProject',{id:chat.id,op:'view',name:'../外部.js'}).then(()=>false,()=>true)"))
@@ -281,10 +280,9 @@ smoke.check=async win=>{
     await drag([shortcut,shortcut])
     await wait("files.length===1&&files[0].pathOnly&&!files[0].pending&&!files[0].error")
     assert.equal(await js("files[0].path"),shortcut)
-    await js("by('add').click();by('attachment-file').click();by('attachment-browse').click()")
-    await pick("box.open&&!loading&&entries.childElementCount>1","[...entries.children].find(n=>n.dataset.tip.endsWith('.iso')).click();accept.click()")
+    await smoke.chooseAttachments(wc,[disk])
     await wait("files.length===2&&files.every(f=>f.pathOnly&&!f.pending&&!f.error)")
-    assert.equal(await js("files[1].file.size"),0)
+    assert.equal(await js("files[1].file.size"),101*1024*1024)
     assert.equal(await js("files[1].size"),101*1024*1024)
     assert.ok(await js("attachmentSize(files)===0&&files.every(f=>f.body==='')"))
     await js("attachmentUI.manage()")
@@ -304,23 +302,7 @@ smoke.check=async win=>{
     assert.deepEqual(await js("[...article.querySelectorAll('.sent-file pre')].map(n=>n.textContent)"),[shortcut,disk])
     console.log('PASS unsupported local formats sent as paths, deduplicated, no file bytes or snapshot tool')
     await js("files=[];input.value='';attachments();theme(false)")
-    wc.debugger.attach('1.3')
-    try{
-      await wc.debugger.sendCommand('Page.enable')
-      await wc.debugger.sendCommand('Page.setInterceptFileChooserDialog',{enabled:true})
-      const opened=new Promise((resolve,reject)=>{
-        const timeout=setTimeout(()=>reject(Error('未触发系统多选')),6000)
-        function receive(_,name,params){
-          if(name!=='Page.fileChooserOpened')return
-          clearTimeout(timeout);wc.debugger.off('message',receive);resolve(params)
-        }
-        wc.debugger.on('message',receive)
-      })
-      await wc.debugger.sendCommand('Runtime.evaluate',{expression:"by('add').click();by('attachment-file').click();by('attachment-system').click()",userGesture:true})
-      const params=await opened
-      assert.equal(params.mode,'selectMultiple')
-      await wc.debugger.sendCommand('DOM.setFileInputFiles',{backendNodeId:params.backendNodeId,files:paths.slice(0,2)})
-    }finally{wc.debugger.detach()}
+    await smoke.chooseAttachments(wc,paths.slice(0,2))
     await wait("files.length===2&&files.every(t=>!t.pending&&!t.error)")
     assert.deepEqual(await js("files.map(f=>window.pi.filePath(f.file))"),paths.slice(0,2))
     assert.ok(await js("files.every(f=>f.path.startsWith('pi-attachment:/'))"))

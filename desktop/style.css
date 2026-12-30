@@ -8,6 +8,13 @@ input,textarea,.question,.answer,.confirm-path{user-select:text}
   --radius-inner:6px;--radius-control:8px;--radius-panel:12px;--radius-pill:999px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;
   --column:690px;--control:36px;--panel-pad:var(--s6);--scrollbar:6px;
+  --caption-height:max(38px,env(titlebar-area-height,38px));
+  --caption-inset:max(152px,100vw - env(titlebar-area-width,100vw) + var(--s3));
+  --caption-pad:max(0px,var(--s12) - var(--caption-height));
+  --caption-clearance:calc(var(--caption-height) + var(--s2));
+  --dialog-limit:calc(100dvh - 2 * var(--caption-clearance));
+  --menu-available:calc(100% - var(--caption-clearance) - var(--s2));
+  --tool-size:28px;--composer-line:24px;
   --action-pad:2px;--slider-pad:3px;--slider-track:#e2e1db;--menu-pad:6px;
   --rail:clamp(207px,25vw - 3px,252px);--mode-width:138px;--rail-pad:5px;--divider-height:1px;--icon-axis:25px;--label-edge:47px;
   --corner-column:52px;--corner-size:34px;--nav-row:40px;
@@ -119,7 +126,8 @@ nav button{gap:calc(var(--label-edge) - var(--s4) - 18px);padding-right:var(--ra
 nav .new-chat-icon{margin:0 -1px}
 .new-chat-icon svg{width:15px;stroke-width:2.5}
 kbd{margin-left:auto;font:11px "Segoe UI";color:var(--soft);opacity:0}
-button:hover kbd{opacity:1}
+button:is(:hover,:focus-visible) kbd{opacity:1}
+nav kbd{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .history-heading{position:relative;display:flex;align-items:center;margin-top:var(--s1)}
 #pinned-group{display:flow-root}
 #history-list .history-toggle{display:flex;gap:5px;color:var(--soft);font-size:12px;line-height:var(--s5)}
@@ -216,7 +224,7 @@ button[aria-haspopup=dialog][aria-expanded=true]{background:var(--hover)}
 
 /* One column shared by the start screen, composer and conversation. */
 main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;container-type:inline-size}
-main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2);-webkit-app-region:drag}
+main header{justify-content:flex-start;padding:0 var(--caption-inset) var(--caption-pad) var(--s4);gap:var(--s2);-webkit-app-region:drag}
 .collapsed aside{margin-left:calc(-1 * var(--rail))}
 #show,.collapsed-action,#feed,.active #welcome,[hidden]{display:none!important}
 .collapsed #show,.collapsed .collapsed-action{display:flex!important}
@@ -235,7 +243,7 @@ main header{justify-content:flex-start;padding:0 156px 0 var(--s4);gap:var(--s2)
 #cu-pause{flex:none;padding:3px 8px;font-size:12px;color:var(--accent)}
 textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:16px;line-height:24px;width:100%;min-height:56px;max-height:26vh;padding:var(--s1) var(--s2)}
 #input,#file-refs{
-  font-size:16px;line-height:24px;white-space:pre-wrap;overflow-wrap:anywhere;
+  font-size:16px;line-height:var(--composer-line);white-space:pre-wrap;overflow-wrap:anywhere;
   overflow:auto;user-select:text;outline:none;cursor:text;
   --limit:clamp(20vh,60vh - 240px,26vh);padding:var(--s1);min-height:calc(1lh + 2 * var(--s1));
   max-height:calc(round(down,var(--limit) - 2 * var(--s1),1lh) + 2 * var(--s1));
@@ -249,9 +257,12 @@ textarea{display:block;field-sizing:content;resize:none;outline:none;font-size:1
 .dark #input::before{color:var(--placeholder);opacity:1}
 textarea::placeholder{color:var(--soft);opacity:.84}
 #tools{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1)}
-#tools button{height:var(--control);font-size:13px;gap:6px}
-#add,#computer-tool,#send{width:var(--control);justify-content:center;flex:none}
-#tools :is(#add,#computer-tool,#freefall-tool){align-self:flex-end;width:28px;height:28px;padding:0}
+#tools button{height:var(--tool-size);font-size:13px;gap:6px}
+#tools #send,.side-compose button{width:var(--control);height:var(--control);justify-content:center;flex:none}
+#tools :is(#add,#studio,#tools-more,#computer-tool,#freefall-tool,#changes,.tool-pin){
+  flex:none;width:var(--tool-size);padding:0;justify-content:center
+}
+#tools :is(#studio,#tools-more,.tool-pin) svg{width:16px;height:16px}
 #computer-tool[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 #computer-tool[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
 #computer-tool[data-state=assist]{color:var(--danger)}
@@ -279,11 +290,20 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 .cu-settings .cu-line svg{margin-left:auto}
 .cu-settings .cu-log{display:grid;gap:var(--s1);overflow-wrap:anywhere}
 #computer-tool svg{width:16px;height:16px}
-#add svg,#send svg{height:20px;width:20px}
-#tools :is(#model,#effort){align-self:flex-end;height:28px;padding:0 var(--s1);justify-content:center}
-#tools #model{margin-left:auto;min-width:0;max-width:44%;anchor-name:--model-trigger;color:var(--ink)}
+#add svg,#send svg,.side-compose button svg{height:20px;width:20px}
+#tools :is(#model,#effort){padding:0 var(--s1);justify-content:center}
+#tools #model{margin-left:auto;min-width:min(76px,21%);max-width:44%;anchor-name:--model-trigger;color:var(--ink)}
 #tools #model,#quick-menu.models .segments>span{font-size:14px}
 #tools #effort{anchor-name:--effort-trigger;flex:none;color:var(--soft);font-size:12px;margin-left:calc(-1 * var(--s1))}
+#tools-more{anchor-name:--tools-more}
+#tools>[data-folded],#tools:not(:has(>[data-folded])) #tools-more{display:none}
+#tools:has(#computer-tool[data-folded][aria-pressed=true]) #tools-more{color:var(--accent)}
+#tools:has(#attachment-count[data-folded].invalid) #tools-more{color:var(--danger)}
+#tools[data-tight] #effort{min-width:0;flex-shrink:1}
+#tools-menu{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-bottom:var(--s2);max-height:var(--menu-available);max-width:calc(100% - var(--s2))}
+body:has(#tools-menu:popover-open) #tools-more{background:var(--hover)}
+body:has(#changes[data-folded]) #changes-menu{position-anchor:--tools-more}
+body:has(#context-ring[data-folded]) #context-card{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-right:0;max-width:calc(100% - var(--s2))}
 /* Give the smaller label the model text's baseline without moving either button. */
 #effort span::before{content:"\200b";font-size:14px}
 #effort:disabled{opacity:.55}
@@ -341,8 +361,8 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #model-list button[aria-current] svg{color:var(--accent)}
 #model-list em{display:block;font:12px/1.5 "Segoe UI",sans-serif;color:var(--soft)}
 #tools svg:last-child:not(:first-child){width:14px}
-#send{background:var(--accent);color:white}
-#send:disabled{opacity:.48}
+#send,#pi-browser .side-compose button,#pi-browser .side-compose button:disabled{background:var(--accent);color:white}
+#send:disabled,#pi-browser .side-compose button:disabled{opacity:.48;cursor:default}
 #send[data-glyph=play] svg{fill:currentColor;width:18px;height:18px}
 #session-status>div{font-size:12px;color:var(--soft);text-align:center}
 #session-status .session-line{display:flex;align-items:center;justify-content:center;gap:var(--s2);padding-top:var(--s2);line-height:18px}
@@ -350,6 +370,7 @@ body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #e
 #session-status button{flex:none;color:var(--accent);padding:4px 8px;gap:5px}
 #session-status button svg{width:14px;height:14px}
 #session-status button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#notice .attachment-disabled button{display:inline-flex;padding:2px 4px;color:var(--accent);font:inherit}
 #notice:not(:empty){text-align:center;margin-top:var(--s3);color:var(--soft);font-size:12px;overflow-wrap:anywhere;max-height:var(--s12);overflow:auto}
 .active #feed{
   --bar-track:12px;display:block!important;overflow:auto;scrollbar-gutter:stable both-edges;isolation:isolate;
@@ -535,13 +556,13 @@ dialog[aria-labelledby="heading"],.provider-dialog{
 dialog{
   --header-size:34px;
   background:var(--dialog-bg);color:inherit;border:1px solid var(--line);border-radius:var(--radius-panel);
-  width:460px;max-height:84vh;padding:var(--panel-pad);box-shadow:0 15px 60px #0002
+  width:460px;max-height:min(84vh,var(--dialog-limit));padding:var(--panel-pad);box-shadow:0 15px 60px #0002
 }
 dialog::backdrop{background:var(--backdrop)}
 dialog.chat-search{margin-block:20vh auto;max-height:72vh}
 .chat-search mark{color:inherit;background:#f9d68d99;border-radius:3px}
-::highlight(search-hit){background-color:#f9d68d;color:#392913}
-.dark .chat-search mark,.dark ::highlight(search-hit){background-color:#874828;color:#fff}
+::highlight(search-hit),::highlight(side-search-hit){background-color:#f9d68d;color:#392913}
+.dark .chat-search mark,.dark ::highlight(search-hit),.dark ::highlight(side-search-hit){background-color:#874828;color:#fff}
 .search-snippet{font-size:13px;line-height:1.6;margin-top:6px;white-space:pre-wrap}
 dialog header{-webkit-app-region:no-drag;font-size:18px;gap:var(--s3);height:var(--control)}
 dialog header:has(button){height:var(--header-size);margin-top:calc(-1 * var(--s2))}
@@ -549,7 +570,7 @@ dialog header strong{flex:1}
 dialog header button{color:var(--soft);width:var(--header-size);height:var(--header-size);flex:none;justify-content:center}
 dialog header button>svg{width:18px;height:18px}
 dialog header button:last-child{margin-right:calc(-1 * var(--s2))}
-#back{margin-inline:calc(-1 * var(--s2))}
+#back,.settings-back{margin-inline:calc(-1 * var(--s2))}
 dialog footer{display:flex;align-items:center;justify-content:flex-end;gap:var(--s3);margin-top:var(--s5)}
 dialog footer button{justify-content:center;min-width:76px;height:40px;padding:0 var(--s4);border:1px solid var(--line)}
 /* Primary actions use a darker orange on light surfaces and dark ink on dark surfaces. */
@@ -793,9 +814,6 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
 #feature-footer{justify-content:space-between;gap:var(--s3);margin:calc(var(--footer-gap) - var(--s4)) 0 0;padding-top:var(--s3);border-top:1px solid var(--line);font-size:12px;color:var(--soft)}
 #reset-features{flex:none;min-width:0;color:var(--ink);height:var(--s8);border:0;padding:0 var(--s2);margin-right:calc(-1 * var(--s2))}
 #reset-features:disabled{opacity:.45;background:none}
-@container (max-width:580px){
-  #tools button:not(#send,#add,#computer-tool){padding-inline:6px}
-}
 @media(max-height:650px){
   textarea{max-height:20vh}
   #notice:not(:empty){max-height:var(--s8);margin-top:var(--s2)}
@@ -878,7 +896,7 @@ dialog:not(.chat-search) #list .row>button:first-child,.managing #list>button{mi
 .backup-progress progress{width:100%;accent-color:var(--accent)}
 .backup-progress button{justify-self:end}
 
-#tools #cu-settings{height:28px;width:18px;flex:none;padding:0;justify-content:center;margin-left:-5px;color:var(--soft)}
+#tools #cu-settings{width:18px;flex:none;padding:0;justify-content:center;margin-left:calc(-1 * var(--s1));color:var(--soft)}
 #tools #cu-settings svg{width:14px;height:14px}
 #cu-progress,#web-progress{display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:var(--side);padding:6px 8px;margin-bottom:6px;border-radius:var(--radius-control);font-size:12px}
 :is(#cu-progress,#web-progress) span{flex:1 1 120px;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5;color:var(--ink)}

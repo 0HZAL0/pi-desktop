@@ -39,6 +39,7 @@ function ask(kind,detail,plan={}){
     discardSingleFile:['file','放弃未保存的文件修改？','关闭后会丢失编辑器中的修改。项目内已保存的内容不受影响。','file','文件','放弃修改','danger'],
     discardTablePreview:['file','关闭表格副本？','副本中的编辑会丢失，原回答不受影响。需要保留时请先导出。','table-2','表格','放弃修改','danger'],
     discardMediaPreview:['file','放弃未保存的源码修改？','已保存的作品版本和独立副本不受影响。','file-code-2','作品','放弃修改','danger'],
+    discardTempWorkspace:['panel-right','离开新会话并放弃工作面板中的修改？','这个会话还没有发送消息。切换后将关闭临时标签页，无法恢复其中未保存的内容。','file','将放弃','放弃并切换','danger'],
     discardAttachmentPreview:['file','放弃未应用的附件修改？','关闭预览后保留原草稿附件，未应用的选区和编辑会丢失。','paperclip','附件','放弃修改','danger'],
     restoreDocument:['history','恢复此文档版本？','将以所选正文创建新版本，原文件和已有版本均保持不变。','file','文档','恢复'],
     replaceDocument:['file-text','选择新文件替换文档？','将重新提取正文，保留原作用域与检索开关。旧正文将保留在版本历史中。','file','当前资料','选择文件'],

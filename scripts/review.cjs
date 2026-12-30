@@ -13,6 +13,7 @@ const scale=process.argv.find(s=>s.startsWith('--force-device-scale-factor='))?.
 const output=path.resolve('dist',process.env.PI_QA?(process.env.PI_QA_DIR||'qa-final'):process.env.PI_REVIEW_FINAL?'preview-review':'review',version,scale)
 fs.mkdirSync(output,{recursive:true})
 const smoke=require('../desktop/smoke.cjs'),usage=require('../desktop/usage.cjs')
+const workspaceActions=require('./test-workspace-actions.cjs')
 const sleep=n=>new Promise(resolve=>setTimeout(resolve,n))
 // Delay only an acknowledgement after Pi has received a queued message.
 const gate={}
@@ -145,9 +146,7 @@ smoke.check=async win=>{
            for(const text of n.querySelectorAll(selector))if(getComputedStyle(text).fontSize!==size+'px')issues.push(selector)
          }
        }
-       for(const b of document.querySelectorAll('#run-actions button:not([hidden])')){
-         if(b.offsetWidth!==28||b.offsetHeight!==28)issues.push(b.id)
-       }
+       issues.push(...(${workspaceActions})())
        return issues
      })()`)
      if(alignment.length)throw Error(name+' alignment '+alignment)

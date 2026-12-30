@@ -152,9 +152,15 @@ function summaryRows(){
  if(tag)b.append(tag)
  b.append(icon('chevron-right'));group.append(b);return b
  }
- const tasks=navigation.state.tasks
+ const tasks=navigation.taskEntries()
  const jobs=section('tasks','运行中心',tasks.length?tasks.length+' 项任务':'','tasks')
- for(const t of tasks.slice(0,4))row(jobs,t.waiting?'shield-alert':'loader-circle',t.title||'新对话','',()=>setOverview('tasks'),el('span','ov-live',t.queued||(t.waiting?'等待授权':'运行中'))).classList.add('running')
+ for(const t of tasks.slice(0,4)){
+   const paused=t.kind==='paused'
+   const icon=paused?'pause':t.waiting?'shield-alert':'loader-circle'
+   const label=paused?'已暂停':t.queued||(t.waiting?'等待授权':'运行中')
+   const item=row(jobs,icon,t.title||'新对话','',()=>setOverview('tasks'),el('span',paused?'':'ov-live',label))
+   if(!paused)item.classList.add('running')
+ }
  if(!tasks.length)row(jobs,'circle-check','当前没有运行中的会话','',()=>setOverview('tasks'))
  if(chat?.mode===2){
    const files=changedFiles()
@@ -201,36 +207,7 @@ async function renderDetail(mode,node){
  const content=box('wkbody'),id=chat.id
  node.replaceChildren(content)
  if(mode==='tasks'){
-   const options={all:'全部',running:'运行中',queued:'排队中',waiting:'待授权'}
-   const controls=segments(options,filters.get(id)||'all',k=>{filters.set(id,k);renderDetail(mode,node)})
-   content.append(controls)
-   for(const t of navigation.state.tasks){
-     const f=filters.get(id)
-     if(t.queueId){
-       if(f&&f!=='all'&&f!=='queued')continue
-       const label=el('span','',t.title||'新对话')
-       label.append(el('small','',(t.scheduled?'定时任务':t.automated?'后台任务':'手动发送')+' · '+t.queued))
-       const line=box('work-line',label)
-       for(const [op,i,title] of [['up','arrow-up','上移'],['down','arrow-down','下移'],['cancel','x','取消排队']])
-         line.append(action(i,title,()=>call('adjustTask',{queueId:t.queueId,op}).catch(fail)))
-       content.append(line)
-       continue
-     }
-     if(f==='queued'||f==='waiting'&&!t.waiting||f==='running'&&t.waiting)continue
-     const b=button(t.waiting?'shield-alert':'activity',t.title||'新对话',()=>{
-       setOverview('')
-       if(chat.id!==t.id)openChat(null,t.mode,null,false,true,{id:t.id,assistantId:t.assistantId})
-     })
-     b.append(el('small','',t.waiting?'等待授权':'运行中'))
-     const line=box('work-line',b)
-     if(!t.automated)line.append(action('pause','暂停',()=>call('pauseTask',t.id).catch(fail)))
-     line.append(action('square','停止',()=>call('stopTask',t.id).catch(fail)))
-     content.append(line)
-   }
-   if(!content.querySelector('.work-line'))content.append(el('p','work-muted','当前没有符合条件的任务'))
-   content.append(button('workflow','工作流与定时任务',()=>studio.open('tasks')),button('globe','网页任务',async()=>{
-     setOverview('');await openWeb('show');window.piBrowserJobs()
-   }))
+   node.drawTasks=navigation.taskList(content,()=>setOverview(''))
  }else if(mode==='diff'){
    const files=changedFiles()
    const select=target=>{diffTarget=target;renderDetail(mode,node).catch(fail)}
@@ -381,17 +358,24 @@ async function preserve(entry,text){
    if(id===chat.id)setOverview('context')
  }catch(e){fail(e)}
 }
+async function webTasks(){
+ setOverview('')
+ await openWeb('show')
+ window.piBrowserJobs()
+}
 function refresh(){
  updateOverviewButton()
  if(['float','dock'].includes(overviewMode))summaryRows()
- if(overviewMode==='tasks')renderDetail('tasks',detailPage).catch(fail)
+ if(overviewMode==='tasks')detailPage?.drawTasks?.()
 }
 function start(node){
  const owner=chat.id,tab=selected.id,mode=chat.mode
  const current=()=>node.isConnected&&chat?.id===owner&&selected?.id===tab&&blank(selected)&&web.visible
  async function saveTools(next){
    if(!current())return
-   if(await preferencesUI.save(mode,{quickTools:next}))cards()
+   if(!await preferencesUI.save(mode,{quickTools:next}))return false
+   cards()
+   return true
  }
  const center=box('start-center'),q=el('input',''),grid=box('start-grid'),results=box('start-results')
  const search=el('label','start-search')
@@ -400,24 +384,67 @@ function start(node){
  q.ariaLabel=q.placeholder
  const more=action('ellipsis','更多工具',()=>{
    const d=insights.dialog('新标签页快捷入口','pref-transfer')
-   const draw=()=>{
-     d.querySelector('.provider-rows')?.remove()
-     const list=[...new Set([...pinned(),...Object.keys(launches)])].filter(allowed)
-     d.append(sortable(list,k=>[providerSwitch(launches[k][1],pinned().includes(k),async on=>{
-       const next=on?[...pinned(),k]:pinned().filter(t=>t!==k)
-       if(!next.length)return
-       await saveTools(next);draw()
-     })],async order=>{await saveTools(order.filter(k=>pinned().includes(k)));draw()}))
+   const holder=box('shortcut-list')
+   let saving=false,queued,tools=pinned()
+   function sync(){
+     for(const b of holder.querySelectorAll('[data-tool]')){
+       const on=tools.includes(b.dataset.tool)
+       b.ariaChecked=String(on)
+       b.disabled=on&&tools.length===1
+       if(b.disabled)b.dataset.tip='至少保留一个快捷入口'
+       else delete b.dataset.tip
+     }
    }
+   async function change(next,redraw=false){
+     if(!current())return
+     // Reflect each click immediately and serialize writes using the latest complete selection.
+     tools=modeSettings.quickTools(mode,next)
+     if(redraw)draw()
+     else sync()
+     queued=next
+     if(saving)return
+     saving=true
+     try{
+       while(queued){
+         const order=queued
+         queued=null
+         if(!await saveTools(order))break
+       }
+     }finally{
+       saving=false
+       queued=null
+       if(d.open&&current()){
+         const saved=pinned()
+         if(saved.join(',')!==tools.join(',')){tools=saved;draw()}
+       }
+     }
+   }
+   function draw(){
+     const scroll=d.scrollTop
+     const key=document.activeElement?.closest('.provider-line')?.querySelector('[data-tool]')?.dataset.tool
+     const list=[...new Set([...tools,...Object.keys(launches)])].filter(allowed)
+     holder.replaceChildren(sortable(list,k=>{
+       const b=providerSwitch(launches[k][1],tools.includes(k),on=>{
+         const next=list.filter(t=>t===k?on:tools.includes(t))
+         if(next.length)void change(next)
+       })
+       b.dataset.tool=k
+       return [b]
+     },order=>change(order.filter(k=>tools.includes(k)),true)))
+     sync()
+     if(key)holder.querySelector('[data-tool="'+key+'"]')?.parentElement.firstElementChild.focus({preventScroll:true})
+     d.scrollTop=scroll
+   }
+   d.append(holder)
    draw()
-   d.append(button('rotate-ccw','恢复默认顺序',async()=>{await saveTools([]);draw()}))
+   d.append(button('rotate-ccw','恢复默认顺序',()=>change([],true)))
    d.append(button('globe','浏览器工具与设置',()=>{d.close();desk.querySelector('[data-op=settings]').click()}))
    d.showModal()
  })
  function allowed(k){return k!=='log'||chat.mode===2}
  function pinned(){
    const p=preferencesUI.active().quickTools
-   return (p.length?p:chat.mode===2?['side','file','log','star']:['side','file','star']).filter(allowed)
+   return modeSettings.quickTools(mode,p)
  }
  function cards(){
    if(chat?.id!==owner)return
@@ -426,9 +453,9 @@ function start(node){
    grid.dataset.order=tools.join(',')
    grid.replaceChildren()
    let drag
-   grid.style.setProperty('--tool-count',Math.min(4,tools.length))
    for(const k of tools){
      const b=button(...launches[k],()=>{if(current())launch(k)})
+     b.dataset.tip=launches[k][1]
      b.dataset.launch=k;b.draggable=true
      b.ondragstart=e=>{drag=k;e.dataTransfer.setData('text/plain',k)}
      b.ondragover=e=>{if(drag)e.preventDefault()}
@@ -514,6 +541,80 @@ function start(node){
 function sideKey(owner,anchor){
  return anchor?favoritesUI.version(owner+'|'+anchor.entryId,anchor.text):owner
 }
+function syncSide(){panel.firstElementChild?.syncSide?.()}
+function syncSideCode(){
+ for(const b of panel.querySelectorAll('.side-log .code-wrap'))syncCodeLayout(b)
+ for(const b of panel.querySelectorAll('.side-log .code-body'))syncCodeFold(b)
+ for(const b of panel.querySelectorAll('.side-log [data-pin-scope=code]'))b.syncPins?.()
+}
+new ResizeObserver(syncSideCode).observe(panel)
+function findLocal(){
+ const node=panel.firstElementChild
+ if(panel.hidden||panel.inert||!node)return false
+ if(node.openFind)node.openFind()
+ else{
+   const q=node.querySelector('input.pref-filter, .start-search input')
+   if(!q)return false
+   q.focus();q.select()
+ }
+ return true
+}
+function sideFind(node,log,field){
+ const bar=box('wb-row wb-find side-find'),q=el('input',''),count=el('small','')
+ const prev=action('chevron-up','上一处',()=>step(-1))
+ const next=action('chevron-down','下一处',()=>step(1))
+ let matches=[],index=0
+ q.ariaLabel=q.placeholder='在侧边聊天中查找'
+ count.role='status'
+ bar.hidden=true
+ bar.append(q,count,prev,next,action('x','关闭查找',()=>end()))
+ function end(restore=true){
+   if(bar.hidden)return false
+   bar.hidden=true
+   CSS.highlights.delete('side-search-hit')
+   matches=[]
+   if(restore)field.focus({preventScroll:true})
+   return true
+ }
+ function step(delta){
+   CSS.highlights.delete('side-search-hit')
+   prev.disabled=next.disabled=!matches.length
+   if(!matches.length){count.textContent=q.value.trim()?'无匹配':'';return}
+   index=(index+matches.length+delta)%matches.length
+   count.textContent=(index+1)+' / '+matches.length
+   const hit=matches[index],parent=hit.startContainer.parentElement
+   const block=parent.closest('.code-region')
+   if(block)revealSearchCode(block)
+   parent.closest('.answer-table.compact')?.querySelector('button[aria-expanded=false]')?.click()
+   CSS.highlights.set('side-search-hit',new Highlight(hit))
+   const rect=hit.getClientRects()[0]
+   if(!rect)return
+   log.scrollTop+=rect.top+rect.height/2-log.getBoundingClientRect().top-log.clientHeight/2
+   const scroll=parent.closest('pre,.answer-table-scroll')
+   if(scroll)scroll.scrollLeft+=rect.left-scroll.getBoundingClientRect().left-scroll.clientWidth/2
+ }
+ function search(reset=false){
+   if(bar.hidden)return
+   const value=q.value.trim()
+   if(reset)index=0
+   matches=[]
+   if(value){
+     const pattern=new RegExp(value.split(/\s+/).map(RegExp.escape).join('\\s+'),'giu')
+     matches=Array.from(log.querySelectorAll('.side-message')).flatMap(m=>messageRanges(m,pattern))
+   }
+   step(0)
+ }
+ q.oninput=()=>search(true)
+ bar.onkeydown=e=>{
+   if(e.isComposing||e.keyCode===229)return
+   if(e.key==='Escape'){e.preventDefault();end()}
+   if(e.key==='Enter'&&e.target===q){e.preventDefault();step(e.shiftKey?-1:1)}
+ }
+ node.openFind=()=>{bar.hidden=false;q.focus();q.select();search()}
+ node.closeFind=end
+ node.addEventListener('deactivate',()=>end(false))
+ return {bar,search}
+}
 function sidePage(node,owner,initial){
  const anchor=initial?.anchor,key=sideKey(owner,anchor),text=initial?.text??initial
  let data=sideChats.get(key)
@@ -525,21 +626,40 @@ function sidePage(node,owner,initial){
  hint.append(scope,'带入截至来源消息的对话')
  hint.title='本次带入当前分支可容纳的文字，不带入之后的消息和附件原件'
  branch.onclick=async()=>{
-   if(owner!==chat.id||busy||data.running||submitting||opening||!chat.title)return note('请等待主会话和旁问空闲')
-   branch.disabled=true
+   if(branch.disabled||owner!==chat.id)return
+   data.branching=true;sync()
    try{
      const tokens=data.history.filter(t=>t.role==='reply').map(t=>t.token)
      const {id}=await call('messageBranch',{id:owner,action:'side-branch',entryId:data.anchor?.entryId,anchor:data.anchor,tokens})
      if(chat.id===owner)await openChat(id,0,info.root,false,true,{navigate:true})
    }catch(e){data.error=providerError(e)}
-   finally{draw()}
+   finally{data.branching=false;draw()}
  }
  const tools=box('work-line',hint,branch)
  data.syncSource=()=>{hint.hidden=!data.anchor;scope.checked=!!data.include}
  data.syncSource()
- const log=box('side-log'),field=el('textarea','side-text'),send=button('arrow-up','发送')
+ const log=box('side-log'),field=el('textarea','side-text'),send=button('arrow-up','')
+ const find=sideFind(node,log,field)
+ function sync(){
+   const unavailable=owner!==chat?.id||opening||!ready||chat.unlinked
+   const reason=unavailable?'请先打开原会话':data.branching?'正在创建分支':
+     data.running||busy||submitting||continuing?'请等待主会话和侧边聊天空闲':
+     !data.history.some(t=>t.role==='reply')?'收到侧边回复后可转为分支':!chat.title?'请先完成主会话的第一轮对话':''
+   branch.disabled=!!reason
+   branch.dataset.tip=reason
+   branch.ariaDescription=reason
+   scope.disabled=data.running
+   const label=data.running?'停止':'发送'
+   send.disabled=owner!==chat?.id||!data.running&&(unavailable||data.branching||!field.value.trim())
+   if(send.ariaLabel!==label){
+     send.ariaLabel=send.dataset.tip=label
+     send.replaceChildren(icon(data.running?'square':'arrow-up'),el('span','',label))
+     send.lastChild.hidden=true
+   }
+ }
+ node.syncSide=sync
  field.placeholder='在侧边聊天中提问…';field.value=data.draft
- field.oninput=()=>data.draft=field.value
+ field.oninput=()=>{data.draft=field.value;sync()}
  let paused=false
  const jump=button('arrow-down','回到最新',()=>{paused=false;log.scrollTop=log.scrollHeight;track()})
  jump.hidden=true
@@ -552,17 +672,17 @@ function sidePage(node,owner,initial){
  }
  log.onscroll=track
  const draw=()=>{
-   branch.disabled=data.running||!data.history.some(t=>t.role==='reply')||!chat.title
-   scope.disabled=data.running
+   sync()
    const selection=getSelection()
    const follow=!paused&&preferencesUI.active().follow!=='never'&&log.scrollHeight-log.clientHeight-log.scrollTop<24&&!(selection&&!selection.isCollapsed&&log.contains(selection.anchorNode))
    log.querySelector('.side-error')?.remove()
-   if(data.history.length)log.querySelector('.work-muted')?.remove()
+   if(data.history.length)log.querySelector(':scope > .work-muted')?.remove()
    for(const child of [...log.children])if(child.message&&!data.history.includes(child.message))child.remove()
    if(!data.history.length&&!log.children.length)log.append(el('small','work-muted','独立对话。只发送这里的消息和你主动引用的内容。'))
    for(const m of data.history){
      if([...log.children].some(c=>c.message===m))continue
-     const p=el('div','side-message '+m.role,m.text)
+     const p=m.role==='reply'?comparisonAnswer(m.text):el('div','',m.text)
+     p.classList.add('side-message',m.role)
      p.message=m
      log.append(p)
      if(m.role==='reply')log.append(button('quote','引用到主对话',()=>{
@@ -573,13 +693,14 @@ function sidePage(node,owner,initial){
      }))
    }
    if(data.error)log.append(el('p','work-muted side-error',data.error))
-   send.replaceChildren(icon(data.running?'square':'arrow-up'),el('span','',data.running?'停止':'发送'))
-   if(follow)log.scrollTop=log.scrollHeight
+   if(node.isConnected)syncSideCode()
+   if(follow&&find.bar.hidden)log.scrollTop=log.scrollHeight
+   find.search()
    track()
  }
  data.draw=draw
  send.onclick=async()=>{
-   if(data.running)return call('cancelSide',owner)
+   if(data.running)return call('cancelSide',owner).catch(fail)
    if(!field.value.trim()||owner!==chat.id)return
    const text=field.value.trim(),message=[...data.history.map(m=>(m.role==='reply'?'助手':'用户')+'：'+m.text),'用户：'+text].join('\n\n')
    data.running=true;data.error='';data.history.push({role:'user',text});field.value=data.draft='';draw()
@@ -596,7 +717,7 @@ function sidePage(node,owner,initial){
    e.preventDefault()
    if(!e.repeat)send.click()
  }
- data.field=field;node.append(tools,log,jump,box('side-compose',field,send));draw()
+ data.field=field;node.append(tools,find.bar,log,jump,box('side-compose',field,send));draw()
 }
 async function filePage(node,owner,name,target){
  const api=(op,args)=>call('workbench',{op,id:owner,...args})
@@ -639,7 +760,7 @@ async function filePage(node,owner,name,target){
  function display(file,text){
    const q=el('input','pref-filter'),code=el('textarea','file-view')
    code.readOnly=true;code.value=text??'文件已移除';code.spellcheck=false
-   q.placeholder='查找文件内容'
+   q.ariaLabel=q.placeholder='查找文件内容'
    q.onkeydown=e=>{
      if(e.key!=='Enter'||!q.value)return
      const a=code.value.indexOf(q.value,code.selectionEnd),i=a<0?code.value.indexOf(q.value):a
@@ -669,8 +790,8 @@ async function favorites(node){
 function launch(kind,data){
  if(!chat)return
  if(kind==='context')return setOverview('context')
- if(kind==='memory')return memorySuggestions.panel()
  if(!blank(selected))return
+ if(kind==='memory')return memorySuggestions.panel(selected.id)
  const previous=[...tabPages].find(([id,p])=>p.kind===kind&&p.owner===chat.id&&id!==selected.id&&
    (kind!=='side'||p.sideKey===sideKey(chat.id,data?.anchor)))
  if(previous&&!data)return openWeb('show',{id:previous[0]})
@@ -712,6 +833,7 @@ function updateTabs(){
    panel.replaceChildren(entry.node)
    entry.node.refreshTools?.()
    entry.node.refreshFavorites?.()
+   if(entry.kind==='side')syncSideCode()
  }
  for(const b of head.querySelectorAll('[data-op=show]')){
    const page=tabPages.get(b.dataset.id)
@@ -720,6 +842,7 @@ function updateTabs(){
    if(b.dataset.tip===title)continue
    b.dataset.tip=title;b.replaceChildren(icon(glyph),el('span','',title))
  }
+ entry?.node.syncSide?.()
  const kind=entry?.widthKind||entry?.kind||'web'
  if(desk.dataset.page!==kind){
    desk.dataset.page=kind
@@ -733,6 +856,7 @@ let queuedTool,activeOwner,workspacePinned=false
 window.pi.listen(e=>{
  if(e.type!=='workspace-forgotten')return
  for(const [key,data] of sideChats)if(data.owner===e.owner)sideChats.delete(key)
+ filters.delete(e.owner+'/diff')
  const pages=pagesByOwner.get(e.owner)
  if(!pages)return
  for(const page of pages.values())page.dispose?.()
@@ -780,14 +904,17 @@ function enter(){
 // Bind previews to the exact manual tab returned by the host. A different
 // blank tab may have appeared while the new-tab request was in flight.
 let pendingPreview=Promise.resolve()
-function previewTab(key,title,glyph,render,draft=false,widthKind){
+function previewTab(key,title,glyph,render,draft=false,widthKind,startTab){
  const owner=chat.id
+ // A delayed preview must never claim a different tab, a web page, or another local tool.
+ const canOpen=()=>chat.id===owner&&(!startTab||web.visible&&web.space===owner&&
+   selected?.id===startTab&&blank(selected)&&tabPages.get(startTab)?.kind==='start')
  const open=async()=>{
-   if(chat.id!==owner||draft&&!files.includes(key))return
+   if(!canOpen()||draft&&!files.includes(key))return
    if(workspacePinned&&web.space!==owner)pin.click()
    setOverview('')
    await window.piShowLocalTool?.()
-   if(chat.id!==owner)return
+   if(!canOpen())return
    const current=[...tabPages].find(([,p])=>p.kind==='attachment'&&p.previewKey===key&&p.owner===owner&&!p.closed)
    if(current){
      const [id,page]=current
@@ -800,7 +927,7 @@ function previewTab(key,title,glyph,render,draft=false,widthKind){
      render(page);updateTabs()
      return
    }
-   const id=await openWeb('new',{persistent:true,previewOwner:owner})
+   const id=startTab||await openWeb('new',{persistent:true,previewOwner:owner})
    if(!id||chat.id!==owner||activeOwner!==owner)return
    if(draft&&!files.includes(key)){await openWeb('close',{id});return}
    const node=box('local-page')
@@ -847,6 +974,7 @@ function side(text,anchor){
    const data=sideChats.get(key)
    data.draft=[data.draft,text].filter(Boolean).join('\n')
    data.field.value=data.draft
+   existing[1].node.syncSide()
    return openWeb('show',{id:existing[0]})
  }
  queuedTool={kind:'side',data:{text,anchor},owner:chat.id}
@@ -883,11 +1011,12 @@ article.addEventListener('auxclick',e=>{
  const a=e.target.closest('a[href]')
  if(e.button===1&&a&&/^https?:/i.test(a.href)){e.preventDefault();url(a.href,true)}
 })
-document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&overviewMode&&!document.querySelector('dialog[open]')&&!e.isComposing){
-   e.preventDefault();e.stopPropagation();setOverview(detailPage?summaryMode():'')
- }
-},true)
+function escape(){
+ if(tool&&panel.firstElementChild?.closeFind?.())return true
+ if(!overviewMode)return false
+ setOverview(detailPage?summaryMode():'')
+ return true
+}
 updateOverviewButton()
 const dirtyOwners=()=>[...pagesByOwner].filter(([,pages])=>[...pages.values()].some(p=>p.media&&p.dirty())).map(([id])=>id)
 const dirtyMedia=()=>dirtyOwners().length>0
@@ -977,5 +1106,11 @@ function currentFile(file,target){
 }
 const dirtySide=()=>[...sideChats.values()].some(t=>t.running||t.draft.trim())
 const refreshTools=()=>panel.firstChild?.refreshTools?.()
-return {dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
+function pendingEdits(owner){
+ const changes=[]
+ if([...(pagesByOwner.get(owner)?.values()||[])].some(page=>page.dirty?.()))changes.push('未保存的文件或附件修改')
+ if([...sideChats.values()].some(t=>t.owner===owner&&(t.running||t.draft.trim())))changes.push('未发送或正在处理的侧边聊天')
+ return changes.join('、')
+}
+return {escape,webTasks,syncSide,syncSideCode,findLocal,pendingEdits,dirtySide,refreshTools,showSource,openProjectLink,currentFile,changes:()=>setOverview('diff'),browser,enter,side,url,refresh,preserve,previewTab,sentPreview,syncAttachments,guardClose,dirtyMedia,dirtyOwners,context:()=>setOverview('context')}
 })()

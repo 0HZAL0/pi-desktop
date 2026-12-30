@@ -1,4 +1,4 @@
-// One-shot, per-user recovery for upgrades from the published x64 2.1.0 build.
+// One-shot, per-user recovery for upgrades from verified x64 releases.
 // No startup entry, elevation request or network access. Never run an unverified cache.
 using System;
 using System.IO;
@@ -8,8 +8,12 @@ using System.Threading;
 using Microsoft.Win32;
 
 internal static class UpdateRecovery {
-    const string InstallerHash = "8d4e888511d1352fe1f7e475ae93dceec2332a69a4dc6830e9b5d9c9ec89dc24";
-    const string AppHash = "b1c11047838d9ce810a869c973c772e70dfa349f8358fc149816f8b36a9ea22e";
+    static readonly System.Collections.Generic.Dictionary<string,System.Collections.Generic.Dictionary<string,string>> Releases = LoadReleases();
+    static System.Collections.Generic.Dictionary<string,System.Collections.Generic.Dictionary<string,string>> LoadReleases() {
+        using(var input=new StreamReader(typeof(UpdateRecovery).Assembly.GetManifestResourceStream("baselines.json"))) {
+            return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,System.Collections.Generic.Dictionary<string,string>>>(input.ReadToEnd());
+        }
+    }
     static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "pi-workspace-updater", "recovery.log");
@@ -29,19 +33,20 @@ internal static class UpdateRecovery {
             return k==null ? null : k.GetValue("DisplayVersion") as string;
     }
     static bool Complete(string dir,string version) {
-        bool old=version=="2.1.0";
+        System.Collections.Generic.Dictionary<string,string> hashes;
+        bool old=Releases.TryGetValue(version,out hashes);
         string app=Path.Combine(dir,"resources","app");
         string desktop=Path.Combine(app,"desktop");
         string exe=Path.Combine(dir,"Pi Desktop.exe");
         string pkg=Path.Combine(app,"package.json");
         try {
             if(!File.Exists(exe)||!File.Exists(pkg)||!File.Exists(Path.Combine(dir,"Uninstall Pi Desktop.exe")))return false;
-            if(old&&(!HashFile(exe,AppHash)||!HashFile(pkg,"303c2de3ff6ad65d7d8cc01e8e9214db6976c76f9f003342c075f44fd3e9b33e")))return false;
+            if(old&&(!HashFile(exe,hashes["Pi Desktop.exe"])||!HashFile(pkg,hashes["resources/app/package.json"])))return false;
             var data=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(pkg));
             return (string)data["version"]==version && (string)data["main"]=="desktop/main.cjs" &&
-                HashFile(Path.Combine(desktop,"main.cjs"),old?"14177885298914ebccf93a502128f14c4711badad1adccf9481ec9388463e2f1":"HASH_main.cjs") &&
-                HashFile(Path.Combine(desktop,"index.html"),old?"4dc019383ad3baf2d60e231b7174fd6da3040bb06f4ad852f2ee3e154b3fbec7":"HASH_index.html") &&
-                HashFile(Path.Combine(desktop,"ui.js"),old?"9e6547c7a3c55a354e1edc696da16d4cd41e9b8d55fd37a8f7aae8edc655e4f6":"HASH_ui.js");
+                HashFile(Path.Combine(desktop,"main.cjs"),old?hashes["resources/app/desktop/main.cjs"]:"HASH_main.cjs") &&
+                HashFile(Path.Combine(desktop,"index.html"),old?hashes["resources/app/desktop/index.html"]:"HASH_index.html") &&
+                HashFile(Path.Combine(desktop,"ui.js"),old?hashes["resources/app/desktop/ui.js"]:"HASH_ui.js");
         } catch { return false; }
     }
     static bool Running(string file) {
@@ -59,10 +64,10 @@ internal static class UpdateRecovery {
         }
         return true;
     }
-    static System.Collections.Generic.List<string> NewFiles(string dir) {
+    static System.Collections.Generic.List<string> NewFiles(string dir,string previous) {
         var result=new System.Collections.Generic.List<string>();
         string root=Path.Combine(dir,"resources","app","desktop");
-        using(var input=new StreamReader(typeof(UpdateRecovery).Assembly.GetManifestResourceStream("desktop.txt"))) {
+        using(var input=new StreamReader(typeof(UpdateRecovery).Assembly.GetManifestResourceStream("desktop-"+previous+".txt"))) {
             string line;
             while((line=input.ReadLine())!=null) {
                 string file=Path.Combine(root,line.Substring(65));
@@ -88,12 +93,14 @@ internal static class UpdateRecovery {
                 string dir=Path.GetFullPath(args[1]), cache=Path.GetFullPath(args[2]), key=args[3], next=args[4];
                 if(!String.Equals(dir,args[1],StringComparison.OrdinalIgnoreCase) || dir.Contains("\"") ||
                     !key.StartsWith(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\",StringComparison.OrdinalIgnoreCase) ||
-                    Registered(key)!="2.1.0" || !Complete(dir,"2.1.0")) throw new InvalidDataException();
+                    next!="TARGET_VERSION") throw new InvalidDataException();
+                string previous=Registered(key);
+                if(previous==null||!Releases.ContainsKey(previous)||!Complete(dir,previous))throw new InvalidDataException();
                 backup=Path.Combine(Path.GetDirectoryName(cache),"rollback-"+Guid.NewGuid().ToString("N")+".exe");
                 File.Copy(cache,backup,false);
                 using(var held=new FileStream(backup,FileMode.Open,FileAccess.Read,FileShare.Read)) {
-                    if(!Matches(held,InstallerHash) || installer.HasExited) throw new InvalidDataException();
-                    var additions=NewFiles(dir);
+                    if(!Matches(held,Releases[previous]["installer"]) || installer.HasExited) throw new InvalidDataException();
+                    var additions=NewFiles(dir,previous);
                     Record("armed");
                     File.WriteAllText(Path.Combine(Here,"armed"),"");
                     armed=true;
@@ -109,14 +116,14 @@ internal static class UpdateRecovery {
                     }
                     string current=Registered(key);
                     if(current==next && Complete(dir,next)) {Record("committed");return 0;}
-                    if(current=="2.1.0" && Complete(dir,"2.1.0")) {Record("unchanged");return 0;}
-                    if(current!=null && current!="2.1.0") throw new InvalidDataException();
+                    if(current==previous && Complete(dir,previous)) {Record("unchanged");return 0;}
+                    if(current!=null && current!=previous) throw new InvalidDataException();
                     Record("recovering");
                     var info=new ProcessStartInfo(backup,"/S /currentuser /D="+dir) {
                         UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=Path.GetDirectoryName(cache)
                     };
                     using(var repair=Process.Start(info)) {
-                        if(!repair.WaitForExit(900000) || repair.ExitCode!=0 || Registered(key)!="2.1.0" || !Complete(dir,"2.1.0"))
+                        if(!repair.WaitForExit(900000) || repair.ExitCode!=0 || Registered(key)!=previous || !Complete(dir,previous))
                             throw new InvalidOperationException();
                     }
                     RetireNewFiles(additions);

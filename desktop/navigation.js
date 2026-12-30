@@ -46,7 +46,8 @@ const navigation=(()=>{
   function event(e){
     if(e.type==='interruption-error')note('中断记录保存失败，请检查本地存储')
     if(e.type==='queue-error')note('队列副本写入失败，请检查本地存储')
-    if(e.type==='limit'){state.limit=e.limit;taskView?.()}
+    if(e.type==='limit'||e.type==='tasks')by('pref-concurrency')?.querySelector('.segments')?.setValue(String(e.limit))
+    if(e.type==='limit'){state.limit=e.limit;refreshTasks()}
     if(e.type==='tasks'){
       state=e
       const queued=e.tasks.find(t=>t.owned&&t.queueId&&t.id===chat?.id)
@@ -59,13 +60,12 @@ const navigation=(()=>{
         line.replaceChildren(el('span','',queued.queued),button('x','取消排队',()=>call('adjustTask',{op:'cancel',queueId:queued.queueId}).catch(fail)))
         if(!notice)status.before(line)
       }
-      window.piWorkspace?.refresh()
       const task=by('task-list'),badge=task.lastElementChild,count=e.tasks.length
       if(count)badge.textContent=count>99?'99+':String(count)
       badge.ariaHidden=String(!count)
       task.ariaLabel=task.dataset.tip+(count?' · '+count+' 个任务':'')
       for(const row of document.querySelectorAll('.recent-row[data-chat-id]'))mark(row)
-      taskView?.()
+      refreshTasks()
     }
     if(e.type==='queue'){
       pending=e.queue
@@ -75,44 +75,82 @@ const navigation=(()=>{
     }
     if(e.type==='done'||e.type==='failure')$('.queue-dialog[open]')?.close()
   }
-  function tasks(){
-    const d=insights.dialog('运行中心','task-dialog')
+  let taskFilter='all'
+  function refreshTasks(){
+    taskView?.()
+    window.piWorkspace?.refresh()
+  }
+  function taskEntries(){
+    const active=new Set(state.tasks.map(t=>t.id))
+    const paused=state.paused&&new Set(state.paused)
+    return [
+      ...state.tasks.map(t=>({...t,kind:t.queueId?'queued':t.waiting?'waiting':'running'})),
+      ...(info?.library.chats||[]).filter(t=>!active.has(t.id)&&(paused?.has(t.id)??t.paused))
+        .map(t=>({id:t.id,title:t.title,mode:t.mode,kind:'paused'}))
+    ]
+  }
+  function taskList(parent,leave){
+    const filters={all:'全部',running:'运行中',queued:'排队中',waiting:'待授权',paused:'已暂停'}
+    const controls=segments(filters,taskFilter,value=>{taskFilter=value;refreshTasks()})
+    controls.ariaLabel='筛选任务'
     const rows=el('section','panel-stack')
-    const counts=segments(Object.fromEntries([1,2,3,4,5,6].map(n=>[n,String(n)])),String(state.limit),n=>call('setConcurrency',Number(n)))
-    const drawTasks=()=>{
-      rows.replaceChildren()
-      counts.setValue(String(state.limit))
-      if(!state.tasks.length)rows.append(el('p','','当前没有运行中的会话'))
-      for(const t of state.tasks){
-        const row=el('div','task-row')
-        if(t.queueId){
-          row.append(el('span','',(t.title||'新对话')+' · '+t.queued),button('x','取消排队',()=>call('adjustTask',{queueId:t.queueId,op:'cancel'})))
-          rows.append(row);continue
-        }
-        const b=button(t.waiting?'shield-alert':'activity',t.title||'新对话',async()=>{
-          d.close()
-          if(chat.id===t.id)return
-          await openChat(null,t.mode,null,false,true,{id:t.id,assistantId:t.assistantId})
-        })
-        b.lastChild.append(el('em','',modes[t.mode][0]+' · '+(t.waiting?'等待授权':'运行中')))
-        const stop=button('square','停止',()=>call('stopTask',t.id))
-        row.append(b)
-        if(!t.automated)row.append(button('pause','暂停',()=>call('pauseTask',t.id)))
-        row.append(stop);rows.append(row)
-      }
-      for(const t of info.library.chats.filter(c=>(state.paused?.includes(c.id)??c.paused)&&!state.tasks.some(r=>r.id===c.id))){
-        rows.append(button('play','继续 · '+t.title,async()=>{
-          d.close()
-          if(chat.id!==t.id)await openChat(t.id)
-          if(chat.id===t.id)await continueTask()
-        }))
-      }
+    const counts=segments(Object.fromEntries([1,2,3,4,5,6].map(n=>[n,String(n)])),String(state.limit),
+      n=>call('setConcurrency',Number(n)).catch(e=>{counts.setValue(String(state.limit));fail(e)}))
+    counts.ariaLabel='同时运行的会话上限'
+    function action(glyph,title,fn){
+      const b=button(glyph,'',()=>fn().catch(fail))
+      b.ariaLabel=b.dataset.tip=title
+      return b
     }
-    taskView=drawTasks
-    d.addEventListener('close',()=>{if(!d.open&&taskView===drawTasks)taskView=null})
-    d.append(rows,el('p','','同时运行的会话上限'),counts,el('p','','暂停会结束请求。继续会沿用任务上下文，产生新的模型用量。关闭窗口会停止其中的任务。'))
-    d.append(button('workflow','管理工作流与定时任务',()=>{d.close();studio.open('tasks')}))
-    taskView();d.showModal()
+    function draw(){
+      rows.replaceChildren()
+      controls.setValue(taskFilter)
+      counts.setValue(String(state.limit))
+      const entries=taskEntries()
+      for(const t of entries){
+        if(taskFilter!=='all'&&taskFilter!==t.kind)continue
+        const row=el('div','task-row work-line'),title=t.title||'新对话'
+        row.dataset.state=t.kind
+        if(t.kind==='queued'){
+          const label=el('span','',title)
+          label.append(el('small','',(t.scheduled?'定时任务':t.automated?'后台任务':'手动发送')+' · '+t.queued))
+          row.append(label)
+          for(const [op,glyph,name] of [['up','arrow-up','上移'],['down','arrow-down','下移'],['cancel','x','取消排队']])
+            row.append(action(glyph,name,()=>call('adjustTask',{queueId:t.queueId,op})))
+        }else if(t.kind==='paused'){
+          const resume=button('play','继续 · '+title,async()=>{
+            leave()
+            if(chat.id!==t.id)await openChat(t.id)
+            if(chat.id===t.id)await continueTask()
+          })
+          resume.append(el('small','','已暂停'))
+          row.append(resume)
+        }else{
+          const b=button(t.waiting?'shield-alert':'activity',title,async()=>{
+            leave()
+            if(chat.id!==t.id)await openChat(null,t.mode,null,false,true,{id:t.id,assistantId:t.assistantId})
+          })
+          b.append(el('small','',[modes[t.mode]?.[0],filters[t.kind]].filter(Boolean).join(' · ')))
+          row.append(b)
+          if(!t.automated)row.append(action('pause','暂停',()=>call('pauseTask',t.id)))
+          row.append(action('square','停止',()=>call('stopTask',t.id)))
+        }
+        rows.append(row)
+      }
+      if(!rows.childElementCount)rows.append(el('p','work-muted','当前没有符合条件的任务'))
+    }
+    parent.append(controls,rows,el('p','','同时运行的会话上限'),counts,
+      el('p','work-muted','暂停会结束请求。继续会沿用任务上下文，产生新的模型用量。关闭窗口会停止其中的任务。'),
+      button('workflow','工作流与定时任务',()=>{leave();studio.open('tasks')}),
+      button('globe','网页任务',()=>{leave();piWorkspace.webTasks().catch(fail)}))
+    draw()
+    return draw
+  }
+  function tasks(back){
+    const d=insights.dialog('运行中心','task-dialog',back)
+    const drawTasks=taskView=taskList(d,()=>d.close())
+    d.addEventListener('close',()=>{if(taskView===drawTasks)taskView=null})
+    d.showModal()
   }
   function queue(){
     if(!busy&&!hasSaved()||$('.queue-dialog[open]'))return
@@ -333,5 +371,5 @@ const navigation=(()=>{
     document.addEventListener('pointerdown',e=>{if(!cite.contains(e.target))cite.hidden=true})
     feed.addEventListener('scroll',()=>cite.hidden=true)
   }
-  return {tasks,get state(){return state},get pending(){return pending},prepare,event,init,recover,hasSaved,actions,mark,leave,enter,queue,directory}
+  return {tasks,taskList,taskEntries,refreshTasks,get state(){return state},get pending(){return pending},prepare,event,init,recover,hasSaved,actions,mark,leave,enter,queue,directory}
 })()

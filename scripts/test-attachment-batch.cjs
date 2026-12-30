@@ -105,6 +105,20 @@ smoke.check=async win=>{
     await js("window.startTest=document.querySelector('[aria-label=起始行]');startTest.value='2';startTest.oninput()")
     assert.ok(await js("document.querySelector('.att-panel [data-whole-file]').disabled&&!attachmentUI.validate()"))
     await js("document.querySelector('.att-panel footer button[aria-label=清除选区]')?.click(); startTest.value='1';startTest.oninput()")
+    await js(`(async()=>{
+      const originals=attachmentUI.originals
+      attachmentUI.originals=async selected=>{
+        const docs=await originals(selected)
+        docs[0].target='stale-model'
+        return docs
+      }
+      input.value='核对原件'
+      try{await submit()}finally{attachmentUI.originals=originals}
+    })()`)
+    await wait("by('notice').textContent.includes('请核对 PDF 原件')")
+    assert.ok(await js("!by('notice').querySelector('.continue-task')&&files.filter(f=>f.originalTarget).length===2&&input.value==='核对原件'"))
+    assert.equal(requests.length,0)
+    console.log('PASS failed PDF send preserves original draft and excludes invalid replay')
     await js("window.originalDraft=files.slice();input.value='核对原件';submit();void 0")
     for(let i=0;i<200&&!release;i++)await new Promise(r=>setTimeout(r,50))
     assert.ok(release)

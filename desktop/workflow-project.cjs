@@ -54,7 +54,16 @@ function requireFull(library,step,identity){
     throw Object.assign(Error('项目未开启完全访问，请先在该项目确认权限，或改为逐次审批'),{code:'WORKFLOW_PERMISSION'})
   return library.fullEpoch?.[project]||'initial'
 }
-module.exports={targets,clean,check,requireFull}
+function verifyGrant(library,chat,grant,identity,root){
+  if(grant?.tools!=='full'||chat?.mode!==2||chat.folder!==grant.folder||!chat.sessionPermission?.crossDirectory||
+    require('./changes.cjs').permissionFor(chat,library.permissions,identity).value!=='full')
+    throw Object.assign(Error('完全访问已失效，工作流已停止'),{code:'WORKFLOW_PERMISSION'})
+  // Reuse the dispatch check without rebinding. A path can point to a different
+  // project by the time the next tool call arrives, even with the same grant epoch.
+  try{check(library,root,grant,false,identity)}
+  catch(error){throw Object.assign(error,{code:'WORKFLOW_PERMISSION'})}
+}
+module.exports={targets,clean,check,requireFull,verifyGrant}
 
 // Check both advertised tools and actual calls. A model may emit a disabled name.
 function allowed(mode,tools,name){

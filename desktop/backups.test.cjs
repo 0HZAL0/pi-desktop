@@ -47,7 +47,7 @@ function create(t){
   const library={projectsByMode:[0,1,2].map(()=>({folders:[root],lastFolder:root,projectMeta:{}})),chats:[],trash:[]}
   const ctx={data,root,library,storage,providers:createProviders(data,storage),toneFile:path.join(data,'audio'),
     catalog:{status:()=>({auto:true,aliases:[]}),importSettings(){}},updater:{status:()=>({autoCheck:true,autoUpdate:false,intervalDays:0}),importSettings(){}},
-    busy:()=>false,version:'1.2.0',pick:async()=>data,save(){},changed(){},progress(){}}
+    busy:()=>false,version:'1.2.0',pick:async(_,kind,name)=>kind==='save'?path.join(data,require('node:crypto').randomUUID()+'-'+name):data,save(){},changed(){},progress(){}}
   const service=createBackups(ctx),win={isDestroyed:()=>false}
   const op=(kind,action,args)=>service.handle(win,{...args,kind,op:action})
   const config=(action,args)=>op('config',action,args)
@@ -881,4 +881,55 @@ test('迁移范围按项目和资料分类拆分，不改变备份原对象',()=
   assert.equal(part.templates,undefined)
   assert.equal(work.notes.length,3)
   assert.deepEqual(select(work,{memory:false},[b]).knowledgeBases[0].links,['project:2:B'])
+})
+
+test('一键迁移仅重映射本次导入会话的模型与快捷窗口，保留原有会话',async t=>{
+  const src=create(t),dest=create(t),w=require('./context-window.js')
+  const model=id=>({provider:'desktop-'+id,id:'demo'})
+  const from=model(await src.providers.save(provider)),to=model(await dest.providers.save(provider))
+  const incoming=add(src),existing=add(dest)
+  incoming.selectedModel=existing.selectedModel=from
+  incoming.quickWindows=existing.quickWindows={[w.key(from)]:null}
+  const options={format:'piconfig',migration:true,includeProviders:true,modes:[0],password}
+  const {file}=await src.config('export',options)
+  await dest.config('preview',{bytes:fs.readFileSync(file)})
+  const {token}=await dest.config('unlock',{password})
+  await dest.config('apply',{token,policy:'overwrite',chatPolicy:'skip',includeProviders:true,includeChats:true})
+  const restored=dest.library.chats.find(c=>c.id===incoming.id)
+  assert.deepEqual(restored.selectedModel,to)
+  assert.deepEqual(restored.quickWindows,{[w.key(to)]:null})
+  assert.deepEqual(dest.library.chats.find(c=>c.id===existing.id).selectedModel,from)
+})
+
+test('迁移导出期间选择的目录被改指，不写入替代目录并清理原临时目录',async t=>{
+  const src=create(t)
+  add(src)
+  const a=path.join(src.data,'source'),b=path.join(src.data,'other'),alias=path.join(src.data,'picked')
+  fs.mkdirSync(a);fs.mkdirSync(b);fs.symlinkSync(a,alias,'junction')
+  src.ctx.pick=async()=>alias
+  let changed=false
+  src.ctx.progress=()=>{
+    if(changed)return
+    fs.unlinkSync(alias)
+    fs.symlinkSync(b,alias,'junction')
+    changed=true
+  }
+  await assert.rejects(src.config('bundle',{password}),/目录.*已改变/)
+  assert.ok(changed)
+  assert.deepEqual(fs.readdirSync(a),[])
+  assert.deepEqual(fs.readdirSync(b),[])
+})
+
+test('迁移临时目录出现同名文件时终止，不能清理他人写入的内容',async t=>{
+  const src=create(t)
+  add(src)
+  let foreign
+  src.ctx.progress=()=>{
+    if(foreign)return
+    const staging=fs.readdirSync(src.data).find(name=>name.startsWith('Pi-Migration-')&&name.endsWith('.tmp'))
+    foreign=path.join(src.data,staging,'Pi.piconfig')
+    fs.writeFileSync(foreign,'other file',{flag:'wx'})
+  }
+  await assert.rejects(src.config('bundle',{password}),{code:'EEXIST'})
+  assert.equal(fs.readFileSync(foreign,'utf8'),'other file')
 })

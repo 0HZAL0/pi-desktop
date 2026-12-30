@@ -109,7 +109,7 @@ const chatError=(()=>{
     }
     if(!status&&(source?.stopReason==='aborted'||/\b(?:aborterror|request (?:was )?aborted|operation was aborted|request cancel(?:l)?ed|aborted by user)\b/i.test(reason)))
       return paused?result('已暂停生成','PI_PAUSED'):result('请求已中断','PI_ABORTED')
-    if(/context[_ ]length[_ ]exceeded|maximum context length|context window (?:exceeded|is full)|too many (?:input )?tokens|prompt is too long/i.test(reason))
+    if(/超过可用窗口|context[_ ]length[_ ]exceeded|maximum context length|context window (?:exceeded|is full)|too many (?:input )?tokens|prompt is too long/i.test(reason))
       return result('超出上下文窗口，请压缩历史或减少输入','PI_CONTEXT_LIMIT')
     if(/insufficient[_ ]quota|quota exceeded|insufficient[_ ]balance|额度不足|余额不足/i.test(reason))
       return result('服务额度不足，请检查账户额度和用量限制','PI_QUOTA')

@@ -148,7 +148,9 @@ export default async function(pi){
     if(generation.budget?.webReport)return {block:true,reason:'浏览器结果汇总仅允许输出文字'}
     if(generation.budget?.freefall)return event.toolName==='freefall'?undefined:{block:true,reason:'本轮仅允许填写已选窗口'}
     if(event.toolName==='freefall')return {block:true,reason:'请先在本机选择窗口'}
-    if(['browser_use','computer_use','desktop_resource','read','find','ls','grep',contextTools.name,attachments.reader].includes(event.toolName))return
+    // Full workflow reads can leave the project. Recheck the live grant in the host too.
+    const fullWorkflow=generation.budget?.automated&&generation.budget.workflowTools==='full'
+    if(!fullWorkflow&&['browser_use','computer_use','desktop_resource','read','find','ls','grep',contextTools.name,attachments.reader].includes(event.toolName))return
     if(!process.connected||!event.toolCallId)return {block:true,reason:'缺少审批连接'}
     return new Promise(resolve=>{
       const id=event.toolCallId

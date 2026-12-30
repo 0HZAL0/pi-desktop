@@ -11,6 +11,8 @@ module.exports=async({wc,js,press,type,wait,current,menu,shot})=>{
   }
   const keys=await state()
   assert.deepEqual(await js("Array.from(document.querySelectorAll('.slash-keys kbd'),k=>k.textContent)"),['+','PgUp','−','PgDn','Tab','Enter','Esc'])
+  // Scrolling under a stationary OS pointer can change the active row during keyboard assertions.
+  await js("$('.slash-options').style.pointerEvents='none'")
   wc.debugger.attach()
   try{
     const send=async(key,code,vk,options={})=>{
@@ -59,7 +61,10 @@ module.exports=async({wc,js,press,type,wait,current,menu,shot})=>{
     await type('计算 ')
     await plus();await minus();await send('=','Equal',187,{text:'='})
     assert.equal(await js("input.value"),'计算 +-=')
-  }finally{wc.debugger.detach()}
+  }finally{
+    wc.debugger.detach()
+    await js("$('.slash-options').style.removeProperty('pointer-events')")
+  }
   console.log('PASS main and keypad +/- directions, PageUp/Down, held repeats, wrap, scroll, modifiers and closed-menu text')
 
   await type("前文 /p'l 后文")

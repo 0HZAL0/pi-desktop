@@ -54,7 +54,7 @@ test('分享不带模型、密钥或关联数据，迁移保留偏好，重名�
     assert.ok(!JSON.stringify(packageRows([raw],'migration')).includes('never'))
     const id=edit(library,noop,raw)
     let file
-    const ctx={library,pick:kind=>kind==='assistant'?file:dir,changed:noop,save:noop}
+    const ctx={library,pick:(kind,name)=>kind==='assistant'?file:path.join(dir,name),changed:noop,save:noop}
     const action=actions(ctx)
     await assert.rejects(action.writeAssistantPack({kind:'share',ids:[id],revisions:['old']}),/已更新/)
     file=path.join(dir,await action.writeAssistantPack({kind:'migration',ids:[id],revisions:[library.assistants[0].revision]}))

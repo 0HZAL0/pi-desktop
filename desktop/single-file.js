@@ -37,7 +37,7 @@ const singleFile=(()=>{
       entry.singleFile=entry.media=true
       const editor=el('textarea','file-view'),name=el('input','pref-filter'),find=el('input','pref-filter'),replace=el('input','pref-filter')
       const top=el('div','media-bar'),search=el('div','media-bar'),bottom=el('div','media-bar'),status=el('small','work-muted')
-      name.value=label;name.ariaLabel='项目内相对路径';name.readOnly=!writable
+      name.value=label;name.ariaLabel='项目内相对路径';name.readOnly=true
       editor.spellcheck=false;editor.value=source;editor.ariaLabel='单文件源码'
       find.ariaLabel=find.placeholder='查找';replace.ariaLabel=replace.placeholder='替换为'
       let original=existing?source:undefined,knownName=existing,baseline=editor.value,saving=false
@@ -95,25 +95,26 @@ const singleFile=(()=>{
           editor.select();insert(result)
         }catch{status.textContent='不是有效的 JSON，未修改'}
       }
-      async function save(){
-        if(saving||!active())return
-        const path=name.value
-        if(path.trim()!==path)return note('路径首尾不能包含空格')
-        if(!path||/^[@~\\/]|[:\x00-\x1f]/.test(path)||path.split(/[\\/]/).some(p=>!p||p==='..'||p==='.'||p.toLowerCase()==='.git'))return note('请输入项目内相对文件路径')
-        const api=(op,args)=>call('workbench',{id:owner,name:path,op,...args})
-        saving=true;editor.readOnly=true;name.readOnly=true
+      async function save(choose=false){
+        if(saving||!active()||!writable)return
+        saving=true;editor.readOnly=true
         try{
+          const path=choose||!knownName?await call('projectTarget',{id:owner,name:name.value}):knownName
+          if(!path||!active())return
+          if(path.trim()!==path||/^[@~\\/]|[:\x00-\x1f]/.test(path)||path.split(/[\\/]/).some(p=>!p||p==='..'||p==='.'||p.toLowerCase()==='.git'))throw Error('请选择有效的项目文件')
+          const api=(op,args)=>call('workbench',{id:owner,name:path,op,...args})
           const before=await api('view')
           if(!active())return
-          if(path===knownName&&before!==original)throw Error('文件已在外部修改，请重新打开后核对')
+          const fileKey=value=>value.replaceAll('\\','/').toLowerCase()
+          if(fileKey(path)===fileKey(knownName)&&before!==original)throw Error('文件已在外部修改，请重新打开后核对')
           const after=before?.includes('\r\n')?editor.value.replaceAll('\n','\r\n'):editor.value
-          if(after===before){status.textContent='文件内容相同';return}
+          if(after===before){original=before;name.value=knownName=path;baseline=editor.value;status.textContent='文件内容相同';return}
           if(!await confirmChange(folder+' / '+path,before,after)||!active())return
           original=await api('write',{original:before,content:after})
-          knownName=path;baseline=editor.value
+          name.value=knownName=path;baseline=editor.value
           status.textContent='已保存 · '+path
         }catch(e){status.textContent=providerError(e)}
-        finally{saving=false;editor.readOnly=false;name.readOnly=false}
+        finally{saving=false;editor.readOnly=false}
       }
       editor.oninput=update
       node.editorAction=id=>{
@@ -124,7 +125,7 @@ const singleFile=(()=>{
       }
       find.onkeydown=e=>{if(e.key==='Enter')locate()}
       top.append(name)
-      if(writable)top.append(button('save','保存到项目',save))
+      if(writable)top.append(button('save','保存到项目',()=>save(true)))
       search.append(find,button('search','下一处',locate),replace,button(null,'全部替换',replaceAll))
       bottom.append(button('undo-2','撤销',()=>{editor.focus();document.execCommand('undo');update()}),
         button('redo-2','重做',()=>{editor.focus();document.execCommand('redo');update()}),
@@ -133,7 +134,7 @@ const singleFile=(()=>{
       node.classList.add('single-editor')
       node.append(top,search,editor,status,bottom)
       update()
-      if(saveAs){name.focus();name.select()}
+      if(saveAs)void save(true)
     },false,'single-file')
   }
   return {open}

@@ -1,26 +1,27 @@
 // node scripts/gate-profiles.cjs launches independent Electron processes. All
 // userData, test models and folder selections live in one fresh working tree.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
-// PI_GATE_RELEASE_ROOT contains v210/resources/app from the verified 2.1.0
+// PI_GATE_RELEASE_ROOT contains v210/resources/app or v220/resources/app from the verified
 // installer and the new x64/win-unpacked/resources/app from this build.
 const releaseRoot=process.env.PI_GATE_RELEASE_ROOT
 const releasePair=!!releaseRoot
 const source=releasePair||process.env.PI_GATE_SOURCE==='1'
-const previousVersion=releasePair?'2.1.0':'1.6.0'
+const recent=releasePair&&process.argv.includes('--from-release-2.2.0')
+const previousVersion=releasePair?(recent?'2.2.0':'2.1.0'):'1.6.0'
 const base=path.resolve(__dirname,source?'../dist/audit-qa/profiles':'../dist/release-gate')
 if(!process.versions.electron){
   fs.mkdirSync(base,{recursive:true})
   const work=fs.mkdtempSync(path.join(base,'profiles-'))
   fs.mkdirSync(path.join(work,'share'))
   for(const phase of ['legacy','upgrade','peer','restart','verify']){
-    if(source&&phase==='upgrade'){
+    if(source&&!recent&&phase==='upgrade'){
       const file=path.join(work,'A','library.json')
       const legacy=JSON.parse(fs.readFileSync(file,'utf8'))
       legacy.predictionModel={provider:'fixture',id:'alternate',pin:'a'.repeat(64)}
       legacy.generation={...legacy.generation,'["fixture","fixture"]':{fallback:{provider:'fixture',id:'coding'}}}
       fs.writeFileSync(file,JSON.stringify(legacy))
     }
-    const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--smoke','--disable-background-timer-throttling','--disable-renderer-backgrounding',work,phase],{windowsHide:true,stdio:'inherit',timeout:60000})
+    const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--smoke','--disable-background-timer-throttling','--disable-renderer-backgrounding',...(recent?['--from-release-2.2.0']:[]),work,phase],{windowsHide:true,stdio:'inherit',timeout:60000})
     if(result.status!==0)throw Error(phase+' failed '+(result.error||result.status))
   }
   console.log('PASS five independent launches, v'+previousVersion+' to v'+(source?require('../package.json').version:'2.0.0')+', local two-profile round trip')
@@ -31,8 +32,9 @@ const [work,phase]=process.argv.slice(-2)
 assert.ok(process.argv.includes('--smoke')&&path.dirname(work)===base&&/^profiles-\w+$/.test(path.basename(work)))
 const legacy=phase==='legacy',peer=['peer','verify'].includes(phase)
 const target=path.join(work,peer?'B':'A'),share=path.join(work,'share')
+const priorRoot=releasePair&&(process.env.PI_GATE_PREVIOUS_ROOT||path.resolve(releaseRoot,recent?'v220':'v210'))
 const desktop=releasePair
-  ?path.resolve(releaseRoot,legacy?'v210':'x64/win-unpacked','resources/app/desktop')
+  ?path.resolve(legacy?priorRoot:path.join(releaseRoot,'x64/win-unpacked'),'resources/app/desktop')
   :source&&!legacy?path.resolve(__dirname,'../desktop')
   :path.resolve('dist',legacy?'v1.6.0':'preflight-build/x64','win-unpacked/resources/app/desktop')
 const release=JSON.parse(fs.readFileSync(path.join(desktop,'../package.json'))).version
@@ -43,7 +45,7 @@ app.setPath=(key,v)=>set(key,key==='userData'?target:v)
 app.setPath('userData',target)
 const from=name=>path.join(desktop,name+'.cjs')
 require(from('picker'))
-require.cache[from('picker')].exports=async(_,kind)=>{assert.equal(kind,'folder');return share}
+require.cache[require.resolve(from('picker'))].exports=async(_,kind)=>{assert.equal(kind,'folder');return share}
 const smoke=require(from('smoke')),setup=smoke.setup
 smoke.setup=async dir=>{assert.equal(dir,target);await setup(dir)}
 smoke.check=async win=>{
@@ -76,7 +78,9 @@ smoke.check=async win=>{
         await wait('ready&&!busy&&!opening&&!providersChanged')
       }
       assert.equal((await info()).attachmentLimit.mb,27)
-      if(source)await js("localStorage.setItem('pi.desktop.features.v1',JSON.stringify({codeWrap:true,enter:false,syntax:false}));void 0")
+      if(recent){
+        for(const i of [0,1,2])assert.equal(await js("preferencesUI.save("+i+",{send:'"+(i===1?'ctrl':'enter')+"',syntax:"+(i!==2)+"})"),true)
+      }else if(source)await js("localStorage.setItem('pi.desktop.features.v1',JSON.stringify({codeWrap:true,enter:false,syntax:false}));void 0")
       await sleep(450)
       fs.writeFileSync(path.join(base,'legacy.png'),(await win.webContents.capturePage()).toPNG())
       console.log('PASS legacy UI created session, account, attachment setting, three encrypted provider entries')
@@ -84,7 +88,14 @@ smoke.check=async win=>{
       const id=fs.readFileSync(idFile,'utf8')
       assert.equal((await info()).user,'sample-A')
       assert.equal((await info()).attachmentLimit.mb,27)
-      if(source){
+      if(recent){
+        const profiles=await js("call('preferences').then(p=>p.data)")
+        for(const i of [0,1,2]){
+          assert.equal(profiles[i].send,i===1?'ctrl':'enter')
+          assert.equal(profiles[i].syntax,i!==2)
+        }
+        console.log('PASS preserved three independent mode preferences',phase)
+      }else if(source){
         const profiles=await js("call('preferences').then(p=>p.data)")
         for(const i of [0,1,2]){
           assert.equal(profiles[i].codeWrap,'on')

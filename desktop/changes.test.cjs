@@ -272,3 +272,40 @@ test('替我审批仅放行小幅普通文本编辑，命令及规则文件要�
     await assert.rejects(job,/未授权/)
   }
 })
+
+test('运行中的完全访问步骤不能沿用另一会话降权前的授权',t=>{
+  const {manager,library,chat,data}=setup(t)
+  const project=require('./workflow-project.cjs')
+  manager.setPolicy(chat,'full',true)
+  const grant={mode:2,folder:chat.folder,tools:'full'}
+  library.projectsByMode={2:{folders:[chat.folder]}}
+  project.check(library,data,grant,true)
+  project.verifyGrant(library,chat,grant)
+  const other={id:'other',mode:2,folder:chat.folder}
+  manager.setPolicy(other,'read')
+  assert.equal(chat.sessionPermission.crossDirectory,true)
+  assert.throws(()=>project.verifyGrant(library,chat,grant),{code:'WORKFLOW_PERMISSION'})
+  manager.setPolicy(other,'full',true)
+  assert.throws(()=>project.verifyGrant(library,chat,grant),{code:'WORKFLOW_PERMISSION'})
+})
+
+test('完全访问步骤只接受最初绑定的项目，拒绝缺失、离线和被同名替换的目录',t=>{
+  const {manager,library,chat,data}=setup(t)
+  const project=require('./workflow-project.cjs')
+  const grant={mode:2,folder:chat.folder,tools:'full'}
+  library.projectsByMode={2:{folders:[chat.folder]}}
+  manager.setPolicy(chat,'full',true)
+  project.check(library,data,grant,true)
+  const verify=()=>project.verifyGrant(library,chat,grant)
+  const invalid={code:'WORKFLOW_PERMISSION'}
+  verify()
+  assert.throws(()=>project.verifyGrant(library,chat,{...grant,projectStamp:undefined}),invalid)
+  fs.writeFileSync(path.join(chat.folder,'notes.md'),'new')
+  verify()
+  const original=path.join(data,'original')
+  fs.renameSync(chat.folder,original)
+  assert.throws(verify,invalid)
+  fs.mkdirSync(chat.folder)
+  assert.throws(verify,invalid)
+  assert.throws(()=>project.check(library,data,grant),/项目已变化/)
+})

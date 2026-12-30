@@ -6,7 +6,8 @@ function createPool(create,config){
   let switchingFrom
   const limit=()=>library.concurrency||3
   const info=()=>[...running].filter(r=>r.busy()).map(r=>({...r.describe(),automated:jobs.has(r)})).concat(scheduler?.list(pool)||[])
-  const publish=()=>emit({type:'tasks',tasks:info(),paused:(library.chats||[]).filter(c=>c.paused).map(c=>c.id),unread:Object.fromEntries(unread),limit:limit()})
+  const taskState=()=>({tasks:info(),paused:(library.chats||[]).filter(c=>c.paused).map(c=>c.id),unread:Object.fromEntries(unread),limit:limit()})
+  const publish=()=>emit({type:'tasks',...taskState()})
   const jobs=new Map(),checks=new Map(),askOnOpen=new Set(),compactErrors=new Map()
   // Reuse the owning Pi process for a threshold check before releasing it.
   // Never let an automated job create an additional, unbudgeted model call.
@@ -180,7 +181,12 @@ function createPool(create,config){
       if(!running.has(r))throw Error('任务已取消')
       require('./workflow-project.cjs').check(library,config.root,args,false,config.identity)
       onStart?.(r.id())
-      const response=await r.actions.prompt({message,title,images:[],retrieval:args.knowledge?{ids:[args.knowledge]}:undefined},true,()=>{require('./workflow-project.cjs').check(library,config.root,args,false,config.identity);onDispatch?.()},tools,{operations:args.operations,operationStamp:args.operationStamp,mode,assistantId,folder,interactive:args.interactive})
+      const access={operations:args.operations,operationStamp:args.operationStamp,mode,assistantId,folder,
+        interactive:args.interactive,fullEpoch:args.fullEpoch,projectStamp:args.projectStamp}
+      const response=await r.actions.prompt({message,title,images:[],retrieval:args.knowledge?{ids:[args.knowledge]}:undefined},true,()=>{
+        require('./workflow-project.cjs').check(library,config.root,args,false,config.identity)
+        onDispatch?.()
+      },tools,access)
       if(response?.disposition==='handled')job.finish({failed:true,aborted:true})
       publish()
       const {failed,aborted,budgetError}=await completion
@@ -233,10 +239,14 @@ function createPool(create,config){
       }
       return compared
     },
-    taskState:()=>({tasks:info(),unread:Object.fromEntries(unread),limit:limit()}),
+    taskState,
     setConcurrency(value){
       if(!Number.isInteger(value)||value<1||value>6)throw Error('并发数必须在 1–6 之间')
-      library.concurrency=value;save();publish()
+      const before=library.concurrency
+      library.concurrency=value
+      try{save()}catch(error){library.concurrency=before;throw error}
+      if(config.concurrencyChanged)config.concurrencyChanged()
+      else publish()
     },
     async pauseTask(id){
       const r=[...running].find(r=>r.id()===id&&r.busy()&&!jobs.has(r))

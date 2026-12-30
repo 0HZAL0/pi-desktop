@@ -84,6 +84,10 @@ function save(){documentsOnDisk.save(true)}
 if(portable)migrationWarning=portable.relocate(library,save)||''
 for(const n of library.notes||[])if(n.scope==='assistant:undefined')n.scope='assistant:'
 const windows=new Map()
+function concurrencyChanged(){
+  scheduler.pump()
+  windows.forEach(r=>r.publish())
+}
 const scheduler=require('./task-scheduler.cjs').createScheduler({
   full:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0)>=(library.concurrency||3),
   occupied:dir=>[...windows.values()].some(r=>r.occupies(dir)),
@@ -225,7 +229,7 @@ const switchingVersions=new Set()
 const backups=require('./backups.cjs').createBackups({
   library,root,data,portable,storage:safeStorage,version:appVersion,providers,updater,catalog,toneFile,save,
   busy:()=>[...windows.values()].some(r=>r.busy()),
-  pick:(win,kind)=>pick(win,kind,{start:app.getPath('downloads')}),
+  pick:(win,kind,name)=>pick(win,kind,{start:app.getPath('downloads'),name}),
   progress:(win,progress)=>win.webContents.send('pi-event',{type:'backup-progress',progress}),
   changed(kind,ui){
     settingsRevision++
@@ -291,6 +295,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
   let piSessionId
   const browser=require('./browser/host.cjs').host(win)
   const webContext=()=>({
+    canReturn:id=>library.chats.some(c=>c.id===id)||[...windows.values()].some(r=>r.writing(id)),
     activeRun:writingId&&!retry?.automated?retry?.runId:null,
     batchModel:activeModel&&JSON.stringify([activeModel.provider,activeModel.id]),
     onBrowserStop(runId){
@@ -413,8 +418,9 @@ function createRuntime(win,initialId,deliver,sideLedger){
     }
     return {data,predictionIssues,revision:settingsRevision}
   }
-  function updatePreferences({scope,patch,revision}){
+  function updatePreferences({scope,patch,revision,limits={}}){
     if(revision!==settingsRevision)throw Error('设置已在其他窗口更新，请重新打开设置')
+    const changes=modeSettings.changeLimits(scope,limits,{attachmentMB:attachmentLimit().mb,concurrency:library.concurrency||3},maxMB)
     const next=modeSettings.clean(scope,patch)
     const prior=library.modeSettings?.[scope]||{}
     if(next.summaryModel){
@@ -428,8 +434,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
       next.prediction={...modelKey(m),pin:params.pin(m)}
     }
     const all={...library.modeSettings,[scope]:{...prior,...next}}
-    changeChat(library,{modeSettings:all})
+    changeChat(library,{modeSettings:all,...changes})
     settingsRevision++
+    if(changes.attachmentMB)broadcast({type:'attachment-limit',limit:attachmentLimit()})
+    if(changes.concurrency)concurrencyChanged()
     if('prediction' in next||'predict' in next)invalidatePredictions()
     const snapshot=settingsSnapshot()
     broadcast({type:'mode-preferences',snapshot},win)
@@ -1039,6 +1047,17 @@ function createRuntime(win,initialId,deliver,sideLedger){
       env:{...childEnv,PATH:bin+';'+childEnv.PATH}
     })
     p.once('message',msg=>{if(msg==='providers'&&proc===p&&p.connected)p.send(custom)})
+    function grantValid(state){
+      if(!state?.automated||!state.workflowFull)return true
+      if(state!==retry||proc!==p||!writingId||cancelled)return false
+      try{
+        require('./workflow-project.cjs').verifyGrant(library,current,state.workflowFull,portable?.identity,root)
+        return true
+      }catch{
+        void actions.abort().catch(()=>{})
+        return false
+      }
+    }
     function approveInteractive(state,msg,title){
       if(!state.automated)return Promise.resolve()
       return new Promise((resolve,reject)=>{
@@ -1083,9 +1102,15 @@ function createRuntime(win,initialId,deliver,sideLedger){
         if(p.connected)p.send({type:'resource-result',id:msg.id,text,error},()=>{})
         return
       }
+      if(proc===p&&['authorize','resource','browser','computer'].includes(msg?.type)&&!grantValid(retry)){
+        const error='完全访问已失效，工作流已停止'
+        if(p.connected)p.send(msg.type==='authorize'?{id:msg.id,type:'authorization',prompt:error}:
+          {id:msg.id,type:'resource-result',error},()=>{})
+        return
+      }
       if(proc===p&&msg?.type==='browser'){
         const state=retry,owner=writingId
-        const valid=()=>!!owner&&proc===p&&state===retry&&state?.runId===msg.runId&&!state.selectedOnly&&(!state.automated||state.workflowBrowser)&&
+        const valid=()=>!!owner&&proc===p&&state===retry&&state?.runId===msg.runId&&!state.selectedOnly&&grantValid(state)&&(!state.automated||state.workflowBrowser)&&
           !cancelled&&!stale&&writingId===owner&&current?.id===owner&&([0,2].includes(mode())||mode()===1&&!!state.readTab)&&!win.isDestroyed()
         const finish=result=>{if(proc===p&&p.connected)p.send({type:'resource-result',id:msg.id,...result},()=>{})}
         if(!valid()||state.autoStrategy)return finish({error:'当前任务无权使用浏览器'})
@@ -1132,7 +1157,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(proc===p&&msg?.type==='computer'){
         const state=retry
         const finish=result=>{if(proc===p&&p.connected)p.send({type:'resource-result',id:msg.id,...result},()=>{})}
-        const valid=()=>proc===p&&state===retry&&state?.computerEnabled&&(state.automated?state.workflowComputer&&pluginAllowed(computerId):enabled())&&state.runId===msg.runId&&
+        const valid=()=>proc===p&&state===retry&&state?.computerEnabled&&grantValid(state)&&(state.automated?state.workflowComputer&&pluginAllowed(computerId):enabled())&&state.runId===msg.runId&&
           !cancelled&&!stale&&writingId&&writingId===current?.id&&[0,2].includes(mode())&&state.cuRev===cuRevision()&&
           state.cuLevel===computerLevel()&&!win.isDestroyed()&&windows.get(win)?.foreground(writingId)
         if(state?.automated&&state.workflowComputer){
@@ -1206,7 +1231,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
         const run=retry,grant=run.searchPlan
         const validSearch=()=>{
           const next=profile()
-          return retry===run&&!cancelled&&!!writingId&&(msg.input?.operation!=='search'||run.searchPlan===grant&&['webPolicy','webPrimary','webFallback'].every(k=>next[k]===run.searchPrefs[k]))
+          return retry===run&&!cancelled&&!!writingId&&grantValid(run)&&(msg.input?.operation!=='search'||run.searchPlan===grant&&['webPolicy','webPrimary','webFallback'].every(k=>next[k]===run.searchPrefs[k]))
         }
         if(retry)retry.blocked=true
         resources.invoke(msg.input,(target,operation,argument)=>new Promise((resolve,reject)=>{
@@ -1220,6 +1245,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
           if(proc===p&&p.connected)p.send({id:msg.id,type:'authorization',prompt:value},()=>{})
         }
         if(!writingId||cancelled||retry?.selectedOnly||retry?.autoStrategy==='read'||!retry?.automated&&mode()===2&&!activeFolder)answer('当前没有已授权的任务')
+        else if(retry?.automated&&retry.workflowFull&&['read','find','ls','grep'].includes(msg.name))answer(true)
         else edits.authorize(current,msg,false,retry?.recheckWrites,!!retry?.automated&&!retry.workflowFull).then(answer,e=>answer(e.message))
       }
       if(proc===p&&msg?.type==='public-summary'&&writingId){
@@ -1356,7 +1382,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
         return true
       }:null,
       documents:kind=>pick(win,kind,{start:app.getPath('documents'),attachmentLimit:()=>({mb:16,bytes:16777216})}),
-      pick:()=>pick(win,'files',{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
+      pick:kind=>pick(win,kind,{start:app.getPath('documents'),attachmentLimit:()=>({mb:1,bytes:1048576})})})
   let workPlan,workExpiry,workAck
   function clearWorkPlan(){workPlan=null;clearTimeout(workExpiry)}
   const sideHistory=require('./side-history.cjs')
@@ -1703,6 +1729,16 @@ function createRuntime(win,initialId,deliver,sideLedger){
       return require('electron').dialog.showMessageBoxSync(win,{type:'warning',message:title,
         detail:[task.name,...folders,'这些步骤可跨目录读写文件、执行命令和联网，无需再逐次批准。部分操作无法撤销。浏览器、电脑操作和外部工具权限仍单独管理。'].join('\n'),
         buttons:['取消','确认完全访问'],defaultId:0,cancelId:0})===1
+    },task=>{
+      const models=task.steps.map((step,i)=>{
+        const model=modelInfo(step.model)
+        let origin=''
+        try{origin=new URL(model.baseUrl).origin}catch{}
+        return [i+1+'.',model.provider+'/'+model.id,origin].filter(Boolean).join(' ')
+      })
+      return require('electron').dialog.showMessageBoxSync(win,{type:'warning',message:'确认旧工作流使用的模型连接？',
+        detail:[task.name,...models,'旧版本未记录模型连接。确认后将绑定以上连接并从未完成的步骤继续，已完成步骤不会重发。'].join('\n'),
+        buttons:['取消','绑定并继续'],defaultId:0,cancelId:0})===1
     }),
     async workExchange(args){
       const sync=require('./work-sync.cjs')
@@ -1919,6 +1955,30 @@ function createRuntime(win,initialId,deliver,sideLedger){
         return await actions.workbench({id,op:'shell',command},controller.signal,{...program,session:codeRun})
       }finally{codeRun=null}
     },
+    async projectTarget({id,directory=false,name}){
+      const owner=current
+      if(!owner||owner.id!==id||mode()!==2||owner.folder===root||unlinked(owner.folder))throw Error('请先打开已关联的编程项目')
+      const start=owner.folder
+      requireProject(start)
+      portable?.check(start)
+      if(!directory&&edits.policy(owner)==='read')throw Error('当前项目只读')
+      let initial=start
+      if(!directory&&path.basename(name)!==name){
+        if(path.isAbsolute(name)||/[:\x00-\x1f]/.test(name)||name.split(/[\\/]/).some(p=>!p||p==='..'||p==='.'||p.toLowerCase()==='.git'))throw Error('无效的项目路径')
+        initial=path.dirname(require('./changes.cjs').resolve(start,name))
+      }
+      const file=await pick(win,directory?'folder':'projectSave',{
+        start:initial,title:directory?'选择项目内可修改的目录':'保存到当前项目',name:directory?undefined:path.basename(name)
+      })
+      if(!file)return null
+      if(owner!==current||owner.folder!==start||unlinked(start))throw Error('项目已切换，请重新选择')
+      requireProject(start)
+      const relative=path.relative(start,file)
+      if(directory&&!relative)return ''
+      if(!relative||path.isAbsolute(relative)||relative.split(path.sep).some(p=>p==='..'||p.toLowerCase()==='.git')||
+         require('./changes.cjs').resolve(start,relative)!==path.resolve(start,relative))throw Error('请选择当前项目内的有效路径')
+      return relative
+    },
     async workbench(args,signal,program){
       const readOnly=['tree','search','view'].includes(args.op)
       if(!current||args.id!==current.id||!(mode()===2||mode()===1&&readOnly)||current.folder===root||unlinked(current.folder))throw Error('请先打开已关联的项目')
@@ -2114,7 +2174,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
         return {key:identity.key(m),role:m.role,time:m.timestamp,body:body.slice(0,32000),truncated:body.length>32000,selected:m===rows[at]}
       })
     },
-    chatInventory:()=>library.chats.map(({id,mode,title,assistantId,folder})=>({id,mode:mode||0,title,assistantId,folder})).concat(library.trash.flatMap(t=>t.chats.map(c=>({id:c.id,mode:c.mode||0,deleted:true})))),
+    chatInventory:()=>library.chats.map(({id,mode,title,assistantId,folder})=>({
+      id,mode:mode||0,title,assistantId,folder,
+      projectTitle:mode?library.projectsByMode[mode]?.projectMeta?.[folder]?.title:undefined
+    })).concat(library.trash.flatMap(t=>t.chats.map(c=>({id:c.id,mode:c.mode||0,deleted:true})))),
     dependencies:({assistant,provider,model})=>{
       const scope='assistant:'+assistant
       const resources=library.resources?.[scope]
@@ -2227,14 +2290,13 @@ function createRuntime(win,initialId,deliver,sideLedger){
     },
     async exportUsage(days){
       if(![1,7,30,0].includes(days))throw Error('无效时段')
-      const folder=await pick(win,'folder',{start:app.getPath('downloads')})
-      if(!folder)return
+      const file=await pick(win,'save',{start:app.getPath('downloads'),name:'Pi-usage-'+Date.now()+'.csv'})
+      if(!file)return
       const start=new Date()
       start.setHours(0,0,0,0)
       start.setDate(start.getDate()-days+1)
-      const file=path.join(folder,'Pi-usage-'+Date.now()+'.csv')
       const currency=counters.prefs(library.insights).currency
-      fs.writeFileSync(file,counters.csv(ledger.read().filter(r=>!days||r.stamp>=start).map(r=>({...r,currency}))),{flag:'wx'})
+      await require('./save-file.cjs').destination(file)(counters.csv(ledger.read().filter(r=>!days||r.stamp>=start).map(r=>({...r,currency}))))
       return file
     },
     ...assistants.actions({library,save,mode,findChat,changeChat,modelInfo,
@@ -2244,7 +2306,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
           throw Error('请先退出关联会话并处理排队中的消息')
       },
       forgetSession(id){for(const w of windows.keys())require('./browser/host.cjs').forget(w,id)},
-      pick:kind=>pick(win,kind,{start:app.getPath('downloads')}),
+      pick:(kind,name)=>pick(win,kind,{start:app.getPath('downloads'),name}),
       changed:()=>broadcast({type:'assistants-changed'},win)}),
     sessionSampling({id,values,original}){
       if(current?.id!==id||mode()!==0)throw Error('会话已切换，请重新打开设置')
@@ -2692,8 +2754,9 @@ function createRuntime(win,initialId,deliver,sideLedger){
         state.revisit=!!version||forkReplay===true
         if(automated){
           if(workflowTools==='full'){
-            require('./workflow-project.cjs').requireFull(library,{...current,tools:workflowTools},portable?.identity)
-            state.workflowFull=true
+            const {mode,folder,fullEpoch,projectStamp}=workflowAccess
+            state.workflowFull={mode,folder,tools:workflowTools,fullEpoch,projectStamp}
+            require('./workflow-project.cjs').verifyGrant(library,current,state.workflowFull,portable?.identity,root)
           }
           generation.budget.workflowTools=workflowTools||'none'
           state.workflowAccess=workflowAccess||{}
@@ -2842,7 +2905,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       return target
     },
     async folder(){
-      const folder=await pick(win,'folder',{start:current?.folder||root})
+      const folder=await pick(win,'folder',{start:current?.folder||root,title:'选择项目文件夹'})
       if(!folder)return null
       return reopenFolder(folder)||addProject(folder)
     },
@@ -2851,7 +2914,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       return reopenFolder(folder)||addProject(folder,library.projectsByMode[1].projectMeta?.[folder]?.title)
     },
     async chooseProjectFolder(){
-      const folder=await pick(win,'folder',{start:current?.folder||root})
+      const folder=await pick(win,'folder',{start:current?.folder||root,title:'选择项目文件夹'})
       if(!folder)return null
       const known=existingFolder(folder)
       if(known){
@@ -2868,7 +2931,6 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(added)projectSource=null
       return added
     },
-    attachments:used=>pick(win,'attachments',{start:current?.folder||root,used,attachmentLimit}),
     setAttachmentLimit(mb){
       if(!validLimit(mb))throw Error('请输入 1 至 '+maxMB+' 之间的整数')
       const previous=library.attachmentMB
@@ -3110,6 +3172,12 @@ function createRuntime(win,initialId,deliver,sideLedger){
     },
     exportTable:args=>require('./table-export.cjs').download(win,args),
     exportImages:args=>require('./image-export.cjs').download(win,args),
+    async exportText({kind,text}){
+      if(!['compare','skill'].includes(kind)||typeof text!=='string'||Buffer.byteLength(text)>32*1024**2)throw Error('无效的导出内容或超过 32 MB')
+      const name=kind==='skill'?'SKILL.md':'Pi-Compare-'+Date.now()+'.txt'
+      const file=await pick(win,'save',{name,start:app.getPath('downloads')})
+      if(file)await require('./save-file.cjs').destination(file)(text)
+    },
     exportContent:blocks=>require('./content-export.cjs').download(win,blocks),
     copy:text=>require('electron').clipboard.writeText(text),
     async projectLink({id,raw,op}){
@@ -3260,7 +3328,7 @@ async function createWindow(initialId){
   })
   const sideLedger=require('./side-history.cjs').ledger()
   const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver,sideLedger),{
-    initialId,library,save,root,identity:portable?.identity,ledger,scheduler,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
+    initialId,library,save,root,identity:portable?.identity,ledger,scheduler,concurrencyChanged,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),
     emit:event=>{if(!win.isDestroyed())win.webContents.send('pi-event',event)}
   })
   windows.set(win,runtime)

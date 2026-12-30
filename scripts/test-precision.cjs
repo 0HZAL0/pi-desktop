@@ -29,6 +29,9 @@ module.exports=async({win,wc,js,act,wait,close,sleep})=>{
     },true)`)
   await act("by('profile').focus()")
   await key('Tab')
+  check('Summary tooltip',await js("document.activeElement===by('summary-toggle')&&$('#tooltip:popover-open')?.textContent==='会话摘要'"),await js("[document.activeElement.id,by('tooltip')?.textContent]"))
+  await act("by('add').focus()")
+  await key('Tab')
   check('Tab tooltip',await js("document.activeElement===by('studio')&&$('#tooltip:popover-open')?.textContent==='工作工具'"),await js("[document.activeElement.id,by('tooltip')?.textContent]"))
   await act('modeButtons[0].focus()')
   for(const [k,i] of [['End',2],['Home',0],['Right',1],['Left',0]]){
@@ -77,7 +80,8 @@ module.exports=async({win,wc,js,act,wait,close,sleep})=>{
   await act("testTrack.remove()")
   for(const [keyName,id,n] of [['attachment','attachment-limit-range',63],['attachment','attachment-limit-range',37],['code-fold','code-fold-lines-range',150],['sound','reminder-volume',60]]){
     const open=async()=>{
-      await act("settings();"+(keyName==='code-fold'?'manageFeatures();':'')+"by('options-"+keyName+"').previousElementSibling.querySelector('button').click()")
+      const section=keyName==='sound'?"settings('alerts')":keyName==='attachment'?"settings('interaction')":'settings();manageFeatures()'
+      await act(section+";by('options-"+keyName+"').previousElementSibling.querySelector('button').click()")
       await sleep(350)
       await act("window.rangeTest=by('"+id+"');rangeTest.scrollIntoView({block:'center'})")
       await sleep(90)
