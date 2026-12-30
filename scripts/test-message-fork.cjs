@@ -28,7 +28,7 @@ smoke.check=async win=>{
     assert.deepEqual(await js("Array.from(article.querySelectorAll('.question'),n=>n.authored)"),['前文','修改问题'])
     await js("openChat(originalId)")
     assert.equal(await js("article.querySelectorAll('.final-answer').length"),3)
-    await js("article.querySelector('.final-answer .message-more').click();Array.from(document.querySelectorAll('.action-layout-menu button')).find(b=>b.textContent==='在新会话中重新生成').click()")
+    await js("article.querySelector('.final-answer .message-more').click();Array.from(document.querySelectorAll('.action-layout-menu[aria-label=消息操作]:popover-open button')).find(b=>b.textContent==='在新会话中重新生成').click()")
     await until("chat.id!==originalId&&!busy&&!opening&&!submitting&&article.querySelectorAll('.final-answer').length===1")
     assert.equal(await js("article.querySelector('.question').authored"),'前文')
     await js("openChat(originalId)")

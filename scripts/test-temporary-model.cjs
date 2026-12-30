@@ -23,7 +23,7 @@ smoke.check=async win=>{
     await until("!!chat.title&&!busy&&!submitting")
     const initial=await js('model.id')
     await js("document.querySelector('.final-answer .message-more').click()")
-    await js("Array.from(document.querySelectorAll('.action-layout-menu button')).find(b=>b.textContent.includes('使用其他模型')).click()")
+    await js("Array.from(document.querySelectorAll('.action-layout-menu[aria-label=消息操作]:popover-open button')).find(b=>b.textContent.includes('使用其他模型')).click()")
     await until("!!document.querySelector('.temporary-model[open] >button')")
     await js("document.querySelector('.temporary-model[open] >button').click()")
     await until("!busy&&ready&&!submitting&&!opening&&!!document.querySelector('.version-count')")

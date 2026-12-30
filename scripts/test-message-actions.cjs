@@ -49,14 +49,16 @@ smoke.check=async win=>{
     assert.deepEqual(await counts(),[0,4])
     await shot('latest')
     await js("$('.final-answer .message-more').click()")
-    await wait("!!$('.action-layout-menu:popover-open')")
-    const menuLabels=await js("Array.from(document.querySelectorAll('.action-layout-menu .action-row button:first-child'),b=>b.textContent)")
+    // The persistent composer menu shares this style with the transient message menu.
+    const menu='.action-layout-menu[aria-label=消息操作]'
+    await wait(`!!$('${menu}:popover-open')`)
+    const menuLabels=await js(`Array.from(document.querySelectorAll('${menu} .action-row button:first-child'),b=>b.textContent)`)
     assert.ok(!menuLabels.includes('重新生成'))
     assert.ok(menuLabels.includes('在新会话中重新生成'))
-    await js("$('.action-layout-menu [aria-label=固定到操作栏]').click()")
+    await js(`$('${menu} [aria-label=固定到操作栏]').click()`)
     assert.equal(await js("$('.final-answer .message-actions').querySelectorAll(':scope>button:not([hidden])').length"),5)
-    await js("$('.action-layout-menu>button:last-child').click();$('.action-layout-menu>button:last-child').click()")
-    await wait("!$('.action-layout-menu')")
+    await js(`$('${menu}>button:last-child').click();$('${menu}>button:last-child').click()`)
+    await wait(`!$('${menu}') && !by('tools-menu').matches(':popover-open')`)
     await move("$('.final-answer p')")
     const point=await move("$('.final-answer .copy-message')")
     let copied
