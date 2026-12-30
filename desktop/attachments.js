@@ -1505,7 +1505,7 @@ function createAttachments(){
         }
         footer.append(button('terminal','终端输出',()=>{
           const output=terminal.get(id)
-          if(!output)return error.textContent='请先在当前会话的工作台执行命令，再引用已脱敏的输出。'
+          if(!output)return error.textContent='请先在当前会话的「终端」执行命令，再引用已脱敏的输出。'
           accept();add([source('终端输出.txt',output)],{private:true,editable:true})
         }))
       }

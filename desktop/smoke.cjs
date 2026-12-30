@@ -597,10 +597,15 @@ exports.check=async win=>{
       return labelsAligned && Math.abs(avatar.left-(bottom-avatar.bottom))<.01 && icons.length>0 &&
         icons.every(icon=>Math.abs(icon.left+icon.width/2-avatar.left-avatar.width/2)<.01)
     })()`)
-    await wait("by('hide').getBoundingClientRect().left===8 && by('hide').getBoundingClientRect().top===8")
+    const checkSidebarButton=id=>wait(`(()=>{
+      const r=by('${id}').getBoundingClientRect(),right=by('web-toggle').getBoundingClientRect()
+      return r.width===32&&r.height===right.height&&Math.abs(r.left+r.width/2-25)<.1&&
+        Math.abs(r.top-right.top)<.1&&Math.abs(r.top+r.height/2-(Math.max(38,navigator.windowControlsOverlay.getTitlebarAreaRect().height)/2))<.1
+    })()`)
+    await checkSidebarButton('hide')
     await js("by('hide').click()")
     await wait("$('aside').inert && Math.abs($('aside').getBoundingClientRect().right)<1")
-    await wait("by('show').getBoundingClientRect().left===8 && by('show').getBoundingClientRect().top===8")
+    await checkSidebarButton('show')
     await checkTip('#search-collapsed','搜索会话 Ctrl+K')
     await js("by('search-collapsed').click()")
     await wait("modal.open && modal.classList.contains('chat-search') && document.activeElement===by('filter') && $('aside').inert")

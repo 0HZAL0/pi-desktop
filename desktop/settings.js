@@ -253,7 +253,7 @@ window.preferencesUI=(()=>{
     retrieval:[['manual','仅手动'],['specified','指定时'],['smart','智能检索']],
     webPolicy:['off',['manual','仅手动开启'],['explicit','明确要求时搜索'],['smart','智能按需搜索']],
     webPrimary:[['bing','Bing'],['custom','SearXNG']],
-    fileLink:[['panel','右侧预览'],['editor','外部编辑器']],
+    fileLink:[['panel','工作面板预览'],['editor','外部编辑器']],
     externalEditor:[['auto','自动检测'],['code','VS Code'],['cursor','Cursor'],['insiders','VS Code Insiders']],
     link:['browser',['system','系统浏览器'],'ask'],
     observation:[['image','预览后加入图片'],['ocr','仅本机识别文字'],'off'],
@@ -336,7 +336,7 @@ window.preferencesUI=(()=>{
         choice('accent','','palette')
         choice('darkAccent','','palette')
         choice('density','侧栏、菜单和设置列表共用。','list','界面密度')
-        choice('layout','','panels-top-left')
+        choice('layout','自动布局下，窗口变窄时先收起右栏，再收起左栏。变宽时按相反顺序恢复。','panels-top-left')
         for(const k of ['font','mono']){
           const field=el('input','pref-font')
           Object.assign(field,{ariaLabel:labels[k],placeholder:'系统默认',value:p[k],maxLength:100})
@@ -554,13 +554,12 @@ window.preferencesUI=(()=>{
     const rev=snapshot.revision,current=target<0?{...common(),...extraPrefs()}:prefs()
     let next
     apply.className='primary'
-    const names={side:'侧边聊天',file:'文件预览',log:'控制台',star:'收藏',memory:'记忆与知识库',context:'上下文'}
     const namesByKey={...labels,attachmentMB:'附件大小限制',concurrency:'同时运行的会话上限'}
     if(target<0)namesByKey.density='界面密度'
     for(const {id,name} of features.deviceOptions)namesByKey[id]=name
     for(const {id,name} of features.pickerSettings)namesByKey[id]=name+'滑块显示数量'
     function fmt(k,v){
-      if(k==='quickTools')return modeSettings.quickTools(target,v).map(t=>names[t]).join('、')
+      if(k==='quickTools')return modeSettings.quickTools(target,v).map(t=>modeSettings.launcher(t,target)[1]).join('、')
       if(Array.isArray(v))return v.map(modelName).join('、')||'无'
       if(v==null||v==='')return ({font:'系统默认',mono:'系统默认',prediction:'跟随当前模型',summaryModel:'跟随当前会话模型'})[k]||'跟随默认'
       if(typeof v==='object')return modelName(v)
@@ -627,7 +626,7 @@ window.preferencesUI=(()=>{
     const bar=el('footer','');bar.append(button(null,'取消',()=>d.close()),apply);d.append(bar)
     render();d.showModal()
   }
-  const shortcuts={new:['新对话','Ctrl+N'],search:['搜索会话','Ctrl+K'],hide:['切换侧栏','Ctrl+B'],settings:['设置','Ctrl+,'],directory:['对话目录','Ctrl+F'],workspace:['右侧工作面板','Ctrl+Shift+B'],summary:['会话摘要','Ctrl+Shift+J'],editor:['大编辑器','Ctrl+Shift+E'],
+  const shortcuts={new:['新对话','Ctrl+N'],search:['搜索会话','Ctrl+K'],hide:['切换侧栏','Ctrl+B'],settings:['设置','Ctrl+,'],directory:['对话目录','Ctrl+F'],workspace:['工作面板','Ctrl+Shift+B'],summary:['会话摘要','Ctrl+Shift+J'],editor:['大编辑器','Ctrl+Shift+E'],
     model:['切换模型',''],attachments:['添加附件',''],templates:['模板库',''],memory:['记忆与知识库',''],usage:['使用统计',''],
     context:['上下文详情',''],side:['侧边聊天',''],focus:['聚焦输入框',''],
     fileFind:['查找文件内容','Ctrl+F','单文件编辑器'],fileSave:['保存到项目','Ctrl+S','单文件编辑器'],fileFormat:['格式化 JSON','','单文件编辑器']}

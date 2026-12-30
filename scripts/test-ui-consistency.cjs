@@ -63,7 +63,7 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js("settings()")
     await tab('code')
     const preview=await transfer(true)
-    for(const pair of ['完整显示 → 精简显示','手动继续 → 智能续接','系统浏览器 → 内置浏览器','收藏 → 侧边聊天、文件预览、控制台、收藏'])assert.ok(preview.includes(pair),preview)
+    for(const pair of ['完整显示 → 精简显示','手动继续 → 智能续接','系统浏览器 → 内置浏览器','收藏 → 侧边聊天、项目文件、终端、Git、执行记录、收藏'])assert.ok(preview.includes(pair),preview)
     await click('.pref-transfer[open] footer button')
     await tab('chat')
     const summary=await transfer(false)

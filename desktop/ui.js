@@ -29,9 +29,8 @@ function note(t=''){
 function fail(e){note(e.message||e)}
 window.onunhandledrejection=e=>fail(e.reason)
 lucide.createIcons()
-function alignInsets(scale){
+function alignInsets(scale,root=document.documentElement){
   const snap=value=>Math.round(value*scale)/scale
-  const root=document.documentElement
   // Use the same whole-pixel inset for each edge, including fractional display scales.
   root.style.setProperty('--action-pad',snap(2)+'px')
   root.style.setProperty('--slider-pad',snap(3)+'px')
@@ -195,7 +194,10 @@ async function toggleSessionPin(c){
 function sessionRow(c){
   const row=el('div','recent-row')
   row.dataset.chatId=c.id
-  const b=button(null,c.title,()=>openChat(c.id))
+  const b=button(null,'',()=>openChat(c.id))
+  const label=el('span','session-name')
+  label.append(el('span','',c.title))
+  b.append(label)
   if(personal.load(c)&&chat?.id!==c.id)b.dataset.draft='草稿'
   b.setAttribute('aria-haspopup','menu')
   row.oncontextmenu=e=>showSidebarMenu(e,row,{session:c})
@@ -1216,12 +1218,19 @@ modeButtons.forEach((button,i)=>{
 bindSlider(modeSwitch,switchMode)
 by('search-collapsed').onclick=by('search').onclick=searchChats
 by('profile').onclick=settings
-by('show').onclick=by('hide').onclick=()=>{
-  assistantUI.close();closeWheelPick();endQuickPick()
-  const collapsed=document.body.classList.toggle('collapsed')
-  $('aside').inert=collapsed
-  if(document.activeElement!==input)by(collapsed?'show':'hide').focus({preventScroll:true})
+let sidebarFoldedByWidth=false
+function setSidebarCollapsed(collapsed,automatic=false){
+  const sidebar=$('aside')
+  if(automatic&&!collapsed&&!sidebarFoldedByWidth)return
+  if(document.body.classList.contains('collapsed')===collapsed)return
+  const moveFocus=automatic?sidebar.contains(document.activeElement)||document.activeElement===by('show'):document.activeElement!==input
+  sidebarFoldedByWidth=automatic&&collapsed
+  if(!automatic||collapsed){assistantUI.close();closeWheelPick();endQuickPick()}
+  document.body.classList.toggle('collapsed',collapsed)
+  sidebar.inert=collapsed
+  if(moveFocus)by(collapsed?'show':'hide').focus({preventScroll:true})
 }
+by('show').onclick=by('hide').onclick=()=>setSidebarCollapsed(!document.body.classList.contains('collapsed'))
 const modelMenu=by('model-menu'),modelFilter=by('model-filter'),modelList=by('model-list')
 const quickMenu=by('quick-menu')
 let wheelPick

@@ -20,6 +20,7 @@
     "test:unit": "node --test desktop/*.test.cjs",
     "test:ui-consistency": "electron scripts/test-ui-consistency.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:ui-alignment": "electron scripts/test-ui-alignment.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
+    "test:workspace-layout": "electron scripts/test-responsive-workspace.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling && electron scripts/test-workspace-layout.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:predictions": "electron scripts/test-predictions.cjs --smoke",
     "test:cu": "node --test plugins/computer-use/*.test.mjs",
     "test:cu-ui": "electron scripts/test-cu-ui.cjs --smoke",
@@ -62,7 +63,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "build": {
     "afterPack": "./scripts/build-cu-admin.cjs",
     "appId": "io.github.0hzal0.pi-desktop",
@@ -84,8 +85,8 @@
       "docs/computer-use-validation.md",
       "docs/computer-use-revision.md",
       "docs/computer-use-installed.md",
-      "docs/screenshots/workspace-v2.2.2-light.png",
-      "docs/screenshots/shortcuts-v2.2.2-dark.png",
+      "docs/screenshots/workspace-v2.3.0-light.png",
+      "docs/screenshots/layout-v2.3.0-dark.png",
       "LICENSE"
     ],
     "extraResources": [

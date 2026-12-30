@@ -219,7 +219,8 @@ const reminders=alerts.reminders({
   },
   play({tone,volume}){
     if(test)return
-    const target=BrowserWindow.getFocusedWindow()||windows.keys().next().value
+    const focused=BrowserWindow.getFocusedWindow()
+    const target=windows.has(focused)?focused:windows.keys().next().value
     if(target&&!target.isDestroyed())target.webContents.send('pi-event',{type:'reminder-sound',tone,volume})
   }
 })
@@ -1981,7 +1982,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       try{
         if(!current.title&&['write','shell'].includes(args.op)&&edits.policy(current)!=='read'){
           const old=library.chats
-          current.title='工作台 · '+(args.name||'终端').slice(0,40)
+          current.title=args.op==='shell'?'终端':'项目文件 · '+String(args.name||'').slice(0,40)
           library.chats=[current,...old]
           try{save()}catch(e){library.chats=old;delete current.title;throw e}
           send({type:'session-created',chat:current})
@@ -2545,7 +2546,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
         releaseVersion()
         if(switchingVersions.has(id||resume))throw Error('此会话正在切换消息版本，请稍后再试')
       }
-      if(benchBusy)throw Error('工作台正在操作文件')
+      if(benchBusy)throw Error('项目文件或终端正在使用中，请稍后重试')
       if(compressing)throw Error('正在压缩上下文')
       if(id){
         const entry=library.chats.find(c=>c.id===id)
@@ -2649,7 +2650,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       const version=preparedVersion
       if(versionToken!==version?.id||version&&version.chat!==current.id||!version&&switchingVersions.has(current.id))
         throw Error('消息版本已变化，请重新打开会话')
-      if(benchBusy)throw Error("工作台正在操作文件")
+      if(benchBusy)throw Error('项目文件或终端正在使用中，请稍后重试')
       if(unlinked(current.folder))throw Error('请先关联项目目录')
       const limit=attachmentLimit()
       if(!Number.isSafeInteger(attachmentBytes)||attachmentBytes<0||attachmentBytes>limit.bytes)
@@ -3310,14 +3311,17 @@ async function createWindow(initialId){
     win.setAppDetails({appId,appIconPath:appIcon,appIconIndex:0,relaunchDisplayName:sourceBuild?'Pi Desktop 源码版':app.getName(),
       relaunchCommand:app.isPackaged?`"${process.execPath}"`:`"${process.execPath}" "${appDir}"`})
   }
-  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-  win.webContents.on('will-navigate',e=>e.preventDefault())
   // Only the local preview documents may be loaded as subframes. Neither
   // previews nor generated code may navigate to a second document.
   const frames=new Set(['artifact-frame.html','render-frame.html'].map(name=>require('node:url').pathToFileURL(path.join(__dirname,name)).href))
-  win.webContents.on('will-frame-navigate',e=>{
-    if(!e.isMainFrame&&(!frames.has(e.url)||e.initiator?.parent))e.preventDefault()
-  })
+  function guard(contents){
+    contents.on('will-navigate',e=>e.preventDefault())
+    contents.on('will-frame-navigate',e=>{
+      if(!e.isMainFrame&&(!frames.has(e.url)||e.initiator?.parent))e.preventDefault()
+    })
+  }
+  guard(win.webContents)
+  require('./browser/window.cjs').install(win,{icon:appIcon,guard})
   const sideLedger=require('./side-history.cjs').ledger()
   const runtime=require('./runs.cjs').createPool((id,deliver)=>createRuntime(win,id,deliver,sideLedger),{
     initialId,library,save,root,identity:portable?.identity,ledger,scheduler,concurrencyChanged,workflowAnswer,writing:id=>[...windows.values()].some(runtime=>runtime.writing(id)),count:()=>[...windows.values()].reduce((n,r)=>n+r.count(),0),

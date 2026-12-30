@@ -1,7 +1,7 @@
 // node scripts/gate-profiles.cjs launches independent Electron processes. All
 // userData, test models and folder selections live in one fresh working tree.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
-// PI_GATE_RELEASE_ROOT contains v210, v220 or v221 from the verified
+// PI_GATE_RELEASE_ROOT contains v210, v220, v221 or v222 from the verified
 // installer and the new x64/win-unpacked/resources/app from this build.
 const releaseRoot=process.env.PI_GATE_RELEASE_ROOT
 const releasePair=!!releaseRoot

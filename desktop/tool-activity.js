@@ -130,7 +130,7 @@ const toolActivity=(()=>{
           if(['edit','write'].includes(t.name))bar.append(button('file-diff','会话差异',()=>piWorkspace.changes()))
           page.node.append(bar,log)
         })
-        const details=button('panel-right','在右侧查看',()=>{if(chat.id===owner)view()})
+        const details=button('panel-right','在工作面板查看',()=>{if(chat.id===owner)view()})
         actions.append(details)
         slot.preview=()=>{if(chat.id===owner&&row.isConnected)view()}
         block.append(actions,text)

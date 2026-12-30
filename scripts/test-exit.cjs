@@ -26,7 +26,7 @@ module.exports=async({js,act,wait,sleep,library})=>{
     assert.ok(state.connected&&state.locked)
     assert.deepEqual(state.opacity,[110,125])
     assert.equal(state.height,height)
-    if(['工作工具','使用统计','项目工作台'].includes(title))assert.deepEqual(state.layout,['flex','column','hidden'])
+    if(['工作工具','使用统计'].includes(title))assert.deepEqual(state.layout,['flex','column','hidden'])
   }
   await check('使用统计','insights.dashboard()')
   await check('压缩上下文',"by('context-ring').click();by('context-card').querySelector('.compact-actions-local button+button').click()")
@@ -72,6 +72,12 @@ module.exports=async({js,act,wait,sleep,library})=>{
   assert.equal(exit.pointerEvents,'none')
   assert.deepEqual(exit.closing,exit.before,'文件修改记录淡出时应保持原布局')
   await wait("!by('changes-menu').offsetWidth")
-  await check('项目工作台',"by('bench').click()")
+  await act("by('web-toggle').click()")
+  await wait("!!$('.start-grid [data-launch=file]')")
+  await act("$('.start-grid [data-launch=file]').click()")
+  await wait("!!$('.project-files .file-list button')")
+  assert.equal(await js("!!$('dialog[open],#bench')"),false)
+  await act("$('.wb-top [data-op=hide]').click()")
+  await wait("by('pi-browser').hidden")
   console.log('PASS dynamic dialogs, permission and change popovers, rapid queue and task reopening')
 }

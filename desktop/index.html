@@ -57,12 +57,13 @@
     <span id="title"></span>
     <button id="unarchive" hidden aria-label="取消归档"><i data-lucide="archive-restore"></i>已归档</button>
     <div id="run-actions">
-      <button id="web-toggle" aria-label="打开工作面板" data-tip="打开工作面板" aria-controls="pi-browser"><i data-lucide="panel-right"></i><span></span></button>
-      <button id="bench" data-tip="项目工作台" aria-label="项目工作台" hidden><i data-lucide="panels-top-left"></i></button>
       <button id="directory" hidden data-tip="对话目录与收藏" aria-label="对话目录与收藏"><i data-lucide="list-tree"></i></button>
       <button id="task-list" data-tip="运行中心 · 后台任务与并发" aria-label="运行中心 · 后台任务与并发"><i data-lucide="activity"></i><small aria-hidden="true"></small></button>
+      <button id="web-toggle" aria-label="打开工作面板" data-tip="打开工作面板" aria-controls="pi-browser"><i data-lucide="panel-right"></i><span></span></button>
     </div>
   </header>
+  <div id="panes">
+  <div id="chat-pane">
   <div id="feed"><article></article></div>
   <h1 id="welcome">
       <svg id="greeting-mark" aria-hidden="true" width="248" height="248" viewBox="0 0 248 248" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -113,6 +114,8 @@
     </div>
     <div id="session-status" role="status" aria-atomic="true"></div>
     <div id="notice" role="status"></div>
+  </div>
+  </div>
   </div>
 </main>
 <div id="workspace-menu" popover="auto" role="dialog" aria-label="当前工作目录">
@@ -313,6 +316,8 @@
 <script src="browser/library.js"></script>
 <script src="browser/preferences.js"></script>
 <script src="browser/center.js"></script>
+<script src="browser/arrange.js"></script>
+<script src="browser/window.js"></script>
 <script src="browser/panel.js"></script>
 <link rel="stylesheet" href="workspace.css">
 <script src="workspace.js"></script>

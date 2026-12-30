@@ -29,10 +29,11 @@
       <details><summary>下载记录</summary><div class="wb-downloads"></div></details>
       <details><summary>本次窗口历史</summary><button data-op="clear">清除记录</button><div class="wb-history"></div></details>
     </div>`
-  document.body.append(panel)
+  const panes=document.getElementById('panes')
+  panes.append(panel)
   const $=s=>panel.querySelector(s),button=op=>$('[data-op="'+op+'"]')
   const screen=$('.wb-screen'),settings=$('.wb-settings'),url=$('input'),pic=$('.wb-picture'),img=$('img')
-  const glyphs={jobs:['list-checks','任务中心'],ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏显示工作面板'],hide:['panel-right-close','收起工作面板'],
+  const glyphs={jobs:['list-checks','任务中心'],ask:['mouse-pointer-square-dashed','询问 Pi'],new:['plus','新建标签'],temp:['hat-glasses','新建临时标签'],full:['maximize-2','全屏显示工作面板'],hide:['x','收起工作面板'],
     back:['arrow-left','后退'],forward:['arrow-right','前进'],refresh:['rotate-cw','刷新'],settings:['ellipsis','更多工具'],give:['sparkles','交给模型']}
   function glyph(op,name,label){
     const b=button(op)
@@ -61,52 +62,7 @@
   const tabSize=new ResizeObserver(revealSelectedTab)
   tabSize.observe(tabs)
   tabs.onwheel=e=>{if(e.deltaY){e.currentTarget.scrollLeft+=e.deltaY;e.preventDefault()}}
-  let state={},tab,lastBounds,lastTabs,fetching=false
-  const divider=$('.wb-divider')
-  function resize(width){
-    if(width){
-      const px=Math.round(Math.max(360,Math.min(innerWidth-340,width)))
-      panel.style.setProperty('--wb-width',px+'px')
-      if(panel.dataset.page&&panel.dataset.page!=='web')localStorage.setItem('pi.workspace.width.'+panel.dataset.page,px)
-      else localStorage.piBrowserWidth=String(px)
-    }else{
-      panel.style.removeProperty('--wb-width')
-      localStorage.removeItem('pi.workspace.width.'+panel.dataset.page)
-      if(!panel.dataset.page||panel.dataset.page==='web')localStorage.removeItem('piBrowserWidth')
-    }
-  }
-  const savedWidth=Number(localStorage.piBrowserWidth)
-  if(Number.isFinite(savedWidth)&&savedWidth>0)panel.style.setProperty('--wb-width',savedWidth+'px')
-  let resizePointer=null
-  divider.onpointerdown=e=>{
-    if(e.button!==0||resizePointer!==null)return
-    divider.setPointerCapture(e.pointerId)
-    resizePointer=e.pointerId
-    panel.classList.add('wb-resizing');layout()
-  }
-  // Detaching the native page can drop capture and emit a buttonless move.
-  window.addEventListener('pointermove',e=>{
-    if(e.pointerId!==resizePointer||!(e.buttons&1))return
-    if(!divider.hasPointerCapture(e.pointerId))divider.setPointerCapture(e.pointerId)
-    resize(innerWidth-e.clientX)
-  },true)
-  function endResize(e){
-    if(resizePointer===null||e.type!=='blur'&&e.pointerId!==resizePointer)return
-    if(divider.hasPointerCapture(resizePointer))divider.releasePointerCapture(resizePointer)
-    resizePointer=null
-    panel.classList.remove('wb-resizing')
-    layout()
-  }
-  window.addEventListener('pointerup',endResize,true)
-  window.addEventListener('pointercancel',endResize,true)
-  window.addEventListener('blur',endResize)
-  divider.ondblclick=()=>resize(0)
-  divider.onkeydown=e=>{
-    if(e.key==='Home')resize(0)
-    else if(e.key==='ArrowLeft'||e.key==='ArrowRight')resize(panel.offsetWidth+(e.key==='ArrowLeft'?24:-24))
-    else return
-    e.preventDefault()
-  }
+  let state={},tab,lastBounds,lastTabs,fetching=false,foldedByWidth=false
   const dismissed=new Set()
   const card=document.getElementById('web-progress')
   function activity(){
@@ -158,18 +114,37 @@
   }
   const library=window.webLibrary({panel,call,url,ask,error,current:()=>tab,state:()=>state,layout})
   const center=window.browserCenter({panel,call,ask,error,current:()=>tab,state:()=>state,layout})
+  const arrangement=window.arrangeWorkspace({panel,layout,glyph,detach:()=>separate.open()})
+  const separate=window.workspaceWindow({panel,panes,call,layout,error,glyph,arrangement,toggle})
+  const still=el('img','wb-still')
+  still.alt=''
+  let paint=0
   function layout(){
     const r=screen.getBoundingClientRect()
-    const blocked=panel.classList.contains('wb-resizing')||document.querySelector('dialog[open],:popover-open')
+    const arranging=panes.classList.contains('wb-moving')||by('wb-layout').matches(':popover-open')
+    const blocked=arranging||panel.classList.contains('wb-resizing')||document.querySelector('dialog[open],:popover-open')
     const rect=(!tab?.manual||tab?.url)&&!panel.hidden&&settings.hidden&&center.hidden()&&r.width&&r.height&&!blocked?
       {x:Math.round(r.left),y:Math.round(r.top),width:Math.round(r.width),height:Math.round(r.height)}:null
-    if(lastBounds!==JSON.stringify(rect)){lastBounds=JSON.stringify(rect);call('bounds',{rect})}
+    const bounds={rect,separate:panel.ownerDocument!==document,arranging:!!(arranging&&tab?.manual&&tab.url&&r.width&&r.height)}
+    const signature=JSON.stringify(bounds)
+    if(lastBounds!==signature){
+      lastBounds=signature
+      const ticket=++paint,id=tab?.id,epoch=tab?.epoch
+      still.remove();still.removeAttribute('src')
+      call('bounds',bounds).then(src=>{
+        if(!src||ticket!==paint||id!==tab?.id||epoch!==tab.epoch||panel.hidden)return
+        still.src=src
+        screen.append(still)
+      })
+    }
     if(img.naturalWidth){
       const k=Math.min(r.width/img.naturalWidth,r.height/img.naturalHeight)
       pic.style.width=img.naturalWidth*k+'px';pic.style.height=img.naturalHeight*k+'px'
     }
   }
-  new ResizeObserver(layout).observe(screen)
+  const size=new ResizeObserver(layout)
+  size.observe(screen)
+  size.observe(panes)
   new MutationObserver(layout).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']})
   document.addEventListener('toggle',layout,true)
   img.onload=layout
@@ -185,20 +160,24 @@
   }
   void preview()
   function render(s){
+    if(!s.visible||s.space!==state.space||s.selected!==state.selected)foldedByWidth=false
     state=s
     activity()
     const previous=tab
     tab=s.tabs.find(t=>t.id===s.selected)
     const active=s.tabs.find(t=>t.attention)||s.tabs.find(t=>t.busy)||s.tabs.find(t=>t.paused)
-    toggle.setAttribute('aria-expanded',String(s.visible))
+    if(!s.visible)separate.restore()
+    toggle.setAttribute('aria-expanded',String(s.visible&&!foldedByWidth))
+    toggle.ariaLabel=separate.active()?'转到工作面板窗口':s.visible&&!foldedByWidth?'收起工作面板':'打开工作面板'
     toggle.dataset.tip=toggle.ariaLabel+(active?.status?' · '+active.status:'')
     toggle.querySelector('span').hidden=!active
     toggle.classList.toggle('attention',!!active?.attention)
     if(ask.active&&(!s.visible||previous?.id!==tab?.id))void ask.exit()
-    panel.hidden=!s.visible
+    panel.hidden=!s.visible||foldedByWidth
     center.update(s)
     if(!tab||panel.hidden){lastTabs=null;window.piWorkspace?.browser(s,tab);layout();return}
     if(tab.id!==previous?.id||tab.manual!==previous.manual||tab.epoch!==previous.epoch){
+      ++paint;still.remove();still.removeAttribute('src')
       $('.wb-replay').hidden=true
       if(!settings.hidden)call('cookies').then(domains=>{$('.wb-domains').textContent=domains?.join(' · ')||'无'})
       img.hidden=true;img.removeAttribute('src');$('.wb-error').hidden=true
@@ -232,7 +211,7 @@
         if(tab.id===t.id)tabSize.observe(group)
       }
     }
-    if(document.activeElement!==url)displayURL()
+    if(panel.ownerDocument.activeElement!==url)displayURL()
     $('.wb-empty').hidden=!!tab.url||!tab.manual
     $('.wb-help').hidden=$('.wb-empty').hidden
     $('.wb-controls').hidden=!tab.owner
@@ -276,9 +255,18 @@
     layout()
   }
   window.pi.listen(e=>{if(e.type==='browser-state')render(e)})
+  // Detach the native view through layout(), without changing the owner's tabs, pin or visibility preference.
+  window.piFoldBrowser=fold=>{
+    if(!state.visible||foldedByWidth===fold||separate.active())return
+    foldedByWidth=fold
+    render(state)
+  }
   toggle.onclick=()=>{
+    if(separate.active())return separate.focus()
+    if(foldedByWidth)return window.piFoldBrowser(false)
+    if(state.visible)return button('hide').click()
     const target=state.tabs?.find(t=>t.attention)||state.tabs?.find(t=>t.busy)
-    call(state.visible&&!target?'hide':'show',{id:target?.id})
+    call('show',{id:target?.id})
   }
   url.onkeydown=e=>{
     if(e.key==='Escape')url.blur()
@@ -292,17 +280,14 @@
     if(!b)return
     const {op,id}=b.dataset
     if(!op)return
+    if(op==='full')return separate.active()?separate.restore():arrangement.toggle()
+    if(op==='hide'&&separate.active())return separate.restore()
     if(op==='jobs'){if(ask.active)await ask.exit();return center.open('任务')}
     if(!center.hidden())center.close()
     if(op==='ask')return ask.toggle()
     if(ask.active)await ask.exit()
     $('.wb-error').hidden=true
     if(op==='address'){url.focus();return}
-    if(op==='full'){
-      const full=panel.classList.toggle('wb-full')
-      glyph('full',full?'minimize-2':'maximize-2',full?'恢复工作面板分屏':'全屏显示工作面板')
-      layout();return
-    }
     if(op==='play'){
       const records=await call('records'),replay=$('.wb-replay'),p=replay.querySelector('.wb-pointer')
       const id=tab.id

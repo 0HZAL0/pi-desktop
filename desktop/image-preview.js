@@ -143,7 +143,7 @@ const imagePreview=(()=>{
     const details=el('small','image-info')
     details.hidden=true
     img.onload=()=>{details.textContent=(index+1)+' / '+items.length+' · '+name+' · '+img.naturalWidth+' × '+img.naturalHeight;draw()}
-    iconAction('panel-right','在右侧打开',()=>{
+    iconAction('panel-right','在工作面板打开',()=>{
       dialog.close()
       window.piWorkspace.sentPreview(crypto.randomUUID(),name,src,null,items)
     })

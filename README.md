@@ -2,23 +2,23 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-## 下载 Pi Desktop v2.2.2
+## 下载 Pi Desktop v2.3.0
 
-v2.2.2 改进了分屏操作。左右面板同时打开时，输入框会把放不下的工具收进「更多输入工具」，为模型、发送和停止按钮留出空间。你可以在侧边聊天中单独查找消息。修改快捷键或从管理页面返回时，设置页会保留你刚才的位置。
+v2.3.0 可以把工作面板放在聊天区的任意一侧，也可以移到独立窗口。悬停在标签栏的全屏按钮上即可选择布局。编程时，打开新标签页就能进入项目文件、终端或 Git。
 
 请选择与 Windows 处理器架构匹配的版本。希望把应用、会话和项目一起放在移动硬盘上的 x64 用户，可以选择便携版。
 
 | Windows 版本 | 下载 |
 | --- | --- |
-| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-x64.exe) |
-| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-arm64.exe) |
-| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Portable-x64.zip) |
+| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/Pi-Desktop-Setup-x64.exe) |
+| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/Pi-Desktop-Setup-arm64.exe) |
+| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/Pi-Desktop-Portable-x64.zip) |
 
-[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.2) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.3.0) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
 **三份文件均未进行数字签名。** Windows 可能提示发布者未知。请在[安装前核对 SHA-256](#安装与启动)，升级前备份配置、聊天记录和项目文件。ARM64 安装版已核对安装包内容和原生模块架构，尚未在 Windows on Arm 设备上实机运行。
 
-## v2.2.2 上手指南
+## v2.3.0 上手指南
 
 1. 按 `Ctrl + ,` 打开设置。「通用」管理所有模式共用的界面、模型服务、扩展和备份。「聊天」「查阅」「编程」分别保存模型、发送、阅读、压缩和工具偏好。在设置里切换标签不会切换正在进行的对话。
 2. 要复用设置，先选**目标模式**，点「从其他模式复制」，选择来源并勾选要应用的差异。例如，在「查阅」里复制「聊天」的阅读密度，后续调整查阅模式不会改变聊天模式。
@@ -27,16 +27,24 @@ v2.2.2 改进了分屏操作。左右面板同时打开时，输入框会把放�
 
 ### 分屏与侧边聊天
 
-- 按 `Ctrl + Shift + B` 打开右侧工作面板。在新标签页输入网址，聊天模式还可搜索网页，查阅和编程模式可搜索项目文件。点「打开」右侧的「…」可调整当前模式的快捷入口，至少保留一个。面板变窄时，入口会自动换行。
+- 按 `Ctrl + Shift + B` 打开工作面板，默认在右侧。在新标签页输入网址，聊天模式还可搜索网页，查阅和编程模式可搜索项目文件。点「打开」右侧的「…」可调整当前模式的快捷入口，至少保留一个。面板变窄时，入口会自动换行。
 - 选择「侧边聊天」后，可以单独提问、查找消息和引用内容。主会话完成首轮对话、侧边聊天收到回复后，等两边都空闲，再点「转为分支」。
 - 按 `Ctrl + Shift + J` 打开「会话摘要」，查看运行中心、文件差异、来源和上下文。点击图钉可固定摘要，拖动边缘可调整宽度。
 - 找不到输入框里的工具时，点输入框下方的「…」打开「更多输入工具」。拉宽窗口或收起侧栏后，工具会自动回到原位。
 
+### 移动和调整工作面板
+
+- 标签栏位于窗口标题栏下方。点击标签栏的全屏按钮可填满工作区，再点一次恢复分屏。将指针停在按钮上，或聚焦按钮后按 `↓`，可以把面板移到左、右、上、下，均分两块区域，或在新窗口中打开。
+- 拖动分割线调整宽度或高度，双击恢复默认。左右或上下交换时，两块区域平滑换位。关闭界面动效后会直接切换。
+- 选择「在新窗口中打开」会移出整个工作面板。关闭独立窗口后，面板会回到主窗口，保留打开的标签和草稿。
+- 在已关联项目的编程会话中，从新标签页直接进入「项目文件」「终端」和「Git」。如果之前自定义过快捷入口，可在「…」中勾选它们。
+- 在「自动」布局下，缩窄窗口会先收起工作面板，再收起导航栏。拉宽窗口按相反顺序恢复自动收起的面板。
+
 ## 界面预览
 
-| 浅色 · 右侧工作面板与新标签页 | 深色 · 设置与快捷键 |
+| 浅色 · 编程模式新标签页 | 深色 · 文件预览与布局菜单 |
 | :---: | :---: |
-| [![分屏时的输入工具和新标签页](docs/screenshots/workspace-v2.2.2-light.png)](docs/screenshots/workspace-v2.2.2-light.png) | [![快捷键搜索、修改和恢复](docs/screenshots/shortcuts-v2.2.2-dark.png)](docs/screenshots/shortcuts-v2.2.2-dark.png) |
+| [![在新标签页打开项目文件、终端或 Git](docs/screenshots/workspace-v2.3.0-light.png)](docs/screenshots/workspace-v2.3.0-light.png) | [![悬停全屏按钮，选择停靠方向、均分或独立窗口](docs/screenshots/layout-v2.3.0-dark.png)](docs/screenshots/layout-v2.3.0-dark.png) |
 
 ## 主要功能
 
@@ -47,7 +55,7 @@ v2.2.2 改进了分屏操作。左右面板同时打开时，输入框会把放�
 | **上下文和用量** | 点击模型名左侧的圆环查看上下文占用。在模式设置的「上下文与压缩」选择压缩模型、策略和中断续接方式。在「通用 → 模型服务 → 使用统计」查看用量和预估费用。 |
 | **后台与队列** | 切换会话时，其他会话可以继续生成。待发消息可编辑、移除或调整顺序，运行中心显示后台任务和授权状态。 |
 | **长对话** | 用目录、收藏和搜索定位消息，引用选中文字，比较回答版本并切换分支。 |
-| **编程工作台** | 在编程项目中浏览文件、预览差异、编辑文件、运行命令及查看 Git 状态。可从文件检查点恢复受跟踪的修改。 |
+| **编程工具** | 在编程项目中浏览文件、预览差异、编辑文件、运行命令及查看 Git 状态。可从文件检查点恢复受跟踪的修改。 |
 | **记忆与知识库** | 在各模式的「记忆与知识库」选择记忆写入方式和资料检索范围。新增记忆后可从消息下方核对和撤销。智能检索会将相关文档片段发给当前模型。 |
 | **工作流与同步** | 在「通用 → 工作流与任务」管理计划任务。应用需保持运行。预算在步骤之间检查，单步可能超支。同步范围和目录在「通用 → 备份与同步」中设置。 |
 | **系统提示词** | 三种模式可分别启用、编辑或恢复默认提示词。聊天默认关闭，查阅使用只读分析提示词，编程沿用 Pi 原生提示词。 |
@@ -82,7 +90,7 @@ Get-FileHash .\Pi-Desktop-Setup-*.exe, .\Pi-Desktop-Portable-*.zip -Algorithm SH
 
 安装版的默认工作区位于 `%APPDATA%\Pi Desktop\workspace`。首次使用请按下方说明登录或配置模型服务。
 
-**升级到 v2.2.2** 时，自动恢复支持官方 2.1.0、2.2.0 和 2.2.1 的 x64 用户级安装。升级前，请使用原来的 Windows 用户和安装目录，并保留旧安装器缓存。缓存缺失或校验失败时，安装器会在卸载旧版前停止。如果安装进程意外退出，请等待自动恢复完成再重试。可查看 `%LOCALAPPDATA%\pi-workspace-updater\recovery.log`。这项保护仅适用于上述升级路径，不保证断电、系统重启或恢复程序同时退出后自动回滚。
+**升级到 v2.3.0** 时，自动恢复支持官方 2.1.0、2.2.0、2.2.1 和 2.2.2 的 x64 用户级安装。升级前，请使用原来的 Windows 用户和安装目录，并保留旧安装器缓存。缓存缺失或校验失败时，安装器会在卸载旧版前停止。如果安装进程意外退出，请等待自动恢复完成再重试。可查看 `%LOCALAPPDATA%\pi-workspace-updater\recovery.log`。这项保护仅适用于上述升级路径，不保证断电、系统重启或恢复程序同时退出后自动回滚。
 
 ### Windows x64 便携版
 
@@ -340,11 +348,11 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 
 - Ctrl + F 对话目录与消息搜索
 - Ctrl + , 打开设置
-- Ctrl + S 保存工作台文件
+- Ctrl + S 保存当前编辑的项目文件
 - Ctrl + N 新建对话
 - Ctrl + K 搜索会话与正文
 - Ctrl + B 切换侧栏
-- Ctrl + Shift + B 切换右侧工作面板
+- Ctrl + Shift + B 切换工作面板
 - Ctrl + Shift + J 切换会话摘要
 - 空闲时默认按 Enter 发送，Shift + Enter 换行。生成时默认按 Enter 排队、Ctrl + Enter 追加指令。斜杠菜单打开时，Tab 填充选中项，Enter 插入技能或执行命令
 - Esc 优先关闭最上层的菜单。收起菜单后可停止生成
@@ -359,7 +367,7 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 | --- | --- | --- |
 | Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
 | Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
-| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.2.2/Pi-Desktop-Portable-x64.zip` |
+| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.3.0/Pi-Desktop-Portable-x64.zip` |
 
 ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 
@@ -371,6 +379,7 @@ node --test --test-concurrency=3 --test-reporter=spec desktop/*.test.cjs
 node --test --test-reporter=spec plugins/computer-use/*.test.mjs
 npm.cmd run test:ui-consistency
 npm.cmd run test:ui-alignment -- --force-device-scale-factor=1.5
+npm.cmd run test:workspace-layout
 ```
 
 运行 `npm test` 可执行核心测试并启动 Electron 冒烟测试。它使用临时配置和回环地址上的模拟模型，检查桌面窗口、Pi RPC、流式输出、中止和会话恢复，并更新 `preview.png`。测试不会验证线上账号。
