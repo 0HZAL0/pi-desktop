@@ -6,7 +6,8 @@ const candidate=process.argv[2]&&path.resolve(process.argv[2])
 const released=process.argv[3]&&path.resolve(process.argv[3])
 const prior=new Map()
 if(released)prior.set('2.1.0',released)
-if(candidate)for(const version of ['2.2.0','2.2.1']){
+if(candidate)for(const version of Object.keys(require('./recovery-baselines.json'))){
+  if(prior.has(version))continue
   const dir=path.join(candidate,'v'+version.replaceAll('.',''))
   if(fs.existsSync(dir))prior.set(version,dir)
 }

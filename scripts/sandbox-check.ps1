@@ -47,7 +47,7 @@ if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $appProfile) -
     throw 'Expected a fresh guest.'
 }
 $manifest = Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Encoding UTF8 -Raw | ConvertFrom-Json
-$supportsRecovery = $manifest[0].version -in @('2.1.0','2.2.0','2.2.1')
+$supportsRecovery = $manifest[0].version -in @('2.1.0','2.2.0','2.2.1','2.2.2')
 if ($FreshInstall -and ($InterruptUpgrade -or $DuringCopy)) { throw 'Cannot interrupt a fresh install.' }
 $steps = if ($FreshInstall) { @(1) } else { @(0,1) }
 foreach ($i in $steps) {

@@ -47,7 +47,7 @@ module.exports=async context=>{
       !Object.values(hashes).every(hash=>/^[0-9a-f]{64}$/.test(hash)))throw Error('Invalid recovery baseline')
     // Never retire a shared file recreated by the old installer, even if it was missing before upgrade.
     const legacy=new Set(require('./desktop-'+previous+'-x64.json').map(name=>name.toLowerCase()))
-    if(legacy.size!==({'2.1.0':204,'2.2.0':285,'2.2.1':286})[previous]||!legacy.has('context-window.js'))throw Error('Incomplete rollback baseline')
+    if(legacy.size!==({'2.1.0':204,'2.2.0':285,'2.2.1':286,'2.2.2':287})[previous]||!legacy.has('context-window.js'))throw Error('Incomplete rollback baseline')
     const additions=files.filter(name=>!legacy.has(name.split(path.sep).join('/').toLowerCase()))
     const manifest=path.join(dir,'desktop-'+previous+'.txt')
     fs.writeFileSync(manifest,additions.map(name=>require('node:crypto').createHash('sha256')
