@@ -203,7 +203,11 @@ const toolActivity=(()=>{
         }
         now.append(el('span','tool-verb'),code,timer,toggle)
         line.append(el('span','tool-wheel'),now)
-        status.before(line)
+        // An IPC approval can already be on screen when the ordered tool
+        // details arrive. Keep the activity above the pending confirmations.
+        let anchor=status
+        while(anchor.previousElementSibling?.classList.contains('approval'))anchor=anchor.previousElementSibling
+        anchor.before(line)
         const tick=()=>{
           if(!line?.isConnected)return clearLine()
           timer.textContent=(Math.max(0,Date.now()-current.t.startedAt)/1000).toFixed(1)+' 秒'

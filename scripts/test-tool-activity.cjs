@@ -273,6 +273,17 @@ smoke.check=async win=>{
     await js("busy=true;startStream();article.replaceChildren(live,status);insights.start()")
     const event=e=>js("insights.event("+JSON.stringify(e)+")")
     const progress=(id,phase,more)=>event({type:'tool-progress',tool:{id,phase,...more}})
+    // Approval IPC can arrive before stdout has announced the tool call.
+    await js("changeUI.event({type:'approval',tool:'bash',id:'early',folder:'sample',preview:'echo early'})")
+    await event({type:'answer-end',calls:[{name:'bash',id:'early',command:'echo early'}]})
+    await progress('early','waiting',{name:'bash'})
+    assert.ok(await js("$('.tool-live').nextElementSibling===$('.approval')&&$('.tool-live code').textContent==='echo early'"))
+    await js("$('.approval').remove()")
+    await progress('early','denied',{name:'bash'})
+    await progress('early','end',{name:'bash',denied:true})
+    assert.ok(await js("!$('.tool-live')&&article.querySelectorAll('.tool-call').length===1"))
+    console.log('PASS early approval stays after the live tool and settles once')
+    await js("article.replaceChildren(live,status);insights.start()")
     const calls=[{name:'read',id:'x',path:'x.txt'},{name:'bash',id:'y',command:'echo y'},{name:'read',id:'z',path:'z.txt'}]
     await event({type:'answer-end',calls})
     for(const t of calls)await progress(t.id,'start',t)

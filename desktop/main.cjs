@@ -368,7 +368,8 @@ function createRuntime(win,initialId,deliver,sideLedger){
     for(const done of external.values())done(false)
     external.clear()
   }
-  const approvals=new Map(),tools=new Map()
+  const approvals=new Map()
+  const tools=require('./tool-progress.cjs').createToolProgress(approvals,deliver)
   let proc,current,serial=0,writingId,stale=false,reply,cancelled
   let activeFolder,scopedTurn,temporaryTurn
   function writeFolder(arg){
@@ -551,6 +552,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     }
     failed=!!(reply?.stopReason==='error'||reply?.errorMessage||outcome==='error')
     approvals.clear()
+    tools.clear()
     reply=null
     for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(writingId)
     broadcast({type:'library-changed',reload:writingId},win)
@@ -604,19 +606,9 @@ function createRuntime(win,initialId,deliver,sideLedger){
     if(event.type==='text')liveText+=event.delta
     if(event.type==='approval'){
       approvals.set(event.id,event)
-      send({type:'tool-progress',tool:{...tools.get(event.id),id:event.id,name:event.tool==='resource'?'desktop_resource':event.tool,phase:'waiting'}})
-    }
-    if(event.type==='tool-progress'){
-      const t=event.tool,prev=tools.get(t.id)
-      if(t.phase!=='end'){
-        if(approvals.has(t.id))t.phase='waiting'
-        else if(prev?.phase==='denied')t.phase='denied'
-        else if(t.phase==='start'&&['write','edit','bash','desktop_resource'].includes(t.name)&&!prev)t.phase='checking'
-      }
-      if(prev?.phase==='denied')t.denied=true
-      event.tool={...t,command:t.command||prev?.command,path:t.path||prev?.path,
-        params:t.params||prev?.params,target:t.target||prev?.target,startedAt:prev?.startedAt??Date.now()}
-      tools.set(t.id,event.tool)
+      // Interactive workflow confirmations use a separate, locally generated ID.
+      const resource=event.tool==='resource'
+      tools.permission(event.id,resource?'desktop_resource':event.tool,'waiting',resource&&event.workflow)
     }
     if(['text','summary','summary-end','answer-end'].includes(event.type))event.liveId=liveId
     deliver(event)
@@ -996,7 +988,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       catch{send({type:'meter-error'})}
     }
     if(['tool_execution_start','tool_execution_update','tool_execution_end'].includes(e.type))
-      send({type:'tool-progress',tool:counters.tool(e)})
+      tools.update(counters.tool(e))
     if(e.type.startsWith('compaction_')&&(nativeCompact()||compressing)||e.type.startsWith('auto_retry_')||e.type==='summarization_retry_attempt_start'){
       const phase={type:'run-phase',phase:e.type,attempt:e.attempt,max:e.maxAttempts,delay:e.delayMs,
         error:counters.sanitize(e.errorMessage||e.finalError),aborted:e.aborted}
@@ -1241,7 +1233,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       }
       if(proc===p&&msg?.type==='authorize'){
         const answer=value=>{
-          if(proc===p&&writingId)send({type:'tool-progress',tool:{...tools.get(msg.id),name:msg.name,id:msg.id,phase:value===true?'running':'denied'}})
+          if(proc===p&&writingId)tools.permission(msg.id,msg.name,value===true?'running':'denied')
           if(proc===p&&p.connected)p.send({id:msg.id,type:'authorization',prompt:value},()=>{})
         }
         if(!writingId||cancelled||retry?.selectedOnly||retry?.autoStrategy==='read'||!retry?.automated&&mode()===2&&!activeFolder)answer('当前没有已授权的任务')
@@ -1291,11 +1283,11 @@ function createRuntime(win,initialId,deliver,sideLedger){
         }else if(e.type==='message_end'&&e.message?.role==='assistant'&&writingId){
           reply=e.message
           streaming=false
-          const calls=Array.isArray(reply.content)?reply.content.filter(p=>p.type==='toolCall'):[]
-          // Providers can reuse an ID in the next assistant message.
-          for(const a of calls)tools.delete(a.id)
-          send({type:'answer-end',interrupted:['aborted','error'].includes(reply.stopReason),
-            calls:calls.map(a=>({id:a.id,name:a.name,...counters.toolArgs(a.arguments)}))})
+          const calls=Array.isArray(reply.content)?reply.content.filter(p=>p.type==='toolCall')
+            .map(a=>({id:a.id,name:a.name,...counters.toolArgs(a.arguments)})):[]
+          const interrupted=['aborted','error'].includes(reply.stopReason)
+          send({type:'answer-end',interrupted,calls})
+          tools.declare(calls,interrupted)
         }
         else if(e.type==='extension_error'&&e.event==='send_message'&&retry?.resume&&!retry.accepted&&writingId){
           settled('error')
@@ -2034,7 +2026,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     approve(args){
       if(!approvals.delete(args.id))throw Error('授权请求已结束')
       if(external.has(args.id)){
-        send({type:'tool-progress',tool:{...tools.get(args.id),phase:args.choice==='once'&&!cancelled&&writingId?'running':'denied'}})
+        tools.permission(args.id,'desktop_resource',args.choice==='once'&&!cancelled&&writingId?'running':'denied')
         external.get(args.id)(args.choice==='once'&&!cancelled&&!!writingId,args.choice==='deny'&&args.feedback)
         external.delete(args.id)
       }else edits.answer(args)
@@ -3223,7 +3215,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     async resume(){
       const messages=await history()
       return {chat:current,info:info(),model:activeModel,models:available,messages,
-        running:writingId?{liveText:streaming?liveText:'',liveId,retryWait:retry?.wait,approvals:[...approvals.values()],tools:[...tools.values()],queue}:null}
+        running:writingId?{liveText:streaming?liveText:'',liveId,retryWait:retry?.wait,approvals:[...approvals.values()],tools:tools.snapshot(),queue}:null}
     },
     disableComputer,
     busy:()=>benchBusy||!!writingId||!!cuJob||freefall.active&&!freefall.armed||compressing,
