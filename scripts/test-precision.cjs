@@ -27,12 +27,18 @@ module.exports=async({win,wc,js,act,wait,close,sleep})=>{
     for(const name of ['focusin','focusout','keydown','scroll','toggle','pointerout','pointerover'])document.addEventListener(name,e=>{
       trace.push([name,e.key,e.target.ariaLabel||e.target.id||e.target.className,e.target.matches?.(':focus-visible'),e.newState])
     },true)`)
+  const tabTo=async(name,id,text)=>{
+    await key('Tab')
+    const state=await js("[document.activeElement.id,$('#tooltip:popover-open')?.textContent,document.activeElement.ariaLabel]")
+    check(name+' tooltip',state[0]===id&&!!state[1]&&state[1]===(text??state[2]),state)
+  }
   await act("by('profile').focus()")
-  await key('Tab')
-  check('Summary tooltip',await js("document.activeElement===by('summary-toggle')&&$('#tooltip:popover-open')?.textContent==='会话摘要'"),await js("[document.activeElement.id,by('tooltip')?.textContent]"))
+  // Conversations with messages have a directory button before the summary.
+  if(await js("by('directory').getClientRects().length>0"))await tabTo('Directory','directory','对话目录与收藏')
+  await tabTo('Summary','summary-toggle','会话摘要')
+  await tabTo('Workspace','web-toggle')
   await act("by('add').focus()")
-  await key('Tab')
-  check('Tab tooltip',await js("document.activeElement===by('studio')&&$('#tooltip:popover-open')?.textContent==='工作工具'"),await js("[document.activeElement.id,by('tooltip')?.textContent]"))
+  await tabTo('Tab','studio','工作工具')
   await act('modeButtons[0].focus()')
   for(const [k,i] of [['End',2],['Home',0],['Right',1],['Left',0]]){
     await key(k)
