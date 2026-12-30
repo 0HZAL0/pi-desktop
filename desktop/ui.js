@@ -933,12 +933,14 @@ function settingsDrawer(parent,key,glyph,label,description){
   const expand=button(glyph,label,()=>{
     fold.inert=!fold.inert
     expand.ariaExpanded=String(!fold.inert)
-    if(!fold.inert&&parent===by('list')&&fold===parent.lastElementChild){
-      // Keep the last drawer visible as its height grows, including with motion off.
+    if(!fold.inert&&parent===by('list')){
+      // Follow the expanding panel, keeping its heading accessible even if it is taller than the list.
       const reveal=()=>{
         if(fold.inert||!fold.isConnected||!modal.open)return
-        const overflow=fold.getBoundingClientRect().bottom-parent.getBoundingClientRect().bottom
-        if(overflow>0)parent.scrollTop+=Math.ceil(overflow)
+        const list=parent.getBoundingClientRect(),top=row.getBoundingClientRect().top-list.top
+        const overflow=fold.getBoundingClientRect().bottom-list.bottom
+        const delta=Math.min(top,Math.max(0,overflow))
+        if(Math.abs(delta)>.5)parent.scrollTop+=Math.ceil(delta)
         if(fold.getAnimations().some(a=>a.transitionProperty==='grid-template-rows'))requestAnimationFrame(reveal)
       }
       requestAnimationFrame(reveal)

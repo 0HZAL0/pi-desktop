@@ -130,8 +130,14 @@ window.preferencesUI=(()=>{
   const iconButton=(ic,label,fn)=>{
     const b=button(ic,'',fn);b.ariaLabel=b.dataset.tip=label;return b
   }
+  function revealCategory(){
+    if(!view||!modal.open)return
+    by('prefrail').querySelector('[aria-current=page]')?.scrollIntoView({block:'nearest',container:'nearest',behavior:'instant'})
+  }
+  const railSize=new ResizeObserver(revealCategory)
   function close(){
     if(!view)return
+    railSize.disconnect()
     by('prefwrap').replaceWith(view)
     by('pref-tabs').remove();by('pref-theme').remove()
     by('feature-footer').hidden=true
@@ -172,6 +178,7 @@ window.preferencesUI=(()=>{
       view=by('list')
       const wrap=id('div','prefwrap')
       view.before(wrap);wrap.append(id('nav','prefrail'),id('div','smallnav'),view)
+      railSize.observe(by('prefrail'))
       originalFooter=[...by('feature-footer').children]
       by('feature-footer').hidden=false
       modal.addEventListener('close',async()=>{await Promise.allSettled(modal.getAnimations().map(a=>a.finished));if(!modal.open)close()},{once:true})
@@ -530,6 +537,7 @@ window.preferencesUI=(()=>{
     if(scope>=0)actions.push(button('copy','从其他模式复制',()=>transfer(false)))
     actions.push(button('rotate-ccw','恢复默认',()=>transfer(true)))
     foot(...actions)
+    if(!keep)revealCategory()
   }
   function transfer(reset){
     const target=scope

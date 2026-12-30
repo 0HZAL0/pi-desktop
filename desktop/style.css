@@ -8,6 +8,10 @@ input,textarea,.question,.answer,.confirm-path{user-select:text}
   --radius-inner:6px;--radius-control:8px;--radius-panel:12px;--radius-pill:999px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;
   --column:690px;--control:36px;--panel-pad:var(--s6);--scrollbar:6px;
+  --caption-height:max(38px,env(titlebar-area-height,38px));
+  --caption-clearance:calc(var(--caption-height) + var(--s2));
+  --dialog-limit:calc(100dvh - 2 * var(--caption-clearance));
+  --menu-available:calc(100% - var(--caption-clearance) - var(--s2));
   --action-pad:2px;--slider-pad:3px;--slider-track:#e2e1db;--menu-pad:6px;
   --rail:clamp(207px,25vw - 3px,252px);--mode-width:138px;--rail-pad:5px;--divider-height:1px;--icon-axis:25px;--label-edge:47px;
   --corner-column:52px;--corner-size:34px;--nav-row:40px;
@@ -282,9 +286,19 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #computer-tool svg{width:16px;height:16px}
 #add svg,#send svg,.side-compose button svg{height:20px;width:20px}
 #tools :is(#model,#effort){align-self:flex-end;height:28px;padding:0 var(--s1);justify-content:center}
-#tools #model{margin-left:auto;min-width:0;max-width:44%;anchor-name:--model-trigger;color:var(--ink)}
+#tools #model{margin-left:auto;min-width:min(76px,21%);max-width:44%;anchor-name:--model-trigger;color:var(--ink)}
 #tools #model,#quick-menu.models .segments>span{font-size:14px}
 #tools #effort{anchor-name:--effort-trigger;flex:none;color:var(--soft);font-size:12px;margin-left:calc(-1 * var(--s1))}
+#tools #tools-more{anchor-name:--tools-more;flex:none;width:28px;height:28px;justify-content:center;padding:0}
+#tools>[data-folded],#tools:not(:has(>[data-folded])) #tools-more{display:none}
+#tools #tools-more svg{width:16px;height:16px}
+#tools:has(#computer-tool[data-folded][aria-pressed=true]) #tools-more{color:var(--accent)}
+#tools:has(#attachment-count[data-folded].invalid) #tools-more{color:var(--danger)}
+#tools[data-tight] #effort{min-width:0;flex-shrink:1}
+#tools-menu{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-bottom:var(--s2);max-height:var(--menu-available);max-width:calc(100% - var(--s2))}
+body:has(#tools-menu:popover-open) #tools-more{background:var(--hover)}
+body:has(#changes[data-folded]) #changes-menu{position-anchor:--tools-more}
+body:has(#context-ring[data-folded]) #context-card{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-right:0;max-width:calc(100% - var(--s2))}
 /* Give the smaller label the model text's baseline without moving either button. */
 #effort span::before{content:"\200b";font-size:14px}
 #effort:disabled{opacity:.55}
@@ -537,7 +551,7 @@ dialog[aria-labelledby="heading"],.provider-dialog{
 dialog{
   --header-size:34px;
   background:var(--dialog-bg);color:inherit;border:1px solid var(--line);border-radius:var(--radius-panel);
-  width:460px;max-height:84vh;padding:var(--panel-pad);box-shadow:0 15px 60px #0002
+  width:460px;max-height:min(84vh,var(--dialog-limit));padding:var(--panel-pad);box-shadow:0 15px 60px #0002
 }
 dialog::backdrop{background:var(--backdrop)}
 dialog.chat-search{margin-block:20vh auto;max-height:72vh}

@@ -1,7 +1,7 @@
 #add{anchor-name:--attachment-trigger}
 body:has(#attachment-menu:popover-open) #add{background:var(--hover)}
 #attachment-menu{position-anchor:--attachment-trigger;position-area:top span-right;place-self:end start;
-  width:228px;max-height:calc(100% - 16px);flex-direction:column;transform-origin:bottom left}
+  width:228px;max-height:var(--menu-available);flex-direction:column;transform-origin:bottom left}
 #attachment-menu:popover-open{display:flex}
 .attachment-options{overflow:auto;overscroll-behavior:contain;min-height:0}
 #attachment-menu button{width:100%;gap:12px;min-height:36px}
@@ -51,7 +51,7 @@ body.dark{--file-link:#79aaff}
 #attachment-drop{position:fixed;inset:48px 16px 16px;pointer-events:none;z-index:40;display:grid;place-items:center;font-size:17px;
   background:color-mix(in srgb,var(--dialog-bg) 88%,transparent);border:2px dashed var(--accent);border-radius:var(--radius-panel)}
 #notice>button{display:inline-flex;padding:2px 6px;color:var(--ink);font-size:12px}
-dialog.att-panel{gap:12px;width:min(720px,94vw);max-height:88vh}
+dialog.att-panel{gap:12px;width:min(720px,94vw);max-height:min(88vh,var(--dialog-limit))}
 .att-panel>.att-body{min-height:0;overflow:auto;flex:1 1 auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 .att-panel .att-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .att-panel label.att-row{padding:4px 8px;border-radius:var(--radius-inner);cursor:pointer}
@@ -108,7 +108,7 @@ dialog.att-panel{gap:12px;width:min(720px,94vw);max-height:88vh}
 body:has(#workspace-menu:popover-open) #workspace-name{color:var(--ink)}
 body:has(#workspace-menu:popover-open) #workspace-name svg:last-child{rotate:180deg}
 #workspace-menu{position-anchor:--workspace-trigger;position-area:top span-right;place-self:end start;
-  width:max-content;max-width:min(342px,anchor-size(width,342px),100% - 12px);max-height:calc(100% - 16px);
+  width:max-content;max-width:min(342px,anchor-size(width,342px),100% - 12px);max-height:var(--menu-available);
   overflow:auto;overscroll-behavior:contain;transform-origin:bottom left;box-shadow:0 5px 18px #0002,0 1px 4px #0001}
 #workspace-menu button{gap:var(--s2);font-size:13px}
 #workspace-menu svg{color:var(--soft)}

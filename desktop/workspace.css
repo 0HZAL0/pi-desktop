@@ -249,4 +249,4 @@ dialog.code-dialog textarea{height:14vh;min-height:72px;resize:vertical}
 .answer-sources button{display:inline-flex;max-width:100%;gap:6px;padding:5px 8px}
 .answer-sources button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .answer-sources svg{width:15px;height:15px;flex:none}
-.link-actions{max-height:90vh;overflow:auto}
+.link-actions{max-height:min(90vh,var(--dialog-limit));overflow:auto}

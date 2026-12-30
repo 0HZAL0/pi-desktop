@@ -1,5 +1,5 @@
 #tools #context-ring{margin-left:auto;align-self:flex-end;flex:none;justify-content:center;padding:0;width:28px;height:28px;anchor-name:--meter}
-#tools #context-ring:not([hidden])+#model{margin-left:0}
+#tools #context-ring:not([hidden],[data-folded])+#model{margin-left:0}
 #context-ring svg{width:16px;height:16px;transform:rotate(-90deg);fill:none;stroke:var(--tone);stroke-width:2}
 #context-ring circle:first-child{opacity:.24}
 #context-ring circle:last-child{stroke-dasharray:100;stroke-dashoffset:calc(100 - var(--percent))}
@@ -9,7 +9,7 @@ body.motion #context-ring circle{transition:stroke-dashoffset 205ms var(--settle
 #context-card:popover-open ~ #tooltip.context-tip{visibility:hidden}
 #context-card{position:fixed;position-anchor:--meter;position-area:top span-left;place-self:end;inset:auto;
  --offset:32px;margin:0 calc(-1 * var(--offset)) 8px 0;width:308px;max-width:calc(100% + var(--offset) - 8px);
- max-height:min(70vh,100% - 16px);overflow:auto;overscroll-behavior:contain;transform-origin:bottom right;
+ max-height:min(70vh,var(--menu-available));overflow:auto;overscroll-behavior:contain;transform-origin:bottom right;
  scrollbar-gutter:stable;interpolate-size:allow-keywords;
  background:var(--popover-bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-control);padding:12px;padding-right:calc(12px - var(--bar-track));box-shadow:var(--menu-shadow);font-size:13px}
 #context-card .meter-line strong{min-width:0;overflow-wrap:anywhere;text-align:right}
@@ -53,7 +53,7 @@ body.motion #context-ring circle{transition:stroke-dashoffset 205ms var(--settle
 .price-box{border-top:1px solid var(--line);margin-top:10px}
 .price-grid,.usage-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px}
 .price-box small,.insight-dialog small{color:var(--soft);overflow-wrap:anywhere}
-dialog.usage-dialog{width:min(652px,94vw);font-size:13px;flex-direction:column;overflow:hidden;max-height:90vh;font-variant-numeric:tabular-nums}
+dialog.usage-dialog{width:min(652px,94vw);font-size:13px;flex-direction:column;overflow:hidden;max-height:min(90vh,var(--dialog-limit));font-variant-numeric:tabular-nums}
 .usage-dialog>.segments,.usage-scope,.currency-line{margin-block:12px}
 .usage-scope select:first-child{width:116px}
 .usage-scope select:last-child{flex:1}
@@ -175,7 +175,7 @@ body:not(.hide-tool-log) .tool-live~.status{display:none}
 #permission{anchor-name:--permission-trigger}
 body:has(#permission-menu:popover-open) #permission{background:var(--hover)}
 #permission-menu{position-anchor:--permission-trigger;position-area:top span-right;place-self:end start;
-  width:368px;max-height:calc(100% - 16px);overflow:auto;overscroll-behavior:contain;transform-origin:bottom left}
+  width:368px;max-height:var(--menu-available);overflow:auto;overscroll-behavior:contain;transform-origin:bottom left}
 #permission-menu strong{display:block;padding:6px 8px 0;font-weight:600}
 #permission-menu :is(p,em,small){display:block;font:inherit;font-size:12px;line-height:18px;color:var(--soft)}
 #permission-menu p{margin:4px 8px 8px;user-select:text;overflow-wrap:anywhere}
@@ -189,7 +189,7 @@ body:has(#permission-menu:popover-open) #permission{background:var(--hover)}
 #changes{anchor-name:--changes-trigger}
 body:has(#changes-menu:popover-open) #changes{background:var(--hover)}
 #changes-menu{position-anchor:--changes-trigger;position-area:top span-right;place-self:end start;flex-direction:column;
-  width:404px;max-height:min(590px,100% - 16px);transform-origin:bottom left;font-size:13px}
+  width:404px;max-height:min(590px,var(--menu-available));transform-origin:bottom left;font-size:13px}
 #changes-menu:popover-open{display:flex}
 #changes-menu:has(.diff-code){width:680px}
 #changes-menu>strong{padding:6px 8px;font-size:14px;font-weight:600}
@@ -309,7 +309,7 @@ dialog.workbench{width:min(860px,94vw)}
   position:fixed;inset:auto;position-anchor:--composer;position-area:top span-right;place-self:end start;
   margin:0 0 8px;padding:var(--menu-pad);border:1px solid var(--line);
   border-radius:var(--radius-control);color:var(--ink);background:var(--popover-bg);
-  transform-origin:bottom left;box-shadow:var(--menu-shadow);max-height:min(494px,100% - 16px);
+  transform-origin:bottom left;box-shadow:var(--menu-shadow);max-height:min(494px,var(--menu-available));
   width:anchor-size(width,328px);overflow:hidden;container-type:inline-size;flex-direction:column
 }
 .skill-menu:popover-open{display:flex}
