@@ -1,5 +1,17 @@
 # Pi Desktop 更新日志
 
+## [v2.2.2](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.2) · 2026-12-30
+
+[Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/SHA256SUMS.txt)
+
+- 分屏或缩窄窗口时，输入框优先保留模型、发送和停止按钮。临时收起的工具可从「更多输入工具」使用，空间恢复后自动归位。
+- 统一主窗口标题栏、输入工具和两侧发送按钮的对齐。权限菜单避开 Windows 窗口按钮，设置列表改善了高缩放下的首尾裁切，展开选项后会滚动到可操作的位置。
+- 侧边聊天沿用当前模式的发送键，支持独立查找，阻止发送空白消息。主会话完成首轮、侧边收到回复后可在两边空闲时转为分支。
+- 工作面板会复用空白标签并定位已打开的工具。新标签页按可用宽度排列入口，连续修改快捷入口时保留最后的选择。
+- 从会话摘要和设置进入运行中心时，筛选和续接操作保持一致。按 Esc 优先关闭最上层菜单，避免误关会话摘要或待发队列。
+- 调整联网设置时只更新所选模式。跨模式复制会筛选适用的选项，恢复默认时可逐项选择。修改快捷键保留搜索和焦点，从二级页面返回时恢复原分类和滚动位置。
+- Windows x64 用户级安装新增从正式版 2.2.1 升级时的中断恢复，继续支持 2.1.0 和 2.2.0。旧安装器缓存缺失或校验失败时，升级会在卸载前停止。
+
 ## [v2.2.1](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.1) · 2026-12-29
 
 [Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/SHA256SUMS.txt)

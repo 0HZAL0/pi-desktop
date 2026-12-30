@@ -239,7 +239,7 @@ test('Windows x64 recovery guards match the verified prior versions and desktop 
   const nsis=fs.readFileSync(path.join(__dirname,'../build/installer.nsh'),'utf8')
   const versions=[...nsis.matchAll(/\$R8 == "(\d+\.\d+\.\d+)"/g)].map(m=>m[1])
   assert.deepEqual(versions.sort(),Object.keys(baselines).sort())
-  assert.ok(versions.includes('2.1.0')&&versions.includes('2.2.0'))
+  for(const version of ['2.1.0','2.2.0','2.2.1'])assert.ok(versions.includes(version),version)
   const files=['main.cjs','ui.js','index.html']
   for(const version of versions){
     const hashes=baselines[version]

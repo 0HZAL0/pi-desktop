@@ -2,38 +2,41 @@
 
 Pi Desktop 是基于 Electron 和 [Pi Coding Agent](https://github.com/earendil-works/pi) 的非官方 Windows 桌面客户端，支持 x64 和 ARM64。你可以在同一个窗口里与模型聊天、查阅本地项目，或让 Pi 修改代码并运行命令。
 
-## 下载 Pi Desktop v2.2.1
+## 下载 Pi Desktop v2.2.2
 
-v2.2.1 使用 Windows 系统对话框选择文件、保存位置和项目目录，支持多选历史附件。多个窗口同时覆盖同一份文件时，只有先提交的更改会保存，其他窗口会提示重新选择。
+v2.2.2 改进了分屏操作。左右面板同时打开时，输入框会把放不下的工具收进「更多输入工具」，为模型、发送和停止按钮留出空间。你可以在侧边聊天中单独查找消息。修改快捷键或从管理页面返回时，设置页会保留你刚才的位置。
 
 请选择与 Windows 处理器架构匹配的版本。希望把应用、会话和项目一起放在移动硬盘上的 x64 用户，可以选择便携版。
 
 | Windows 版本 | 下载 |
 | --- | --- |
-| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-x64.exe) |
-| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Setup-arm64.exe) |
-| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/Pi-Desktop-Portable-x64.zip) |
+| x64 安装版（Intel / AMD） | [Pi-Desktop-Setup-x64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-x64.exe) |
+| ARM64 安装版（Windows on Arm） | [Pi-Desktop-Setup-arm64.exe](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Setup-arm64.exe) |
+| x64 便携版，含 Git Bash 和 Python | [Pi-Desktop-Portable-x64.zip](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/Pi-Desktop-Portable-x64.zip) |
 
-[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.1) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.1/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
+[发布说明](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.2.2) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.2.2/SHA256SUMS.txt) · [更新日志](CHANGELOG.md) · [所有版本](https://github.com/0HZAL0/pi-desktop/releases)
 
 **三份文件均未进行数字签名。** Windows 可能提示发布者未知。请在[安装前核对 SHA-256](#安装与启动)，升级前备份配置、聊天记录和项目文件。ARM64 安装版已核对安装包内容和原生模块架构，尚未在 Windows on Arm 设备上实机运行。
 
-## v2.2.1 上手指南
+## v2.2.2 上手指南
 
 1. 按 `Ctrl + ,` 打开设置。「通用」管理所有模式共用的界面、模型服务、扩展和备份。「聊天」「查阅」「编程」分别保存模型、发送、阅读、压缩和工具偏好。在设置里切换标签不会切换正在进行的对话。
 2. 要复用设置，先选**目标模式**，点「从其他模式复制」，选择来源并勾选要应用的差异。例如，在「查阅」里复制「聊天」的阅读密度，后续调整查阅模式不会改变聊天模式。
 3. 在「模型与生成」设置新会话默认模型。打开已有会话时优先恢复它保存的模型。在其他会话换模型不会改掉这个选择。
 4. 生成期间，按 `Enter` 排队，等当前回复结束后再发送。按 `Ctrl + Enter` 把指令追加到当前任务。在该模式的「输入与发送 → 生成期间的 Enter」里可以互换两者。
 
-从右上角打开「会话摘要」，可查看运行中心、文件差异、来源和上下文。点击图钉可固定摘要，拖动边缘可调整宽度。在右侧工作面板新建标签页，可打开网页、预览文件或使用侧边聊天。
+### 分屏与侧边聊天
+
+- 按 `Ctrl + Shift + B` 打开右侧工作面板。在新标签页输入网址，聊天模式还可搜索网页，查阅和编程模式可搜索项目文件。点「打开」右侧的「…」可调整当前模式的快捷入口，至少保留一个。面板变窄时，入口会自动换行。
+- 选择「侧边聊天」后，可以单独提问、查找消息和引用内容。主会话完成首轮对话、侧边聊天收到回复后，等两边都空闲，再点「转为分支」。
+- 按 `Ctrl + Shift + J` 打开「会话摘要」，查看运行中心、文件差异、来源和上下文。点击图钉可固定摘要，拖动边缘可调整宽度。
+- 找不到输入框里的工具时，点输入框下方的「…」打开「更多输入工具」。拉宽窗口或收起侧栏后，工具会自动回到原位。
 
 ## 界面预览
 
-**v2.0.0 聊天主页** · 两张截图使用同一组本地示例会话和模型，点击图片可查看原图。
-
-| 浅色模式 | 深色模式 |
+| 浅色 · 右侧工作面板与新标签页 | 深色 · 设置与快捷键 |
 | :---: | :---: |
-| [![Pi Desktop v2.0.0 浅色模式聊天主页](docs/screenshots/home-v2.0.0-light.png)](docs/screenshots/home-v2.0.0-light.png) | [![Pi Desktop v2.0.0 深色模式聊天主页](docs/screenshots/home-v2.0.0-dark.png)](docs/screenshots/home-v2.0.0-dark.png) |
+| [![分屏时的输入工具和新标签页](docs/screenshots/workspace-v2.2.2-light.png)](docs/screenshots/workspace-v2.2.2-light.png) | [![快捷键搜索、修改和恢复](docs/screenshots/shortcuts-v2.2.2-dark.png)](docs/screenshots/shortcuts-v2.2.2-dark.png) |
 
 ## 主要功能
 
@@ -79,7 +82,7 @@ Get-FileHash .\Pi-Desktop-Setup-*.exe, .\Pi-Desktop-Portable-*.zip -Algorithm SH
 
 安装版的默认工作区位于 `%APPDATA%\Pi Desktop\workspace`。首次使用请按下方说明登录或配置模型服务。
 
-**升级到 v2.2.1**时，自动恢复支持官方 2.1.0 和 2.2.0 的 x64 用户级安装。升级前，请使用原来的 Windows 用户和安装目录，并保留旧安装器缓存。缓存缺失或校验失败时，安装器会在卸载旧版前停止。如果安装进程意外退出，请等待自动恢复完成再重试。可查看 `%LOCALAPPDATA%\pi-workspace-updater\recovery.log`。这项保护仅适用于上述升级路径，不保证断电、系统重启或恢复程序同时退出后自动回滚。
+**升级到 v2.2.2** 时，自动恢复支持官方 2.1.0、2.2.0 和 2.2.1 的 x64 用户级安装。升级前，请使用原来的 Windows 用户和安装目录，并保留旧安装器缓存。缓存缺失或校验失败时，安装器会在卸载旧版前停止。如果安装进程意外退出，请等待自动恢复完成再重试。可查看 `%LOCALAPPDATA%\pi-workspace-updater\recovery.log`。这项保护仅适用于上述升级路径，不保证断电、系统重启或恢复程序同时退出后自动回滚。
 
 ### Windows x64 便携版
 
@@ -333,14 +336,18 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 
 ## 快捷键
 
+下面列出默认按键。打开「设置 → 通用 → 快捷键」可搜索、修改、清除或恢复快捷键。修改后会保留搜索词和焦点。
+
 - Ctrl + F 对话目录与消息搜索
 - Ctrl + , 打开设置
 - Ctrl + S 保存工作台文件
 - Ctrl + N 新建对话
 - Ctrl + K 搜索会话与正文
 - Ctrl + B 切换侧栏
+- Ctrl + Shift + B 切换右侧工作面板
+- Ctrl + Shift + J 切换会话摘要
 - 空闲时默认按 Enter 发送，Shift + Enter 换行。生成时默认按 Enter 排队、Ctrl + Enter 追加指令。斜杠菜单打开时，Tab 填充选中项，Enter 插入技能或执行命令
-- Esc 收起斜杠菜单，菜单关闭后可停止生成
+- Esc 优先关闭最上层的菜单。收起菜单后可停止生成
 
 ## 开发
 
@@ -352,7 +359,7 @@ Windows 源码版首次启动后，开始菜单会出现「Pi Desktop 源码版�
 | --- | --- | --- |
 | Windows x64 | `npm run dist:win` | `dist/Pi-Desktop-Setup-x64.exe` |
 | Windows ARM64 | `npm run dist:win:arm64` | `dist/arm64/Pi-Desktop-Setup-arm64.exe` |
-| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.2.1/Pi-Desktop-Portable-x64.zip` |
+| Windows x64 便携版 | `npm run dist:portable:win` | `dist/portable/2.2.2/Pi-Desktop-Portable-x64.zip` |
 
 ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环境的 x64 依赖。可用环境变量 `PI_ARM64_ELECTRON_ZIP` 指定已下载的同版本 Windows ARM64 Electron 压缩包，构建脚本会校验 SHA-256。
 
@@ -362,6 +369,8 @@ ARM64 构建在临时目录安装目标架构的运行依赖，保留开发环�
 npm.cmd --prefix plugins/computer-use ci
 node --test --test-concurrency=3 --test-reporter=spec desktop/*.test.cjs
 node --test --test-reporter=spec plugins/computer-use/*.test.mjs
+npm.cmd run test:ui-consistency
+npm.cmd run test:ui-alignment -- --force-device-scale-factor=1.5
 ```
 
 运行 `npm test` 可执行核心测试并启动 Electron 冒烟测试。它使用临时配置和回环地址上的模拟模型，检查桌面窗口、Pi RPC、流式输出、中止和会话恢复，并更新 `preview.png`。测试不会验证线上账号。

@@ -1,13 +1,15 @@
 // node scripts/gate-profiles.cjs launches independent Electron processes. All
 // userData, test models and folder selections live in one fresh working tree.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
-// PI_GATE_RELEASE_ROOT contains v210/resources/app or v220/resources/app from the verified
+// PI_GATE_RELEASE_ROOT contains v210, v220 or v221 from the verified
 // installer and the new x64/win-unpacked/resources/app from this build.
 const releaseRoot=process.env.PI_GATE_RELEASE_ROOT
 const releasePair=!!releaseRoot
 const source=releasePair||process.env.PI_GATE_SOURCE==='1'
-const recent=releasePair&&process.argv.includes('--from-release-2.2.0')
-const previousVersion=releasePair?(recent?'2.2.0':'2.1.0'):'1.6.0'
+const from=process.argv.find(arg=>arg.startsWith('--from-release-'))
+const previousVersion=releasePair?(from?.slice('--from-release-'.length)||'2.1.0'):'1.6.0'
+if(releasePair)assert.ok(Object.hasOwn(require('./recovery-baselines.json'),previousVersion),'Unknown release baseline')
+const recent=releasePair&&previousVersion!=='2.1.0'
 const base=path.resolve(__dirname,source?'../dist/audit-qa/profiles':'../dist/release-gate')
 if(!process.versions.electron){
   fs.mkdirSync(base,{recursive:true})
@@ -21,7 +23,7 @@ if(!process.versions.electron){
       legacy.generation={...legacy.generation,'["fixture","fixture"]':{fallback:{provider:'fixture',id:'coding'}}}
       fs.writeFileSync(file,JSON.stringify(legacy))
     }
-    const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--smoke','--disable-background-timer-throttling','--disable-renderer-backgrounding',...(recent?['--from-release-2.2.0']:[]),work,phase],{windowsHide:true,stdio:'inherit',timeout:60000})
+    const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--smoke','--disable-background-timer-throttling','--disable-renderer-backgrounding',...(releasePair?['--from-release-'+previousVersion]:[]),work,phase],{windowsHide:true,stdio:'inherit',timeout:60000})
     if(result.status!==0)throw Error(phase+' failed '+(result.error||result.status))
   }
   console.log('PASS five independent launches, v'+previousVersion+' to v'+(source?require('../package.json').version:'2.0.0')+', local two-profile round trip')
@@ -32,7 +34,7 @@ const [work,phase]=process.argv.slice(-2)
 assert.ok(process.argv.includes('--smoke')&&path.dirname(work)===base&&/^profiles-\w+$/.test(path.basename(work)))
 const legacy=phase==='legacy',peer=['peer','verify'].includes(phase)
 const target=path.join(work,peer?'B':'A'),share=path.join(work,'share')
-const priorRoot=releasePair&&(process.env.PI_GATE_PREVIOUS_ROOT||path.resolve(releaseRoot,recent?'v220':'v210'))
+const priorRoot=releasePair&&(process.env.PI_GATE_PREVIOUS_ROOT||path.resolve(releaseRoot,'v'+previousVersion.replaceAll('.','')))
 const desktop=releasePair
   ?path.resolve(legacy?priorRoot:path.join(releaseRoot,'x64/win-unpacked'),'resources/app/desktop')
   :source&&!legacy?path.resolve(__dirname,'../desktop')

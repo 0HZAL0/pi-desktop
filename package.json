@@ -62,7 +62,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "build": {
     "afterPack": "./scripts/build-cu-admin.cjs",
     "appId": "io.github.0hzal0.pi-desktop",
@@ -84,8 +84,8 @@
       "docs/computer-use-validation.md",
       "docs/computer-use-revision.md",
       "docs/computer-use-installed.md",
-      "docs/screenshots/home-v2.0.0-light.png",
-      "docs/screenshots/home-v2.0.0-dark.png",
+      "docs/screenshots/workspace-v2.2.2-light.png",
+      "docs/screenshots/shortcuts-v2.2.2-dark.png",
       "LICENSE"
     ],
     "extraResources": [

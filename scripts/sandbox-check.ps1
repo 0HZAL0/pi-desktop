@@ -47,6 +47,7 @@ if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $appProfile) -
     throw 'Expected a fresh guest.'
 }
 $manifest = Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+$supportsRecovery = $manifest[0].version -in @('2.1.0','2.2.0','2.2.1')
 if ($FreshInstall -and ($InterruptUpgrade -or $DuringCopy)) { throw 'Cannot interrupt a fresh install.' }
 $steps = if ($FreshInstall) { @(1) } else { @(0,1) }
 foreach ($i in $steps) {
@@ -57,7 +58,7 @@ foreach ($i in $steps) {
     $setup = "$PSScriptRoot\setup$i.exe"
     if ((Get-FileHash -LiteralPath $setup).Hash -ne $manifest[$i].sha256) { throw 'Installer changed.' }
     $setupArgs = if (!$upgrade) { @('/S',"/D=$install") } else { @('/S','--updated') }
-    if ($upgrade -and $manifest[0].version -in @('2.1.0','2.2.0')) {
+    if ($upgrade -and $supportsRecovery) {
         # Exercise the manual (no --updated) path with an unusable cache, only inside this guest.
         $cache = Join-Path (Split-Path $recoveryLog) 'installer.exe'
         $saved = $cache + '.test-' + [guid]::NewGuid()
@@ -93,17 +94,32 @@ foreach ($i in $steps) {
         if ($pending.HasExited -or [IO.File]::Exists($oldExe)) { throw "Interruption point missed. Exit=$($pending.ExitCode)" }
         if ($DuringCopy) {
             $introduced = $entries | Where-Object { $_.name -notin $manifest[0].files.name } | Select-Object -First 1
-            if (!$introduced) { throw 'Candidate did not add a desktop file.' }
+            # A patch may only replace existing files. Wait for the new bytes,
+            # never just the presence of a path shared with the old build.
+            if (!$introduced) {
+                $previous = @{}
+                foreach ($file in $manifest[0].files) { $previous[$file.name] = $file.sha256 }
+                $introduced = $entries | Where-Object {
+                    $_.name -like 'resources/app/desktop/*.js' -and $_.sha256 -ne $previous[$_.name]
+                } | Select-Object -First 1
+            }
+            if (!$introduced) { throw 'No new or changed desktop file to observe.' }
             $newFile = Join-Path $install $introduced.name
-            while (![IO.File]::Exists($newFile) -and !$pending.HasExited -and [DateTime]::UtcNow -lt $limit) {
+            $copied = $false
+            while (!$pending.HasExited -and [DateTime]::UtcNow -lt $limit) {
+                if ([IO.File]::Exists($newFile)) {
+                    try { $copied = (Get-FileHash -LiteralPath $newFile -ErrorAction Stop).Hash -eq $introduced.sha256 }
+                    catch [System.IO.IOException] { $copied = $false }
+                    if ($copied) { break }
+                }
                 Start-Sleep -Milliseconds 10
             }
-            if ($pending.HasExited -or ![IO.File]::Exists($newFile)) { throw 'Copy interruption point missed.' }
+            if ($pending.HasExited -or !$copied) { throw 'Copy interruption point missed.' }
         }
         if (!(Test-Path -LiteralPath $recoveryLog) -or (Get-Content -LiteralPath $recoveryLog -Tail 1) -notmatch ' armed$') { throw 'Installer did not arm recovery.' }
         $pending.Kill()
         if (!$pending.WaitForExit(15000)) { throw 'Setup did not exit.' }
-        if ($DuringCopy) { Write-Output 'Interrupted setup after new files appeared. Waiting for automatic restore.' }
+        if ($DuringCopy) { Write-Output "Interrupted setup after copying $($introduced.name). Waiting for automatic restore." }
         else { Write-Output 'Interrupted setup after removal. Waiting for automatic restore.' }
         $limit = [DateTime]::UtcNow.AddMinutes(8)
         do {
@@ -121,7 +137,7 @@ foreach ($i in $steps) {
     }
     $result = Start-Process -FilePath $setup -ArgumentList $setupArgs -WindowStyle Hidden -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Installer failed $($result.ExitCode)" }
-    if ($upgrade -and $manifest[0].version -in @('2.1.0','2.2.0') -and ((Get-Content -LiteralPath $recoveryLog -Tail 1) -notmatch ' committed$')) { throw 'No update commit receipt.' }
+    if ($upgrade -and $supportsRecovery -and ((Get-Content -LiteralPath $recoveryLog -Tail 1) -notmatch ' committed$')) { throw 'No update commit receipt.' }
     Assert-PiInstallation -Build $manifest[$i]
     if (!$upgrade) {
         New-Item -ItemType Directory -Force -Path $appProfile | Out-Null
