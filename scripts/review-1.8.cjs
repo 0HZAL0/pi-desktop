@@ -17,14 +17,16 @@ module.exports=async({win,wc,js,act,wait,snap,close,sleep,library,dark})=>{
     for(const type of ['mouseMove','mouseDown','mouseUp'])wc.sendInputEvent({type,...point,button:'left',clickCount:1})
   }
   const clickOutside=async id=>{
-    // With six permission rows the expanded menu can cover the old fixed point.
+    // On a narrow new chat the sidebar is offscreen and the feed is hidden.
+    // Pick visible, non-interactive space in the greeting or the conversation.
     const point=await js(`(async()=>{
       const menu=by('${id}')
       await Promise.allSettled(menu.getAnimations().map(a=>a.finished))
       if(!menu.matches(':popover-open'))return null
       const r=menu.getBoundingClientRect()
-      for(const region of [by('feed'),$('aside')]){
+      for(const region of [by('welcome'),by('feed'),$('aside')]){
         const b=region.getBoundingClientRect()
+        if(!b.width||!b.height||b.right<=0||b.left>=innerWidth)continue
         for(const x of [Math.ceil(b.left)+12,Math.floor(b.right)-16]){
           for(let y=Math.ceil(b.top)+48;y<b.bottom-16;y+=24){
             if(x>=r.left-4&&x<=r.right+4&&y>=r.top-4&&y<=r.bottom+4)continue
