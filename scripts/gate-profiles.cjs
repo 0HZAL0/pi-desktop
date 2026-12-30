@@ -6,8 +6,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const releaseRoot=process.env.PI_GATE_RELEASE_ROOT
 const releasePair=!!releaseRoot
 const source=releasePair||process.env.PI_GATE_SOURCE==='1'
-const from=process.argv.find(arg=>arg.startsWith('--from-release-'))
-const previousVersion=releasePair?(from?.slice('--from-release-'.length)||'2.1.0'):'1.6.0'
+const releaseArg=process.argv.find(arg=>arg.startsWith('--from-release-'))
+const previousVersion=releasePair?(releaseArg?.slice('--from-release-'.length)||'2.1.0'):'1.6.0'
 if(releasePair)assert.ok(Object.hasOwn(require('./recovery-baselines.json'),previousVersion),'Unknown release baseline')
 const recent=releasePair&&previousVersion!=='2.1.0'
 const base=path.resolve(__dirname,source?'../dist/audit-qa/profiles':'../dist/release-gate')
