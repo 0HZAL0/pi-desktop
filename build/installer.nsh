@@ -11,6 +11,7 @@ Var pid
       ${OrIf} $R8 == "2.2.0"
       ${OrIf} $R8 == "2.2.1"
       ${OrIf} $R8 == "2.2.2"
+      ${OrIf} $R8 == "2.3.0"
         ReadRegStr $R8 HKCU "${INSTALL_REGISTRY_KEY}" "InstallLocation"
         StrCmp $R8 $INSTDIR +2
         Goto pi_guard_failed

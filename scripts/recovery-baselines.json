@@ -30,5 +30,13 @@
     "resources/app/desktop/main.cjs": "55dee0063e49757892efe397f840dd7085ae80e4094ccfef9daf43bc9c181506",
     "resources/app/desktop/index.html": "eb85b82a894fa6f30951b2883c8ab5f5c53d8b20d417d4c549519594b23438a0",
     "resources/app/desktop/ui.js": "ac26029a2b565dd784ce76ed152bd0173b05ce33126ec2f972f9072e196e6d40"
+  },
+  "2.3.0": {
+    "installer": "25fe567e9e4fae26cc7c0d61519fdca117d2e4968dc38ab9323e7b8770c2b8d5",
+    "Pi Desktop.exe": "bcc14f6966740ac2bfe757624a1df6b9cd207b0f9f4d12f9630a01df9da19da4",
+    "resources/app/package.json": "f44058b2fe57cf01617b49350eeec47d1e43a49acf1f475c85afdcc85a9b0a8b",
+    "resources/app/desktop/main.cjs": "d9cf1a055d97cb8b93aaad1dc3cd6c1be121444542ca685e6473b2bc5157de24",
+    "resources/app/desktop/index.html": "8c481e79b48a5e314ff65ff80b733e7e00041458146ff4e96b688a150c43eed9",
+    "resources/app/desktop/ui.js": "2ad3920bc876c52af64239322a11497af5313eb4254d48cb37a7baf8c503cb89"
   }
 }

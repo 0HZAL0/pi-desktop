@@ -1,5 +1,15 @@
 # Pi Desktop 更新日志
 
+## [v2.3.1](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.3.1) · 2027-01-01
+
+[Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.1/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.1/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.1/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.1/SHA256SUMS.txt)
+
+- 长会话优先显示阅读位置附近的消息。切换分屏、调整窗口宽度或更改阅读间距时，保留阅读位置，原本在底部的会话继续跟随底部。
+- 减少回答结束、滚动和刷新侧栏时的重复布局。长代码在后台分段高亮，改善流式输出期间的响应。
+- 同一项目下符合条件的普通聊天可复用空闲进程。安装版会回收空闲的模型进程，恢复后直接发送已有草稿可能多等片刻。
+- 项目检查点改为后台扫描，减少主窗口停顿。保存知识库时复用未变更文档的编码结果，缩短大库的保存时间。
+- 优化设置和会话摘要的打开速度。Windows x64 用户级安装新增从官方 v2.3.0 升级时的中断恢复支持。
+
 ## [v2.3.0](https://github.com/0HZAL0/pi-desktop/releases/tag/v2.3.0) · 2026-12-31
 
 [Windows x64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/Pi-Desktop-Setup-x64.exe) · [Windows ARM64 安装版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/Pi-Desktop-Setup-arm64.exe) · [x64 便携版](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/Pi-Desktop-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/0HZAL0/pi-desktop/releases/download/v2.3.0/SHA256SUMS.txt)

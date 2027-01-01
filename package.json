@@ -64,7 +64,7 @@
   },
   "main": "desktop/main.cjs",
   "productName": "Pi Desktop",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "build": {
     "afterPack": "./scripts/build-cu-admin.cjs",
     "appId": "io.github.0hzal0.pi-desktop",
