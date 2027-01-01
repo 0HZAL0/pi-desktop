@@ -3144,7 +3144,7 @@ function restoreResizeAnchor(mark){
 }
 function watchComposerSize(){
   const area=by('input-area')
-  let height,timer,draft,conversation,pendingDraft,pendingFeed,correctedTop,correctedDraft
+  let height,feedWidth,timer,draft,conversation,pendingDraft,pendingFeed,correctedTop,correctedDraft
   // Hit-test after edits and scrolling, never on the resize path. Scroll
   // events from our own corrections must not replace the original glyph.
   function rememberDraft(){
@@ -3180,10 +3180,15 @@ function watchComposerSize(){
     let nextHeight=height
     for(const entry of entries){
       if(entry.target===feed){
-        if(timer){
+        // Docking or dragging a panel reflows the same text without a
+        // window resize event. Preserve the pre-reflow glyph (or the end).
+        const width=entry.borderBoxSize[0].inlineSize
+        if(!width)continue
+        if(timer||feedWidth&&feedWidth!==width){
           restoreResizeAnchor(conversation)
           correctedTop=feed.scrollTop
         }else rememberFeed()
+        feedWidth=width
       }else if(entry.target===input){
         if(timer&&draft?.view===input){
           restoreResizeAnchor(draft)

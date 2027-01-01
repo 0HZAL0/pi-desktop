@@ -241,6 +241,44 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js("render([]);preferencesUI.save(chat.mode,{density:perfTest.density})")
     console.log('PASS 百轮历史按需挂载、滚动锚点、阅读密度校准、手动换行、旧消息定位与完整目录')
     await js(`
+      {
+        const data=perfTest.fixture(50)
+        for(const m of data)if(m.role==='assistant')m.content='窄栏换行时仍需保持阅读位置。'.repeat(12)
+        render(data)
+        perfTest.wide=article.clientWidth
+      }
+      true`)
+    await until("!!article.querySelector('.history-space')?.column&&distanceToEnd()<=1")
+    await wait(180)
+    await js("by('web-toggle').click();true")
+    await until("!by('pi-browser').hidden&&article.clientWidth<perfTest.wide")
+    await wait(450)
+    const bottomGap=await js('distanceToEnd()')
+    assert.ok(Math.abs(bottomGap)<1.1,'展开分屏后离开最新回答 '+bottomGap)
+    await js(`
+      {
+        historyPages.ensure(m=>m.entryId==='a25')
+        const p=article.querySelector('[data-entry=a25]').closest('.answer').querySelector('p')
+        feed.scrollTop+=p.getBoundingClientRect().top-feed.getBoundingClientRect().top-6
+      }
+      true`)
+    await wait(450)
+    assert.ok(await js(`(()=>{
+      perfTest.mark=readResizeAnchor(feed)
+      if(!perfTest.mark?.range)return false
+      document.querySelector('.wb-top [data-op=hide]').click()
+      return true
+    })()`))
+    await until("by('pi-browser').hidden&&article.clientWidth===perfTest.wide")
+    await wait(450)
+    const movement=await js(`(()=>{
+      const {range,offset}=perfTest.mark
+      return range.getBoundingClientRect().top-feed.getBoundingClientRect().top-offset
+    })()`)
+    assert.ok(Math.abs(movement)<1.1,'关闭分屏时阅读行移位 '+movement)
+    await js("render([]);true")
+    console.log('PASS 展开分屏保持最新回答，阅读旧消息时保留相同文字位置')
+    await js(`
       perfTest.original=info.library.chats
       info.library.chats=Array.from({length:1000},(_,i)=>({mode:info.mode,id:'item'+i,title:'旧标题 '+i,folder:info.root}))
       recent()
