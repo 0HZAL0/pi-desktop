@@ -2,6 +2,35 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const {clock,timing,plan}=require('./chat-turns.js')
 const {heading,outcome}=require('./tool-activity.js')
+test('增量渲染只复用内容、附件、版本、工具结果都一致的已完成轮次',()=>{
+  const {reusable}=require('./chat-turns.js')
+  const messages=[
+    {role:'user',content:'检查',entryId:'u',attachmentLayout:{files:[{name:'a'}]}},
+    {role:'assistant',content:[{type:'toolCall',id:'r',name:'read'}],stopReason:'toolUse'},
+    {role:'toolResult',tool:{id:'r',name:'read',output:'a'}},
+    {role:'assistant',entryId:'a',content:'完成',versions:[{at:0,count:2}],stopReason:'stop'}]
+  const [first]=plan(messages)
+  assert.ok(reusable(first,plan(structuredClone(messages))[0]))
+  assert.equal(reusable(first,plan(messages,{id:1})[0]),false)
+  for(const change of [m=>m[0].attachmentLayout.files[0].name='b',m=>m[2].tool.output='b',
+    m=>m[3].versions[0].at=1,m=>m[3].content='不同',m=>m[3].stopReason='aborted']){
+    const next=structuredClone(messages)
+    change(next)
+    assert.equal(reusable(first,plan(next)[0]),false)
+  }
+})
+test('长代码高亮只传递原文偏移和受限色彩类别，不接受其他标签或内容',()=>{
+  const {syntaxTokens}=require('./highlight-worker.js')
+  const hljs=require('highlight.js')
+  for(const [language,source] of [['javascript','const 函数 = () => "<script>＆</script> 🧩"\n'.repeat(120)],
+    ['xml','<script>if (a < b) alert("引用 &amp;")</script>'],['python',"def hello(): return '🦆'"]]){
+    const tokens=syntaxTokens(source,hljs.highlight(source,{language}).value)
+    assert.equal(tokens.filter(t=>typeof t==='number').at(-1),source.length)
+    assert.ok(tokens.some(t=>typeof t==='string'&&t.startsWith('hljs-')))
+  }
+  for(const html of ['<img src=x>','<span class="x" onclick="run()">hi</span>','<span class="x">hi','other','hi</span>'])
+    assert.equal(syntaxTokens('hi',html),null)
+})
 test('工具分组只计已经执行的调用，重复路径按次计，授权拒绝和中断分开显示',()=>{
   const counts={成功:1,失败:1,未执行:2,已中断:1}
   assert.equal(heading('bash',counts,0),'执行了 2 条命令')

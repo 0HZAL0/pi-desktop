@@ -100,13 +100,20 @@ const toolPins=(()=>{
       buttons.set(id,b)
     }
     anchor.dataset.pinScope=scope
+    let lastPins
     anchor.syncPins=()=>{
+      const pins=read(scope).filter(id=>buttons.has(id))
+      if(scope==='code'){
+        const room=pins.length?Math.max(0,Math.floor(((host.clientWidth||codeColumn||article.clientWidth)-228)/36)):0
+        pins.length=Math.min(pins.length,room)
+        const key=pins.join(',')
+        if(lastPins===key)return
+        lastPins=key
+      }
       for(const b of buttons.values())b.remove()
       if(scope==='composer')fitComposer(host)
-      let room=scope==='code'?Math.floor(((host.clientWidth||article.clientWidth)-228)/36):Object.keys(items).length
-      for(const id of read(scope)){
+      for(const id of pins){
         const b=buttons.get(id)
-        if(!b||room--<=0)continue
         host.insertBefore(b,anchor)
         if(scope==='composer'&&(host.scrollWidth>host.clientWidth+1||host.clientWidth<520||
           by('send').getBoundingClientRect().right>host.getBoundingClientRect().right+2)){

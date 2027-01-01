@@ -1641,15 +1641,25 @@ const languageNames=new Map([
 ])
 // Only color fenced code. The sanitizer strips all model-provided CSS classes.
 const syntaxAliases=new Map([['vue','xml'],['shell','bash'],['cmd','dos'],['batch','dos'],['bat','dos'],['jsonc','json']])
-function highlightCode(code){
+function highlightCode(code,end,immediate=false){
   const tag=code.dataset.language?.toLowerCase()
-  if(!tag||code.childElementCount)return
+  if(!tag||!immediate&&code.childElementCount)return
   const language=syntaxAliases.get(tag)||tag
   if(!hljs.getLanguage(language)||hljs.getLanguage(language)===hljs.getLanguage('plaintext'))return
-  const source=code.textContent
+  const text=code.textContent,source=end==null?text:text.slice(0,end)
+  if(!immediate&&source.length>2048){
+    return codeColors.request(code,language,text,source.length,()=>{
+      if(code.textContent!==text)return
+      highlightCode(code,end,true)
+      if(code.closest('.wrapped'))markLineStarts(code.parentElement)
+    })
+  }
   const html=hljs.highlight(source,{language,ignoreIllegals:true}).value
   const tokens=DOMPurify.sanitize(html,{RETURN_DOM_FRAGMENT:true,ALLOWED_TAGS:['span'],ALLOWED_ATTR:['class']})
-  if(tokens.textContent===source)code.replaceChildren(tokens)
+  if(tokens.textContent===source&&tokens.childElementCount){
+    if(source.length<text.length)tokens.append(text.slice(source.length))
+    code.replaceChildren(tokens)
+  }
 }
 // Marked terminates the final line with a newline. Count blank lines inside
 // the block, but don't add a row for that terminator.
@@ -1740,10 +1750,7 @@ function highlightPartial(code){
   if(code.dataset.complete)return highlightCode(code)
   const text=code.textContent,end=text.lastIndexOf('\n',text.length-2)+1
   if(!end||end>32768)return
-  const prefix=code.cloneNode(false)
-  prefix.textContent=text.slice(0,end)
-  highlightCode(prefix)
-  if(prefix.childElementCount)code.replaceChildren(...prefix.childNodes,text.slice(end))
+  highlightCode(code,end)
 }
 // Keep the scroll container and button mounted between streaming deltas, even
 // when a delta arrives between pointerdown and click inside a list or quote.
@@ -1886,8 +1893,10 @@ function updateJump(){
   if(!busy||mode==='never')pausedFollow=false
   else if(far)pausedFollow=true
   else if(mode==='smart')pausedFollow=false
-  jumpLatest.hidden=!chat?.title||!far&&!pausedFollow
-  jumpLatest.lastChild.textContent=pausedFollow&&preferencesUI.active().follow==='manual'?'继续跟随':'回到最新'
+  const hidden=!chat?.title||!far&&!pausedFollow
+  const label=pausedFollow&&mode==='manual'?'继续跟随':'回到最新'
+  if(jumpLatest.hidden!==hidden)jumpLatest.hidden=hidden
+  if(jumpLatest.lastChild.textContent!==label)jumpLatest.lastChild.textContent=label
 }
 feed.addEventListener('scroll',updateJump,{passive:true})
 function bottom(){feed.scrollTop=feed.scrollHeight}
@@ -1895,7 +1904,7 @@ function bottom(){feed.scrollTop=feed.scrollHeight}
 // A single timer belongs to one answer and must never paint a different chat.
 function streamOutput(node,restored=false){
   const fade=motion.streamFade()
-  let timer,last=-Infinity
+  let timer,last=-Infinity,interval=50
   if(restored){
     markdown(node,stream,answerRenderer,true)
     fade(node,true)
@@ -1909,10 +1918,13 @@ function streamOutput(node,restored=false){
     markdown(node,stream,answerRenderer,!final)
     fade(node)
     if(follow)bottom()
+    // Leave the main thread time for typing and Stop even with heavy tables.
+    // A final paint never waits for the adaptive interval.
+    interval=Math.min(150,Math.max(50,2*(performance.now()-last)))
   }
   function schedule(){
     if(timer)return
-    const wait=50-(performance.now()-last)
+    const wait=interval-(performance.now()-last)
     if(wait<=0)paint()
     else timer=setTimeout(paint,wait)
   }
@@ -2276,7 +2288,7 @@ function retryDetails(log,attempt){
 function failurePrefix(attempt){
   return attempt===1?'首次请求 · ':'第 '+(attempt-1)+' 次重试 · '
 }
-function foldProcess(work,turn,previous){
+function foldProcess(work,turn,previous,out){
   if(!work.childElementCount)return
   const id=messageIdentity.key(turn.final.m)
   const process=el('details','turn-process')
@@ -2290,11 +2302,13 @@ function foldProcess(work,turn,previous){
     process.open=saved.open
     process.querySelectorAll('details').forEach((d,i)=>{if(saved.rows[i]!=null)d.open=saved.rows[i]})
   }else if(process.querySelector('.retry-log[open]')||!features.enabled('foldTools')||preferencesUI.active().log==='full')process.open=true
-  article.append(process)
+  out.append(process)
 }
+let transcript
 function render(messages,follow=true,completed=null,running=null){
   CSS.highlights.delete('search-hit')
-  // Finishing a turn rebuilds earlier answers. Keep each block's manual choices.
+  // The changed suffix may include a compacted or revised turn. Restore its
+  // manual choices even when we cannot reuse the original DOM.
   const previous=new Map()
   const expandedRetries=new Set()
   if(completed)for(const log of article.querySelectorAll('.retry-log[open][data-first-error]'))
@@ -2314,9 +2328,28 @@ function render(messages,follow=true,completed=null,running=null){
       })))
     }
   }
-  article.replaceChildren()
   const parent=chat?.parentChat&&info.library.chats.find(c=>c.id===chat.parentChat)
-  if(parent){
+  latestPoint=messages.findLast(m=>m.resumePoint?.latest)?.resumePoint
+  pausedPoint=latestPoint?.paused?latestPoint:undefined
+  navigation.prepare(messages)
+  insights.render(messages)
+  const turns=chatTurns.plan(messages,running,chat.fallbacks||{})
+  const identity=JSON.stringify([chat.id,chat.mode,chat.assistantHistory,chat.fallbacks,parent?.id,parent?.title,
+    chat.parentEntry,info.library.chats.filter(c=>c.parentChat===chat.id).map(c=>[c.id,c.title,c.parentEntry])])
+  const records=[]
+  if(completed&&transcript?.identity===identity&&!article.querySelector('.message-editor')){
+    for(const old of transcript.records){
+      const turn=turns[records.length]
+      if(!chatTurns.reusable(old.turn,turn)||old.last?.parentNode!==article)break
+      records.push({turn,last:old.last})
+    }
+  }
+  const boundary=records.at(-1)?.last
+  if(boundary){
+    while(article.lastChild!==boundary)article.lastChild.remove()
+  }else article.replaceChildren()
+  const batch=document.createDocumentFragment()
+  if(parent&&!boundary){
     const back=button('corner-left-up','来自 '+parent.title,async()=>{
       const entry=chat.parentEntry
       await openChat(parent.id)
@@ -2326,103 +2359,106 @@ function render(messages,follow=true,completed=null,running=null){
       else note('原消息不在当前版本中')
     })
     back.className='branch-origin'
-    article.append(back)
+    batch.append(back)
   }
-  latestPoint=messages.findLast(m=>m.resumePoint?.latest)?.resumePoint
-  pausedPoint=latestPoint?.paused?latestPoint:undefined
-  navigation.prepare(messages)
-  insights.render(messages)
-  for(const turn of chatTurns.plan(messages,running,chat.fallbacks||{})){
-    insights.activity.reset()
-    const work=document.createDocumentFragment()
-    let parent=turn.final?work:article,retries
-    for(const step of turn.steps){
-      const {m,text,fallback,tools}=step
-      const interrupted=m.role==='interruption'||m.role==='assistant'&&(m.errorMessage||['aborted','error'].includes(m.stopReason))
-      if(fallback||m.role==='compaction'||m.role==='assistant'&&text.trim())insights.activity.boundary()
-      if(fallback){
-        parent.append(el('div','status','备用模型 · '+chat.fallbacks[text]))
-        continue
-      }
-      if(m.role==='user'){
-        const question=sentAttachments.render(m,text)
-        question.dataset.messageKey=messageIdentity.key(m)
-        question.authored=uxRules.split(text,m.attachmentLayout).question
-        const bar=messageActions(question,m,text)
-        setSentTime(bar,m.timestamp)
-        article.append(question,bar)
-        continue
-      }
-      if(step.retryIndex){
-        if(step.retryIndex===1){
-          retries=retryDetails(null,1)
-          retries.dataset.firstError=messageIdentity.key(m)
-          retries.open=expandedRetries.has(retries.dataset.firstError)||expandedRetries.has(m.liveId)
-          parent.append(retries)
-        }else retryDetails(retries,step.retryIndex)
-      }
-      let target=step.retryIndex?retries:parent
-      insights.beforeMessage(m,target)
-      const final=step===turn.final
-      if(final){
-        foldProcess(work,turn,previous)
-        target=parent=article
-      }
-      if(m.role==='assistant'&&text){
-        // Keep the last delta fading while the completed reply gains its actions.
-        const reuse=completed&&m===messages.at(-1)&&text===stream
-        const n=reuse?completed:el('div','answer')
-        n.dataset.messageKey=messageIdentity.key(m)
-        if(final){
-          n.authored=text
-          const author=chat?.assistantHistory?.find(a=>m.timestamp<=a.until)
-          if(author)n.dataset.originalAuthor=author.name
-          else delete n.dataset.originalAuthor
-        }
-        if(!reuse)markdown(n,text)
-        const choices=overrides.get(n.dataset.messageKey)||overrides.get(m.liveId)
-        if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{
-          const {wrap,fold}=choices[i]||{}
-          if(wrap!=null){
-            const b=bar.querySelector('.code-wrap')
-            b.dataset.override=''
-            setCodeWrap(b,wrap==='true')
-          }
-          if(fold!=null){
-            bar.querySelector('.code-fold').dataset.override=fold
-            syncCodeFold(bar.nextElementSibling.querySelector('.code-body'))
-          }
-        })
-        n.className='answer '+(final?'final-answer':'progress-answer')
-        if(final){
-          if(turn.complete)n.classList.add('complete-answer')
-          n.append(finalActions(n,m,text,turn.time))
-        }
-        target.append(n)
-      }
-      for(const tool of tools.values())insights.activity.register(tool,node=>target.append(node),turn.active&&turn.last===step&&!interrupted)
-      if(interrupted){
-        insights.activity.boundary()
-        const issue=chatError(m,{paused:m.resumePoint?.paused})
-        const key=messageIdentity.key(m)
-        const error=errorDisclosure(issue,step.retryIndex?failurePrefix(step.retryIndex):'',expandedErrors.has(key)||expandedErrors.has(m.liveId))
-        error.classList.add('status')
-        error.dataset.errorKey=key
-        const actions=el('div','error-actions')
-        if(!step.retryIndex&&m.resumePoint&&!m.resumePoint.paused)actions.append(continueButton(()=>continueTask(m.resumePoint)))
-        // A stopped tool call can have progress text but no final-answer toolbar.
-        if(!final&&step===turn.last&&!turn.active&&m.role==='assistant')actions.append(messageActions(null,m,''))
-        if(actions.childElementCount)error.append(actions)
-        target.append(error)
-        if(issue.auth)target.append(button('key-round','打开登录与模型设置',settings))
-      }
-    }
+  const state={messages,completed,previous,overrides,expandedErrors,expandedRetries}
+  for(let i=records.length;i<turns.length;i++){
+    renderTurn(turns[i],state,batch)
+    records.push({turn:turns[i],last:batch.lastChild})
   }
+  article.append(batch)
+  transcript={identity,records}
   insights.metrics()
   memorySuggestions.refresh()
   changeUI.summary()
   by('directory').hidden=!messages.length
   if(follow)bottom()
+}
+function renderTurn(turn,{messages,completed,previous,overrides,expandedErrors,expandedRetries},out){
+  insights.activity.reset()
+  const work=document.createDocumentFragment()
+  let parent=turn.final?work:out,retries
+  for(const step of turn.steps){
+    const {m,text,fallback,tools}=step
+    const interrupted=m.role==='interruption'||m.role==='assistant'&&(m.errorMessage||['aborted','error'].includes(m.stopReason))
+    if(fallback||m.role==='compaction'||m.role==='assistant'&&text.trim())insights.activity.boundary()
+    if(fallback){
+      parent.append(el('div','status','备用模型 · '+chat.fallbacks[text]))
+      continue
+    }
+    if(m.role==='user'){
+      const question=sentAttachments.render(m,text)
+      question.dataset.messageKey=messageIdentity.key(m)
+      question.authored=uxRules.split(text,m.attachmentLayout).question
+      const bar=messageActions(question,m,text)
+      setSentTime(bar,m.timestamp)
+      out.append(question,bar)
+      continue
+    }
+    if(step.retryIndex){
+      if(step.retryIndex===1){
+        retries=retryDetails(null,1)
+        retries.dataset.firstError=messageIdentity.key(m)
+        retries.open=expandedRetries.has(retries.dataset.firstError)||expandedRetries.has(m.liveId)
+        parent.append(retries)
+      }else retryDetails(retries,step.retryIndex)
+    }
+    let target=step.retryIndex?retries:parent
+    insights.beforeMessage(m,target)
+    const final=step===turn.final
+    if(final){
+      foldProcess(work,turn,previous,out)
+      target=parent=out
+    }
+    if(m.role==='assistant'&&text){
+      // Keep the last delta fading while the completed reply gains its actions.
+      const reuse=completed&&m===messages.at(-1)&&text===stream&&!completed.querySelector('.message-actions')
+      const n=reuse?completed:el('div','answer')
+      n.dataset.messageKey=messageIdentity.key(m)
+      if(final){
+        n.authored=text
+        const author=chat?.assistantHistory?.find(a=>m.timestamp<=a.until)
+        if(author)n.dataset.originalAuthor=author.name
+        else delete n.dataset.originalAuthor
+      }
+      if(!reuse)markdown(n,text)
+      const choices=overrides.get(n.dataset.messageKey)||overrides.get(m.liveId)
+      if(choices)n.querySelectorAll('.code-toolbar').forEach((bar,i)=>{
+        const {wrap,fold}=choices[i]||{}
+        if(wrap!=null){
+          const b=bar.querySelector('.code-wrap')
+          b.dataset.override=''
+          setCodeWrap(b,wrap==='true')
+        }
+        if(fold!=null){
+          bar.querySelector('.code-fold').dataset.override=fold
+          syncCodeFold(bar.nextElementSibling.querySelector('.code-body'))
+        }
+      })
+      n.className='answer '+(final?'final-answer':'progress-answer')
+      if(final){
+        if(turn.complete)n.classList.add('complete-answer')
+        n.append(finalActions(n,m,text,turn.time))
+      }
+      target.append(n)
+    }
+    for(const tool of tools.values())insights.activity.register(tool,node=>target.append(node),turn.active&&turn.last===step&&!interrupted)
+    if(interrupted){
+      insights.activity.boundary()
+      const issue=chatError(m,{paused:m.resumePoint?.paused})
+      const key=messageIdentity.key(m)
+      const error=errorDisclosure(issue,step.retryIndex?failurePrefix(step.retryIndex):'',expandedErrors.has(key)||expandedErrors.has(m.liveId))
+      error.classList.add('status')
+      error.dataset.errorKey=key
+      const actions=el('div','error-actions')
+      if(!step.retryIndex&&m.resumePoint&&!m.resumePoint.paused)actions.append(continueButton(()=>continueTask(m.resumePoint)))
+      // A stopped tool call can have progress text but no final-answer toolbar.
+      if(!final&&step===turn.last&&!turn.active&&m.role==='assistant')actions.append(messageActions(null,m,''))
+      if(actions.childElementCount)error.append(actions)
+      target.append(error)
+      if(issue.auth)target.append(button('key-round','打开登录与模型设置',settings))
+    }
+  }
 }
 async function finish(checkThreshold=true,predictionId,resuming=false,scanMemory=false){
   const owner=chat.id,turnChat=chat

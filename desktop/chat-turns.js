@@ -75,6 +75,26 @@ const chatTurns=(()=>{
     }
     return turns
   }
-  return {clock,timing,plan}
+  // IPC returns a fresh object graph. Match the actual messages, including
+  // versions, attachments and resolved tool results, not just their entry IDs.
+  function equal(a,b){
+    if(a===b)return true
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false
+    if(a instanceof Map||b instanceof Map){
+      if(!(a instanceof Map&&b instanceof Map)||a.size!==b.size)return false
+      const items=b.entries()
+      for(const [key,value] of a){
+        const [k,v]=items.next().value
+        if(key!==k||!equal(value,v))return false
+      }
+      return true
+    }
+    const keys=Object.keys(a)
+    return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equal(a[k],b[k]))
+  }
+  function reusable(a,b){
+    return !!(a?.complete&&b?.complete&&equal(a.time,b.time)&&equal(a.steps,b.steps))
+  }
+  return {clock,timing,plan,reusable}
 })()
 if(typeof module!=='undefined')module.exports=chatTurns

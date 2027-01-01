@@ -13,8 +13,12 @@ const messageLayout=(()=>{
     }catch{}
     return defaults(role)
   }
+  // Read the column once. Measuring it after each button move forces a full
+  // style/layout pass per message, including while the split view is moving.
+  let column=0
   function refresh(){
-    for(const bar of article.querySelectorAll('.message-actions[data-layout]'))bar.arrange()
+    const orders=new Map()
+    for(const bar of article.querySelectorAll('.message-actions[data-layout]'))bar.arrange(orders)
   }
   let dragging
   function setup(bar,role,mode){
@@ -60,11 +64,19 @@ const messageLayout=(()=>{
       draggable(btn,id)
       btn.oncontextmenu=e=>{e.preventDefault();menu(true)}
     }
-    bar.arrange=()=>{
-      const width=article.clientWidth||640
-      const limit=Math.max(0,Math.floor((width-82-(bar.querySelector('.message-versions')?100:0)-(role==='user'?70:0))/33))
-      const visible=read(role,mode).filter(id=>actions.has(id)).slice(0,limit)
-      for(const [id,b] of actions)b.hidden=!visible.includes(id)
+    const reserved=82+(bar.querySelector('.message-versions')?100:0)+(role==='user'?70:0)
+    let previous
+    bar.arrange=orders=>{
+      const limit=Math.max(0,Math.floor(((column||640)-reserved)/33))
+      const order=orders?.get(key)??read(role,mode)
+      orders?.set(key,order)
+      const visible=order.filter(id=>actions.has(id)).slice(0,limit)
+      if(previous&&visible.length===previous.length&&visible.every((id,i)=>id===previous[i]))return
+      previous=visible
+      for(const [id,b] of actions){
+        const hide=!visible.includes(id)
+        if(b.hidden!==hide)b.hidden=hide
+      }
       for(const id of visible)bar.insertBefore(actions.get(id),more)
       for(const b of actions.values())if(b.hidden)bar.insertBefore(b,more)
     }
@@ -129,11 +141,10 @@ const messageLayout=(()=>{
       draw()
     }
   }
-  let last=0
   function init(){
     new ResizeObserver(([entry])=>{
       const w=Math.round(entry.contentRect.width)
-      if(w!==last){last=w;refresh()}
+      if(w&&w!==column){column=w;refresh()}
     }).observe(article)
     window.addEventListener('storage',e=>{if(e.key?.startsWith('pi.actions.'))refresh()})
   }

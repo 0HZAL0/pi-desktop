@@ -18,6 +18,7 @@
     "dist:portable:win": "node scripts/build-portable.cjs",
     "test:all": "npm run test:unit && electron . --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:unit": "node --test desktop/*.test.cjs",
+    "test:performance": "electron scripts/test-performance.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:ui-consistency": "electron scripts/test-ui-consistency.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:ui-alignment": "electron scripts/test-ui-alignment.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",
     "test:workspace-layout": "electron scripts/test-responsive-workspace.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling && electron scripts/test-workspace-layout.cjs --smoke --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling",

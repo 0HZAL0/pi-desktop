@@ -296,27 +296,36 @@ const insights=(()=>{
       d.append(el('p','',summary));parent.append(d)
     }
   }
+  const appliedMetrics=new WeakMap()
   function metrics(){
+    if(!info||!history.length)return
     const indexed=messageIdentity.index(history,stats?.rows)
     const messages=new Map(history.map(m=>[messageIdentity.key(m),m]))
+    const p=preferencesUI.active(),mode=p.statsView
+    const preferences=JSON.stringify([info.insights?.currency,mode,p.statsWhen,p.statTime,p.statDuration,
+      p.statModel,p.statProvider,p.statEffort,p.statFirst,p.tokens,p.speed,p.statIO,p.statCache,p.cost,p.statRetries,
+      on('tokens'),on('speed'),on('cost')])
     for(const d of article.querySelectorAll('.public-summary[data-summary-key]')){
       const ms=indexed.get(d.dataset.summaryKey)?.summaryMs
-      if(ms!=null)d.firstChild.textContent='推理摘要 · '+elapsedLabel(ms)
+      const label=ms!=null?'推理摘要 · '+elapsedLabel(ms):null
+      if(label&&d.firstChild.textContent!==label)d.firstChild.textContent=label
     }
     for(const answer of article.querySelectorAll('.final-answer[data-message-key]')){
-      answer.querySelector('.answer-metrics')?.remove()
       const id=answer.dataset.messageKey
       const r=indexed.get(id)
-      const u=r||usageTotals.counts(messages.get(id))
+      const message=messages.get(id),u=r||usageTotals.counts(message)
+      const bar=answer.querySelector('.message-actions')
+      if(!bar)continue
+      const snapshot=preferences+JSON.stringify([u,message?.model,message?.provider,message?.timestamp])
+      if(appliedMetrics.get(bar)===snapshot)continue
+      appliedMetrics.set(bar,snapshot)
+      bar.querySelector('.answer-metrics')?.remove()
       const version=answer.querySelector('.version-count')
       if(version){
         const m=messages.get(id)
         version.dataset.tip=['回答版本',m?.model,m?.timestamp&&new Date(m.timestamp).toLocaleString(),
           showTotal(tokenCount([u]),fmt)+' Token',r?.cost!=null&&money(r.cost)].filter(Boolean).join(' · ')
       }
-      const p=preferencesUI.active(),message=messages.get(id),mode=p.statsView
-      const bar=answer.querySelector('.message-actions')
-      if(!bar)continue
       const duration=bar.querySelector('.turn-duration'),time=bar.querySelector('.finished-time')
       const custom=mode==='custom'
       const always=mode==='brief'||mode==='detail'||custom&&p.statsWhen==='always'

@@ -701,8 +701,9 @@ function sidePage(node,owner,initial){
    const far=log.scrollHeight-log.clientHeight-log.scrollTop>24
    const mode=preferencesUI.active().follow
    paused=mode==='manual'&&data.running&&(paused||far)
-   jump.hidden=!far&&!paused
-   jump.lastChild.textContent=paused?'继续跟随':'回到最新'
+   const hidden=!far&&!paused,label=paused?'继续跟随':'回到最新'
+   if(jump.hidden!==hidden)jump.hidden=hidden
+   if(jump.lastChild.textContent!==label)jump.lastChild.textContent=label
  }
  log.onscroll=track
  const draw=()=>{
