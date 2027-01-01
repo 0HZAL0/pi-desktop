@@ -1,7 +1,7 @@
 #web-toggle{position:relative}
 #web-toggle[aria-expanded=true]{background:var(--selected);color:var(--ink)}
 #web-toggle span{position:absolute;top:3px;right:3px;background:var(--accent);width:6px;height:6px;border-radius:50%}
-body:has(#pi-browser:not([hidden])) main>header,body.summary-docked main>header{border-bottom-color:var(--line)}
+main>header.with-panel,body.summary-docked main>header{border-bottom-color:var(--line)}
 body.summary-docked main>header{padding-right:var(--s3)}
 /* Both panes live below the draggable caption. Only the content changes sides. */
 #pi-browser{

@@ -162,7 +162,7 @@ nav kbd{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .session-name>span{mask-image:linear-gradient(to right,#000 max(0px,100% - 2.5em),transparent)}
 }
 #history-list .project-row:is(:hover,:focus-within) .project-toggle{padding-right:38px;background:var(--hover)}
-#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:first-child{padding-right:68px;background:var(--hover)}
+#history-list .recent-row:is(:hover,:focus-within,.confirming)>button:first-child{padding-right:68px;background:var(--hover)}
 .dark #history-list .recent-row>button.selected{background:var(--selected)}
 #history-list :is(.recent-row,.project-row,.history-heading)>button:not(:first-child){
   position:absolute;inset:var(--action-pad) var(--action-pad) var(--action-pad) auto;
@@ -170,9 +170,9 @@ nav kbd{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   padding:0;color:var(--soft);opacity:0;pointer-events:none
 }
 #history-list .recent-row>button.pin-action{right:var(--s8)}
-#history-list .recent-row:is(:hover,:focus-within,:has([aria-expanded=true]))>button:not(:first-child),
+#history-list .recent-row:is(:hover,:focus-within,.confirming)>button:not(:first-child),
 #history-list .project-row:is(:hover,:focus-within) .project-new,
-#history-list .history-heading:is(:hover,:has(:focus-visible)) :is(.history-toggle svg,button:not(:first-child)){opacity:1;pointer-events:auto}
+#history-list .history-heading:is(:hover,.visible-focus) :is(.history-toggle svg,button:not(:first-child)){opacity:1;pointer-events:auto}
 #history-list .project-new:hover,#history-list .history-heading button:hover{color:var(--ink)}
 #history-list .recent-row svg,#unarchive svg{width:16px;height:16px}
 .recent-row.menu-open>button:first-child{background:var(--hover)}
@@ -315,13 +315,13 @@ textarea::placeholder{color:var(--soft);opacity:.84}
 #tools:has(#attachment-count[data-folded].invalid) #tools-more{color:var(--danger)}
 #tools[data-tight] #effort{min-width:0;flex-shrink:1}
 #tools-menu{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-bottom:var(--s2);max-height:var(--menu-available);max-width:calc(100% - var(--s2))}
-body:has(#tools-menu:popover-open) #tools-more{background:var(--hover)}
-body:has(#changes[data-folded]) #changes-menu{position-anchor:--tools-more}
-body:has(#context-ring[data-folded]) #context-card{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-right:0;max-width:calc(100% - var(--s2))}
+#tools-more[data-menu-visible]{background:var(--hover)}
+#changes-menu[data-overflow-anchor]{position-anchor:--tools-more}
+#context-card[data-overflow-anchor]{position-anchor:--tools-more;position-area:top span-right;place-self:end start;margin-right:0;max-width:calc(100% - var(--s2))}
 /* Give the smaller label the model text's baseline without moving either button. */
 #effort span::before{content:"\200b";font-size:14px}
 #effort:disabled{opacity:.55}
-body:has(#model-menu:popover-open) #model,body:has(#effort-menu:popover-open) #effort{background:var(--hover)}
+#model[data-menu-visible],#effort[data-menu-visible]{background:var(--hover)}
 #model-menu,#effort-menu,#quick-menu,#assistant-menu,#permission-menu,#changes-menu,#attachment-menu,#workspace-menu{
   position:fixed;position-area:top span-left;inset:auto;
   place-self:end;margin:0 0 8px;width:332px;max-width:calc(100% - 12px);max-height:min(400px,100% - 56px);
@@ -438,11 +438,11 @@ article{--message-font-size:15px;--work-gap:10px;padding:var(--s6) 0;font:17px/1
 .turn-duration,.answer-metrics>span{display:inline-flex;align-items:center;gap:var(--s1);white-space:nowrap}
 .message-actions span svg{width:14px;height:14px}
 /* If later questions ended without a complete reply, keep the last success and its metrics. */
-article:not(.generating)>:nth-last-child(1 of .complete-answer):has(~.user-actions)>.message-actions>*,
+article:not(.generating)>:nth-last-child(1 of .complete-answer):not(:nth-last-child(1 of .user-actions,.complete-answer))>.message-actions>*,
 article>:nth-last-child(1 of .user-actions,.complete-answer).complete-answer>.message-actions>button,
-.question:is(:hover,:has(:focus-visible))+.user-actions>*,
+.question:is(:hover,.visible-focus)+.user-actions>*,
 :is(.final-answer,.status):hover>.message-actions>*,
-.message-actions:is(:hover,:has(:focus-visible))>*{opacity:1;pointer-events:auto}
+.message-actions:is(:hover,.visible-focus)>*{opacity:1;pointer-events:auto}
 .message-actions svg{width:16px;height:16px}
 .message-actions button:hover{color:var(--ink)}
 .message-actions .message-versions{display:inline-flex;align-items:center;opacity:1;pointer-events:auto;font-variant-numeric:tabular-nums;white-space:nowrap}

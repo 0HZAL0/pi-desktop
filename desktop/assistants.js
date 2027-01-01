@@ -492,7 +492,8 @@ const assistantHistory=(()=>{
   let view=localStorage.getItem('assistant-history-view')
   if(!views.some(([v])=>v===view))view='current'
   let select
-  function tree(chats){
+  function tree(chats,rowFor){
+    if(!chats.some(c=>c.parentChat))return chats.map(c=>rowFor(c))
     const children=Map.groupBy(chats,c=>c.parentChat),ids=new Set(chats.map(c=>c.id))
     const seen=new Set(),out=[]
     // Imported branches can lack their parent or contain a cycle.
@@ -509,12 +510,7 @@ const assistantHistory=(()=>{
       const folded=branch.length&&localStorage.getItem(key)==='1'
       for(let i=branch.length-1;i>=0;i--)stack.push([branch[i],depth+1,hidden||folded])
       if(hidden)continue
-      const row=sessionRow(c)
-      if(depth){
-        row.style.marginInlineStart=Math.min(depth,5)*10+'px'
-        row.firstChild.prepend(icon('corner-down-right'))
-      }
-      out.push(row)
+      out.push(rowFor(c,depth))
       if(branch.length){
         const toggle=button(folded?'chevron-right':'chevron-down',branch.length+' 个分支',()=>{
           localStorage.setItem(key,folded?'0':'1');recent()
@@ -539,12 +535,13 @@ const assistantHistory=(()=>{
       }
       list.before(select)
     }
-    select.hidden=info.mode!==0
+    if(select.hidden!==(info.mode!==0))select.hidden=info.mode!==0
+    const rowFor=sessionRows(list,chats.length)
     if(info.mode!==0||view!=='grouped'){
-      list.replaceChildren(...(info.mode===0?tree(chats):chats.map(sessionRow)))
+      reconcileList(list,info.mode===0?tree(chats,rowFor):chats.map(c=>rowFor(c)))
       return
     }
-    list.replaceChildren()
+    const rows=[]
     for(const [id,items] of Map.groupBy(chats,c=>c.assistantId||'')){
       const key='assistant-history-fold.'+(id||'default')
       const folded=localStorage.getItem(key)==='1'
@@ -555,9 +552,10 @@ const assistantHistory=(()=>{
       })
       header.classList.add('assistant-group-title')
       header.ariaExpanded=String(!folded)
-      list.append(header)
-      if(!folded)list.append(...tree(items))
+      rows.push(header)
+      if(!folded)rows.push(...tree(items,rowFor))
     }
+    reconcileList(list,rows)
   }
   return {get view(){return view},render}
 })()

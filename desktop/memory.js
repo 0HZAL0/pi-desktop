@@ -1,21 +1,30 @@
 const memorySuggestions=(()=>{
   const drafts=new Map()
-  let sequence=0
+  let sequence=0,received
+  function receipts(){
+    if(!received||received.id!==chat?.id)return
+    const {id,records,shown}=received
+    for(const r of records){
+      const bar=article.querySelector('.question[data-message-key="'+CSS.escape(r.source)+'"]')?.nextElementSibling
+      if(!bar?.classList.contains('message-actions')||shown.get(bar)?.has(r))continue
+      const b=button('brain',({merge:'已合并记忆',replace:'已更新记忆'}[r.change]||'已记住')+' · '+r.scope,()=>view(id,r).catch(fail))
+      b.className='memory-receipt';b.dataset.tip=r.title
+      bar.after(b)
+      if(!shown.has(bar))shown.set(bar,new Set())
+      shown.get(bar).add(r)
+    }
+  }
   async function refresh(){
     const id=chat?.id,token=++sequence
+    if(received?.id!==id)received=null
     if(id&&panels.has(id))void panels.get(id)()
     if(!id||!chat.title)return
     try{
       const records=await call('memory',{id,op:'receipts'})
       if(token!==sequence||chat?.id!==id)return
       for(const n of article.querySelectorAll('.memory-receipt'))n.remove()
-      for(const r of records){
-        const bar=article.querySelector('.question[data-message-key="'+CSS.escape(r.source)+'"]')?.nextElementSibling
-        if(!bar?.classList.contains('message-actions'))continue
-        const b=button('brain',({merge:'已合并记忆',replace:'已更新记忆'}[r.change]||'已记住')+' · '+r.scope,()=>view(id,r).catch(fail))
-        b.className='memory-receipt';b.dataset.tip=r.title
-        bar.after(b)
-      }
+      received={id,records,shown:new WeakMap()}
+      receipts()
     }catch(e){if(chat?.id===id&&token===sequence)fail(e)}
   }
   async function view(id,{key,title,body,latest,source,stamp}){
@@ -140,7 +149,7 @@ const memorySuggestions=(()=>{
         el('small','work-muted','显示当前范围内已启用的记忆。智能调用仅在相关时带入。'),field,list)
     },false,'memory',startTab).then(()=>panels.get(id)?.())
   }
-  return {scan,refresh,suggest,drafts,panel}
+  return {scan,refresh,receipts,suggest,drafts,panel}
 })()
 studio.register('memory','资料',async({panel,api,area,hint,draw,insert,btn,toggle,protect})=>{
   const {field,select,row}=studio

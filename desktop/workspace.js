@@ -28,7 +28,7 @@ function showSource(a){
  setOverview('sources')
  sourceAnchor=null
 }
-const sources=()=>[...article.querySelectorAll('.answer a[href]')].filter(a=>/^https?:/i.test(a.href))
+const sources=()=>historyPages.sources()
 const activity=()=>navigation.state.tasks.length||web.tabs?.some(t=>t.running||t.attention)
 const summaryPolicy=()=>localStorage.getItem('pi.summary.fixed')==='1'
 const overview=el('section',''),ovHead=box('ov-heading'),ovContent=box('ov-scroll'),ovBack=action('arrow-left','返回会话摘要',()=>setOverview(summaryMode()))
@@ -297,8 +297,8 @@ async function renderDetail(mode,node){
        check.type='checkbox';check.ariaLabel='选择来源 '+a.textContent;check.checked=chosen.has(a)
        check.onchange=()=>{if(check.checked)chosen.add(a);else chosen.delete(a);follow.disabled=!chosen.size}
        const locate=()=>{
-         const target=a
-         if(!target.isConnected)return note('原引用已变化')
+         const target=historyPages.sourceNode(a)
+         if(!target)return note('原引用已变化')
          setOverview('');target.scrollIntoView({block:'center'});target.focus()
          target.classList.add('source-hit')
          setTimeout(()=>target.classList.remove('source-hit'),1800)
@@ -350,6 +350,7 @@ async function showContext(content,id){
    if(!items.length)group.append(el('p','work-muted',decision?'在消息中用「决策[名称] 内容」标记决定。':'用「待办[名称] 内容」标记任务，「已完成[名称]」结束。'))
    for(const t of items){
      const locate=button('arrow-up','定位原文',()=>{
+       historyPages.ensure(m=>m.entryId===t.entry)
        const source=[...article.querySelectorAll('[data-message-key]')].find(n=>n.dataset.messageKey.endsWith(':'+encodeURIComponent(t.entry)))
        if(!source)return note('这条原文已折叠或不在当前显示范围。')
        source.scrollIntoView({block:'center'})
@@ -774,6 +775,7 @@ async function filePage(node,owner,name,target){
        if(chat.id!==owner||!files.includes(f))return refresh()
        attachmentUI.preview(f)
      }))
+     historyPages.ensure((m,s)=>m.role==='user'&&(m.attachmentLayout||Array.isArray(m.content)&&m.content.some(p=>p.type==='image')||uxRules.split(s.text).items.length))
      const sent=[...article.querySelectorAll('.sent-file,.sent-image')].filter(item=>item.previewKey).reverse()
      if(sent.length)list.append(el('small','work-muted','已发送'))
      for(const item of sent){
@@ -904,6 +906,7 @@ function launch(kind,data){
  if(kind==='log'){
    const log=el('pre','work-log')
    const sync=()=>{
+     historyPages.ensure((m,s)=>s.tools.size||s.fallback||m.errorMessage||m.stopReason==='error'||m.role==='interruption'||m.role==='compaction'||m.role==='assistant'&&Array.isArray(m.content)&&m.content.some(p=>p.type==='summary_text'))
      log.textContent=[...article.querySelectorAll('.tool-log,.status,.turn-process')].map(x=>x.textContent.trim()).filter(Boolean).join('\n\n')||'当前会话暂无执行记录'
    }
    sync()

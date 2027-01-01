@@ -174,7 +174,7 @@ body:not(.hide-tool-log) .tool-live~.status{display:none}
 .change-summary{font-size:13px;color:var(--soft);margin-block:12px;border:1px solid var(--line)}
 .change-summary small{margin-left:8px}
 #permission{anchor-name:--permission-trigger}
-body:has(#permission-menu:popover-open) #permission{background:var(--hover)}
+#permission[data-menu-visible]{background:var(--hover)}
 #permission-menu{position-anchor:--permission-trigger;position-area:top span-right;place-self:end start;
   width:368px;max-height:var(--menu-available);overflow:auto;overscroll-behavior:contain;transform-origin:bottom left}
 #permission-menu strong{display:block;padding:6px 8px 0;font-weight:600}
@@ -188,7 +188,7 @@ body:has(#permission-menu:popover-open) #permission{background:var(--hover)}
 #permission-menu em{margin-top:2px}
 #permission-menu small{margin:6px 8px 0;padding:8px 0 4px;border-top:1px solid var(--line)}
 #changes{anchor-name:--changes-trigger}
-body:has(#changes-menu:popover-open) #changes{background:var(--hover)}
+#changes[data-menu-visible]{background:var(--hover)}
 #changes-menu{position-anchor:--changes-trigger;position-area:top span-right;place-self:end start;flex-direction:column;
   width:404px;max-height:min(590px,var(--menu-available));transform-origin:bottom left;font-size:13px}
 #changes-menu:popover-open{display:flex}

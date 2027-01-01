@@ -153,6 +153,7 @@ function confirmAction(trigger,kind,label,run,chatTitle=null,project=null){
     controller.abort()
     observer.disconnect()
     trigger.removeAttribute('aria-expanded')
+    trigger.closest('.recent-row')?.classList.remove('confirming')
     pop.inert=true
     pop.removeAttribute('id')
     for(const n of pop.querySelectorAll('[id]')){
@@ -162,6 +163,7 @@ function confirmAction(trigger,kind,label,run,chatTitle=null,project=null){
     queueMicrotask(()=>motion.afterClose(pop,()=>pop.remove()))
   }
   trigger.setAttribute('aria-expanded','true')
+  trigger.closest('.recent-row')?.classList.add('confirming')
   pop.showPopover({source:trigger})
   const r=trigger.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight
   const x=compact?r.left:r.left+(r.width-w)/2

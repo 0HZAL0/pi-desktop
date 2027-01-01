@@ -1,5 +1,5 @@
 #add{anchor-name:--attachment-trigger}
-body:has(#attachment-menu:popover-open) #add{background:var(--hover)}
+#add[data-menu-visible]{background:var(--hover)}
 #attachment-menu{position-anchor:--attachment-trigger;position-area:top span-right;place-self:end start;
   width:228px;max-height:var(--menu-available);flex-direction:column;transform-origin:bottom left}
 #attachment-menu:popover-open{display:flex}
@@ -100,13 +100,13 @@ dialog.att-panel{gap:12px;width:min(720px,94vw);max-height:min(88vh,var(--dialog
 #workspace-name svg:last-child{width:13px;height:13px;opacity:.78}
 #workspace-leave{width:24px;height:24px;flex:none;justify-content:center;padding:0;border-radius:var(--radius-inner);opacity:0;pointer-events:none}
 #workspace-leave svg{width:14px;height:14px;stroke-width:1.85}
-#workspace-choice:is(:hover,:has(:focus-visible)) #workspace-leave{opacity:1;pointer-events:auto}
+#workspace-choice:is(:hover,.visible-focus) #workspace-leave{opacity:1;pointer-events:auto}
 @media(hover:none){#workspace-leave{opacity:1;pointer-events:auto}}
 #workspace-code{margin-left:auto;padding:4px 6px;min-height:28px}
 #workspace-row button:focus-visible,#workspace-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #workspace-choice button:is(:hover,:focus-visible){color:var(--ink);background:var(--hover)}
-body:has(#workspace-menu:popover-open) #workspace-name{color:var(--ink)}
-body:has(#workspace-menu:popover-open) #workspace-name svg:last-child{rotate:180deg}
+#workspace-name[data-menu-visible]{color:var(--ink)}
+#workspace-name[data-menu-visible] svg:last-child{rotate:180deg}
 #workspace-menu{position-anchor:--workspace-trigger;position-area:top span-right;place-self:end start;
   width:max-content;max-width:min(342px,anchor-size(width,342px),100% - 12px);max-height:var(--menu-available);
   overflow:auto;overscroll-behavior:contain;transform-origin:bottom left;box-shadow:0 5px 18px #0002,0 1px 4px #0001}

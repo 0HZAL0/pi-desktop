@@ -575,7 +575,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       })
     }).finally(()=>clearTimeout(timer))
   }
-  function stop(reason='Pi 已断开'){
+  function leaveSession(){
     codeRun?.controller.abort()
     prediction.cancel()
     releaseVersion()
@@ -585,6 +585,9 @@ function createRuntime(win,initialId,deliver,sideLedger){
     sideJob?.abort()
     edits.cancel()
     settled()
+  }
+  function stop(reason='Pi 已断开'){
+    leaveSession()
     const p=proc
     proc=null
     piSessionId=undefined
@@ -1008,15 +1011,44 @@ function createRuntime(win,initialId,deliver,sideLedger){
     const id=c.mode===2&&library.projectsByMode[2].projectMeta[c.folder]?.pythonId
     return portable.environment(id||undefined)
   }
-  function start(chat,custom,preparing,workflowTools){
-    stop()
+  // Only plain, idle chats with the same launch settings can use the SDK's
+  // session replacement. Projects, workflows and version preparation always
+  // get their own process and working directory.
+  async function start(chat,custom,preparing,workflowTools,canReuse){
     portable?.check(chat.folder)
     const dir=path.join(data,'sessions',chat.id)
     const saved=fs.existsSync(dir)&&historyBackup.sessionFile(data,chat)
+    let header
     if(saved){
       const entries=require('./context-recovery.cjs').parse(fs.readFileSync(saved,'utf8'))
+      header=entries[0]
       if(!preparing&&![...windows.values()].some(r=>r.writing(chat.id)))versions.recover(saved,entries)
     }
+    const scope=chat.mode===0&&chat.folder===root&&!preparing&&!workflowTools&&!portable?
+      require('node:crypto').createHash('sha256').update(JSON.stringify([chat.assistantId||'',library.showPi,custom])).digest('hex'):null
+    const previous=proc
+    if(canReuse&&scope&&scope===previous?.scope&&previous.connected&&previous.switches<24&&!pending.size&&
+      header?.id&&header.cwd===chat.folder&&chat.title&&!writingId&&!sideJob&&!codeRun&&!cuJob&&!freefall.active){
+      leaveSession()
+      previous.bootstrap=custom
+      let timer
+      try{
+        const replace=async()=>{
+          const result=await rpc('switch_session',{sessionPath:saved})
+          if(result?.cancelled||previous.bootstrap||proc!==previous)return false
+          const state=await rpc('get_state')
+          if(proc!==previous||state.sessionId!==header.id||!state.sessionFile||path.relative(saved,state.sessionFile))return false
+          return await promptControl('session-owner')===header.id
+        }
+        const ok=await Promise.race([replace(),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),2500)})])
+        if(ok&&proc===previous){previous.switches++;return}
+      }catch{
+        // An older or unavailable extension must fail closed. The fresh CLI
+        // below re-opens the validated file before any prompt can be sent.
+      }finally{clearTimeout(timer);delete previous.bootstrap}
+      if(current!==chat||win.isDestroyed()||stale)throw Error('会话已切换，请重新打开')
+    }
+    stop()
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
     if(chat.mode===2&&workflowTools)args.push('--no-context-files')
@@ -1039,7 +1071,14 @@ function createRuntime(win,initialId,deliver,sideLedger){
       cwd:chat.folder,windowsHide:true,stdio:['pipe','pipe','pipe','ipc'],
       env:{...childEnv,PATH:bin+';'+childEnv.PATH}
     })
-    p.once('message',msg=>{if(msg==='providers'&&proc===p&&p.connected)p.send(custom)})
+    p.scope=scope
+    p.switches=0
+    p.bootstrap=custom
+    p.on('message',msg=>{
+      if(msg!=='providers'||proc!==p||!p.connected||!p.bootstrap)return
+      p.send(p.bootstrap)
+      delete p.bootstrap
+    })
     function grantValid(state){
       if(!state?.automated||!state.workflowFull)return true
       if(state!==retry||proc!==p||!writingId||cancelled)return false
@@ -2542,6 +2581,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       return stats?.isDirectory()?last:{unavailable:true}
     },
     async open({id,mode,folder,remember=true,resume,slotFolder,assistantId,navigate,refreshDraft},preparing=false,workflowTools){
+      const canReuse=!stale&&!writingId&&!compressing&&!preparedVersion
       if(!preparing){
         releaseVersion()
         if(switchingVersions.has(id||resume))throw Error('此会话正在切换消息版本，请稍后再试')
@@ -2597,7 +2637,13 @@ function createRuntime(win,initialId,deliver,sideLedger){
       }
       const custom=await providers.runtime()
       activeModel=null
-      start(current,custom,preparing,workflowTools)
+      const owner=current
+      try{await start(owner,custom,preparing,workflowTools,canReuse)}
+      catch(e){
+        if(current===owner){stale=true;stop()}
+        throw e
+      }
+      if(current!==owner||stale)throw Error('会话已变化，请重新打开')
       const [state,choices,history]=await Promise.all([rpc('get_state'),rpc('get_available_models'),rpc('get_messages')])
       piSessionId=state.sessionId
       await promptControl('compaction-policy',nativeCompact())

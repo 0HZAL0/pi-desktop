@@ -1,5 +1,29 @@
 const $=s=>document.querySelector(s), by=id=>document.getElementById(id)
 const call=window.pi.call, modal=$('dialog'), feed=by('feed'), article=$('article')
+// Reflect interaction state locally. Broad :has() selectors on body used to
+// invalidate the whole transcript after an unrelated child-list mutation.
+for(const trigger of document.querySelectorAll('button[popovertarget]')){
+  const menu=trigger.popoverTargetElement
+  menu?.addEventListener('toggle',()=>trigger.toggleAttribute('data-menu-visible',menu.matches(':popover-open')))
+}
+by('quick-menu').addEventListener('toggle',e=>{
+  by('assistant').toggleAttribute('data-quick-visible',e.target.matches('.assistants:popover-open'))
+})
+{
+  let focused
+  function focusGroup(){
+    const active=document.activeElement
+    const next=active?.matches(':focus-visible')?active.closest('.question,.message-actions,.history-heading,#workspace-choice'):null
+    if(next===focused)return
+    focused?.classList.remove('visible-focus')
+    next?.classList.add('visible-focus')
+    focused=next
+  }
+  document.addEventListener('focusin',focusGroup)
+  document.addEventListener('focusout',focusGroup)
+  document.addEventListener('keydown',focusGroup,true)
+  document.addEventListener('pointerdown',focusGroup,true)
+}
 const plainInput=by('input'),refInput=by('file-refs')
 let input=plainInput
 function onComposer(type,handler){
@@ -191,29 +215,116 @@ async function toggleSessionPin(c){
     motion.reveal(glyph,3,155)
   }
 }
-function sessionRow(c){
+// Rows keep their event handlers, focus and animations when the library is
+// refreshed. Placeholders use the real row height at all three densities.
+function reconcileList(list,items){
+  const keep=new Set(items)
+  for(const n of Array.from(list.children))if(!keep.has(n)){
+    rowObserver.unobserve(n)
+    for(const r of n.querySelectorAll('.recent-row'))rowObserver.unobserve(r)
+    n.remove()
+  }
+  let cursor=list.firstElementChild
+  for(const n of items){
+    if(n===cursor)cursor=cursor.nextElementSibling
+    else list.insertBefore(n,cursor)
+  }
+}
+const rowObserver=new IntersectionObserver(entries=>{
+  for(const {target:row,isIntersecting} of entries){
+    if(!row.isConnected){rowObserver.unobserve(row);continue}
+    if(isIntersecting)fillSession(row)
+    else if(row.filled&&row.dataset.chatId!==chat?.id&&!row.matches(':focus-within,.menu-open,[hidden]')&&!row.querySelector('[aria-expanded=true]'))deferSession(row)
+  }
+},{root:by('history-list'),rootMargin:'400px 0px'})
+function sessionRows(list,count){
+  const existing=new Map()
+  for(const n of list.children)if(n.session&&!n.hidden)existing.set(n.dataset.chatId,n)
+  let index=0
+  return (c,depth=0)=>{
+    const lazy=count>96&&index++>=24
+    const row=existing.get(c.id)
+    if(!row||row.depth!==depth||row.lazy!==lazy)return sessionRow(c,depth,lazy)
+    row.session=c
+    if(row.filled)updateSession(row)
+    else if(c.id===chat?.id)fillSession(row)
+    else if(row.firstChild.textContent!==c.title)row.firstChild.textContent=c.title
+    return row
+  }
+}
+function drawSessions(list,chats){
+  const rowFor=sessionRows(list,chats.length)
+  reconcileList(list,chats.map(c=>rowFor(c)))
+}
+function sessionRow(c,depth=0,lazy=false){
   const row=el('div','recent-row')
   row.dataset.chatId=c.id
-  const b=button(null,'',()=>openChat(c.id))
-  const label=el('span','session-name')
-  label.append(el('span','',c.title))
-  b.append(label)
-  if(personal.load(c)&&chat?.id!==c.id)b.dataset.draft='草稿'
+  row.session=c;row.depth=depth;row.lazy=lazy
+  const b=button(null,'',()=>openChat(row.dataset.chatId))
   b.setAttribute('aria-haspopup','menu')
-  row.oncontextmenu=e=>showSidebarMenu(e,row,{session:c})
-  b.classList.toggle('selected',chat?.id===c.id)
-  b.dataset.tip=c.pinnedAt&&c.folder!==info.root?projectName(c.folder)+' · '+c.title:c.title
-  const archive=sessionAction(c,'archive',true)
-  archive.className='archive-action'
-  const pin=button(c.pinnedAt?'pin-off':'pin','',()=>toggleSessionPin(c))
-  pin.className='pin-action'
-  pin.ariaLabel=c.pinnedAt?'取消置顶':'置顶'
-  row.append(b,pin,archive)
-  navigation.mark(row)
+  row.append(b)
+  if(depth)row.style.marginInlineStart=Math.min(depth,5)*10+'px'
+  row.oncontextmenu=e=>showSidebarMenu(e,row,{session:row.session})
+  if(lazy){
+    rowObserver.observe(row)
+    b.onfocus=()=>fillSession(row)
+  }
+  if(lazy&&chat?.id!==c.id)deferSession(row)
+  else fillSession(row)
   return row
 }
-function projectGroup(folder,chats){
+function deferSession(row){
+  row.filled=false
+  while(row.childElementCount>1)row.lastChild.remove()
+  row.firstChild.textContent=row.session.title
+  row.firstChild.classList.remove('selected')
+}
+function fillSession(row){
+  if(row.filled)return
+  row.filled=true
+  const b=row.firstChild
+  b.replaceChildren()
+  const label=el('span','session-name')
+  label.append(el('span',''))
+  if(row.depth)b.append(icon('corner-down-right'))
+  b.append(label)
+  const archive=sessionAction(row.session,'archive',true)
+  archive.className='archive-action'
+  const pin=button(null,'',()=>toggleSessionPin(row.session))
+  pin.className='pin-action'
+  row.append(pin,archive)
+  updateSession(row)
+}
+function updateSession(row){
+  const c=row.session,b=row.firstChild,pin=b.nextElementSibling
+  const label=b.querySelector('.session-name>span')
+  if(label.textContent!==c.title)label.textContent=c.title
+  const selected=chat?.id===c.id,draft=!selected&&!!personal.load(c)
+  if(draft!==!!b.dataset.draft){
+    if(draft)b.dataset.draft='草稿'
+    else delete b.dataset.draft
+  }
+  b.classList.toggle('selected',selected)
+  const tip=c.pinnedAt&&c.folder!==info.root?projectName(c.folder)+' · '+c.title:c.title
+  if(b.dataset.tip!==tip)b.dataset.tip=tip
+  const name=c.pinnedAt?'取消置顶':'置顶'
+  if(pin.ariaLabel!==name){
+    pin.ariaLabel=name
+    pin.replaceChildren(icon(c.pinnedAt?'pin-off':'pin'))
+  }
+  navigation.mark(row)
+}
+function projectGroup(folder,chats,existing){
+  const m=info.library.projectMeta?.[folder]
+  const key=JSON.stringify([projectName(folder),!!projectPin(folder),m?.unlinked])
+  if(existing?.projectKey===key&&!existing.hidden&&existing.lastChild.hidden===(m?.folded===true)){
+    const list=existing.lastChild
+    if(chats.length)drawSessions(list,chats)
+    else if(!list.querySelector('.project-empty'))reconcileList(list,[el('div','project-empty','暂无会话')])
+    return existing
+  }
   const group=el('div','project-group')
+  group.projectKey=key
   const header=el('div','project-row')
   const list=el('div','project-sessions')
   list.dataset.folder=folder
@@ -236,7 +347,7 @@ function projectGroup(folder,chats){
   toggle.dataset.tip=original?'未关联 · '+original:folder
   if(projectPin(folder))toggle.append(icon('pin'))
   toggle.ariaExpanded=String(!list.hidden)
-  if(chats.length)list.append(...chats.map(sessionRow))
+  if(chats.length)drawSessions(list,chats)
   else list.append(el('div','project-empty','暂无会话'))
   const add=button(original?'link':'plus','',()=>original?call('associate',folder).catch(fail):openChat(null,chat?.mode,folder))
   add.className='project-new'
@@ -276,9 +387,11 @@ function hideSidebarItems(targets){
   for(const target of targets){
     const remove=()=>{
       if(!target.hidden)return
-      if(target===by('pinned-group'))by('pinned').replaceChildren()
+      if(target===by('pinned-group'))reconcileList(by('pinned'),[])
       else{
         const parent=target.parentElement
+        rowObserver.unobserve(target)
+        for(const row of target.querySelectorAll('.recent-row'))rowObserver.unobserve(row)
         target.remove()
         if(parent===by('project-groups')&&!parent.childElementCount)parent.hidden=true
       }
@@ -332,7 +445,7 @@ function renderPinned(pinned,pinId){
   if(!row&&index<0){
     group.classList.remove('session-motion')
     group.inert=group.hidden=!pinned.length
-    list.replaceChildren(...pinned.map(sessionRow))
+    drawSessions(list,pinned)
     return
   }
   // The first and last shortcut include the heading, even when the list is folded.
@@ -340,7 +453,7 @@ function renderPinned(pinned,pinId){
   const target=whole?group:row||sessionRow(pinned[index])
   if(index<0)return hideSidebarItems([target])
   target.classList.add('session-motion')
-  if(whole)list.replaceChildren(...pinned.map(sessionRow))
+  if(whole)drawSessions(list,pinned)
   else if(list.children[index]!==target)list.insertBefore(target,list.children[index]||null)
   target.inert=target.hidden=false
 }
@@ -492,15 +605,17 @@ function recent(change){
   groups.hidden=!folders.length
   const removed=folders.filter(f=>info.library.projectMeta[f]?.removedAt)
   const active=folders.filter(f=>!info.library.projectMeta[f]?.removedAt)
-  const items=active.map(folder=>projectGroup(folder,sessions.get(folder)||[]))
+  const existing=new Map(Array.from(groups.children,g=>[g.lastElementChild?.dataset.folder,g]))
+  const groupFor=folder=>projectGroup(folder,sessions.get(folder)||[],existing.get(folder))
+  const items=active.map(groupFor)
   const added=items[active.indexOf(change?.createdProject)]
   if(removed.length){
     const heading=el('div','assistant-group-title','已移除项目 · '+removed.length)
-    items.push(heading,...removed.map(folder=>projectGroup(folder,sessions.get(folder)||[])))
+    items.push(heading,...removed.map(groupFor))
   }
   const reveal=added&&!by('projects-fold').inert
   if(reveal&&animate)added.classList.add('session-motion')
-  groups.replaceChildren(...items)
+  reconcileList(groups,items)
   assistantHistory.render(chats)
   if(reveal)added.querySelector('.project-toggle').scrollIntoView({block:'nearest'})
 }
@@ -1779,7 +1894,7 @@ function updateMarkdown(parent,next,streaming){
   }
   while(parent.childNodes.length>nodes.length)parent.lastChild.remove()
 }
-function markdown(n,t,renderer=answerRenderer,streaming=false){
+function answerContent(t,renderer=answerRenderer){
   const content=DOMPurify.sanitize(marked.parse(t,{renderer}),{RETURN_DOM_FRAGMENT:true,USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','img','textarea'],FORBID_ATTR:['id','name','style','class']})
   for(const node of content.querySelectorAll('[title]')){
     node.dataset.tip=node.title
@@ -1791,6 +1906,10 @@ function markdown(n,t,renderer=answerRenderer,streaming=false){
     if(!/^[a-z][a-z0-9+.-]*:/i.test(raw)&&!raw.startsWith('//'))link.dataset.projectLink=raw
     if(link.dataset.projectLink||/^https?:/i.test(link.href))link.dataset.tip=[link.dataset.tip,raw].filter(Boolean).join('\n')
   }
+  return content
+}
+function markdown(n,t,renderer=answerRenderer,streaming=false){
+  const content=answerContent(t,renderer)
   answerOutline.detach(n)
   if(streaming||n.querySelector('.code-block'))updateMarkdown(n,content,streaming)
   else n.replaceChildren(content)
@@ -1978,6 +2097,7 @@ function revealSearchCode(region){
 }
 function locateMessage(query,hit){
   CSS.highlights.delete('search-hit')
+  historyPages.ensure(hit?m=>messageIdentity.key(m)===hit.key:null)
   const pattern=new RegExp(query.split(/\s+/).map(RegExp.escape).join('\\s+'),'giu')
   const messages=Array.from(article.querySelectorAll('.question,.answer')).reverse()
   for(const message of messages){
@@ -2018,6 +2138,7 @@ async function changeVersion(operation,anchor){
   if(sending&&!model)return note('请先选择模型')
   if(sending&&assistantUI.missing())return assistantUI.show()
   const source=chat
+  historyPages.ensure()
   const questions=[...article.querySelectorAll('.question')]
   const index=questions.findLastIndex(q=>q===anchor||anchor&&q.compareDocumentPosition(anchor)&Node.DOCUMENT_POSITION_FOLLOWING)
   const top=questions[index]?.getBoundingClientRect().top
@@ -2305,7 +2426,9 @@ function foldProcess(work,turn,previous,out){
   out.append(process)
 }
 let transcript
+historyPages.init()
 function render(messages,follow=true,completed=null,running=null){
+  historyPages.disconnect()
   CSS.highlights.delete('search-hit')
   // The changed suffix may include a compacted or revised turn. Restore its
   // manual choices even when we cannot reuse the original DOM.
@@ -2341,8 +2464,11 @@ function render(messages,follow=true,completed=null,running=null){
     for(const old of transcript.records){
       const turn=turns[records.length]
       if(!chatTurns.reusable(old.turn,turn)||old.last?.parentNode!==article)break
-      records.push({turn,last:old.last})
+      records.push({...old,turn})
     }
+    // An invalidated message halfway through a gap invalidates the whole page.
+    const gap=records.at(-1)?.gap
+    if(gap&&transcript.records[records.length]?.gap===gap)records.length=gap.start
   }
   const boundary=records.at(-1)?.last
   if(boundary){
@@ -2354,6 +2480,7 @@ function render(messages,follow=true,completed=null,running=null){
       const entry=chat.parentEntry
       await openChat(parent.id)
       if(chat.id!==parent.id||!entry)return
+      historyPages.ensure(m=>m.entryId===entry)
       const anchor=[...article.querySelectorAll('[data-entry]')].find(n=>n.dataset.entry===entry)
       if(anchor)anchor.scrollIntoView({block:'center'})
       else note('原消息不在当前版本中')
@@ -2362,26 +2489,25 @@ function render(messages,follow=true,completed=null,running=null){
     batch.append(back)
   }
   const state={messages,completed,previous,overrides,expandedErrors,expandedRetries}
-  for(let i=records.length;i<turns.length;i++){
-    renderTurn(turns[i],state,batch)
-    records.push({turn:turns[i],last:batch.lastChild})
-  }
+  historyPages.append(turns,records,batch,state,follow||!!boundary)
+  state.completed=null
   article.append(batch)
-  transcript={identity,records}
+  transcript={identity,records,state}
   insights.metrics()
   memorySuggestions.refresh()
   changeUI.summary()
   by('directory').hidden=!messages.length
   if(follow)bottom()
+  historyPages.watch()
 }
-function renderTurn(turn,{messages,completed,previous,overrides,expandedErrors,expandedRetries},out){
-  insights.activity.reset()
+function renderTurn(turn,{messages,completed,previous,overrides,expandedErrors,expandedRetries},out,activity=insights.activity){
+  activity.reset()
   const work=document.createDocumentFragment()
   let parent=turn.final?work:out,retries
   for(const step of turn.steps){
     const {m,text,fallback,tools}=step
     const interrupted=m.role==='interruption'||m.role==='assistant'&&(m.errorMessage||['aborted','error'].includes(m.stopReason))
-    if(fallback||m.role==='compaction'||m.role==='assistant'&&text.trim())insights.activity.boundary()
+    if(fallback||m.role==='compaction'||m.role==='assistant'&&text.trim())activity.boundary()
     if(fallback){
       parent.append(el('div','status','备用模型 · '+chat.fallbacks[text]))
       continue
@@ -2442,9 +2568,9 @@ function renderTurn(turn,{messages,completed,previous,overrides,expandedErrors,e
       }
       target.append(n)
     }
-    for(const tool of tools.values())insights.activity.register(tool,node=>target.append(node),turn.active&&turn.last===step&&!interrupted)
+    for(const tool of tools.values())activity.register(tool,node=>target.append(node),turn.active&&turn.last===step&&!interrupted)
     if(interrupted){
-      insights.activity.boundary()
+      activity.boundary()
       const issue=chatError(m,{paused:m.resumePoint?.paused})
       const key=messageIdentity.key(m)
       const error=errorDisclosure(issue,step.retryIndex?failurePrefix(step.retryIndex):'',expandedErrors.has(key)||expandedErrors.has(m.liveId))

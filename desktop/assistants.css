@@ -1,6 +1,6 @@
 #assistant-divider{margin-top:auto;margin-bottom:calc(2 * var(--rail-pad) + var(--divider-height));flex:none}
 #assistant{width:100%;anchor-name:--assistant-trigger}
-body:has(#assistant-menu:popover-open) #assistant{background:var(--hover)}
+#assistant[data-menu-visible]{background:var(--hover)}
 #assistant-picture .avatar,#quick-menu.assistants .avatar{font:18px "Segoe UI Emoji",sans-serif;background:var(--card);color:var(--ink)}
 .assistant-choice .avatar{--avatar:24px;font:16px "Segoe UI Emoji",sans-serif;background:var(--side);color:var(--ink)}
 .assistant-choice svg,.assistant-actions svg,#assistant-menu label svg{width:15px;height:15px;color:var(--soft)}
@@ -48,7 +48,7 @@ body:has(#assistant-menu:popover-open) #assistant{background:var(--hover)}
 #quick-menu.assistants .segments>span>span:last-child{max-width:calc(100% - var(--avatar) - 28px)}
 #quick-menu.assistants .avatar svg,#assistant .avatar svg{width:15px;height:15px}
 .motion #assistant{transition:background-color 140ms,opacity 105ms ease-out}
-body:has(#quick-menu.assistants:popover-open) #assistant{opacity:0;transition-duration:140ms}
+#assistant[data-quick-visible]{opacity:0;transition-duration:140ms}
 #assistant-scope{display:none}
 .chat-search #assistant-scope:not([hidden]){display:flex;position:absolute;right:var(--panel-pad);top:calc(var(--panel-pad) - var(--s2) + var(--header-size) + var(--s4) + 4px);font-size:12px;color:var(--soft)}
 .chat-search #assistant-scope[aria-pressed=true]{color:var(--accent);background:var(--hover)}

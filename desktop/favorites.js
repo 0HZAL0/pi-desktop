@@ -81,6 +81,7 @@ const favoritesUI=(()=>{
     back.hidden=trail.at(-1)?.to!==chat?.id
   }
   function locate(k){
+    historyPages.ensure(m=>messageIdentity.key(m)===k.split('|v:')[0])
     const attr=k.includes('|v:')?'data-favorite-version':'data-message-key'
     const n=article.querySelector('['+attr+'="'+CSS.escape(k)+'"]')
     if(!n)return note('原消息已不在当前分支，引用或收藏快照仍保留')

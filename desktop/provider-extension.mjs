@@ -23,8 +23,15 @@ import browser from './browser/tool.cjs'
 import web from './cu/web.cjs'
 export default async function(pi){
   const providers=await new Promise((resolve,reject)=>{
-    process.once('message',resolve)
-    process.once('disconnect',()=>reject(Error('模型配置连接已断开')))
+    const disconnected=()=>{process.off('message',receive);reject(Error('模型配置连接已断开'))}
+    function receive(value){
+      if(!Array.isArray(value))return
+      process.off('message',receive)
+      process.off('disconnect',disconnected)
+      resolve(value)
+    }
+    process.on('message',receive)
+    process.once('disconnect',disconnected)
     process.send('providers')
   })
   const {Type}=await import('typebox')
@@ -128,12 +135,13 @@ export default async function(pi){
     }
   })
   const gates=new Map()
-  process.on('disconnect',()=>{
+  function disconnected(){
     for(const done of gates.values())done({block:true,reason:'审批连接已关闭'})
     gates.clear()
     for(const job of requests.values())job.reject(Error('连接已中断'))
     requests.clear()
-  })
+  }
+  process.on('disconnect',disconnected)
   pi.on('tool_call',event=>{
     if(generation.budget?.discussionOnly)return {block:true,reason:'当前模型仅支持讨论'}
     if(generation.budget?.readResume&&!['read','find','ls','grep',attachments.reader].includes(event.toolName))return {block:true,reason:'本次仅自动续接回答和只读操作'}
@@ -163,9 +171,11 @@ export default async function(pi){
   let generation={},memoryAnchor
   // Only this dedicated Pi RPC process uses the adapter, including built-in
   // providers. Requests without the active computer tool pass through.
-  globalThis.fetch=recovery.withRecovery(globalThis.fetch,()=>generation.budget,runId=>{
+  const originalFetch=globalThis.fetch
+  const adapter=recovery.withRecovery(originalFetch,()=>generation.budget,runId=>{
     if(process.connected)process.send({type:'computer-retry',runId})
   })
+  globalThis.fetch=adapter
   let attachmentRecord,pdfDelivery
   pi.registerTool({
     ...attachments.readerSpec(Type),label:'读取引用文件',defaultActive:false,
@@ -503,7 +513,11 @@ export default async function(pi){
     else if(prompt===identity)return
     return request
   })
-  process.on('message',({id,type,prompt:next,text,error,runId,image})=>{
+  function onControl({id,type,prompt:next,text,error,runId,image}){
+    if(type==='session-owner'){
+      if(process.connected)process.send({type:'prompt-response',id,value:session?.sessionManager.getSessionId()})
+      return
+    }
     if(type==='browser-stop'&&runId&&generation.budget?.runId===runId){
       generation.budget.browserStopped=true
       pi.setActiveTools(pi.getActiveTools().filter(t=>t!=='browser_use'))
@@ -606,6 +620,16 @@ export default async function(pi){
     else if(type!=='preview'&&type!=='summary-error')return
     const value=type==='preview'?session?.getSystemPrompt():type==='summary-error'?summaryError:undefined
     if(process.connected)process.send({type:'prompt-response',id,value})
+  }
+  process.on('message',onControl)
+  // switch_session replaces the SDK session in the same Node process. Never
+  // retain its tool grants, IPC handlers or fetch adapter for the next chat.
+  pi.on('session_shutdown',()=>{
+    process.off('message',onControl)
+    process.off('disconnect',disconnected)
+    updates.stop()
+    disconnected()
+    if(globalThis.fetch===adapter)globalThis.fetch=originalFetch
   })
   for(const item of providers)pi.registerProvider(item.provider,await providerConfig(item))
   // Pi requires a non-empty credential for registration. Remove the placeholder on the wire.

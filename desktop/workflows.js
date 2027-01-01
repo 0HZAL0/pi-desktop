@@ -39,7 +39,7 @@ studio.register('tasks','工作流',async({panel,area,api,btn,hint,toggle,draw,d
   function draft(fromChat){
     const dialog=insights.dialog('生成工作流草稿','large-draft')
     const text=field('描述任务，按行或用「然后」「接着」「最后」分步','','area')
-    if(fromChat)text.value=[...article.querySelectorAll('[data-message-key]')].map(n=>n.authored?.trim()).filter(Boolean).slice(-8).join('\n')
+    if(fromChat)text.value=[...historyPages.messages()].map(n=>n.authored?.trim()).filter(Boolean).slice(-8).join('\n')
     const bar=el('footer','')
     bar.append(btn('x','取消',()=>dialog.close()),button('check','生成可编辑草稿',()=>{
       const messages=text.value.split(/(?:\r?\n+|[，,。；;]\s*(?:然后|接着|最后|再))/).map(v=>v.trim()).filter(Boolean)

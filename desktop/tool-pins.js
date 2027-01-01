@@ -46,6 +46,9 @@ const toolPins=(()=>{
       for(const b of fold)b.toggleAttribute('data-folded',true)
       host.toggleAttribute('data-tight',excess>.5)
     }
+    for(const id of ['changes','context-ring']){
+      by(id==='changes'?'changes-menu':'context-card').toggleAttribute('data-overflow-anchor',by(id).hasAttribute('data-folded'))
+    }
     if(menu.matches(':popover-open')){
       if(!more.offsetWidth)menu.hidePopover()
       else renderTools(menu)

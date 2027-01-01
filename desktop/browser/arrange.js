@@ -153,6 +153,7 @@ window.arrangeWorkspace=({panel,layout,glyph,detach})=>{
     closeMenu()
     finishMove()
     endResize()
+    document.querySelector('main>header').classList.toggle('with-panel',!panel.hidden&&!detached())
     conversation.inert=!panel.hidden&&!detached()&&filled()&&!document.body.classList.contains('summary-docked')
   }
   window.addEventListener('resize',reset)

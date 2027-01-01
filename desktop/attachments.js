@@ -1425,10 +1425,10 @@ function createAttachments(){
       }
       const messages=group('当前会话')
       if(messages){
-        const nodes=[...article.querySelectorAll('.question,.final-answer')].reverse()
+        const nodes=[...historyPages.messages()].reverse()
         messages(nodes.filter(n=>n.authored&&matches(n.authored)).slice(0,50).map(n=>{
-          const role=n.classList.contains('question')?'我':'助手'
-          return button('quote',role+' · '+(n.innerText||n.authored).slice(0,120),()=>{
+          const role=n.answer?'助手':'我'
+          return button('quote',role+' · '+(n.node?.innerText||n.authored).slice(0,120),()=>{
             if(id!==chat.id)return
             accept();add([source('会话引用.txt',role+'\n'+n.authored)],{private:true,editable:true})
           })

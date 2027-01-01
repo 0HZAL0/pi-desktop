@@ -214,7 +214,8 @@ const insights=(()=>{
     d.open=cls==='public-summary'?preferencesUI.active().reasoning==='open'||open&&preferencesUI.active().reasoning==='auto':open;d.append(el('summary','',title))
     return d
   }
-  const activity=toolActivity.create(detail,on)
+  const historyActivity=()=>toolActivity.create(detail,on)
+  const activity=historyActivity()
   let retries,retryTimer
   function resetRetry(){
     clearTimeout(retryTimer)
@@ -687,5 +688,5 @@ const insights=(()=>{
     }
     await reload()
   }
-  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},runCompact,confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render:resetHistory,beforeMessage,activity,metrics,dashboard,policyDrawer,priceEditor}
+  return {get working(){return working},get used(){return stats?.contextUsage?.tokens},runCompact,confirmCompact,compactFailure,dialog,draw,sync,refresh,start,resumeRetry,event,render:resetHistory,beforeMessage,activity,historyActivity,metrics,dashboard,policyDrawer,priceEditor}
 })()

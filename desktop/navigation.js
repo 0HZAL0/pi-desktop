@@ -32,14 +32,18 @@ const navigation=(()=>{
     if(changed)localStorage.setItem('marks.'+chat.id,JSON.stringify(marks))
   }
   function mark(row){
+    if(!row.filled)return
     const id=row.dataset.chatId
     const running=state.tasks.find(t=>t.id===id)
     const label=running?running.queued||(running.waiting?'等待授权':'生成中'):({unread:'未读',failed:'失败'})[state.unread[id]]
-    row.querySelector('.run-mark')?.remove()
+    const old=row.querySelector('.run-mark')
+    const kind=running?(running.waiting?'waiting':'busy'):state.unread[id]
+    if(old&&old.dataset.kind===kind&&old.ariaLabel===String(label))return
+    old?.remove()
     if(label){
       const dot=el('i','run-mark')
       dot.dataset.tip=dot.ariaLabel=label
-      dot.dataset.kind=running?(running.waiting?'waiting':'busy'):state.unread[id]
+      dot.dataset.kind=kind
       row.firstChild.prepend(dot)
     }
   }
@@ -252,18 +256,17 @@ const navigation=(()=>{
     const filter=el('input','')
     filter.placeholder='搜索消息或标签'
     const rows=el('section','panel-stack'),marks=getMarks()
+    const entries=Array.from(historyPages.messages(),item=>({...item,preview:historyPages.preview(item)}))
     let saved=false
     function paint(){
       rows.replaceChildren()
       let i=0
-      for(const n of article.querySelectorAll('[data-message-key]')){
-        const id=n.dataset.messageKey
-        const label=n.classList.contains('answer')?'回复':'提问'
-        const preview=[...n.childNodes].filter(c=>!c.classList?.contains('message-actions')).map(c=>c.textContent).join(' ').trim()
+      for(const {key:id,version,answer,preview} of entries){
+        const label=answer?'回复':'提问'
         i++
-        const labelText=Object.entries(marks).filter(([k])=>[n.dataset.favoriteVersion,id].includes(favoritesUI.source(k))).map(([,v])=>favoritesUI.title(v)).join(' · ')
+        const labelText=Object.entries(marks).filter(([k])=>[version,id].includes(favoritesUI.source(k))).map(([,v])=>favoritesUI.title(v)).join(' · ')
         if(saved&&!labelText||!(preview+' '+labelText).toLowerCase().includes(filter.value.toLowerCase()))continue
-        const b=button(labelText?'bookmark':'message-square',preview.slice(0,160),()=>{d.close();locate(n)})
+        const b=button(labelText?'bookmark':'message-square',preview.slice(0,160),()=>{d.close();locate(historyPages.lookup(id))})
         b.prepend(el('small','',i+' · '+label))
         if(labelText)b.append(el('small','',labelText))
         rows.append(b)
@@ -276,7 +279,7 @@ const navigation=(()=>{
   }
   async function versions(m,n){
     const source=chat
-    const position=[...article.querySelectorAll('.answer[data-message-key]')].indexOf(n)
+    const position=[...historyPages.messages()].filter(r=>r.answer).findIndex(r=>r.node===n)
     const list=await call('answerVersions',{timestamp:m.timestamp,entryId:m.entryId,position})
     if(chat!==source||!n.isConnected)return
     const d=insights.dialog('回答版本','change-dialog')
@@ -301,6 +304,7 @@ const navigation=(()=>{
             const {user,version,targetVersion}=v
             if(!await changeVersion({action:'switch',role:'assistant',user,version,targetVersion},n))return
           }else await openChat(v.id)
+          historyPages.ensure(m=>messageIdentity.key(m)===key({...v,role:'assistant'}))
           locate([...article.querySelectorAll('.answer[data-message-key]')].find(n=>n.dataset.messageKey===key({...v,role:'assistant'})))
         })
         function paint(){
