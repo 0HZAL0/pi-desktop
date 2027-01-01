@@ -29,6 +29,7 @@ window.preferencesUI=(()=>{
       foldTools:p.foldTools,lineNumbers:p.lineNumbers!=='off',codeWrap:p.codeWrap==='on',codeFold:p.codeFold,
       syntax:p.syntax,tokens:p.tokens,speed:p.speed,cost:p.cost})[id]
   }
+  let textLayout
   function appearance(){
     const g=common(),p=active(),b=document.body
     const dark=g.theme==='system'?system.matches:g.theme==='current'?b.classList.contains('dark'):g.theme==='dark'
@@ -40,6 +41,13 @@ window.preferencesUI=(()=>{
     for(const [name,v] of [['--text-face',g.font],['--code-face',g.mono]])
       if(v)b.style.setProperty(name,'"'+CSS.escape(v)+'"')
       else b.style.removeProperty(name)
+    // Line height and code layout can change without resizing the column.
+    const layout=JSON.stringify([g.font,g.size,g.mono,g.codeSize,g.density,p.density,
+      p.codeWrap,p.codeFold,p.lineNumbers,p.statsView,p.statsWhen,p.log,p.foldTools])
+    if(layout!==textLayout){
+      textLayout=layout
+      historyPages.resize(true)
+    }
     const accent=dark&&g.darkAccent!=='same'?g.darkAccent:g.accent
     const color={green:['#287455','#7bc8a0'],blue:['#275fba','#83b8ff'],purple:['#7854b8','#c5a3fb'],rose:['#b34063','#f39ab1']}[accent]
     if(color)b.style.setProperty('--accent',color[Number(dark)])

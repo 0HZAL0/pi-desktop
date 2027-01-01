@@ -212,8 +212,34 @@ require('../desktop/smoke.cjs').check=async win=>{
       return !article.querySelector('.history-space')&&article.querySelectorAll('.final-answer').length===8&&
         !!article.querySelector('[data-entry=q0]')
     })()`),'历史截短后，不能复用失去观察器的旧占位页')
-    await js("render([]);true")
-    console.log('PASS 百轮历史按需挂载、滚动锚点、手动换行、旧消息定位与完整目录')
+    await js(`
+      {
+        const sample=perfTest.fixture(50)
+        for(const [i,m] of sample.entries()){
+          if(m.role==='assistant')m.content='显示高度相同'.padEnd(i<72?31:32,' ')
+        }
+        render(sample)
+      }
+      true`)
+    await until("!!article.querySelector('.history-space')?.column")
+    await js(`(async()=>{
+      perfTest.density=preferencesUI.active().density
+      perfTest.initialGap=article.querySelector('.history-space').style.height
+      const density=perfTest.density==='relaxed'?'compact':'relaxed'
+      await preferencesUI.save(chat.mode,{density})
+      bottom()
+    })()`)
+    await until(`!!article.querySelector('.history-space')?.column&&
+      article.querySelector('.history-space').style.height!==perfTest.initialGap`)
+    assert.ok(await js(`(()=>{
+      const before=article.getBoundingClientRect().height
+      const last=article.lastElementChild.getBoundingClientRect().bottom
+      historyPages.ensure()
+      return Math.abs(article.getBoundingClientRect().height-before)<1&&
+        Math.abs(article.lastElementChild.getBoundingClientRect().bottom-last)<1
+    })()`),'长度只差一个空格的同版式消息应使用邻近样本校准占位高度')
+    await js("render([]);preferencesUI.save(chat.mode,{density:perfTest.density})")
+    console.log('PASS 百轮历史按需挂载、滚动锚点、阅读密度校准、手动换行、旧消息定位与完整目录')
     await js(`
       perfTest.original=info.library.chats
       info.library.chats=Array.from({length:1000},(_,i)=>({mode:info.mode,id:'item'+i,title:'旧标题 '+i,folder:info.root}))

@@ -29,8 +29,22 @@ const historyPages=(()=>{
   // width. Do not measure the whole history or move a reader mid-scroll.
   function shape(turn){
     const text=turn.final.text
-    return [turn.steps.length,Math.floor(turn.steps[0].text.length/32),Math.floor(text.length/32),
+    return [turn.steps.length,!!turn.user.attachmentLayout,
       text.includes('\n'),text.includes('```')||text.includes('~~~')].join('/')
+  }
+  function heightFor(turn,samples){
+    // A one-character difference (e.g. 31 vs 32) need not change the line
+    // count. Use the nearest comparable question and reply, across boundaries.
+    let distance=32,height
+    for(const sample of samples.get(shape(turn))||[]){
+      const delta=Math.abs(sample.question-turn.steps[0].text.length)+Math.abs(sample.reply-turn.final.text.length)
+      if(delta<distance){
+        distance=delta
+        height=sample.height
+        if(!delta)break
+      }
+    }
+    return height??estimate(turn)
   }
   function calibrate(){
     measure=0
@@ -38,11 +52,17 @@ const historyPages=(()=>{
     const {records}=transcript,width=article.clientWidth
     if(!width)return
     const samples=new Map()
-    for(let i=records.length-tail;i<records.length-1;i++){
+    // Prefer the visible end of the article, where DOMRect coordinates retain
+    // the most precision at fractional display scales.
+    for(let i=records.length-2;i>=records.length-tail;i--){
       const {turn,first}=records[i]
       if(!eligible(turn)||!first?.isConnected||first.hidden||touched.has(first)||!records[i+1].first)continue
       const height=records[i+1].first.getBoundingClientRect().top-first.getBoundingClientRect().top
-      if(height>0)samples.set(shape(turn),height)
+      if(height>0){
+        const key=shape(turn)
+        if(!samples.has(key))samples.set(key,[])
+        samples.get(key).push({height,question:turn.steps[0].text.length,reply:turn.final.text.length})
+      }
     }
     if(!samples.size)return
     let changed=false
@@ -52,7 +72,7 @@ const historyPages=(()=>{
       let height=0
       for(let i=gap.start;i<gap.start+size;i++){
         const turn=records[i].turn
-        height+=samples.get(shape(turn))??estimate(turn)
+        height+=heightFor(turn,samples)
       }
       if(Math.abs(parseFloat(gap.style.height)-height)>0.5){
         gap.style.height=height+'px'
@@ -64,8 +84,10 @@ const historyPages=(()=>{
   function estimate(turn){
     return 156+23*Math.min(50,Math.floor(turn.final.text.length/48))
   }
-  function resize(){
-    if(observer&&!measure)measure=requestAnimationFrame(calibrate)
+  function resize(reset=false){
+    if(!observer)return
+    if(reset)for(const gap of article.querySelectorAll('.history-space'))gap.column=null
+    if(!measure)measure=requestAnimationFrame(calibrate)
   }
   function canPage(start,total){
     return total>tail+size&&start%size===0&&start+size<=total-tail
