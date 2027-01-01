@@ -29,13 +29,30 @@ let input=plainInput
 function onComposer(type,handler){
   for(const field of [plainInput,refInput])field.addEventListener(type,handler)
 }
+// Warm only the selected runtime on actual edits. No draft text crosses IPC.
+let lastWarmId,lastWarmAt=0
+function warmComposer(e){
+  if(!e.isTrusted||!ready||!model||busy||opening||!chat)return
+  const now=performance.now()
+  if(lastWarmId===chat.id&&now-lastWarmAt<15000)return
+  lastWarmId=chat.id;lastWarmAt=now
+  void call('warmSession',chat.id).catch(()=>{})
+}
+onComposer('pointerdown',warmComposer)
+onComposer('input',warmComposer)
 const modes=[['聊天','message-circle','对话，可按需读取已引用的附件'],['查阅','book-open','可读取和搜索本机文件'],['编程','square-terminal','可读写文件、运行命令，权限不限于项目目录']]
 const modeSwitch=by('mode'),modeButtons=Array.from(modeSwitch.querySelectorAll('button'))
 let info,chat,models=[],model,ready=false,busy=false,files=[],live,output,status,stream='',opening=false
 let hold,submitting=false,latestPoint,pausedPoint,continuing=false
 const el=(name,cls,text)=>{const n=document.createElement(name);n.className=cls;n.textContent=text||'';return n}
+const iconTemplates=new Map()
 function icon(name){
-  return lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
+  let template=iconTemplates.get(name)
+  if(!template){
+    template=lucide.createElement(lucide.icons[name.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')])
+    iconTemplates.set(name,template)
+  }
+  return template.cloneNode(true)
 }
 function button(name,text,fn){
   const b=el('button','')
@@ -1792,6 +1809,7 @@ new ResizeObserver(([entry])=>{
   const width=Math.round(entry.contentRect.width)
   if(!width||width===codeColumn)return
   codeColumn=width
+  historyPages.resize()
   toolPins.apply('code')
   for(const wrap of article.querySelectorAll('.code-wrap'))syncCodeLayout(wrap)
 }).observe(article)
@@ -2096,7 +2114,7 @@ function revealSearchCode(region){
   for(const a of [...region.getAnimations(),...body.getAnimations()])a.finish()
 }
 function locateMessage(query,hit){
-  CSS.highlights.delete('search-hit')
+  codeColors.clearSearch()
   historyPages.ensure(hit?m=>messageIdentity.key(m)===hit.key:null)
   const pattern=new RegExp(query.split(/\s+/).map(RegExp.escape).join('\\s+'),'giu')
   const messages=Array.from(article.querySelectorAll('.question,.answer')).reverse()
@@ -2138,10 +2156,7 @@ async function changeVersion(operation,anchor){
   if(sending&&!model)return note('请先选择模型')
   if(sending&&assistantUI.missing())return assistantUI.show()
   const source=chat
-  historyPages.ensure()
-  const questions=[...article.querySelectorAll('.question')]
-  const index=questions.findLastIndex(q=>q===anchor||anchor&&q.compareDocumentPosition(anchor)&Node.DOCUMENT_POSITION_FOLLOWING)
-  const top=questions[index]?.getBoundingClientRect().top
+  const mark=historyPages.questionAnchor(anchor)
   opening=true;ready=false;update()
   let result
   try{
@@ -2157,10 +2172,10 @@ async function changeVersion(operation,anchor){
     ;({chat,model,models,info}=result)
     preferencesUI.load(info.preferences)
     note();showModel()
-    render(result.messages,false)
-    const q=article.querySelectorAll('.question')[index]
-    if(q&&top!=null){
-      feed.scrollTop+=q.getBoundingClientRect().top-top
+    render(result.messages,false,null,null,!!mark)
+    const q=mark&&historyPages.questionAt(mark.index)
+    if(q){
+      feed.scrollTop+=q.getBoundingClientRect().top-mark.top
       motion.reveal(operation.role==='assistant'?q.nextElementSibling?.nextElementSibling||q:q,3,155)
     }
     insights.refresh()
@@ -2308,7 +2323,8 @@ function messageActions(n,m,text){
     bar.append(pager)
   }
   function add(glyph,label,fn){
-    const b=button(glyph,'',fn)
+    const b=button(text?null:glyph,'',fn)
+    b.actionGlyph=glyph
     b.ariaLabel=label;bar.append(b)
     return b
   }
@@ -2427,9 +2443,9 @@ function foldProcess(work,turn,previous,out){
 }
 let transcript
 historyPages.init()
-function render(messages,follow=true,completed=null,running=null){
+function render(messages,follow=true,completed=null,running=null,positioned=false){
   historyPages.disconnect()
-  CSS.highlights.delete('search-hit')
+  codeColors.clearSearch()
   // The changed suffix may include a compacted or revised turn. Restore its
   // manual choices even when we cannot reuse the original DOM.
   const previous=new Map()
@@ -2463,6 +2479,8 @@ function render(messages,follow=true,completed=null,running=null){
   if(completed&&transcript?.identity===identity&&!article.querySelector('.message-editor')){
     for(const old of transcript.records){
       const turn=turns[records.length]
+      // Compaction can move an old placeholder into the always-visible tail.
+      if(old.gap&&!historyPages.canPage(old.gap.start,turns.length))break
       if(!chatTurns.reusable(old.turn,turn)||old.last?.parentNode!==article)break
       records.push({...old,turn})
     }
@@ -2489,7 +2507,7 @@ function render(messages,follow=true,completed=null,running=null){
     batch.append(back)
   }
   const state={messages,completed,previous,overrides,expandedErrors,expandedRetries}
-  historyPages.append(turns,records,batch,state,follow||!!boundary)
+  historyPages.append(turns,records,batch,state,follow||positioned||!!boundary)
   state.completed=null
   article.append(batch)
   transcript={identity,records,state}

@@ -91,7 +91,7 @@ async function workbench(c,edits,{op,name,original,content,command,offset=0},env
     }
     return content
   }finally{
-    try{edits.finish(id)}finally{edits.end()}
+    try{await edits.finish(id)}finally{await edits.end()}
   }
 }
 module.exports={workbench}

@@ -216,7 +216,14 @@ exports.check=async win=>{
     await wait(`!$('${selector}').classList.contains('dragging') && $('${selector}').querySelectorAll('button')[${to}].ariaPressed==='true'`)
   }
   async function wheelOneStep(id,direction,expected){
+    // A lost window focus dismisses a real wheel picker. Establish focus
+    // and pointer position before the gesture, just as for a long press.
+    if(!win.isFocused())win.focus()
+    win.webContents.focus()
+    await wait("document.hasFocus()")
     const [x,y]=await js(`(()=>{const r=by('${id}').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()`)
+    win.webContents.sendInputEvent({type:'mouseMove',x,y})
+    await js("new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))")
     const mouse=(type,offset)=>win.webContents.sendInputEvent({type,x,y:y+direction*offset,button:'left',clickCount:1,modifiers:type==='mouseUp'?[]:['leftButtonDown']})
     const changed=!await js(expected)
     const animate=changed&&await js("document.body.classList.contains('motion')")
@@ -1599,10 +1606,23 @@ exports.check=async win=>{
     await checkFolderIcon(false)
     await js("refreshLibrary()")
     await checkFolderIcon(false)
-    await wait("$('.project-sessions').hidden && $('#recent .recent-row').offsetHeight>0")
+    // Refresh now retains this node. 'hidden' becomes true at the start of
+    // the discrete display transition. Reversing at t=0 has no distance to
+    // animate, so verify expansion from the actual collapsed state.
+    await wait("$('.project-sessions').hidden && getComputedStyle($('.project-sessions')).display==='none' && $('#recent .recent-row').offsetHeight>0")
     await checkFold('.project-sessions',"$('.project-toggle').click()",'height')
     await js("refreshLibrary()")
     await checkFolderIcon(true)
+    await wait("$('.project-sessions').offsetHeight===32")
+    if(!await js(`(async()=>{
+      const list=$('.project-sessions'),toggle=$('.project-toggle')
+      toggle.click()
+      recent()
+      toggle.click()
+      await refreshLibrary()
+      return list===$('.project-sessions')&&!list.hidden&&!list.inert&&toggle.ariaExpanded==='true'
+    })()`))throw Error('刷新后快速反向展开项目丢失了列表或折叠状态')
+    await wait("$('.project-sessions').offsetHeight===32")
     await watchSessionExits()
     await js("$('#project-groups .archive-action').click()")
     await compactAction('归档')

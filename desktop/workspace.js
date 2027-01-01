@@ -607,6 +607,7 @@ function sideFind(node,log,field){
    if(bar.hidden)return false
    bar.hidden=true
    CSS.highlights.delete('side-search-hit')
+   codeColors.sideSearch(log,false)
    matches=[]
    if(restore)field.focus({preventScroll:true})
    return true
@@ -637,6 +638,7 @@ function sideFind(node,log,field){
      const pattern=new RegExp(value.split(/\s+/).map(RegExp.escape).join('\\s+'),'giu')
      matches=Array.from(log.querySelectorAll('.side-message')).flatMap(m=>messageRanges(m,pattern))
    }
+   codeColors.sideSearch(log,matches.length>0)
    step(0)
  }
  q.oninput=()=>search(true)

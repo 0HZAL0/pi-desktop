@@ -3,6 +3,7 @@ const messageLayout=(()=>{
   const keyFor=(role,mode)=>'pi.actions.'+mode+'.'+role
   const defaults=role=>role==='user'?['quote','edit']:['quote','retry']
   const label=b=>b.ariaLabel.split(' · ')[0]
+  const actionIcon=b=>b.firstElementChild?.cloneNode(true)||icon(b.actionGlyph)
   const ids={'引用消息':'quote','编辑消息':'edit','编辑回答':'edit','重新发送':'retry','重新生成':'retry',
     '保存为记忆':'memory','压缩时保留原文':'keep','在侧边聊天中打开':'side','收藏与标签':'bookmark',
     '在新会话中重新生成':'forkRetry','创建分支':'branch','查看分支':'branches','使用其他模型重新生成':'temporary','比较回答版本':'compare','知识库引用':'references'}
@@ -57,7 +58,10 @@ const messageLayout=(()=>{
     for(const btn of bar.querySelectorAll(':scope>button')){
       if(btn===copy||btn===more)continue
       const id=ids[label(btn)]
-      if(!id)continue
+      if(!id){
+        if(btn.actionGlyph&&!btn.firstElementChild)btn.append(actionIcon(btn))
+        continue
+      }
       btn.dataset.tip=btn.ariaLabel
       btn.dataset.action=id
       actions.set(id,btn)
@@ -75,6 +79,7 @@ const messageLayout=(()=>{
       previous=visible
       for(const [id,b] of actions){
         const hide=!visible.includes(id)
+        if(!hide&&!b.firstElementChild&&b.actionGlyph)b.append(actionIcon(b))
         if(b.hidden!==hide)b.hidden=hide
       }
       for(const id of visible)bar.insertBefore(actions.get(id),more)
@@ -122,7 +127,7 @@ const messageLayout=(()=>{
               close()
               if(bar.isConnected&&!article.classList.contains('actions-locked'))b.click()
             })
-            run.prepend(b.firstElementChild.cloneNode(true))
+            run.prepend(actionIcon(b))
             row.append(run)
             if(!order.includes(id))row.append(tool('pin','固定到操作栏',()=>{save([...order,id]);draw()}))
             d.append(row)

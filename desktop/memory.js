@@ -1,11 +1,11 @@
 const memorySuggestions=(()=>{
   const drafts=new Map()
   let sequence=0,received
-  function receipts(){
+  function receipts(root=article){
     if(!received||received.id!==chat?.id)return
     const {id,records,shown}=received
     for(const r of records){
-      const bar=article.querySelector('.question[data-message-key="'+CSS.escape(r.source)+'"]')?.nextElementSibling
+      const bar=root.querySelector('.question[data-message-key="'+CSS.escape(r.source)+'"]')?.nextElementSibling
       if(!bar?.classList.contains('message-actions')||shown.get(bar)?.has(r))continue
       const b=button('brain',({merge:'已合并记忆',replace:'已更新记忆'}[r.change]||'已记住')+' · '+r.scope,()=>view(id,r).catch(fail))
       b.className='memory-receipt';b.dataset.tip=r.title

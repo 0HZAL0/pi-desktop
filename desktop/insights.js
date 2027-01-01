@@ -263,7 +263,7 @@ const insights=(()=>{
   }
   function resetHistory(messages){
     resetRetry()
-    activity.reset();runSummary=null;history=messages
+    activity.reset();runSummary=null;history=messages;metricIndex=null
   }
   function beforeMessage(m,parent){
     if(m.role==='compaction'){
@@ -298,20 +298,24 @@ const insights=(()=>{
     }
   }
   const appliedMetrics=new WeakMap()
-  function metrics(){
+  let metricIndex
+  function metrics(root=article){
     if(!info||!history.length)return
-    const indexed=messageIdentity.index(history,stats?.rows)
-    const messages=new Map(history.map(m=>[messageIdentity.key(m),m]))
+    if(!metricIndex||metricIndex.rows!==stats?.rows){
+      metricIndex={rows:stats?.rows,indexed:messageIdentity.index(history,stats?.rows),
+        messages:new Map(history.map(m=>[messageIdentity.key(m),m]))}
+    }
+    const {indexed,messages}=metricIndex
     const p=preferencesUI.active(),mode=p.statsView
     const preferences=JSON.stringify([info.insights?.currency,mode,p.statsWhen,p.statTime,p.statDuration,
       p.statModel,p.statProvider,p.statEffort,p.statFirst,p.tokens,p.speed,p.statIO,p.statCache,p.cost,p.statRetries,
       on('tokens'),on('speed'),on('cost')])
-    for(const d of article.querySelectorAll('.public-summary[data-summary-key]')){
+    for(const d of root.querySelectorAll('.public-summary[data-summary-key]')){
       const ms=indexed.get(d.dataset.summaryKey)?.summaryMs
       const label=ms!=null?'推理摘要 · '+elapsedLabel(ms):null
       if(label&&d.firstChild.textContent!==label)d.firstChild.textContent=label
     }
-    for(const answer of article.querySelectorAll('.final-answer[data-message-key]')){
+    for(const answer of root.querySelectorAll('.final-answer[data-message-key]')){
       const id=answer.dataset.messageKey
       const r=indexed.get(id)
       const message=messages.get(id),u=r||usageTotals.counts(message)

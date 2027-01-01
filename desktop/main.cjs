@@ -79,6 +79,9 @@ const documentsOnDisk=documentStore.create(library,index,json=>{
   if(portable)return portable.replace(index,json)
   fs.writeFileSync(index+'.tmp',json)
   fs.renameSync(index+'.tmp',index)
+},portable||offlineDocs?null:parts=>{
+  storageEpoch++
+  documentStore.writeIndex(index,parts)
 })
 function save(){documentsOnDisk.save(true)}
 if(portable)migrationWarning=portable.relocate(library,save)||''
@@ -558,9 +561,109 @@ function createRuntime(win,initialId,deliver,sideLedger){
     for(const [other,runtime] of windows)if(other!==win)runtime.invalidate(writingId)
     broadcast({type:'library-changed',reload:writingId},win)
     writingId=null
+    scheduleStandby()
   }
   const pending=new Map()
-  function promptControl(type,prompt){
+  let standby,idleTimer
+  // The renderer, drafts and background work belong to the runtime, not the
+  // disposable RPC child. Never call leaveSession() just to release idle RAM.
+  function disconnect(reason){
+    const p=proc
+    proc=null
+    if(portable?.exiting)p?.stdin.end()
+    else p?.kill()
+    for(const job of pending.values())job.reject(Error(reason))
+    pending.clear()
+  }
+  const launchKey=(chat,custom)=>require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([chat.mode,chat.folder,chat.assistantId||'',library.showPi,custom])).digest('hex')
+  function snapshotFile(owner){
+    if(!fs.existsSync(path.join(data,'sessions',owner.id)))return null
+    const file=historyBackup.sessionFile(data,owner)
+    if(!file)return null
+    const {dev,ino,size,mtimeNs,ctimeNs}=fs.statSync(file,{bigint:true})
+    return {file,stamp:[dev,ino,size,mtimeNs,ctimeNs].join('/')}
+  }
+  function scheduleStandby(fresh=false){
+    clearTimeout(idleTimer)
+    const owner=current,p=proc
+    if(!p?.idleKey||standby||stale||!owner||win.isDestroyed())return
+    const delay=test&&Number(process.env.PI_TEST_AGENT_IDLE)||(fresh&&!owner.title?6000:180000)
+    idleTimer=setTimeout(()=>{
+      if(current!==owner||p!==proc||!p.connected||stale||win.isDestroyed())return
+      if(writingId||compressing||benchBusy||codeRun||sideJob||cuJob||freefall.active||pending.size||
+          preparedVersion||confirmation||switchingVersions.has(owner.id)||journal.busy(owner.id)||
+          journal.any(journal.saved(owner.id))||[...windows.values()].some(w=>w.writing(owner.id)))return scheduleStandby()
+      let saved
+      try{saved=snapshotFile(owner)}catch{return}
+      // Never try to reconstruct an in-memory or partially persisted conversation.
+      if(!!owner.title!==!!saved)return
+      standby={owner,saved,key:p.idleKey,sessionId:piSessionId}
+      disconnect('会话已休眠')
+    },delay)
+    idleTimer.unref()
+  }
+  async function restoreAgent(record){
+    const {owner,key,saved,sessionId}=record
+    const verify=()=>{
+      if(standby!==record||owner!==current||stale||win.isDestroyed()||unlinked(owner.folder))
+        throw Error('会话已变化，请重新打开')
+    }
+    const custom=await providers.runtime()
+    verify()
+    const snapshot=snapshotFile(owner)
+    if(launchKey(owner,custom)!==key||snapshot?.file!==saved?.file||snapshot?.stamp!==saved?.stamp)
+      throw Error('会话或模型配置已更新，请重新打开会话')
+    const target=activeModel
+    launch(owner,custom,path.join(data,'sessions',owner.id),null,key)
+    const p=proc
+    const timer=setTimeout(()=>{if(proc===p&&standby===record)disconnect('恢复会话超时，请重试')},30000)
+    try{
+      let state=await rpcRaw('get_state')
+      verify()
+      const opened=snapshotFile(owner)
+      if(opened?.stamp!==saved?.stamp||opened?.file!==saved?.file||
+          saved&&(state.sessionId!==sessionId||!state.sessionFile||path.relative(saved.file,state.sessionFile))||
+          await controlRaw('session-owner')!==state.sessionId)
+        throw Error('会话记录已变化，请重新打开会话')
+      verify()
+      await controlRaw('compaction-policy',nativeCompact())
+      verify()
+      if(target){
+        if(!matches(state.model,target)){
+          await rpcRaw('set_model',{provider:target.provider,modelId:target.id})
+          verify()
+          state=await rpcRaw('get_state')
+          verify()
+        }
+        if(target.thinkingLevel&&target.thinkingLevel!==state.thinkingLevel){
+          await rpcRaw('set_thinking_level',{level:target.thinkingLevel})
+          verify()
+          state=await rpcRaw('get_state')
+          verify()
+        }
+        if(!matches(state.model,target)||state.thinkingLevel!==target.thinkingLevel)
+          throw Error('未能恢复模型和思考强度，请重新选择模型')
+      }
+      piSessionId=state.sessionId
+      standby=null
+      scheduleStandby()
+      return p
+    }catch(error){
+      if(proc===p)disconnect(error.message)
+      throw error
+    }finally{clearTimeout(timer)}
+  }
+  async function wake(){
+    const record=standby
+    record.waking??=restoreAgent(record).finally(()=>{delete record.waking})
+    const p=await record.waking
+    if(proc!==p||current!==record.owner||stale)throw Error('会话已变化，请重新打开')
+  }
+  function promptControl(...args){
+    return standby?wake().then(()=>controlRaw(...args)):controlRaw(...args)
+  }
+  function controlRaw(type,prompt){
     let timer
     return new Promise((resolve,reject)=>{
       if(!proc?.connected)return reject(Error('系统提示词组件未就绪，请重新打开会话'))
@@ -588,17 +691,17 @@ function createRuntime(win,initialId,deliver,sideLedger){
   }
   function stop(reason='Pi 已断开'){
     leaveSession()
-    const p=proc
-    proc=null
+    clearTimeout(idleTimer)
+    standby=null
     piSessionId=undefined
     // The Pi RPC agent performs its own shutdown on stdin EOF. The off-drive
     // worker also waits for any remaining processes before it requests removal.
-    if(portable?.exiting)p?.stdin.end()
-    else p?.kill()
-    for(const job of pending.values()) job.reject(Error(reason))
-    pending.clear()
+    disconnect(reason)
   }
-  function rpc(type,args={}){
+  function rpc(...args){
+    return standby?wake().then(()=>rpcRaw(...args)):rpcRaw(...args)
+  }
+  function rpcRaw(type,args={}){
     return new Promise((resolve,reject)=>{
       if(!proc) return reject(Error('Pi 未连接，请重新打开对话'))
       const id=String(++serial)
@@ -655,6 +758,12 @@ function createRuntime(win,initialId,deliver,sideLedger){
   async function completeTurn(e){
     const owner=writingId
     if(!owner)return
+    const finalizing=edits.flush()
+    if(finalizing){
+      const run=retry
+      await finalizing
+      if(owner!==writingId||retry!==run)return
+    }
     // stdout can race IPC. Drain earlier diagnostics and budget rejections
     // before settling a tracked operation, including successful work turns.
     if(retry&&!cancelled&&(retry.contextKey||!budgetError&&(e.aborted||['aborted','error'].includes(reply?.stopReason)))){
@@ -961,7 +1070,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
         turnSeen=true
       }
     }
-    if(e.type==='tool_execution_end')try{edits.finish(e.toolCallId)}catch{send({type:'checkpoint-error'})}
+    if(e.type==='tool_execution_end'){
+      const report=()=>send({type:'checkpoint-error'})
+      try{edits.finish(e.toolCallId)?.catch(report)}catch{report()}
+    }
     if(e.type==='message_start'&&e.message?.role==='assistant'){
       // Do this once per foreground turn, without a renderer round trip.
       // A failed warm-up must never interrupt the main response.
@@ -1024,10 +1136,11 @@ function createRuntime(win,initialId,deliver,sideLedger){
       header=entries[0]
       if(!preparing&&![...windows.values()].some(r=>r.writing(chat.id)))versions.recover(saved,entries)
     }
-    const scope=chat.mode===0&&chat.folder===root&&!preparing&&!workflowTools&&!portable?
-      require('node:crypto').createHash('sha256').update(JSON.stringify([chat.assistantId||'',library.showPi,custom])).digest('hex'):null
+    const key=!preparing&&!workflowTools&&!portable?launchKey(chat,custom):null
+    const scope=chat.mode===0&&chat.folder===root?key:null
     const previous=proc
-    if(canReuse&&scope&&scope===previous?.scope&&previous.connected&&previous.switches<24&&!pending.size&&
+    clearTimeout(idleTimer)
+    if(canReuse&&!standby&&scope&&scope===previous?.scope&&previous.connected&&previous.switches<24&&!pending.size&&
       header?.id&&header.cwd===chat.folder&&chat.title&&!writingId&&!sideJob&&!codeRun&&!cuJob&&!freefall.active){
       leaveSession()
       previous.bootstrap=custom
@@ -1049,6 +1162,9 @@ function createRuntime(win,initialId,deliver,sideLedger){
       if(current!==chat||win.isDestroyed()||stale)throw Error('会话已切换，请重新打开')
     }
     stop()
+    launch(chat,custom,dir,workflowTools,key)
+  }
+  function launch(chat,custom,dir,workflowTools,key){
     const args=['--mode','rpc','--session-dir',dir,'--no-extensions','--no-mcp','--no-approve','--no-skills','--no-prompt-templates']
     if(fs.existsSync(dir))args.push('--continue')
     if(chat.mode===2&&workflowTools)args.push('--no-context-files')
@@ -1071,7 +1187,8 @@ function createRuntime(win,initialId,deliver,sideLedger){
       cwd:chat.folder,windowsHide:true,stdio:['pipe','pipe','pipe','ipc'],
       env:{...childEnv,PATH:bin+';'+childEnv.PATH}
     })
-    p.scope=scope
+    p.idleKey=key
+    p.scope=chat.mode===0&&chat.folder===root?key:null
     p.switches=0
     p.bootstrap=custom
     p.on('message',msg=>{
@@ -1278,7 +1395,11 @@ function createRuntime(win,initialId,deliver,sideLedger){
         }
         if(!writingId||cancelled||retry?.selectedOnly||retry?.autoStrategy==='read'||!retry?.automated&&mode()===2&&!activeFolder)answer('当前没有已授权的任务')
         else if(retry?.automated&&retry.workflowFull&&['read','find','ls','grep'].includes(msg.name))answer(true)
-        else edits.authorize(current,msg,false,retry?.recheckWrites,!!retry?.automated&&!retry.workflowFull).then(answer,e=>answer(e.message))
+        else{
+          const state=retry
+          const valid=()=>proc===p&&retry===state&&!!writingId&&!cancelled&&!stale&&grantValid(state)
+          edits.authorize(current,msg,false,retry?.recheckWrites,!!retry?.automated&&!retry.workflowFull,valid).then(answer,e=>answer(e.message))
+        }
       }
       if(proc===p&&msg?.type==='public-summary'&&writingId){
         summaryStart??=Date.now()
@@ -1296,6 +1417,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
     function died(e){
       if(proc!==p)return
       const reason=counters.sanitize(e?.message||err.trim()||'Pi 进程已退出')
+      if(standby)return disconnect(reason)
       const resumeId=rememberInterruption(reason)
       settled('error')
       stop(reason)
@@ -1481,6 +1603,13 @@ function createRuntime(win,initialId,deliver,sideLedger){
     if(owners.some(list=>list.some(id=>ids.includes(id))))throw Error('会话中有未保存的文件、表格或作品，请先保存或关闭对应标签页')
   }
   const actions={
+    async warmSession(id){
+      if(!current||current.id!==id||!activeModel||writingId||compressing||stale)return
+      // Prewarming is speculative. A send always awaits restoration itself
+      // and surfaces the error if the session still cannot be restored.
+      if(standby)await wake().catch(()=>{})
+      else scheduleStandby()
+    },
     browser:arg=>browser.ui(arg,([0,2].includes(mode())||mode()===1&&['bridge','mention','pick-start','pick-hover','pick-scroll','pick-preview','pick-reset','pick-select','pick-end','pick-save','verify-note','drop-note'].includes(arg.op))?current?.id:null,mode(),mode()===2&&current?.folder!==root&&!unlinked(current?.folder)?current?.folder:null,webContext()),
     ...resourceActions,
     async documentStorage(args){
@@ -2218,12 +2347,19 @@ function createRuntime(win,initialId,deliver,sideLedger){
         notes:(library.notes||[]).filter(t=>t.scope===scope).length,tools:(resources?.skills.length||0)+(resources?.mcp.length||0),
         presets:(library.assistants||[]).filter(a=>!assistant&&match(a)).length}
     },
-    projectChanges:()=>{
+    async projectChanges(){
       if(mode()!==2||unlinked(current.folder))throw Error('请先关联编程项目')
+      const owner=current,folder=current.folder
+      await edits.flushPending()
+      if(current!==owner||current.folder!==folder||unlinked(folder))return []
       return library.chats.filter(c=>c.mode===2&&c.folder===current.folder).flatMap(c=>
         edits.list(c).map(t=>({chatId:c.id,title:c.title,time:t.time,files:t.files.map(f=>f.name)}))).sort((a,b)=>b.time-a.time)
     },
-    checkpoints:()=>edits.list(current),
+    async checkpoints(){
+      const owner=current
+      await edits.flushPending()
+      return owner===current?edits.list(owner):[]
+    },
     changeFile({id,index,action}){
       if(mode()!==2||unlinked(current.folder))throw Error('当前工作区不可访问')
       portable?.check(current.folder)
@@ -2350,7 +2486,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       return next
     },
     async systemPrompts(){
-      const preview=mode()===2&&proc?.connected&&activeModel&&!writingId
+      const preview=mode()===2&&(proc?.connected||standby)&&activeModel&&!writingId
         ?await promptControl('preview').catch(()=>null):null
       return {defaults:prompts.defaults,entries:library.systemPrompts??prompts.defaults,preview}
     },
@@ -2635,9 +2771,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
           if(!current.sessionPermission?.crossDirectory||access.value!=='full')throw Error('本步骤的完全访问权限已失效')
         }else if(access.value!=='custom'||!['edit','command'].includes(workflowTools))current.sessionPermission={project:access.project,value:access.value==='read'||!['edit','command'].includes(workflowTools)?'read':'ask'}
       }
-      const custom=await providers.runtime()
-      activeModel=null
       const owner=current
+      const custom=await providers.runtime()
+      if(owner!==current||stale||win.isDestroyed())throw Error('会话已变化，请重新打开')
+      activeModel=null
       try{await start(owner,custom,preparing,workflowTools,canReuse)}
       catch(e){
         if(current===owner){stale=true;stop()}
@@ -2690,6 +2827,7 @@ function createRuntime(win,initialId,deliver,sideLedger){
       }
       if(portable?.pythonError)warning+=' '+portable.pythonError+' · 暂停终端命令，仍可备份和查阅。'
       if(portable&&current.mode===2&&!portable.hasBash())warning+=' 内置 Git Bash 缺少文件，仍可读写文件。请从便携版压缩包恢复完整的 App 文件夹。'
+      scheduleStandby(true)
       return {chat:current,info:info(),model:activeModel,models:available,messages:identified(current,history.messages),warning}
     },
     async prompt({message,images,originals,title,retrieval,searchOnce,attachmentBytes=0,attachmentLayout,resumeId,autoToken,annotationIds,webFiles,webReport,cuMotion,versionToken,forkReplay,forkRisk,freefallToken,warmPrediction},automated=false,onDispatch,workflowTools,workflowAccess){
@@ -2745,6 +2883,10 @@ function createRuntime(win,initialId,deliver,sideLedger){
       cancelled=false
       reply=null
       try{
+        if(standby){
+          await wake()
+          if(cancelled||stale||writingId!==current.id)throw Error('本轮已停止')
+        }
         if(test){
           const {model}=await rpc('get_state')
           if(model.provider!=='fixture'||!model.baseUrl.startsWith('http://127.0.0.1:'))throw Error('Local test only')

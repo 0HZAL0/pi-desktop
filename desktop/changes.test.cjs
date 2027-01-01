@@ -1,13 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {changes}=require('./changes.cjs')
-function setup(t){
+function setup(t,scanProject){
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'pi-checkpoint-'))
   const folder=path.join(data,'project')
   fs.mkdirSync(folder)
   t.after(()=>fs.rmSync(data,{recursive:true,force:true}))
   const library={},events=[],chat={id:'foo',folder,mode:2}
-  const manager=changes({data,library,save(){},send:e=>events.push(e),storage:{
+  const manager=changes({data,library,scanProject,save(){},send:e=>events.push(e),storage:{
     isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()
   }})
   manager.begin(chat)
@@ -78,7 +78,7 @@ test('one turn records net edits and excludes reverted files and transient outpu
     fs.writeFileSync(restored,id==='c'?'original':'pending')
     if(id==='a')fs.writeFileSync(temp,'scratch')
     if(id==='c')fs.unlinkSync(temp)
-    m.finish(id)
+    await m.finish(id)
   }
   m.end()
   const rows=m.list(c)
@@ -96,7 +96,7 @@ test('command diff, whole turn conflict precheck and inverse checkpoints',async 
   m.setPolicy(c,'full')
   await m.authorize(c,{id:'b',name:'bash',input:{command:'fixture'}})
   fs.writeFileSync(file,'new');fs.writeFileSync(b,'added');fs.unlinkSync(d)
-  m.finish('b');m.end()
+  await m.finish('b');await m.end()
   const [change]=m.list(c)
   assert.deepEqual(change.files.map(f=>f.status).sort(),['删除','修改','新增'].sort())
   fs.writeFileSync(b,'conflict')
@@ -186,9 +186,9 @@ test('命令会话授权绑定原始命令、参数和项目路径',async t=>{
   const run=(id,command)=>m.authorize(c,{id,name:'bash',input:{command}})
   let first=run('one','echo one')
   m.answer({id:'one',choice:'session'})
-  await first;m.finish('one')
+  await first;await m.finish('one')
   const count=events.filter(e=>e.type==='approval').length
-  await run('same','echo one');m.finish('same')
+  await run('same','echo one');await m.finish('same')
   assert.equal(events.filter(e=>e.type==='approval').length,count)
   const second=run('two','echo two')
   assert.equal(events.at(-1).id,'two')

@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {create,hydrate,size}=require('./document-store.cjs')
+const {create,hydrate,size,writeIndex}=require('./document-store.cjs')
 function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pi-store-'))
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
@@ -67,4 +67,60 @@ test('知识库临时离线不阻止非文档保存，不把正文写回主索�
   fs.renameSync(other,folder)
   hydrate(saved)
   assert.equal(saved.notes[0].body,'重复内容'.repeat(2000))
+})
+
+for(const pooled of [false,true])test((pooled?'内置内容池':'内联文档')+'只编码有变化的文档，嵌套编辑、记忆和删除不会丢失',t=>{
+  const {db,index,load}=fixture(t)
+  db.notes[0].body+='\n"notes":[],💧'
+  db.notes.push({id:'m',body:'独立记忆'})
+  if(pooled)db.documentStore={type:'pi-knowledge-v1',dir:''}
+  let writes=0,chunks,fail
+  const store=create(db,index,raw=>{
+    assert.ok(!db.notes.some(t=>t.doc))
+    fs.writeFileSync(index,raw)
+  },parts=>{
+    if(fail)throw Error('disk')
+    writeIndex(index,parts)
+    chunks=parts
+    writes++
+  })
+  function verify(){
+    const saved=load()
+    hydrate(saved)
+    assert.deepEqual(saved,db)
+  }
+  store.save(true);verify()
+  const large=chunks.filter(p=>p.length>10000)
+  assert.ok(large.length>=2)
+  db.chats=[{title:'普通设置',id:'c'}]
+  if(pooled)db.notes[0].title='仅修改文档标题'
+  db.notes[2].body='更新记忆'
+  store.save(true);verify()
+  assert.ok(large.every(part=>chunks.includes(part)))
+  db.notes[0].revisions[0].sections[0][1]='编辑历史版本'
+  db.notes.reverse()
+  store.save(true);verify()
+  const old=load()
+  db.notes[1].body='重试'
+  fail=true
+  assert.throws(()=>store.save(true),/disk/)
+  assert.deepEqual(load(),old)
+  fail=false
+  store.save(true);verify()
+  db.notes.splice(1,2)
+  store.save(true);verify()
+  assert.equal(writes,4)
+})
+
+test('分段写入处理短写，失败时保留原索引和清理临时文件',t=>{
+  const {dir,index}=fixture(t)
+  const parts=Array.from({length:350},(_,i)=>Buffer.from('第 '+i+' 段，测试 UTF-8\n'))
+  const original=fs.writevSync
+  const mock=t.mock.method(fs,'writevSync',(fd,buffers)=>original(fd,[buffers[0].subarray(0,2)]))
+  writeIndex(index,parts)
+  assert.deepEqual(fs.readFileSync(index),Buffer.concat(parts))
+  mock.mock.mockImplementation(()=>{throw Error('disk full')})
+  assert.throws(()=>writeIndex(index,[Buffer.from('new')]),/disk full/)
+  assert.deepEqual(fs.readFileSync(index),Buffer.concat(parts))
+  assert.deepEqual(fs.readdirSync(dir),['index.json'])
 })

@@ -59,6 +59,25 @@ require('../desktop/smoke.cjs').check=async win=>{
         wrapped:article.querySelector('.code-wrap').ariaPressed===chosen}
     })()`)
     assert.deepEqual(layout,{reads:0,changes:0,same:true,changed:true,count:13,version:'2 / 2',wrapped:true})
+    assert.deepEqual(await js(`(()=>{
+      const bar=article.querySelector('.final-answer .message-actions')
+      bar.querySelector('.message-more').click()
+      const menu=document.querySelector('.action-layout-menu[aria-label="消息操作"]')
+      const rows=[...menu.querySelectorAll('.action-row')]
+      const missing=rows.filter(row=>row.firstElementChild.firstElementChild?.localName!=='svg').map(row=>row.textContent)
+      const side=rows.find(row=>row.textContent.includes('在侧边聊天中打开'))
+      side.querySelector('[aria-label="固定到操作栏"]').click()
+      const visible=bar.querySelector('[data-action="side"]:not([hidden]) svg')
+      menu.lastElementChild.click()
+      menu.lastElementChild.click()
+      const extra=el('div','message-actions')
+      const custom=button(null,'',()=>{})
+      custom.actionGlyph='quote';custom.ariaLabel='额外操作'
+      extra.append(copyMessage('文字','复制回答'),custom)
+      messageLayout.setup(extra,'assistant',chat.mode)
+      return {missing,pinned:!!visible,reset:bar.querySelector('[data-action="side"]').hidden,
+        closed:!menu.isConnected,custom:custom.firstElementChild?.localName}
+    })()`),{missing:[],pinned:true,reset:true,closed:true,custom:'svg'})
     assert.ok(await js(`(()=>{
       feed.scrollTop=100;updateJump()
       const seen=new MutationObserver(()=>{})
@@ -91,6 +110,38 @@ require('../desktop/smoke.cjs').check=async win=>{
     await wait(400)
     assert.ok(await js("article.querySelector('pre').textContent.trim()==='新的内容'&&!article.querySelector('pre .hljs-keyword')"))
     console.log('PASS 长代码异步着色、保留原文与行号、丢弃过期任务')
+    await js(String.raw`
+      {
+        const t=perfTest
+        const block='~~~js\n'+t.long+'~~~'
+        render([{role:'assistant',content:block}])
+        t.selected=article.querySelector('pre code')
+        t.range=document.createRange()
+        const text=document.createTreeWalker(t.selected,NodeFilter.SHOW_TEXT).nextNode()
+        t.range.setStart(text,0);t.range.setEnd(text,5)
+        const selection=getSelection()
+        selection.removeAllRanges();selection.addRange(t.range)
+        t.side=el('div','side-log')
+        document.body.append(t.side)
+        codeColors.sideSearch(t.side,true)
+        markdown(t.side,block)
+        t.probe=el('div','answer')
+        document.body.append(t.probe)
+        markdown(t.probe,block)
+      }
+      true`)
+    await until("!!perfTest.probe.querySelector('.hljs-keyword')")
+    assert.ok(await js("getSelection().toString()==='const'&&!perfTest.selected.querySelector('.hljs-keyword')&&!perfTest.side.querySelector('.hljs-keyword')"))
+    await js(`
+      CSS.highlights.set('search-hit',new Highlight(perfTest.range))
+      getSelection().removeAllRanges()
+      codeColors.sideSearch(perfTest.side,false)
+      true`)
+    await until("!!perfTest.side.querySelector('.hljs-keyword')")
+    assert.ok(await js("perfTest.range.toString()==='const'&&!perfTest.selected.querySelector('.hljs-keyword')"))
+    await js("perfTest.side.remove();perfTest.probe.remove();codeColors.clearSearch();true")
+    await until("!!perfTest.selected.querySelector('.hljs-keyword')")
+    console.log('PASS 异步高亮保留选区、主会话与侧边搜索范围，解除后补上颜色')
     await js(`
       perfTest.history=n=>{
         const data=perfTest.fixture(n)
@@ -102,6 +153,13 @@ require('../desktop/smoke.cjs').check=async win=>{
       true`)
     await wait(220)
     assert.ok(await js("transcript.records.length===100&&article.querySelectorAll('.final-answer').length<=24&&distanceToEnd()<2"))
+    assert.ok(await js(`(()=>{
+      const first=article.querySelector('.question')
+      const previous=first.previousElementSibling
+      if(!previous?.matches('.history-space'))return false
+      first.nextElementSibling.querySelector('button').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',shiftKey:true,bubbles:true}))
+      return !previous.isConnected&&article.querySelectorAll('.final-answer').length<=30
+    })()`),'键盘跨页不得一次挂载全部历史')
     assert.ok(await js(`(()=>{
       const links=historyPages.sources()
       if(links.length!==1||links[0].isConnected)return false
@@ -137,7 +195,24 @@ require('../desktop/smoke.cjs').check=async win=>{
       true`)
     assert.equal(await js("document.querySelectorAll('.directory-dialog .panel-stack>button').length"),202)
     assert.ok(await js("article.querySelectorAll('.final-answer').length<60"),'打开目录不应挂载全部历史')
-    await js("document.querySelector('.directory-dialog').close();render([]);true")
+    await js("document.querySelector('.directory-dialog').close();true")
+    assert.ok(await js(`(()=>{
+      const point=historyPages.questionAnchor(article.querySelector('[data-entry=a30]'))
+      const changed=perfTest.history(101)
+      changed[60].entryId='another-id'
+      render(changed,false,null,null,true)
+      return point.index===30&&historyPages.questionAt(point.index)?.nextElementSibling?.dataset.entry==='another-id'&&
+        article.querySelectorAll('.final-answer').length<=30
+    })()`),'切换版本后按完整历史的问题序号恢复定位')
+    assert.ok(await js(`(()=>{
+      const data=perfTest.history(100)
+      render(data)
+      if(!article.firstElementChild.matches('.history-space'))return false
+      render(data.slice(0,16),true,el('div','answer'))
+      return !article.querySelector('.history-space')&&article.querySelectorAll('.final-answer').length===8&&
+        !!article.querySelector('[data-entry=q0]')
+    })()`),'历史截短后，不能复用失去观察器的旧占位页')
+    await js("render([]);true")
     console.log('PASS 百轮历史按需挂载、滚动锚点、手动换行、旧消息定位与完整目录')
     await js(`
       perfTest.original=info.library.chats
@@ -198,6 +273,71 @@ require('../desktop/smoke.cjs').check=async win=>{
     await js('openChat(null,1,info.root)')
     assert.ok(agents.length>launches&&await js('chat.mode===1'),'切换工具权限时必须使用新进程')
     console.log('PASS 会话切换复用进程、模型独立、写入和上下文隔离、跨模式重启')
+    async function parked(p){
+      for(let i=0;i<120;i++){
+        if(p.exitCode!==null||p.signalCode!==null)return
+        await wait(40)
+      }
+      assert.fail('空闲子进程没有按期释放')
+    }
+    process.env.PI_TEST_AGENT_IDLE='650'
+    await js('openChat(null,2,info.root)')
+    await js("call('model',{provider:'fixture',id:'coding'}).then(m=>{model=m;showModel()})")
+    const blank=agents.at(-1),beforeWake=agents.length
+    await parked(blank)
+    const restored=await send('休眠恢复后的第一条消息')
+    assert.equal(agents.length,beforeWake+1)
+    assert.equal(require('../desktop/smoke.cjs').lastRequest().model,'coding')
+    const saved=agents.at(-1)
+    await parked(saved)
+    const count=agents.length
+    await js("Promise.all([call('warmSession',chat.id),call('warmSession',chat.id),call('history')])")
+    assert.equal(agents.length,count+1,'并发唤醒只能启动一次')
+    assert.equal(await send('保留同一个会话'),restored)
+    assert.match(JSON.stringify(require('../desktop/smoke.cjs').lastRequest().messages),/休眠恢复后的第一条消息/)
+    await parked(agents.at(-1))
+    const file=require('../desktop/backup-chats.cjs').sessionFile(app.getPath('userData'),await js('({id:chat.id,folder:chat.folder})'))
+    const priorCount=agents.length
+    require('node:fs').appendFileSync(file,'\n')
+    assert.match(await js("call('history').then(()=>'',e=>e.message)"),/已更新/)
+    assert.equal(agents.length,priorCount,'会话文件在休眠期间发生变化时不得继续使用旧状态')
+    await js('openChat('+JSON.stringify(restored)+')')
+    assert.ok(await js("article.textContent.includes('保留同一个会话')&&model.id==='coding'"))
+    await parked(agents.at(-1))
+    delete process.env.PI_TEST_AGENT_IDLE
+    await js("void call('warmSession',chat.id).catch(()=>{});openChat(null,0,info.root)")
+    assert.equal(await js('chat.mode'),0)
+    await wait(300)
+    await send('唤醒时切换会话')
+    assert.doesNotMatch(JSON.stringify(require('../desktop/smoke.cjs').lastRequest().messages),/休眠恢复后的第一条消息/)
+    console.log('PASS 空闲释放、直接发送、恢复已保存会话与模型、并发唤醒、切换时取消旧进程')
+    process.env.PI_TEST_AGENT_IDLE='650'
+    await js('openChat(null,0,info.root)')
+    await js(`(async()=>{
+      model=await call('model',{provider:'fixture',id:'fixture'})
+      model=await call('effort',{provider:'fixture',id:'fixture',level:'high'})
+      showModel();input.focus()
+    })()`)
+    await parked(agents.at(-1))
+    const prior=agents.length
+    wc.debugger.attach('1.3')
+    try{
+      await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true})
+      await js('input.focus();true')
+      await wc.debugger.sendCommand('Input.insertText',{text:'slow'})
+      for(let i=0;i<50&&agents.length===prior;i++)await wait(40)
+      assert.equal(agents.length,prior+1,'用户输入应在按下发送前开始准备模型')
+      await js('void submit();true')
+    }finally{wc.debugger.detach()}
+    await until("busy&&stream.includes('Hello')")
+    await wait(1050)
+    assert.ok(await js("busy&&model.thinkingLevel==='high'"))
+    assert.equal(agents.length,prior+1)
+    assert.ok(agents.at(-1).connected,'生成期间不得回收进程')
+    delete process.env.PI_TEST_AGENT_IDLE
+    await js("call('abort')")
+    await until('!busy')
+    console.log('PASS 真实输入提前唤醒、思考强度恢复、响应期间不回收、停止生成')
     assert.deepEqual(errors,[])
     app.exit(0)
   }catch(e){console.error(e,errors);app.exit(1)}

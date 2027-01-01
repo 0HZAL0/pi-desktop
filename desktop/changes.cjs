@@ -2,6 +2,7 @@ const fs=require('node:fs'),path=require('node:path')
 const {randomUUID,createHash}=require('node:crypto')
 const {diffLines}=require('diff')
 const {sanitize}=require('./usage.cjs')
+const {capture,scan,scanAsync}=require('./checkpoint-scan.cjs')
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 const policies=['read','ask','review','edit','custom','full']
 function customRules(input){
@@ -32,7 +33,6 @@ function permissionFor(c,defaults,identity){
   return {project,value:policies.includes(value)?value:'ask'}
 }
 const locks=new Set()
-const limit=2*1024*1024
 function inside(root,file){
   const rel=path.relative(root,file)
   return rel&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel)&&!rel.includes(':')
@@ -47,39 +47,10 @@ function resolve(root,filename){
   }
   return file
 }
-function capture(file){
-  const stat=fs.lstatSync(file,{throwIfNoEntry:false})
-  if(!stat)return null
-  if(!stat.isFile()||stat.nlink>1||stat.size>limit)throw Error('检查点仅支持 2 MB 以内的普通文件')
-  const bytes=fs.readFileSync(file)
-  if(bytes.includes(0)||!Buffer.from(bytes.toString('utf8')).equals(bytes))throw Error('检查点仅支持 UTF-8 文本')
-  return bytes.toString('utf8')
-}
-function scan(root){
-  // Commands may affect more than their cwd. Limit coverage explicitly to project text files.
-  const out=new Map()
-  let size=0,visited=0
-  function walk(dir){
-    for(const item of fs.readdirSync(dir,{withFileTypes:true})){
-      if(++visited>1500||size>=12*1024*1024){out.partial=true;return}
-      if(item.isSymbolicLink()||['.git','node_modules','dist','build','.venv','vendor','target'].includes(item.name))continue
-      const file=path.join(dir,item.name)
-      try{
-        if(item.isDirectory())walk(file)
-        else if(item.isFile()&&!item.name.startsWith('.env')){
-          const text=capture(file)
-          if(text!==null){size+=Buffer.byteLength(text);out.set(file,text)}
-        }
-      }catch{out.partial=true}
-    }
-  }
-  walk(root)
-  return out
-}
-function changes({data,library,save,send,storage,identity}){
+function changes({data,library,save,send,storage,identity,scanProject=scanAsync}){
   const dir=path.join(data,'checkpoints')
   fs.mkdirSync(dir,{recursive:true})
-  const grants=new Set(),pending=new Map(),active=new Map()
+  const grants=new Set(),pending=new Map(),active=new Map(),closing=new Map(),failed=new WeakSet()
   let turn,session,sessionPolicy,revision=0
   const key=c=>projectId(c.folder,identity)
   const policy=c=>permissionFor(c,library.permissions,identity).value
@@ -164,12 +135,10 @@ function changes({data,library,save,send,storage,identity}){
   }
   function finish(id){
     const job=active.get(id)
-    if(!job)return
+    if(!job)return closing.get(id)
     active.delete(id)
     const {c,before,lock,item}=job
-    try{
-      if(job.untracked)return
-      const after=job.command?scan(c.folder):new Map([[job.file,capture(job.file)]])
+    function persist(after){
       item.partial||=!!(after.partial||before.partial)
       for(const file of new Set([...before.keys(),...after.keys()])){
         const old=before.get(file)??null
@@ -187,19 +156,52 @@ function changes({data,library,save,send,storage,identity}){
       delete item.inProgress
       write(c,item)
       send({type:'changes',summary:stats(item)})
+    }
+    if(job.command){
+      const task=Promise.resolve().then(()=>scanProject(job.root)).then(after=>{
+        if(c.folder!==job.root||key(c)!==item.project||c.id!==item.chat)throw Error('项目已变化，请检查未完成的检查点')
+        persist(after)
+      }).catch(error=>{
+        // The encrypted preimage is still on disk. Never overwrite it with
+        // another command in the same turn after a failed final snapshot.
+        failed.add(item)
+        throw error
+      }).finally(()=>{closing.delete(id);locks.delete(lock)})
+      closing.set(id,task)
+      return task
+    }
+    try{
+      if(!job.untracked)persist(new Map([[job.file,capture(job.file)]]))
+    }catch(error){
+      failed.add(item)
+      throw error
     }finally{locks.delete(lock)}
+  }
+  function flushPending(){
+    if(closing.size)return Promise.allSettled([...closing.values()])
+  }
+  function flush(){
+    const report=()=>send({type:'checkpoint-error'})
+    for(const id of active.keys())try{finish(id)?.catch(report)}catch{report()}
+    return flushPending()
   }
   function end(){
     cancelPending()
-    for(const id of active.keys())try{finish(id)}catch{send({type:'checkpoint-error'})}
     turn=null
+    return flush()
   }
-  async function authorize(c,e,manual=false,recheck=false,workflow=false){
+  async function authorize(c,e,manual=false,recheck=false,workflow=false,valid=()=>true){
     if(c?.mode!==2||!turn||turn.chat!==c.id)throw Error('会话没有写入权限')
     const level=policy(c),command=e.name==='bash'
     if(level==='read')throw Error('当前会话设为只读，已拒绝修改或命令')
     if(!command&&!['write','edit'].includes(e.name))throw Error('未知工具')
     const item=turn,rev=revision,root=c.folder
+    function check(){
+      if(rev!==revision||item!==turn||c.id!==item.chat||root!==c.folder||key(c)!==item.project||
+        policy(c)!==level||!valid())throw Error('未授权执行或授权已变化')
+      if(failed.has(item))throw Error('请先核对未完成的检查点')
+    }
+    if(closing.size){await flushPending();check()}
     const onceOnly=recheck||workflow||level==='review'||level==='custom'
     const extended=!workflow&&level==='full'&&c.sessionPermission?.crossDirectory===true&&!manual
     let file,untracked=false
@@ -230,6 +232,7 @@ function changes({data,library,save,send,storage,identity}){
       if(!['once','session'].includes(answer)||onceOnly&&answer!=='once'||rev!==revision||turn!==item||policy(c)!==level)throw Error('未授权执行')
       if(answer==='session'&&!onceOnly)grants.add(scope)
     }
+    check()
     const lock=key(c)
     if(locks.has(lock))throw Error('该项目正在修改，请稍后再试')
     locks.add(lock)
@@ -243,8 +246,11 @@ function changes({data,library,save,send,storage,identity}){
       let before
       try{
         if(file)resolve(root,e.input.path)
-        before=command?scan(root):new Map([[file,capture(file)]])
-      }catch(error){if(!extended)throw error;return withoutCheckpoint()}
+        before=command?await scanProject(root):new Map([[file,capture(file)]])
+      }catch(error){check();if(!extended)throw error;return withoutCheckpoint()}
+      // Permission, project and the active turn can change while the worker is
+      // scanning. Revalidate even for full access before granting execution.
+      check()
       for(const changed of item.files){
         const target=path.join(root,changed.name)
         if((command||target===file)&&capture(target)!==changed.after)throw Error('文件已有外部修改，请先检查')
@@ -258,7 +264,7 @@ function changes({data,library,save,send,storage,identity}){
         if(!extended)throw error
         return withoutCheckpoint()
       }
-      active.set(e.id,{c,lock,item,before,command,file})
+      active.set(e.id,{c,lock,item,before,command,file,root})
       return true
     }catch(err){locks.delete(lock);throw err}
   }
@@ -315,7 +321,7 @@ function changes({data,library,save,send,storage,identity}){
     }
     return list(c)
   }
-  return {list,review,begin,end,authorize,finish,policy,inheritPolicy,setPolicy,cancel,view,revert,
+  return {list,review,begin,end,authorize,finish,flush,flushPending,policy,inheritPolicy,setPolicy,cancel,view,revert,
     answer:({id,choice,feedback})=>pending.get(id)?.(choice==='deny'&&feedback?{denied:'用户拒绝执行。补充要求：'+String(feedback).slice(0,1000)}:typeof choice==='string'?choice:'deny'),
     file(c,id,index){return resolve(c.folder,path.join(c.folder,read(c,id).files[index].name))}}
 }

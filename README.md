@@ -380,7 +380,10 @@ node --test --test-reporter=spec plugins/computer-use/*.test.mjs
 npm.cmd run test:ui-consistency
 npm.cmd run test:ui-alignment -- --force-device-scale-factor=1.5
 npm.cmd run test:workspace-layout
+npm.cmd run test:performance
 ```
+
+`test:performance` 在隔离的 Electron 窗口里使用合成会话和本地模拟模型，检查长会话按需加载、代码高亮、千条侧栏、切换会话与空闲唤醒。断言以节点复用、消息完整性和进程行为为准，避免因机器速度不同而误报。
 
 运行 `npm test` 可执行核心测试并启动 Electron 冒烟测试。它使用临时配置和回环地址上的模拟模型，检查桌面窗口、Pi RPC、流式输出、中止和会话恢复，并更新 `preview.png`。测试不会验证线上账号。
 

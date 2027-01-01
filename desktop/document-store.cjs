@@ -1,16 +1,17 @@
 const fs=require('node:fs'),path=require('node:path')
 const {createHash,randomUUID}=require('node:crypto')
+const {isDeepStrictEqual}=require('node:util')
 const digest=value=>createHash('sha256').update(value).digest('hex')
 const bytes=value=>Buffer.byteLength(JSON.stringify(value))
 const marker='pi-knowledge-v1'
-function pack(notes){
+function pack(notes,encodeBlob){
   const contents=new Map()
   function encode(row){
     const {body,sections,revisions,...rest}=row
     if(typeof body!=='string')throw Error('缺少知识库正文')
     const data={body,sections}
-    const hash=digest(JSON.stringify(data))
-    contents.set(hash,data)
+    const json=JSON.stringify(data),hash=digest(json)
+    if(!contents.has(hash))contents.set(hash,encodeBlob?encodeBlob(hash,json):data)
     return {...rest,blob:hash,...(revisions?{revisions:revisions.map(encode)}:{})}
   }
   const rows=notes.map(t=>t.doc?encode(t):t)
@@ -47,19 +48,105 @@ function hydrate(db){
   db.notes=(db.notes||[]).map(t=>t.doc?decode(t):t)
   db.documentStore={type:marker,dir:store.dir||'',...(store.dir?{name:store.name,hash:store.hash}:{})}
 }
-function create(db,index,write){
+// JSON records can be edited in place, including nested revision sections.
+// Copy the structure for comparison, sharing immutable strings with the DB.
+function snapshot(value){
+  if(!value||typeof value!=='object')return value
+  if(Array.isArray(value))return value.map(snapshot)
+  return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,snapshot(v)]))
+}
+const comma=Buffer.from(','),close=Buffer.from(']}'),closePool=Buffer.from('}}}')
+function inlineIndex(db,cache){
+  const {notes,documentStore,...rest}=db
+  const pooled=!!documentStore
+  const header=JSON.stringify(rest).slice(0,-1)
+  const parts=[Buffer.from(header+(header==='{'?'':',')+'"notes":[')]
+  const blobs=new Map(),next=new Map()
+  // Reuse the exact UTF-8 representation that was hashed, including when a
+  // title edit or a newly inserted duplicate moves a blob to a different row.
+  const previous=new Map()
+  if(pooled&&cache)for(const entry of cache.values()){
+    for(const [hash,bytes] of entry.contents)previous.set(hash,bytes)
+  }
+  const encode=(hash,json)=>blobs.get(hash)||previous.get(hash)||Buffer.from('"'+hash+'":'+json)
+  let retained=0
+  for(const [i,row] of notes.entries()){
+    if(i)parts.push(comma)
+    if(!row?.doc){
+      parts.push(Buffer.from(JSON.stringify(row)??'null'))
+      continue
+    }
+    let entry=cache?.get(row.id)
+    if(!entry||entry.pooled!==pooled||!isDeepStrictEqual(entry.value,row)){
+      const {rows,pool}=pooled?pack([row],encode):{rows:[row],pool:{}}
+      const bytes=Buffer.from(JSON.stringify(rows[0]))
+      entry={pooled,value:snapshot(row),bytes,contents:Object.entries(pool)}
+    }
+    parts.push(entry.bytes)
+    retained+=entry.bytes.length
+    for(const [hash,bytes] of entry.contents){
+      if(!blobs.has(hash))retained+=bytes.length
+      blobs.set(hash,bytes)
+    }
+    if(retained<=64*1024*1024)next.set(row.id,entry)
+  }
+  if(pooled){
+    parts.push(Buffer.from('],"documentStore":{"type":"'+marker+'","dir":"","pool":{'))
+    let first=true
+    for(const bytes of blobs.values()){
+      if(!first)parts.push(comma)
+      parts.push(bytes)
+      first=false
+    }
+    parts.push(closePool)
+  }else parts.push(close)
+  return {parts,next}
+}
+// Keep the existing temp-file + atomic rename contract without concatenating
+// large buffers. A short write must never publish a truncated index.
+function writeIndex(file,parts){
+  const tmp=file+'.'+randomUUID()+'.tmp'
+  const fd=fs.openSync(tmp,'wx',0o600)
+  try{
+    try{
+      for(let i=0;i<parts.length;i+=128){
+        const chunk=parts.slice(i,i+128)
+        let n=fs.writevSync(fd,chunk)
+        for(const part of chunk){
+          if(n<part.length)fs.writeFileSync(fd,part.subarray(n))
+          n=Math.max(0,n-part.length)
+        }
+      }
+    }finally{fs.closeSync(fd)}
+    fs.renameSync(tmp,file)
+  }catch(error){
+    try{fs.unlinkSync(tmp)}catch{}
+    throw error
+  }
+}
+function create(db,index,write,writeParts){
   let last=db.documentStore&&{...db.documentStore}
   const docs=()=> (db.notes||[]).filter(t=>t.doc)
-  let cached
+  let cached,inline
   function remember(rows){
-    cached={docs:structuredClone(docs()),rows:rows.filter(t=>t.doc)}
+    cached={docs:snapshot(docs()),rows:rows.filter(t=>t.doc)}
   }
   function save(ordinary=false){
     const store=db.documentStore
+    if(!store?.dir&&db.notes?.some(t=>t?.doc)){
+      const {parts,next}=inlineIndex(db,inline)
+      if(writeParts)writeParts(parts)
+      else write(Buffer.concat(parts))
+      inline=next
+      cached=null
+      last=store&&{type:marker,dir:''}
+      return
+    }
+    inline=null
     if(!store)return write(JSON.stringify(db))
     const dir=store.dir
     if(ordinary&&dir&&cached&&last?.dir===dir&&store.hash===last.hash&&
-        require('node:util').isDeepStrictEqual(cached.docs,docs())){
+        isDeepStrictEqual(cached.docs,docs())){
       let i=0
       return write(JSON.stringify({...db,notes:db.notes.map(t=>t.doc?cached.rows[i++]:t)}))
     }
@@ -137,4 +224,4 @@ function create(db,index,write){
   if(last?.dir&&docs().every(t=>typeof t.body==='string'))remember(pack(docs()).rows)
   return {save,migrate,report,restoreInline}
 }
-module.exports={create,hydrate,size,pack}
+module.exports={create,hydrate,size,pack,writeIndex}

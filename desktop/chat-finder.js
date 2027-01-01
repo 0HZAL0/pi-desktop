@@ -91,7 +91,7 @@ const chatFinder=(()=>{
         if(chat?.id!==c.id||!ready)await openChat(c.id,c.mode,c.folder||info.root,false,true,{navigate:true})
         if(ready&&chat.id===c.id){
           if(hit)locateMessage(query,hit)
-          else CSS.highlights.delete('search-hit')
+          else codeColors.clearSearch()
         }
       }
       async function show(c,i=0){

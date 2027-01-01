@@ -1,14 +1,18 @@
 // Keep message elements direct children of the article. This preserves the
 // question/action adjacency, sticky toolbars and the last-reply CSS rules.
 const historyPages=(()=>{
-  const size=6,tail=12
+  const size=6,tail=12,ahead=2400
   const touched=new WeakSet()
-  let observer,frame=0
+  let observer,frame=0,measure=0,retireTimer
   const pending=new Set()
   function disconnect(){
     observer?.disconnect()
+    observer=null
+    feed.removeEventListener('scroll',coverJump)
     pending.clear()
     cancelAnimationFrame(frame);frame=0
+    cancelAnimationFrame(measure);measure=0
+    clearTimeout(retireTimer)
   }
   function gapFor(index,height){
     const gap=el('div','history-space')
@@ -21,12 +25,57 @@ const historyPages=(()=>{
   function eligible(turn){
     return turn?.complete&&turn.user&&turn.steps[0].m===turn.user
   }
+  // Calibrate unloaded rows from the last rendered turns at this column
+  // width. Do not measure the whole history or move a reader mid-scroll.
+  function shape(turn){
+    const text=turn.final.text
+    return [turn.steps.length,Math.floor(turn.steps[0].text.length/32),Math.floor(text.length/32),
+      text.includes('\n'),text.includes('```')||text.includes('~~~')].join('/')
+  }
+  function calibrate(){
+    measure=0
+    if(!observer||distanceToEnd()>1)return
+    const {records}=transcript,width=article.clientWidth
+    if(!width)return
+    const samples=new Map()
+    for(let i=records.length-tail;i<records.length-1;i++){
+      const {turn,first}=records[i]
+      if(!eligible(turn)||!first?.isConnected||first.hidden||touched.has(first)||!records[i+1].first)continue
+      const height=records[i+1].first.getBoundingClientRect().top-first.getBoundingClientRect().top
+      if(height>0)samples.set(shape(turn),height)
+    }
+    if(!samples.size)return
+    let changed=false
+    for(const gap of article.querySelectorAll('.history-space')){
+      if(gap.column===width)continue
+      gap.column=width
+      let height=0
+      for(let i=gap.start;i<gap.start+size;i++){
+        const turn=records[i].turn
+        height+=samples.get(shape(turn))??estimate(turn)
+      }
+      if(Math.abs(parseFloat(gap.style.height)-height)>0.5){
+        gap.style.height=height+'px'
+        changed=true
+      }
+    }
+    if(changed)bottom()
+  }
+  function estimate(turn){
+    return 156+23*Math.min(50,Math.floor(turn.final.text.length/48))
+  }
+  function resize(){
+    if(observer&&!measure)measure=requestAnimationFrame(calibrate)
+  }
+  function canPage(start,total){
+    return total>tail+size&&start%size===0&&start+size<=total-tail
+  }
   function append(turns,records,out,state,windowed){
     for(let i=records.length;i<turns.length;){
-      if(windowed&&turns.length>tail+size&&i%size===0&&i+size<=turns.length-tail){
+      if(windowed&&canPage(i,turns.length)){
         const page=turns.slice(i,i+size)
         if(page.every(eligible)){
-          const height=page.reduce((h,t)=>h+156+23*Math.min(50,Math.floor(t.final.text.length/48)),0)
+          const height=page.reduce((h,t)=>h+estimate(t),0)
           const gap=gapFor(i,height)
           out.append(gap)
           for(const turn of page)records.push({turn,gap,first:gap,last:gap})
@@ -61,27 +110,25 @@ const historyPages=(()=>{
     }
   }
   function mount(gap){
-    if(!gap.isConnected||transcript?.records[gap.start]?.gap!==gap)return
     pending.delete(gap)
+    if(gap.parentNode!==article||transcript?.records[gap.start]?.gap!==gap)return
     observer?.unobserve(gap)
     const {records,state}=transcript,rows=[],out=document.createDocumentFragment()
     const activity=insights.historyActivity()
     for(const {turn} of records.slice(gap.start,gap.start+size))draw(turn,state,out,rows,activity)
+    insights.metrics(out)
+    memorySuggestions.receipts(out)
     records.splice(gap.start,size,...rows)
-    replace(gap,gap,()=>{
-      gap.replaceWith(out)
-      insights.metrics()
-      memorySuggestions.receipts()
-    })
+    replace(gap,gap,()=>gap.replaceWith(out))
   }
   // Discard only untouched, off-screen pages. A selection, an open editor,
   // a manual fold, a focused control or a search result must stay alive.
   function trim(){
     const records=transcript?.records
-    if(!records||records.length<=tail+size*2)return
+    if(!observer||!records||records.length<=tail+size*2)return
     const selection=getSelection()
     if(!selection?.isCollapsed&&selection?.containsNode(article,true))return
-    const viewport=feed.getBoundingClientRect()
+    const viewport=feed.getBoundingClientRect(),column=article.clientWidth
     if(!viewport.height)return
     const retire=[]
     for(let i=0;i+size<=records.length-tail;i+=size){
@@ -91,7 +138,7 @@ const historyPages=(()=>{
       const first=rows[0].first,last=rows.at(-1).last,next=last.nextElementSibling
       if(!next)continue
       const top=first.getBoundingClientRect().top,bottom=next.getBoundingClientRect().top
-      if(bottom>=viewport.top-1800&&top<=viewport.bottom+1800)continue
+      if(bottom>=viewport.top-ahead*2&&top<=viewport.bottom+ahead*2)continue
       const nodes=[]
       let node=first
       for(;node&&node!==next;node=node.nextSibling){
@@ -102,7 +149,9 @@ const historyPages=(()=>{
       if(node!==next)continue
       const ranges=CSS.highlights.get('search-hit')
       if(ranges&&[...ranges].some(range=>nodes.some(n=>range.intersectsNode(n))))continue
-      retire.push({rows,nodes,first,gap:gapFor(i,bottom-top)})
+      const gap=gapFor(i,bottom-top)
+      gap.column=column
+      retire.push({rows,nodes,first,gap})
     }
     // Every placeholder has its page's exact measured height. Complete reads
     // for all pages before changing the DOM, even after a scrollbar jump.
@@ -113,27 +162,60 @@ const historyPages=(()=>{
       observer.observe(gap)
     }
   }
+  function scheduleTrim(){
+    clearTimeout(retireTimer)
+    if(observer)retireTimer=setTimeout(trim,160)
+  }
+  let previousTop
+  function coverJump(){
+    // A scrollbar drag or Page Up can skip the entire prefetch margin.
+    // Cover the visible target before paint, then resume nearby prefetch.
+    const top=feed.scrollTop,delta=top-previousTop
+    previousTop=top
+    if(Math.abs(delta)<350)return
+    const rect=feed.getBoundingClientRect()
+    const x=rect.left+rect.width/2
+    let gap=document.elementFromPoint(x,rect.top+rect.height/2)
+    if(!gap?.matches('.history-space'))gap=document.elementFromPoint(x,delta<0?rect.top+1:rect.bottom-1)
+    if(!gap?.matches('.history-space')||gap.parentNode!==article)return
+    cancelAnimationFrame(frame);frame=0
+    mount(gap)
+    if(pending.size)frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(drain)})
+    scheduleTrim()
+  }
   function drain(){
     frame=0
-    const gap=pending.values().next().value
-    if(!gap)return
-    pending.delete(gap)
-    const rect=gap.getBoundingClientRect(),view=feed.getBoundingClientRect()
-    if(gap.isConnected&&rect.top<=view.bottom+900&&rect.bottom>=view.top-900)mount(gap)
+    if(!pending.size)return
+    const view=feed.getBoundingClientRect(),center=(view.top+view.bottom)/2
+    let candidate,nearest=Infinity
+    for(const gap of pending){
+      const rect=gap.getBoundingClientRect()
+      if(!gap.isConnected||rect.top>view.bottom+ahead||rect.bottom<view.top-ahead){
+        pending.delete(gap)
+        continue
+      }
+      const distance=Math.max(rect.top-center,center-rect.bottom,0)
+      if(distance<nearest){nearest=distance;candidate=gap}
+    }
+    if(candidate)mount(candidate)
     if(pending.size)frame=requestAnimationFrame(drain)
-    else trim()
+    scheduleTrim()
   }
   function watch(){
     if(transcript.records.length<=tail+size)return
-    observer=new IntersectionObserver(entries=>{
+    previousTop=feed.scrollTop
+    feed.addEventListener('scroll',coverJump,{passive:true})
+    observer=new IntersectionObserver((entries,source)=>{
+      if(observer!==source)return
       for(const entry of entries){
         if(entry.isIntersecting&&entry.target.isConnected)pending.add(entry.target)
         else pending.delete(entry.target)
       }
       if(pending.size&&!frame)frame=requestAnimationFrame(drain)
-    },{root:feed,rootMargin:'900px 0px'})
+    },{root:feed,rootMargin:ahead+'px 0px'})
     for(const gap of article.querySelectorAll('.history-space'))observer.observe(gap)
-    if(transcript.records.length>tail+size*2)frame=requestAnimationFrame(()=>{frame=0;trim();drain()})
+    resize()
+    scheduleTrim()
   }
   function ensure(predicate){
     if(!transcript)return
@@ -149,6 +231,23 @@ const historyPages=(()=>{
     if(node)return node
     ensure(m=>messageIdentity.key(m)===key)
     return article.querySelector(selector)
+  }
+  // A version switch can replace the message ID. Keep its question ordinal
+  // across the whole transcript, including the pages that have no DOM yet.
+  function questionAnchor(node){
+    if(!node||!transcript)return
+    const questions=transcript.records.filter(r=>r.turn.user)
+    const index=questions.findLastIndex(r=>!r.gap&&(r.first===node||
+      r.first.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING))
+    const first=questions[index]?.first
+    if(!first)return
+    const editor=first.previousElementSibling
+    const target=first.hidden&&editor?.matches('.message-editor')?editor:first
+    return {index,top:target.getBoundingClientRect().top}
+  }
+  function questionAt(index){
+    const user=transcript?.records.filter(r=>r.turn.user)[index]?.turn.user
+    return user&&lookup(messageIdentity.key(user))
   }
   // Directory, quote suggestions and source lists read the logical transcript.
   // Looking at a list should not instantiate every toolbar, image and code block.
@@ -202,6 +301,10 @@ const historyPages=(()=>{
     if(current?.href===a.href)return current
   }
   function init(){
+    feed.addEventListener('scrollend',()=>{
+      scheduleTrim()
+      if(observer&&distanceToEnd()<=1)resize()
+    },{passive:true})
     const keep=e=>{
       let n=e.target
       while(n&&n.parentNode!==article)n=n.parentNode
@@ -210,10 +313,21 @@ const historyPages=(()=>{
     for(const name of ['pointerdown','keydown','click'])article.addEventListener(name,keep,{passive:true})
     article.addEventListener('scroll',keep,{capture:true,passive:true})
     document.addEventListener('keydown',e=>{
-      if(e.key==='Tab'&&article.contains(e.target)||
-        (e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&
+      if(e.key==='Tab'&&transcript&&e.target instanceof Element&&!e.target.closest('dialog,[popover]')){
+        // Prepare only the adjacent page before native focus traversal.
+        const item=e.target.closest('article > *')
+        let neighbor
+        if(item){
+          neighbor=e.shiftKey?item.previousElementSibling:item.nextElementSibling
+          if(e.shiftKey&&neighbor?.matches('.question'))neighbor=neighbor.previousElementSibling
+        }else if(!e.shiftKey&&(e.target===feed||e.target.compareDocumentPosition(article)&Node.DOCUMENT_POSITION_FOLLOWING)){
+          neighbor=article.firstElementChild
+        }
+        if(neighbor?.matches('.history-space'))mount(neighbor)
+      }
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&
           (article.contains(e.target)||article.contains(getSelection()?.anchorNode)||e.target===document.body))ensure()
     },true)
   }
-  return {init,append,watch,disconnect,ensure,lookup,messages,preview,sources,sourceNode}
+  return {init,canPage,append,watch,resize,disconnect,ensure,lookup,questionAnchor,questionAt,messages,preview,sources,sourceNode}
 })()
